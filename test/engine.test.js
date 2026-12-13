@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const Engine = require('../app/engine.js');
+const Render = require('../app/render.js');
 
 const sample = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'samples', f), 'utf8'));
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -193,4 +194,109 @@ test('repair or replace: a failing drive on an old PC; urgent backup stays separ
   r = ids(m.recs);
   assert.ok(!r.includes('repair-or-replace') && r.includes('disk-failing'), 'a newer PC just needs a new drive');
   assert.match(m.recs[0].title, /back up now and replace it/);
+});
+
+// ---- Administrator accounts
+const winWith = (accounts) => { const s = clone(sample('windows10-post.json')); s.accounts = accounts; return s; };
+const acct = (name, lastLogon, more) => Object.assign({ name, enabled: true, admin: true, lastLogon, profileLastUsed: null, builtin: false }, more || {});
+
+test('admin accounts: an unused administrator is flagged and the one in use is kept', () => {
+  const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
+  const row = m.rows.find((r) => r.id === 'admins');
+  assert.equal(row.post.status, 'warn');
+  assert.equal(row.post.value, 'Not used in over 6 months: Mike (last used Jul 18, 2021). In use: Robin (used today)');
+  const rec = m.recs.find((r) => r.id === 'unused-admins');
+  assert.equal(rec.title, 'Remove the unused administrator account "Mike"');
+  assert.match(rec.body, /"Mike" \(last used Jul 18, 2021\)\. Keep "Robin", which is in use, as the administrator\./);
+  assert.match(rec.steps[1], /^To remove it: Settings > Accounts/);
+});
+
+test('admin accounts: when none is in use, the most recently used one is kept', () => {
+  const s = winWith([acct('Robin', '2025-03-01T10:00:00Z'), acct('Mike', '2021-07-18T19:22:00Z'), acct('Setup', null)]);
+  const adm = Engine.adminReview(Engine.prepare(s), new Date(s.collectedAt));
+  assert.deepEqual(adm.unused.map((r) => r.name), ['Mike', 'Setup']);
+  assert.equal(adm.kept.name, 'Robin');
+  const rec = Engine.analyze(s).recs.find((r) => r.id === 'unused-admins');
+  assert.equal(rec.title, 'Remove administrator accounts that are not used');
+  assert.match(rec.body, /"Mike" \(last used Jul 18, 2021\) and "Setup" \(never signed in\)\. Keep "Robin", the most recently used, as the administrator\./);
+});
+
+test('admin accounts: the profile date counts; new accounts and missing data are not flagged', () => {
+  let s = winWith([acct('Robin', '2026-12-10T15:00:00Z'), acct('Mike', '2021-07-18T19:22:00Z', { profileLastUsed: '2026-12-03T08:00:00Z' })]);
+  assert.ok(!ids(Engine.analyze(s).recs).includes('unused-admins'), 'profile used last week');
+  const pre = winWith([acct('Robin', '2026-12-10T15:00:00Z')]);
+  s = winWith([acct('Robin', '2026-12-10T15:00:00Z'), acct('Tech', null)]);
+  let m = Engine.analyze(pre, s);
+  assert.ok(!ids(m.recs).includes('unused-admins'), 'added during the visit');
+  assert.match(m.rows.find((r) => r.id === 'admins').post.value, /Tech \(new account\)/);
+  m = Engine.analyze(winWith([{ name: 'Robin', enabled: true, admin: true }]));
+  assert.equal(m.checksPre.find((c) => c.id === 'admins').status, 'info', 'older files without dates are listed, not judged');
+  assert.ok(!ids(m.recs).includes('unused-admins'));
+});
+
+test('admin accounts: Mac records only go back so far; the built-in Windows Administrator is turned off', () => {
+  const mac = clone(sample('mac-2011-post.json'));
+  mac.accounts.push({ name: 'helper', admin: true, enabled: true, lastLogon: null, created: null });
+  const rec = Engine.analyze(mac).recs.find((r) => r.id === 'unused-admins');
+  assert.match(rec.body, /"helper" \(no sign-in since Nov 2, 2025\)\. Keep "pat"/);
+  assert.match(rec.steps[1], /^To remove it: System Preferences > Users & Groups/, 'High Sierra wording');
+  mac.security.loginHistorySince = '2026-10-01T00:00:00Z';
+  assert.ok(!ids(Engine.analyze(mac).recs).includes('unused-admins'), 'history too short to tell');
+  mac.security.loginHistorySince = '2025-11-02T09:14:00Z';
+  mac.accounts[1].created = '2026-11-20T00:00:00Z';
+  assert.ok(!ids(Engine.analyze(mac).recs).includes('unused-admins'), 'created recently');
+
+  const win = winWith([acct('Robin', '2026-12-10T15:00:00Z'), acct('Administrator', null, { builtin: true })]);
+  const r2 = Engine.analyze(win).recs.find((r) => r.id === 'unused-admins');
+  assert.match(r2.body, /"Administrator" \(never signed in\)/);
+  assert.match(r2.steps.join('\n'), /net user "Administrator" \/active:no/);
+});
+
+test('admin accounts: removing or turning off accounts is listed as work done', () => {
+  const pre = winWith([acct('Robin', '2026-12-10T15:00:00Z'), acct('Mike', '2021-07-18T19:22:00Z'), acct('Old', '2020-01-01T00:00:00Z')]);
+  const post = winWith([acct('Robin', '2026-12-10T15:00:00Z'), acct('Old', '2020-01-01T00:00:00Z', { enabled: false })]);
+  const m = Engine.analyze(pre, post);
+  const t = texts(m);
+  assert.match(t, /Removed the user account "Mike"/);
+  assert.match(t, /Turned off the user account "Old"/);
+  assert.equal(m.rows.find((r) => r.id === 'admins').pre.status, 'warn');
+  assert.equal(m.rows.find((r) => r.id === 'admins').post.status, 'pass');
+  assert.ok(!ids(m.recs).includes('unused-admins'));
+});
+
+// ---- Sign-in password checklist
+const ALL_OK = { length: true, guess: true, unique: true, hidden: true, private: true };
+
+test('password check: ticked criteria decide the verdict; nothing is added when not checked', () => {
+  assert.equal(Engine.passwordReview({ checked: false, crit: ALL_OK }), null);
+  let r = Engine.passwordReview({ checked: true, crit: ALL_OK }, 'windows');
+  assert.deepEqual([r.check.status, r.rec, r.action], ['pass', null, '']);
+  r = Engine.passwordReview({ checked: true, crit: Object.assign({}, ALL_OK, { length: false }) }, 'windows');
+  assert.equal(r.check.status, 'fail');
+  assert.equal(r.check.value, 'Not strong enough: too short (checked by hand)');
+  assert.equal(r.rec.title, 'Choose a stronger sign-in password');
+  assert.match(r.rec.steps[0], /Ctrl\+Alt\+Delete/);
+  r = Engine.passwordReview({ checked: true, crit: Object.assign({}, ALL_OK, { unique: false, hidden: false }) }, 'macos');
+  assert.equal(r.check.status, 'warn');
+  assert.equal(r.rec.title, 'Use a sign-in password that is not used anywhere else');
+  assert.match(r.rec.body, /is also used for other accounts and is written down near the computer\.$/);
+  assert.equal(r.rec.steps.length, 2);
+  r = Engine.passwordReview({ checked: true, changed: true, crit: ALL_OK }, 'macos');
+  assert.equal(r.before.value, 'Replaced during the visit');
+  assert.equal(r.action, 'Changed the sign-in password to a stronger one');
+});
+
+test('password check: added to the check results, scores and report without changing the model', () => {
+  const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
+  assert.equal(Engine.withPassword(m, { checked: false }), m);
+  const v = Engine.withPassword(m, { checked: true, changed: true, crit: ALL_OK });
+  const row = v.rows.find((r) => r.id === 'password');
+  assert.deepEqual([row.area, row.pre.status, row.post.status], ['access', 'warn', 'pass']);
+  assert.ok(v.scorePost.pct >= m.scorePost.pct);
+  assert.ok(!m.rows.some((r) => r.id === 'password') && !m.checksPost.some((c) => c.id === 'password'), 'original model unchanged');
+  const html = Render.renderReport(v, { recs: [], actions: [] });
+  assert.match(html, /Sign-in password strength/);
+  assert.match(html, /Replaced during the visit/);
+  const single = Engine.withPassword(Engine.analyze(sample('mac-2011-pre.json')), { checked: true, crit: {} });
+  assert.equal(single.rows.find((r) => r.id === 'password').pre.status, 'fail');
 });

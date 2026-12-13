@@ -18,7 +18,7 @@
 # Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only.
 # No administrator password needed.
 
-CHECKUP_VERSION="1.1.0"
+CHECKUP_VERSION="1.2.0"
 
 PHASE=""
 DATA=""
@@ -157,6 +157,30 @@ to_iso() {
   e=$(date -j -f "%a %b %d %T %Z %Y" "$1" "+%s" 2>/dev/null)
   if [ -n "$e" ]; then epoch_iso "$e"; return 0; fi
   date -u -d "$1" "+%Y-%m-%dT%H:%M:%SZ" 2>/dev/null
+}
+
+# Latest sign-in of user $1 from the login records, as ISO UTC: now if any session is still
+# open (Macs often stay signed in for weeks), else when the newest one started.
+# "last" needs no password. Long names can be cut short in its output, so the user column
+# is not compared: "last <user>" already lists only that user.
+last_login() {
+  local l e
+  l=$(last -y "$1" 2>/dev/null | awk '
+    /^wtmp begins/ || NF < 6 { next }
+    /still logged in/ { open = 1; exit }
+    first == "" { for (i = 2; i + 4 <= NF; i++)
+        if ($i ~ /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/ && $(i + 1) ~ /^[A-Z][a-z][a-z]$/ && $(i + 3) ~ /^[12][0-9][0-9][0-9]$/) {
+          first = $i " " $(i + 1) " " $(i + 2) " " $(i + 3) " " $(i + 4); break
+        } }
+    END { if (open) print "now"; else if (first != "") print first }')
+  case "$l" in
+    '') return 0 ;;
+    now) printf '%s' "$NOW_ISO"; return 0 ;;
+  esac
+  # Seconds given, or BSD date fills them in from the clock.
+  e=$(date -j -f "%a %b %d %Y %H:%M:%S" "$l:00" "+%s" 2>/dev/null)
+  [ -n "$e" ] || e=$(date -d "$l:00" "+%s" 2>/dev/null)
+  epoch_iso "$e"
 }
 
 file_mtime() {
@@ -618,6 +642,9 @@ if nvram fmm-mobileme-token-FMM >/dev/null 2>&1; then jb findMy true
 else case "$ALOCK" in *enabled*) jb findMy true ;; *) jb findMy "" ;; esac; fi
 MDM=$(profiles status -type enrollment 2>/dev/null | awk -F': ' '/MDM enrollment/ { print $2; exit }')
 js mdmEnrollment "$MDM"
+# How far back the login records go, so "no sign-in since <date>" can be told from "never".
+# (Asking for an account that cannot exist reads them all quickly and prints only that date.)
+js loginHistorySince "$(to_iso "$(last -y _checkup_kit_no_user 2>/dev/null | sed -n 's/^wtmp begins //p' | head -1)")"
 jc
 
 # ---------------------------------------------------------------- accounts --
@@ -630,6 +657,9 @@ for u in $(dscl . -list /Users UniqueID 2>/dev/null | awk '$2 >= 500 && $1 !~ /^
   js name "$u"
   case "$ADMINS" in *" $u "*) jb admin true ;; *) jb admin false ;; esac
   if dscl . -read "/Users/$u" AuthenticationAuthority 2>/dev/null | grep -q DisabledUser; then jb enabled false; else jb enabled true; fi
+  js lastLogon "$(last_login "$u")"
+  CREATED=$(dscl . -read "/Users/$u" accountPolicyData 2>/dev/null | awk '/<key>creationTime<\/key>/ { getline; gsub(/[^0-9.]/, ""); split($0, p, "."); print p[1]; exit }')
+  js created "$(epoch_iso "$CREATED")"
   jc
 done
 jac

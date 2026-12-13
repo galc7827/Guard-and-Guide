@@ -47,7 +47,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '1.1.0'
+$CollectorVersion = '1.2.0'
 $Interactive = -not $Phase
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $script:Errors = New-Object System.Collections.ArrayList
@@ -770,6 +770,33 @@ Invoke-Section 'User accounts' {
             $adminNames += $m.GetType().InvokeMember('Name', 'GetProperty', $null, $m, $null)
         }
     } catch { Add-Err 'User accounts' ('Administrators group: ' + $_.Exception.Message) }
+    # When each account's profile was last loaded or unloaded (signed in or out). A cross-check
+    # on LastLogon, which can lag for some sign-in methods. Older Windows: the NTUSER.DAT date.
+    $profileUse = @{}
+    try {
+        foreach ($k in @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction Stop)) {
+            # Local and Microsoft accounts only (not the system's service profiles).
+            if ($k.PSChildName -notmatch '^S-1-5-21-') { continue }
+            $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
+            if (-not $p) { continue }
+            $best = $null
+            foreach ($pair in @(@('LocalProfileLoadTimeHigh', 'LocalProfileLoadTimeLow'), @('LocalProfileUnloadTimeHigh', 'LocalProfileUnloadTimeLow'))) {
+                $hi = $p.($pair[0]); $lo = $p.($pair[1])
+                if ($null -eq $hi -or $null -eq $lo) { continue }
+                $h = [int64]$hi; if ($h -lt 0) { $h += 4294967296 }
+                $l = [int64]$lo; if ($l -lt 0) { $l += 4294967296 }
+                $ft = $h * 4294967296 + $l
+                if ($ft -le 0) { continue }
+                try { $d = [DateTime]::FromFileTimeUtc($ft); if ($null -eq $best -or $d -gt $best) { $best = $d } } catch { }
+            }
+            if ($null -eq $best -and $p.ProfileImagePath) {
+                $hive = Join-Path ([Environment]::ExpandEnvironmentVariables("$($p.ProfileImagePath)")) 'NTUSER.DAT'
+                $item = Get-Item -LiteralPath $hive -Force -ErrorAction SilentlyContinue
+                if ($item) { $best = $item.LastWriteTimeUtc }
+            }
+            if ($null -ne $best) { $profileUse[$k.PSChildName] = $best }
+        }
+    } catch { Add-Err 'User accounts' ('Profiles: ' + $_.Exception.Message) }
     $list = @()
     $guest = $null
     if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) {
@@ -777,14 +804,17 @@ Invoke-Section 'User accounts' {
             $sid = "$($u.SID)"
             if ($sid -match '-501$') { $guest = [bool]$u.Enabled }
             if ($sid -match '-(500|501|503|504)$' -and -not $u.Enabled) { continue }
-            $list += @{ name = "$($u.Name)"; enabled = [bool]$u.Enabled; admin = ($adminNames -contains $u.Name); lastLogon = (ConvertTo-IsoDate $u.LastLogon); passwordLastSet = (ConvertTo-IsoDate $u.PasswordLastSet); passwordRequired = [bool]$u.PasswordRequired; source = "$($u.PrincipalSource)"; builtin = ($sid -match '-(500|501|503|504)$') }
+            $list += @{ name = "$($u.Name)"; enabled = [bool]$u.Enabled; admin = ($adminNames -contains $u.Name); lastLogon = (ConvertTo-IsoDate $u.LastLogon); profileLastUsed = (ConvertTo-IsoDate $profileUse[$sid]); passwordLastSet = (ConvertTo-IsoDate $u.PasswordLastSet); passwordRequired = [bool]$u.PasswordRequired; source = "$($u.PrincipalSource)"; builtin = ($sid -match '-(500|501|503|504)$') }
         }
     } else {
         foreach ($u in @(Get-Wmi 'Win32_UserAccount' 'root\cimv2' 'LocalAccount=True')) {
             $sid = "$($u.SID)"
             if ($sid -match '-501$') { $guest = -not $u.Disabled }
             if ($sid -match '-(500|501|503|504)$' -and $u.Disabled) { continue }
-            $list += @{ name = "$($u.Name)"; enabled = (-not $u.Disabled); admin = ($adminNames -contains $u.Name); passwordRequired = [bool]$u.PasswordRequired; builtin = ($sid -match '-(500|501|503|504)$') }
+            # LastLogin is missing (and throws) for an account that never signed in.
+            $last = $null
+            try { $last = ([ADSI]('WinNT://' + $env:COMPUTERNAME + '/' + $u.Name + ',user')).psbase.InvokeGet('LastLogin') } catch { }
+            $list += @{ name = "$($u.Name)"; enabled = (-not $u.Disabled); admin = ($adminNames -contains $u.Name); lastLogon = (ConvertTo-IsoDate $last); profileLastUsed = (ConvertTo-IsoDate $profileUse[$sid]); passwordRequired = [bool]$u.PasswordRequired; builtin = ($sid -match '-(500|501|503|504)$') }
         }
     }
     $script:accounts = $list

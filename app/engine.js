@@ -122,7 +122,7 @@
     s.security.antivirus = arr(s.security.antivirus);
     s.security.firewall.profiles = obj(s.security.firewall.profiles);
     s.security.firewall.products = arr(s.security.firewall.products);
-    s.accounts = arr(s.accounts);
+    s.accounts = arr(s.accounts).filter((a) => a && typeof a === 'object' && a.name);
     s.software = obj(s.software);
     ['apps', 'browsers', 'startup', 'launchItems', 'plugins'].forEach((k) => { s.software[k] = arr(s.software[k]); });
     s.software.apps = s.software.apps.filter((a) => a && a.name);
@@ -510,6 +510,48 @@
   ];
   const WEIGHTS = { 'os-support': 3, 'updates-pending': 2, antivirus: 2, firewall: 2, backup: 2, 'disk-health': 2, browsers: 2, 'remote-tools': 1.5 };
 
+  // Administrator accounts and when each was last used: the later of its last sign-in and
+  // (Windows) its profile's last use. One unused for about six months is suggested for
+  // removal, but one administrator is always kept: the most recently used, if none is in use.
+  const UNUSED_DAYS = 182;
+  function adminReview(s, ref) {
+    const since = toDate(s.security.loginHistorySince);
+    const fresh = arr(s.newAccounts);
+    const list = s.accounts.filter((a) => a.admin && a.enabled !== false).map((a) => {
+      const times = [toDate(a.lastLogon), toDate(a.profileLastUsed)].filter(Boolean).map((d) => d.getTime());
+      const last = times.length ? new Date(Math.max.apply(null, times)) : null;
+      const created = toDate(a.created);
+      const r = { name: String(a.name), builtin: !!a.builtin, last, state: 'unknown', text: 'last use not recorded' };
+      if (last) {
+        r.state = (ref - last) / DAY > UNUSED_DAYS ? 'old' : 'used';
+        r.text = (ref - last) / DAY < 1 ? 'used today' : 'last used ' + fmtDay(last);
+      } else if (a.lastLogon === null && s.isMac) {
+        // The Mac's login records only go back so far.
+        if (since) {
+          r.text = 'no sign-in since ' + fmtDay(since);
+          if ((ref - since) / DAY > UNUSED_DAYS) r.state = 'old';
+        }
+      } else if (a.lastLogon === null) {
+        r.state = 'old';
+        r.text = 'never signed in';
+      }
+      // Made during this visit, or recently: not "unused" yet.
+      if (r.state === 'old' && (fresh.indexOf(lc(a.name)) >= 0 || (created && (ref - created) / DAY <= UNUSED_DAYS))) {
+        r.state = 'new';
+        r.text = 'new account';
+      }
+      return r;
+    });
+    const active = list.filter((r) => r.state === 'used' || r.state === 'new');
+    let kept = null;
+    if (!active.length) {
+      const olds = list.filter((r) => r.state === 'old');
+      if (olds.length && olds.length === list.length) kept = olds.slice().sort((x, y) => (y.last || 0) - (x.last || 0) || (x.builtin - y.builtin))[0];
+    }
+    return { list, active, kept, unused: list.filter((r) => r.state === 'old' && r !== kept) };
+  }
+  const adminLabel = (r) => r.name + ' (' + (r.builtin ? 'built-in, ' : '') + r.text + ')';
+
   function checks(s, ref) {
     const out = [];
     const add = (id, area, title, status, value, note) => out.push({ id, area, title, status, value: value || '', note: note || '' });
@@ -665,6 +707,13 @@
       const enabled = s.accounts.filter((a) => a.enabled !== false && !a.builtin);
       const admins = enabled.filter((a) => a.admin);
       add('accounts', 'access', 'User accounts', 'info', plural(enabled.length, 'account') + ', ' + plural(admins.length, 'administrator'));
+      const adm = adminReview(s, ref);
+      if (adm.list.length) {
+        const status = adm.unused.length ? 'warn' : adm.list.every((r) => r.state === 'unknown') ? 'info' : 'pass';
+        const rest = adm.list.filter((r) => adm.unused.indexOf(r) < 0).map(adminLabel).join(', ');
+        add('admins', 'access', 'Administrator accounts', status,
+          adm.unused.length ? 'Not used in over 6 months: ' + adm.unused.map(adminLabel).join(', ') + (rest ? '. In use: ' + rest : '') : rest);
+      }
     }
     // Activation Lock is only on when Find My Mac is on (T2 and Apple silicon Macs).
     const findMy = sec.findMy || /activation_lock_enabled/i.test(s.device.activationLock || '');
@@ -858,7 +907,7 @@
         else add(c.id, IMPROVED[c.id]);
       } else if (better && c.status === 'pass' && c.id === 'backup') {
         add(c.id, 'Set up backups (' + c.value + ')');
-      } else if (!better && ['remote-tools', 'pups', 'old-software', 'browsers', 'os-latest', 'storage-type', 'memory', 'battery', 'disk-space', 'disk-health', 'updates-recent'].indexOf(c.id) < 0) {
+      } else if (!better && ['remote-tools', 'pups', 'old-software', 'browsers', 'os-latest', 'storage-type', 'memory', 'battery', 'disk-space', 'disk-health', 'updates-recent', 'admins'].indexOf(c.id) < 0) {
         add(c.id, 'Changed: ' + c.title + ' went from "' + b.value + '" to "' + c.value + '"', 'worse');
       }
     });
@@ -945,6 +994,7 @@
     post.accounts.forEach((a) => {
       const b = preAcc.get(lc(a.name));
       if (b && b.admin && !a.admin) add('acct-' + a.name, 'Changed the "' + a.name + '" account to a standard (non-administrator) account');
+      if (b && b.enabled !== false && a.enabled === false) add('acct-off-' + a.name, 'Turned off the user account "' + a.name + '"');
       if (!b && a.enabled !== false) add('acct-' + a.name, 'Added the user account "' + a.name + '"', 'changed');
     });
     pre.accounts.forEach((b) => {
@@ -1133,6 +1183,29 @@
         steps: [mac ? 'System Preferences > Users & Groups > Login Options > Automatic login: Off.' : 'Run netplwiz and tick "Users must enter a user name and password" (or remove the auto-logon settings).'] });
     }
     if (c.guest && c.guest.status === 'warn') add({ id: 'guest', priority: 'optional', title: 'Turn off the guest account', body: 'A guest account lets anyone use the computer without a password.' });
+    const adm = adminReview(s, ref);
+    if (adm.unused.length) {
+      const q = (r) => '"' + r.name + '"';
+      const one = adm.unused.length === 1;
+      const keep = adm.kept ? [adm.kept] : adm.active.filter((r) => r.state === 'used');
+      const builtin = adm.unused.filter((r) => r.builtin);
+      add({ id: 'unused-admins', priority: 'soon',
+        title: one ? 'Remove the unused administrator account ' + q(adm.unused[0]) : 'Remove administrator accounts that are not used',
+        body: 'Administrator accounts can install programs and change any setting, so one that nobody uses is an extra way in, especially if its password is old or known to others. ' +
+          (one ? 'This one has' : 'These have') + ' not been used in over 6 months: ' + joinList(adm.unused.map((r) => q(r) + ' (' + r.text + ')'), 8) + '.' +
+          (keep.length === 1 ? ' Keep ' + q(keep[0]) + (adm.kept ? ', the most recently used,' : ', which is in use,') + ' as the administrator.' :
+            keep.length ? ' Keep ' + joinList(keep.map(q), 8) + ', which are in use.' : ''),
+        steps: mac ? [
+          'Check with the owner that nobody still needs ' + (one ? 'it' : 'them') + '.',
+          cmpVer(macKey(s.os.version), '13') >= 0 ? (one ? 'To remove it' : 'To remove one') + ': System Settings > Users & Groups > click (i) next to the account > Delete User. If unsure, choose to save the home folder as a disk image.'
+            : (one ? 'To remove it' : 'To remove one') + ': System Preferences > Users & Groups > click the lock > select the account > click the minus (-) button. If unsure, choose to save the home folder in a disk image.',
+          (one ? 'To keep it' : 'To keep one') + ' without administrator rights instead: turn off "Allow user to administer this computer" for it.'
+        ] : [
+          'Check with the owner that nobody still needs ' + (one ? 'it' : 'them') + ', and copy anything wanted from the account\'s folder in C:\\Users.',
+          (one ? 'To remove it' : 'To remove one') + ': Settings > Accounts > Other users (Family & other users on Windows 10) > choose the account > Remove.',
+          (one ? 'To keep it' : 'To keep one') + ' without administrator rights instead: choose Change account type > Standard User.'
+        ].concat(builtin.map((r) => 'The built-in ' + q(r) + ' account is turned off rather than removed: open Command Prompt as administrator and type: net user "' + r.name + '" /active:no')) });
+    }
     if (c['remote-services'] && c['remote-services'].status === 'warn') {
       add({ id: 'remote-services', priority: 'soon', title: 'Turn off remote access you do not use',
         body: c['remote-services'].value.replace(/ \(File Sharing is on\)$/, '') + '. This lets others connect to the computer over the network. Turn it off unless you use it.',
@@ -1356,6 +1429,68 @@
     return parts.join(' ');
   }
 
+  // ------------------------------------------------------- password check
+
+  // The technician typed the sign-in password, so they tick which criteria it meets; the
+  // password itself is never recorded. pw = { checked, changed, crit: { <criterion id>: true } }.
+  // Returns null when not checked, else the check row (and its "before" when it was changed
+  // during the visit), a recommendation when it falls short, and a line for "What I did".
+  function passwordReview(pw, platform) {
+    pw = obj(pw);
+    if (!pw.checked) return null;
+    const crit = obj(pw.crit);
+    const all = KB.passwordCriteria;
+    const missing = all.filter((c) => !crit[c.id]);
+    const weak = missing.some((c) => c.core);
+    const status = !missing.length ? 'pass' : weak ? 'fail' : 'warn';
+    const check = { id: 'password', area: 'access', title: 'Sign-in password strength', status,
+      value: (missing.length ? 'Not strong enough: ' + joinList(missing.map((c) => c.miss), 9) : 'Strong enough: ' + joinList(all.map((c) => c.short), 9)) + ' (checked by hand)', note: '' };
+    const before = pw.changed ? { id: 'password', area: 'access', title: check.title, status: 'warn', value: 'Replaced during the visit', note: '' } : check;
+    let rec = null;
+    if (missing.length) {
+      const mac = platform === 'macos';
+      const has = (id) => !!crit[id];
+      const change = weak || !has('private');
+      const steps = [];
+      if (change) {
+        steps.push(mac ? 'To change it: System Settings > Users & Groups > click (i) next to the account > Change Password (older macOS: System Preferences > Users & Groups > Change Password). Touch ID can keep unlocking quick.'
+          : 'To change it: press Ctrl+Alt+Delete and choose Change a password. If the account signs in with a Microsoft account, this changes that password everywhere. A PIN or fingerprint (Windows Hello) can keep signing in quick.');
+      }
+      if (!has('unique')) steps.push('Give the other accounts that share it their own passwords, starting with email and banking. A password manager makes this easy.');
+      if (!has('hidden')) steps.push('Move the written copy somewhere safe at home, away from the computer.');
+      if (!has('private')) steps.push('Share the new one only with the people who use this computer.');
+      rec = { id: 'password', priority: 'soon', steps, tech: '',
+        title: change ? 'Choose a stronger sign-in password' : !has('unique') ? 'Use a sign-in password that is not used anywhere else' : 'Keep the sign-in password away from the computer',
+        body: 'The password used to sign in to this computer ' + joinList(missing.map((c) => c.problem), 9) + '.' +
+          (weak ? ' A strong one is long but easy to remember, such as three or four unrelated words with a number between them.' : '') };
+    }
+    const action = pw.changed ? (status === 'pass' ? 'Changed the sign-in password to a stronger one' : 'Changed the sign-in password') : '';
+    return { check, before, rec, action };
+  }
+
+  // The model with the password check added to the check results (and the scores).
+  function withPassword(m, pw) {
+    const r = m && passwordReview(pw, m.platform);
+    if (!r) return m;
+    const two = !!(m.pre && m.post);
+    const out = Object.assign({}, m);
+    if (two) {
+      out.checksPre = m.checksPre.concat([r.before]);
+      out.checksPost = m.checksPost.concat([r.check]);
+    } else {
+      out.checksPre = (m.checksPre || []).concat([r.check]);
+    }
+    // Next to "Password needed to sign in" when there is one.
+    const at = m.rows.findIndex((x) => x.id === 'auto-login');
+    out.rows = m.rows.slice();
+    out.rows.splice(at >= 0 ? at + 1 : out.rows.length, 0, { id: 'password', area: 'access', title: r.check.title, pre: two ? r.before : r.check, post: two ? r.check : null });
+    out.scorePre = score(out.checksPre);
+    out.scorePost = score(out.checksPost);
+    out.password = r;
+    out.summary = summaryText(out);
+    return out;
+  }
+
   function analyze(preRaw, postRaw, opts) {
     opts = opts || {};
     const pre = prepare(preRaw);
@@ -1364,6 +1499,7 @@
     if (!latest) return null;
     const ref = toDate(opts.refDate) || toDate(latest.collectedAt) || new Date();
     const refPre = pre ? toDate(pre.collectedAt) || ref : null;
+    if (pre && post) post.newAccounts = post.accounts.filter((a) => !pre.accounts.some((b) => lc(b.name) === lc(a.name))).map((a) => lc(a.name));
     const checksPre = pre ? checks(pre, refPre) : null;
     const checksPost = post ? checks(post, ref) : null;
     const warnings = [];
@@ -1407,7 +1543,7 @@
   }
 
   return {
-    analyze, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText,
+    analyze, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText, adminReview, passwordReview, withPassword,
     win11Eligibility, cpuWin11, browserStatus, batteryHealth, macKey, macModel, cmpVer,
     fmtDay, fmtEnd, AREAS
   };

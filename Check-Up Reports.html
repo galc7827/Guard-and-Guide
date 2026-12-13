@@ -58,6 +58,9 @@
   .chip.urgent { background: #fee2e2; color: #991b1b; } .chip.soon { background: #fef3c7; color: #92400e; } .chip.optional { background: #e2e8f0; color: #334155; }
   details.addrec { margin-top: 10px; } details.addrec summary { cursor: pointer; color: var(--accent-d); font-weight: 600; }
   .opts label { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  .verdict { margin-top: 8px; padding: 7px 10px; border-radius: 8px; font-size: 13px; }
+  .verdict b { display: block; }
+  .verdict.pass { background: #dcfce7; color: #166534; } .verdict.warn { background: #fef3c7; color: #92400e; } .verdict.fail { background: #fee2e2; color: #991b1b; }
   .warn-box { background: #fef3c7; color: #78350f; border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 13px; }
   .hint { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
   a { color: var(--accent-d); }
@@ -126,8 +129,19 @@
       <textarea id="otherWork" placeholder="e.g. Ran Malwarebytes: removed 3 adware items&#10;Replaced the charger cable"></textarea>
     </section>
 
+    <section class="step" id="pwStep">
+      <h2><span>4</span> Sign-in password</h2>
+      <p class="hint" style="margin-top:0">The check-up can't see passwords, but you typed it in. Tick what is true; ask the owner about the last ones. The password itself is never saved.</p>
+      <div class="opts"><label><input type="checkbox" id="pwOn"> I checked the sign-in password (adds it to the report)</label></div>
+      <div id="pwBox" hidden>
+        <div id="pwCrit" class="list"></div>
+        <div class="opts"><label><input type="checkbox" id="pwChanged"> We changed it during the visit (tick the boxes for the new one)</label></div>
+        <div id="pwVerdict" class="verdict"></div>
+      </div>
+    </section>
+
     <section class="step">
-      <h2><span>4</span> Recommendations</h2>
+      <h2><span>5</span> Recommendations</h2>
       <div id="recs" class="list"><div class="empty-note">Recommendations appear once a file is loaded.</div></div>
       <div id="customRecs" class="list"></div>
       <details class="addrec">
@@ -141,7 +155,7 @@
     </section>
 
     <section class="step">
-      <h2><span>5</span> Personal note and options</h2>
+      <h2><span>6</span> Personal note and options</h2>
       <label class="f" for="note">Note to the owner (shown near the top)</label>
       <textarea id="note" placeholder="Optional, e.g. It was great to see you! Call me if anything acts up."></textarea>
       <div class="opts">

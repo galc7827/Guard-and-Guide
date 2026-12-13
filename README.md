@@ -32,12 +32,16 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
 2. Choose **1 = Before**, then type the owner's name and a nickname for the computer (e.g. *Pat's laptop*). It takes from a few seconds to about 6 minutes; most of that is asking for available updates. At the end it offers to open the BEFORE report, which shows what needs fixing.
 3. Do your work: updates, cleanup, settings, removing junk.
 4. Run **Start Check-Up** again. It recognizes the computer by its serial number and suggests **2 = After**, then scans everything again. The report compares the two scans by itself: updates installed, programs removed or updated, settings fixed, and what is still recommended. It asks only for work a scan can't see (cleaned the fans, ran a malware scan, showed the owner how to spot scams); this is optional, so press Return to skip. It then offers to open the before-and-after report.
-5. In the report page: check the names, untick anything you don't want in the report, add notes and recommendations, then:
+5. In the report page: check the names, untick anything you don't want in the report, add notes and recommendations. Under **Sign-in password**, tick which criteria the password you typed meets (length, hard to guess, not reused, not written near the computer, kept private); the report then says whether it is strong enough and recommends a better one if not. Only the ticks are kept, never the password. Then:
    - **Print / Save as PDF** and choose "Save as PDF" as the printer: this is the file to email.
    - Or **Download report (.html)**, which opens in any browser.
    - Your ticks and notes are remembered in that browser. **Save work** writes them to a file, for finishing on another computer with **Open saved work**.
 
 You can also make a report from just a BEFORE check-up, as a quick assessment with recommendations.
+
+**Administrator accounts:** the report lists each administrator account and when it was last used. One not used for about 6 months (or never signed in to) is recommended for removal or for changing to a standard account, but one administrator is always kept: the one in use, or the most recently used. Accounts added during the visit are not flagged. Windows uses the account's last sign-in and its profile's last use; a Mac uses its login records, which only go back so far (the report says "no sign-in since" that date).
+
+**Repair or replace?** When an older computer needs several costly fixes, or its system is running out of security updates, the part-by-part suggestions become one recommendation that weighs repairs against a new computer.
 
 ### Finding a check-up later
 
@@ -100,7 +104,7 @@ Support dates (which macOS and Windows versions still get fixes, the last browse
 
 `npm test` runs:
 
-- engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds)
+- engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds, repair or replace, unused administrator accounts, the password checklist)
 - report checks (complete HTML, no scripts, everything escaped)
 - the Mac script against simulated macOS tools on a simulated stick: BEFORE, AFTER, a renamed computer, a lost BEFORE file restored from the safety copy, and the saved list (needs Git Bash on Windows)
 - the Windows script for real on the current PC, BEFORE then AFTER, into a temporary folder (Windows only)

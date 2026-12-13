@@ -116,11 +116,18 @@ function buildMacFixture(dir, opts) {
   S('profiles', 'echo "Enrolled via DEP: No"; echo "MDM enrollment: No"');
   S('file', 'case "$2" in *"Microsoft Word"*) echo "Mach-O executable i386" ;; *) echo "Mach-O 64-bit executable x86_64" ;; esac');
   S('dscl', 'case "$*" in\n' +
-    '  ". -read /Groups/admin GroupMembership") echo "GroupMembership: root pat" ;;\n' +
-    '  ". -list /Users UniqueID") printf "_amavisd 83\\ndaemon 1\\nGuest 201\\nnobody -2\\npat 501\\nroot 0\\nsam 502\\n" ;;\n' +
-    '  ". -read /Users/pat AuthenticationAuthority") echo "AuthenticationAuthority: ;ShadowHash;HASHLIST:<SALTED-SHA512-PBKDF2>" ;;\n' +
+    '  ". -read /Groups/admin GroupMembership") echo "GroupMembership: root pat helper" ;;\n' +
+    '  ". -list /Users UniqueID") printf "_amavisd 83\\ndaemon 1\\nGuest 201\\nhelper 503\\nnobody -2\\npat 501\\nroot 0\\nsam 502\\n" ;;\n' +
+    '  ". -read /Users/pat AuthenticationAuthority"|". -read /Users/helper AuthenticationAuthority") echo "AuthenticationAuthority: ;ShadowHash;HASHLIST:<SALTED-SHA512-PBKDF2>" ;;\n' +
     '  ". -read /Users/sam AuthenticationAuthority") echo "AuthenticationAuthority: ;DisabledUser;;ShadowHash;" ;;\n' +
+    '  ". -read /Users/pat accountPolicyData") printf "dsAttrTypeNative:accountPolicyData:\\n <dict>\\n\\t<key>creationTime</key>\\n\\t<real>1307212000.5</real>\\n </dict>\\n" ;;\n' +
     '  *) exit 1 ;;\nesac');
+  // Login records: pat is signed in now, sam signed in over the network in March, helper never.
+  const WTMP = '\\nwtmp begins Mon Dec  1 09:00:00 UTC 2025\\n';
+  S('last', 'case "$*" in\n' +
+    '  "-y pat") printf "pat        ttys001                   Sun Dec 13 2026 15:02 - 15:03  (00:01)\\npat        console                   Fri Jan  2 2026 08:10   still logged in' + WTMP + '" ;;\n' +
+    '  "-y sam") printf "sam        ttys000  10.0.0.5         Tue Mar  3 2026 10:15 - 10:20  (00:05)\\nsam        console                   Mon Feb  2 2026 09:00 - 17:00  (08:00)' + WTMP + '" ;;\n' +
+    '  *) printf "' + WTMP + '" ;;\nesac');
   S('defaults', '[ "$1" = read ] || exit 1\ndom="$2"; key="${3:-_all}"\n' +
     'if [ -d "$dom.d" ]; then d="$dom.d"; else d="' + D + '/defaults/${dom##*/}"; fi\n[ -f "$d/$key" ] || exit 1\ncat "$d/$key"');
   S('PlistBuddy', 'case "$2" in Print) cat "' + D + '/ih.txt" ;; *) exit 1 ;; esac');
@@ -248,10 +255,15 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.deepEqual(s.autoLogin, { enabled: true, user: 'pat', storedPassword: true });
     assert.equal(s.guestEnabled, true);
     assert.deepEqual(s.remoteAccess, { ssh: false, screenSharing: true, fileSharing: false, remoteManagement: false, remoteAppleEvents: false });
+    assert.equal(s.loginHistorySince, '2025-12-01T09:00:00Z');
     assert.equal(s.findMy, null);
     assert.equal(s.mdmEnrollment, 'No');
 
-    assert.deepEqual(j.accounts, [{ name: 'pat', admin: true, enabled: true }, { name: 'sam', admin: false, enabled: false }]);
+    assert.deepEqual(j.accounts, [
+      { name: 'helper', admin: true, enabled: true, lastLogon: null, created: null },
+      { name: 'pat', admin: true, enabled: true, lastLogon: j.collectedAt, created: '2011-06-04T18:26:40Z' },
+      { name: 'sam', admin: false, enabled: false, lastLogon: '2026-03-03T10:15:00Z', created: null }
+    ], 'a session still open counts as now; else the newest; no record means null');
 
     const apps = Object.fromEntries(j.software.apps.map((a) => [a.name, a]));
     assert.deepEqual(Object.keys(apps).sort(), ['Google Chrome', 'MacKeeper', 'Microsoft Word', 'Safari', 'Spotify', 'TeamViewer']);
@@ -273,9 +285,10 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.equal(m.os.support.state, 'no');
     assert.equal(m.os.upgrade.target, '10.13');
     const recs = m.recs.map((x) => x.id);
-    for (const id of ['mac-unsupported', 'mac-upgrade', 'firewall', 'auto-login', 'guest', 'remote-services', 'remote-tools', 'pups', 'repair-or-replace', 'backup']) {
+    for (const id of ['mac-unsupported', 'mac-upgrade', 'firewall', 'auto-login', 'guest', 'remote-services', 'remote-tools', 'pups', 'repair-or-replace', 'backup', 'unused-admins']) {
       assert.ok(recs.includes(id), 'missing rec ' + id);
     }
+    assert.match(m.recs.find((x) => x.id === 'unused-admins').body, /"helper" \(no sign-in since Dec 1, 2025\)\. Keep "pat", which is in use/);
 
     // Files the report page reads, and the owner and backup copies.
     const id = cases[0] + '/' + visits[0];
@@ -372,8 +385,15 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
     assert.ok(j.software.apps.length > 0);
     assert.ok(j.storage.system && j.storage.system.sizeGB > 0);
     assert.deepEqual(fs.readdirSync(bk).sort(), [j.device.key + '-before.json', j.device.key + '-visit.txt'], 'backup copy kept on the PC');
+    // Accounts carry when they were last used (null when never), and the review reads them.
+    assert.ok(j.accounts.length > 0);
+    for (const acc of j.accounts) {
+      assert.ok('lastLogon' in acc && 'profileLastUsed' in acc, 'last-use fields for ' + acc.name);
+      for (const k of ['lastLogon', 'profileLastUsed']) if (acc[k] !== null) assert.match(acc[k], /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    }
     const m = Engine.analyze(j);
     assert.ok(m.checksPre.length > 15);
+    if (j.accounts.some((acc) => acc.admin && acc.enabled)) assert.ok(m.checksPre.find((c) => c.id === 'admins'), 'administrator accounts row');
     assert.ok(typeof m.scorePre.pct === 'number');
 
     // AFTER, with a note holding characters that break JavaScript files if not escaped.

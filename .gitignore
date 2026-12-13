@@ -1,0 +1,6 @@
+# Real check-up files contain personal details: never commit them.
+collect/reports/
+*-pre-*.json
+*-post-*.json
+!samples/*.json
+node_modules/

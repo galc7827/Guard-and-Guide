@@ -1,0 +1,13 @@
+{
+  "name": "computer-checkup-kit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Before/after computer check-ups for friends and family, with an email-ready report.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node --test",
+    "samples": "node tools/make-samples.js",
+    "report": "node tools/make-report.js"
+  },
+  "engines": { "node": ">=18" }
+}

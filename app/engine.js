@@ -1,0 +1,1334 @@
+/*
+ * Computer Check-Up Kit - assessment engine.
+ *
+ * Turns collector JSON ("snapshots") into check results, a before/after list of
+ * changes, and plain-English recommendations. Pure functions, no DOM: runs in
+ * the browser (window.CheckupEngine) and in Node (require('./engine.js')).
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./kb.js'));
+  else root.CheckupEngine = factory(root.CheckupKB);
+}(typeof self !== 'undefined' ? self : this, function (KB) {
+  'use strict';
+
+  // ------------------------------------------------------------------ utils
+
+  const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
+  const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+  const lc = (s) => String(s == null ? '' : s).toLowerCase();
+  const num = (x) => {
+    if (x === null || x === undefined || x === '' || typeof x === 'boolean') return null;
+    const n = typeof x === 'number' ? x : parseFloat(x);
+    return Number.isFinite(n) ? n : null;
+  };
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const MON = MONTHS.map((m) => m.slice(0, 3));
+  const DAY = 86400000;
+
+  function toDate(s) {
+    if (!s) return null;
+    const d = s instanceof Date ? s : new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function endOf(spec) {
+    if (!spec) return null;
+    if (/^\d{4}-\d{2}$/.test(spec)) {
+      const [y, m] = spec.split('-').map(Number);
+      return new Date(Date.UTC(y, m, 0, 23, 59, 59));
+    }
+    return new Date(spec + 'T23:59:59Z');
+  }
+  function fmtEnd(spec, short) {
+    const d = endOf(spec);
+    if (!d) return '';
+    const names = short ? MON : MONTHS;
+    if (/^\d{4}-\d{2}$/.test(spec)) return names[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+    return names[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear();
+  }
+  function fmtDay(d) {
+    d = toDate(d);
+    return d ? MON[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear() : '';
+  }
+  function ago(d, ref) {
+    d = toDate(d);
+    if (!d) return '';
+    const n = Math.floor((ref - d) / DAY);
+    if (n < 1) return 'today';
+    if (n < 2) return 'yesterday';
+    if (n < 45) return n + ' days ago';
+    if (n < 548) return Math.round(n / 30.4) + ' months ago';
+    return Math.round(n / 365) + ' years ago';
+  }
+  function cmpVer(a, b) {
+    const pa = String(a == null ? '' : a).split(/[^0-9]+/).filter(Boolean).map(Number);
+    const pb = String(b == null ? '' : b).split(/[^0-9]+/).filter(Boolean).map(Number);
+    const n = Math.max(pa.length, pb.length);
+    for (let i = 0; i < n; i++) {
+      const x = pa[i] || 0;
+      const y = pb[i] || 0;
+      if (x !== y) return x < y ? -1 : 1;
+    }
+    return 0;
+  }
+  function uniq(items) {
+    const seen = new Set();
+    return items.filter((x) => {
+      const k = lc(x);
+      if (!x || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+  function joinList(items, max) {
+    items = uniq(items);
+    max = max || 5;
+    if (items.length > max) return items.slice(0, max).join(', ') + ' and ' + (items.length - max) + ' more';
+    if (items.length <= 2) return items.join(' and ');
+    return items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+  }
+  function plural(n, one, many) {
+    return n + ' ' + (n === 1 ? one : many || one + 's');
+  }
+  function gb(x) {
+    const n = num(x);
+    if (n == null) return '?';
+    return n >= 100 ? String(Math.round(n)) : String(Math.round(n * 10) / 10);
+  }
+  function anyMatch(list, re) {
+    const rx = re instanceof RegExp ? re : new RegExp(re, 'i');
+    return list.find((x) => rx.test(x));
+  }
+
+  // -------------------------------------------------------------- snapshot
+
+  function prepare(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const s = JSON.parse(JSON.stringify(raw));
+    s.platform = s.platform === 'macos' ? 'macos' : 'windows';
+    s.device = obj(s.device);
+    s.os = obj(s.os);
+    s.storage = obj(s.storage);
+    s.storage.system = obj(s.storage.system);
+    s.storage.disks = arr(s.storage.disks);
+    s.storage.volumes = arr(s.storage.volumes);
+    s.battery = obj(s.battery);
+    s.updates = obj(s.updates);
+    s.updates.pending = arr(s.updates.pending);
+    s.updates.recent = arr(s.updates.recent);
+    s.updates.recentInstalls = arr(s.updates.recentInstalls);
+    s.updates.autoUpdate = obj(s.updates.autoUpdate);
+    s.security = obj(s.security);
+    ['encryption', 'firewall', 'autoLogin', 'remoteAccess', 'uac', 'tpm', 'defender'].forEach((k) => { s.security[k] = obj(s.security[k]); });
+    s.security.antivirus = arr(s.security.antivirus);
+    s.security.firewall.profiles = obj(s.security.firewall.profiles);
+    s.security.firewall.products = arr(s.security.firewall.products);
+    s.accounts = arr(s.accounts);
+    s.software = obj(s.software);
+    ['apps', 'browsers', 'startup', 'launchItems', 'plugins'].forEach((k) => { s.software[k] = arr(s.software[k]); });
+    s.software.apps = s.software.apps.filter((a) => a && a.name);
+    s.backup = obj(s.backup);
+    s.backup.timeMachine = obj(s.backup.timeMachine);
+    s.win11 = obj(s.win11);
+    s.win11.indicators = arr(s.win11.indicators);
+    s.errors = arr(s.errors);
+    s.isMac = s.platform === 'macos';
+
+    const st = s.storage.system;
+    if (num(st.sizeGB) == null && num(st.sizeKB) != null) st.sizeGB = num(st.sizeKB) / 1048576;
+    if (num(st.freeGB) == null && num(st.freeKB) != null) st.freeGB = num(st.freeKB) / 1048576;
+    if (num(st.diskSizeGB) == null && num(st.diskBytes) != null) st.diskSizeGB = num(st.diskBytes) / 1e9;
+
+    s.updates.pending = s.updates.pending.map((p) => (typeof p === 'string' ? { title: p } : Object.assign({}, p, { title: p.title || p.label || '' })));
+
+    if (s.isMac) {
+      const installs = s.updates.recentInstalls.filter((x) => x && x.title);
+      const system = installs.filter((x) => lc(x.contentType) !== 'config-data' &&
+        (/softwareupdate|software update|installer|storedownload/i.test(x.process || '') || /security update|macos|os x|supplemental|safari/i.test(x.title)));
+      let last = null;
+      system.forEach((x) => {
+        const d = toDate(x.date);
+        if (d && /security update|macos|os x|supplemental|combo/i.test(x.title) && (!last || d > last)) last = d;
+      });
+      if (!s.updates.lastInstalled && last) s.updates.lastInstalled = last.toISOString();
+      let xp = toDate(s.security.xprotectFileDate);
+      installs.forEach((x) => {
+        const d = toDate(x.date);
+        if (d && /xprotect/i.test(x.title) && (!xp || d > xp)) xp = d;
+      });
+      if (xp) s.security.xprotectUpdated = xp.toISOString();
+      if (!s.updates.recent.length) {
+        s.updates.recent = installs.filter((x) => lc(x.contentType) !== 'config-data')
+          .map((x) => ({ title: x.title + (x.version ? ' ' + x.version : ''), date: x.date }));
+      }
+    }
+    return s;
+  }
+
+  function allNames(s) {
+    return s.software.apps.map((a) => a.name)
+      .concat(s.software.launchItems.map((x) => x.name || x))
+      .concat(s.software.startup.map((x) => x.name || ''))
+      .filter(Boolean);
+  }
+  function findDefs(s, defs) {
+    const names = allNames(s);
+    return defs.filter((d) => anyMatch(names, d[1])).map((d) => d[0]);
+  }
+  function remoteTools(s) { return findDefs(s, KB.remoteTools); }
+  function pups(s) { return findDefs(s, KB.pups); }
+
+  function oldSoftware(s) {
+    const found = [];
+    KB.oldSoftware.forEach((def) => {
+      if (def.platform && def.platform !== s.platform) return;
+      const rx = new RegExp(def.re, 'i');
+      const app = s.software.apps.find((a) => rx.test(a.name) &&
+        (!def.minVersion || (a.version && cmpVer(a.version, def.minVersion) < 0)));
+      if (app) found.push({ name: def.name, app: app.name, version: app.version || '', why: def.why });
+    });
+    const plug = s.software.plugins.map(String);
+    if (anyMatch(plug, /flash player/i) && !found.some((f) => /flash/i.test(f.name))) found.push({ name: 'Adobe Flash Player', app: 'Flash Player browser plug-in', why: 'discontinued in 2020 and no longer safe' });
+    if (anyMatch(plug, /silverlight/i) && !found.some((f) => /silverlight/i.test(f.name))) found.push({ name: 'Microsoft Silverlight', app: 'Silverlight browser plug-in', why: 'support ended in October 2021' });
+    if (anyMatch(plug, /javaappletplugin/i)) found.push({ name: 'Java browser plug-in', app: 'JavaAppletPlugin', why: 'browser Java plug-ins are a common attack route and no browser supports them' });
+    return found;
+  }
+
+  function backupApps(s) {
+    const names = s.software.apps.map((a) => a.name);
+    return KB.backupApps.map((re) => anyMatch(names, re)).filter(Boolean);
+  }
+
+  // ------------------------------------------------------------------ macOS
+
+  function macKey(ver) {
+    const p = String(ver || '').split('.');
+    if (!p[0]) return null;
+    return p[0] === '10' ? '10.' + (p[1] || '0') : p[0];
+  }
+  function macRel(key) { return KB.macos.find((r) => r.v === key) || null; }
+  function macPrefix(key) {
+    if (cmpVer(key, '10.12') >= 0) return 'macOS';
+    if (cmpVer(key, '10.8') >= 0) return 'OS X';
+    return 'Mac OS X';
+  }
+  function macName(key, version) {
+    const r = macRel(key);
+    return macPrefix(key) + ' ' + (version || key) + (r ? ' ' + r.name : '');
+  }
+  function macShort(key) {
+    const r = macRel(key);
+    return macPrefix(key) + ' ' + (r ? r.name : key);
+  }
+  function isAppleSilicon(s) {
+    const id = s.device.modelId || '';
+    return s.device.arch === 'arm64' || /\bApple M\d/i.test(s.device.cpu || '') ||
+      /^Mac\d+,\d+$/.test(id) || /^(MacBookAir10|MacBookPro1[78]|iMac21|Macmini9),/.test(id);
+  }
+  function macModel(s) {
+    const id = s.device.modelId || '';
+    const m = KB.macModels[id];
+    const fallback = s.device.marketingName || s.device.model || 'Mac';
+    if (m) return { id, name: s.device.marketingName || m[0], maxOS: m[1], note: m[2] || null, appleSilicon: false };
+    if (isAppleSilicon(s)) return { id, name: fallback, maxOS: KB.macCurrent, appleSilicon: true };
+    return { id, name: fallback, maxOS: null, appleSilicon: false };
+  }
+
+  function supportState(endSpec, ref, approx) {
+    if (!endSpec) return { state: 'yes', text: '' };
+    const end = endOf(endSpec);
+    const text = fmtEnd(endSpec) + (approx ? ' (expected)' : '');
+    if (ref > end) return { state: 'no', end, text: fmtEnd(endSpec) };
+    return { state: (end - ref) / DAY <= 183 ? 'ending' : 'yes', end, text };
+  }
+
+  // ---------------------------------------------------------------- Windows
+
+  function winRel(s) {
+    const build = num(s.os.build);
+    if (build == null) return null;
+    const list = KB.windows.slice().sort((a, b) => a.build - b.build);
+    let rel = list.find((r) => r.build === build);
+    let newer = false;
+    if (!rel) {
+      const lower = list.filter((r) => r.build < build);
+      rel = lower[lower.length - 1] || list[0];
+      if (build > list[list.length - 1].build) newer = true;
+    }
+    const ed = lc((s.os.edition || '') + ' ' + (s.os.name || ''));
+    const ltsc = /ltsc|ltsb|enterprises\b/.test(ed);
+    const ent = !ltsc && /enterprise|education/.test(ed);
+    const home = /\bhome\b|^core/.test(ed);
+    let endSpec = rel.end;
+    if (ltsc && rel.ltscEnd) endSpec = rel.ltscEnd;
+    else if (ent && rel.entEnd) endSpec = rel.entEnd;
+    return { rel, newer, ltsc, ent, home, endSpec, build };
+  }
+
+  function cpuWin11(cpu) {
+    const c = lc(cpu).replace(/\(r\)|\(tm\)|®|™/g, '').replace(/\s+/g, ' ');
+    if (!c) return null;
+    if (/core ultra|snapdragon|ryzen ai|qualcomm|apple m\d/.test(c)) return true;
+    if (/intel.*core [3579] \d{3}[a-z]/.test(c) || /\b(n100|n200|n95|n97|n150|n250|n300|n305|n355)\b/.test(c)) return true;
+    let m = c.match(/core i[3579]-(\d{3,5})/);
+    if (m) {
+      const n = m[1];
+      let gen;
+      if (n.length === 3) gen = 1;
+      else if (n.length === 5) gen = parseInt(n.slice(0, 2), 10);
+      else gen = n[0] === '1' ? parseInt(n.slice(0, 2), 10) : parseInt(n[0], 10);
+      return gen >= 8;
+    }
+    if (/core i[3579] cpu|core2|core 2|pentium (dual|d |4)|pentium cpu|celeron cpu|celeron m|athlon (ii|64)|phenom|opteron|sempron|turion|\bfx-|\ba\d{1,2}-\d{4}|\be\d-\d{4}/.test(c)) return false;
+    m = c.match(/ryzen.*?\b(\d)\d{3}[a-z]*\b/);
+    if (m) return parseInt(m[1], 10) >= 2;
+    return null;
+  }
+
+  const RED_REASONS = {
+    tpmversion: 'no TPM 2.0 security chip', tpm: 'no TPM 2.0 security chip',
+    cpufms: 'processor is not on Microsoft\'s supported list', cpumodel: 'processor is not on Microsoft\'s supported list',
+    cpucores: 'processor has too few cores', cpuspeed: 'processor is too slow', processor: 'processor is not supported',
+    uefisecureboot: 'Secure Boot / UEFI not turned on', secureboot: 'Secure Boot / UEFI not turned on',
+    securebootcapable: 'Secure Boot / UEFI not turned on', uefi: 'Secure Boot / UEFI not turned on',
+    memory: 'less than 4 GB of memory', systemdrivesize: 'drive smaller than 64 GB', directx: 'graphics not supported', wddm: 'graphics not supported'
+  };
+
+  function win11Eligibility(s) {
+    const blockers = [];
+    const fixable = [];
+    const notes = [];
+    let windowsSays = null;
+    const ind = s.win11.indicators.filter((i) => i && (i.upgEx || i.redReason));
+    if (ind.length) {
+      const latest = ind.slice().sort((a, b) => String(a.key).localeCompare(String(b.key))).pop();
+      if (/red/i.test(latest.upgEx)) windowsSays = 'red';
+      else if (/green|yellow/i.test(latest.upgEx)) windowsSays = 'green';
+      String(latest.redReason || '').split(/[\s,;]+/).filter((r) => r && lc(r) !== 'none').forEach((r) => {
+        const text = RED_REASONS[lc(r)] || r;
+        if (/secure boot/i.test(text)) fixable.push(text); else blockers.push(text);
+      });
+    }
+    const tpm = s.security.tpm;
+    if (tpm.present === false) blockers.push('no TPM 2.0 security chip');
+    else if (tpm.version && !/^2/.test(String(tpm.version))) blockers.push('TPM is version ' + tpm.version + ' (2.0 needed)');
+    if (s.device.firmwareMode === 'Legacy BIOS') fixable.push('running in legacy BIOS mode (UEFI with Secure Boot needed)');
+    const ram = num(s.device.ramGB);
+    if (ram != null && ram < 3.8) blockers.push('less than 4 GB of memory');
+    const disk = num(s.storage.system.diskSizeGB) || num(s.storage.system.sizeGB);
+    if (disk != null && disk < 60) blockers.push('drive smaller than 64 GB');
+    const cpu = cpuWin11(s.device.cpu);
+    if (cpu === false && !blockers.some((b) => /processor/.test(b))) blockers.push('processor (' + s.device.cpu + ') is not on Microsoft\'s supported list');
+    if (cpu === null && windowsSays !== 'green') notes.push('processor support could not be confirmed');
+
+    let verdict = 'unknown';
+    if (blockers.length) verdict = 'no';
+    else if (fixable.length) verdict = 'fixable';
+    else if (windowsSays === 'green' || (cpu === true && tpm.version && /^2/.test(String(tpm.version)))) verdict = 'yes';
+    return { verdict, blockers: uniq(blockers), fixable: uniq(fixable), notes };
+  }
+
+  // ----------------------------------------------------------- OS overview
+
+  function osInfo(s, ref) {
+    if (s.isMac) {
+      const key = macKey(s.os.version);
+      const rel = macRel(key);
+      const label = key ? macName(key, s.os.version) : (s.os.name || 'macOS');
+      let support;
+      if (rel) support = supportState(rel.end, ref, rel.approx);
+      else if (key && cmpVer(key, KB.macCurrent) > 0) support = { state: 'yes', text: '' };
+      else support = { state: 'unknown', text: '' };
+      const model = macModel(s);
+      const up = { known: !!model.maxOS, model };
+      if (model.maxOS) {
+        up.target = model.maxOS;
+        up.targetName = macShort(model.maxOS);
+        up.atNewest = cmpVer(key, model.maxOS) >= 0;
+        const tr = macRel(model.maxOS);
+        up.targetSupport = tr ? supportState(tr.end, ref, tr.approx) : { state: 'yes', text: '' };
+      }
+      return { family: 'macos', key, label, short: key ? macShort(key) : label, support, upgrade: up };
+    }
+
+    const w = winRel(s);
+    const name = s.os.name || (w ? w.rel.product : 'Windows');
+    const ver = s.os.displayVersion || (w ? w.rel.version : '');
+    const label = (name + (ver && name.indexOf(ver) < 0 ? ' ' + ver : '')).trim();
+    if (!w) return { family: 'windows', label, short: name, support: { state: 'unknown', text: '' }, upgrade: { known: false } };
+    const rel = w.rel;
+    let support;
+    if (w.newer) support = { state: 'yes', text: '', newer: true };
+    else {
+      support = supportState(w.endSpec, ref, rel.approx);
+      const lic = arr(s.os.esuLicenses).some((l) => l && l.licensed);
+      if (support.state === 'no' && rel.esuEnd && ((!w.ent && !w.ltsc) || lic)) {
+        const esuEnd = endOf(rel.esuEnd);
+        const last = toDate(s.updates.lastInstalled);
+        const active = lic || (last && last > endOf(rel.end) && (ref - last) / DAY <= 75);
+        if (ref <= esuEnd) support = { state: active ? 'esu' : 'no', text: fmtEnd(rel.end), esuText: fmtEnd(rel.esuEnd), esuAvailable: true };
+      }
+    }
+    const up = { known: true };
+    const build = w.build;
+    const isWin10 = rel.product === 'Windows 10';
+    const isOld = build < 10240;
+    if (isOld || isWin10) {
+      up.elig = win11Eligibility(s);
+      up.target = 'Windows 11';
+      up.targetName = 'Windows 11';
+      up.atNewest = false;
+      up.possible = up.elig.verdict === 'yes' || up.elig.verdict === 'fixable';
+    } else {
+      const latest = KB.windows.find((r) => r.product === KB.winLatest.product && r.version === KB.winLatest.version);
+      up.target = KB.winLatest.product + ' ' + KB.winLatest.version;
+      up.targetName = up.target;
+      up.atNewest = w.newer || build >= latest.build || rel.version === '26H1';
+      up.possible = true;
+    }
+    return { family: 'windows', label, short: rel.product, rel, edition: w, support, upgrade: up };
+  }
+
+  function supportText(o) {
+    const sp = o.support;
+    switch (sp.state) {
+      case 'yes': return sp.newer ? 'newer than this kit knows (assumed supported)' : (sp.text ? 'supported until ' + sp.text : 'supported');
+      case 'ending': return 'support ends ' + sp.text;
+      case 'esu': return 'main support ended ' + sp.text + '; getting extended updates until ' + sp.esuText;
+      case 'no': return 'support ended ' + sp.text;
+      default: return 'support status unknown';
+    }
+  }
+
+  // --------------------------------------------------------------- browsers
+
+  function browserName(n) {
+    const s = lc(n);
+    if (/safari/.test(s)) return 'Safari';
+    if (/chrome/.test(s)) return 'Google Chrome';
+    if (/edge/.test(s)) return 'Microsoft Edge';
+    if (/firefox/.test(s)) return 'Mozilla Firefox';
+    if (/brave/.test(s)) return 'Brave';
+    if (/opera/.test(s)) return 'Opera';
+    if (/vivaldi/.test(s)) return 'Vivaldi';
+    return n;
+  }
+  function shortBrowser(n) { return n.replace(/^(Google|Microsoft|Mozilla) /, ''); }
+  function isFirefoxEsr(b) {
+    if (lc(b.channel) === 'esr' || /esr/i.test(b.version || '')) return true;
+    const p = String(b.version || '').split('.');
+    return (parseInt(p[1], 10) || 0) > 0;
+  }
+
+  function browserStatus(s, b, ref, os) {
+    const name = browserName(b.name);
+    const version = String(b.version || '');
+    const major = parseInt(version, 10);
+    const out = { name, short: shortBrowser(name), version, state: 'ok', note: '' };
+    if (name === 'Safari') {
+      if (os.support.state === 'no') { out.state = 'frozen'; out.note = 'no longer updated on ' + os.short; }
+      return out;
+    }
+    const plat = s.isMac ? 'macos' : 'windows';
+    const limits = KB.browserLimits[plat][name] || (KB.chromiumBrowsers.indexOf(name) >= 0 ? KB.browserLimits[plat]['Google Chrome'] : null);
+    const osv = s.isMac ? macKey(s.os.version) : num(s.os.build);
+    let lim = null;
+    if (limits && osv != null) {
+      for (const row of limits) {
+        if (s.isMac ? cmpVer(osv, row[0]) <= 0 : osv <= row[0]) { lim = row; break; }
+      }
+    }
+    if (lim) {
+      const extra = lim[3];
+      if (extra && extra.esr) {
+        const until = endOf(extra.until);
+        if (ref <= until) {
+          if (major >= parseInt(extra.esr, 10)) {
+            out.state = 'ok';
+            out.esr = true;
+            out.note = 'last version for this system; security fixes until about ' + fmtEnd(extra.until, true);
+          } else {
+            out.state = 'old';
+            out.note = 'update to Firefox ' + extra.esr + ' ESR, the last version for this system';
+          }
+          out.until = extra.until;
+          return out;
+        }
+        out.state = 'frozen';
+        out.note = 'no security fixes for this system since ' + fmtEnd(extra.until, true);
+        return out;
+      }
+      out.state = 'frozen';
+      out.note = lim[1] ? out.short + ' ' + lim[1] + ' was the last version for ' + os.short + '; no more security fixes' : 'not supported on ' + os.short;
+      return out;
+    }
+    const cad = KB.browserCadence[name];
+    if (cad && !cad.skip && Number.isFinite(major)) {
+      const steps = Math.max(0, Math.floor((ref - endOf(cad.date)) / DAY / cad.days));
+      const expected = cad.version + steps;
+      const behind = expected - major;
+      if (name === 'Mozilla Firefox' && isFirefoxEsr(b)) {
+        out.esr = true;
+        if (behind > 26) { out.state = 'old'; out.note = 'very old ESR version; update it'; }
+      } else if (behind > 3) {
+        out.state = 'old';
+        out.note = 'about ' + behind + ' versions behind (current is about ' + expected + ')';
+      }
+    }
+    return out;
+  }
+
+  function browserReview(s, ref, os) {
+    return s.software.browsers.map((b) => browserStatus(s, b, ref, os));
+  }
+
+  // --------------------------------------------------------------- battery
+
+  function batteryHealth(b) {
+    const design = num(b.designCapacity);
+    let full = num(b.fullChargeCapacity);
+    if (full == null) {
+      const raw = num(b.rawMaxCapacity);
+      const mc = num(b.maxCapacity);
+      full = raw != null && raw > 100 ? raw : mc != null && mc > 100 ? mc : null;
+    }
+    let pct = num(b.maxCapacityPct);
+    if (pct == null && full != null && design) pct = Math.round((full / design) * 100);
+    if (pct == null && num(b.maxCapacity) != null && num(b.maxCapacity) <= 100) pct = num(b.maxCapacity);
+    if (pct != null) pct = Math.min(100, Math.max(0, pct));
+    return { pct, cycles: num(b.cycleCount), condition: b.condition || null };
+  }
+
+  // ----------------------------------------------------------------- checks
+
+  const AREAS = [
+    ['system', 'System & updates'],
+    ['security', 'Protection'],
+    ['access', 'Accounts & remote access'],
+    ['software', 'Apps & browsers'],
+    ['health', 'Hardware health'],
+    ['backup', 'Backups']
+  ];
+  const WEIGHTS = { 'os-support': 3, 'updates-pending': 2, antivirus: 2, firewall: 2, backup: 2, 'disk-health': 2, browsers: 2, 'remote-tools': 1.5 };
+
+  function checks(s, ref) {
+    const out = [];
+    const add = (id, area, title, status, value, note) => out.push({ id, area, title, status, value: value || '', note: note || '' });
+    const os = osInfo(s, ref);
+    const sec = s.security;
+    const mac = s.isMac;
+
+    // System & updates
+    add('os-support', 'system', 'System still gets security fixes',
+      { yes: 'pass', ending: 'warn', esu: 'warn', no: 'fail' }[os.support.state] || 'unknown',
+      os.label + ': ' + supportText(os));
+
+    if (mac) {
+      const up = os.upgrade;
+      if (!up.known) add('os-latest', 'system', 'Newest system this computer can run', 'unknown', 'Model ' + (s.device.modelId || '?') + ' is not in this kit\'s list');
+      else if (up.atNewest) add('os-latest', 'system', 'Newest system this computer can run', 'pass', 'Yes: ' + up.targetName + ' is the newest for this Mac');
+      else add('os-latest', 'system', 'Newest system this computer can run', 'warn', 'Can upgrade to ' + up.targetName);
+    } else if (os.upgrade.known) {
+      const up = os.upgrade;
+      if (up.elig) {
+        const v = up.elig.verdict;
+        if (v === 'yes') add('os-latest', 'system', 'Newest system this computer can run', 'warn', 'Windows 11 upgrade available (free)');
+        else if (v === 'fixable') add('os-latest', 'system', 'Newest system this computer can run', 'warn', 'Windows 11 possible after a settings change: ' + joinList(up.elig.fixable));
+        else if (v === 'no') add('os-latest', 'system', 'Newest system this computer can run', 'info', 'Windows 11 not supported: ' + joinList(up.elig.blockers));
+        else add('os-latest', 'system', 'Newest system this computer can run', 'unknown', 'Windows 11 support unclear');
+      } else if (up.atNewest) add('os-latest', 'system', 'Newest system this computer can run', 'pass', 'Yes (' + os.label + ')');
+      else add('os-latest', 'system', 'Newest system this computer can run', os.support.state === 'yes' ? 'info' : 'warn', 'Newer version available: ' + up.target);
+    }
+
+    const u = s.updates;
+    if (u.scanned === true) {
+      const n = u.pending.length;
+      add('updates-pending', 'system', 'Updates waiting to install', n ? 'warn' : 'pass', n ? plural(n, 'update') + ' waiting' : 'None');
+    } else {
+      add('updates-pending', 'system', 'Updates waiting to install', 'unknown', 'Not checked' + (u.scanError ? ' (' + u.scanError + ')' : ''));
+    }
+
+    const last = toDate(u.lastInstalled);
+    if (last) {
+      const age = (ref - last) / DAY;
+      add('updates-recent', 'system', 'Last system update installed', age <= 45 ? 'pass' : age <= 120 ? 'warn' : 'fail', fmtDay(last) + ' (' + ago(last, ref) + ')');
+    } else add('updates-recent', 'system', 'Last system update installed', 'unknown', 'Unknown');
+
+    if (mac) {
+      const a = u.autoUpdate;
+      if (String(a.check) === '0') add('updates-auto', 'system', 'Automatic updates', 'fail', 'Off');
+      else if (String(a.installSecurity) === '0' || String(a.installConfigData) === '0') add('updates-auto', 'system', 'Automatic updates', 'warn', 'Partly on (security updates not installed automatically)');
+      else add('updates-auto', 'system', 'Automatic updates', 'pass', 'On');
+    } else {
+      const paused = toDate(u.pausedUntil);
+      if (String(u.policyNoAutoUpdate) === '1' || lc(u.serviceStartMode) === 'disabled' || String(u.notificationLevel) === '1') add('updates-auto', 'system', 'Automatic updates', 'fail', 'Turned off');
+      else if (paused && paused > ref) add('updates-auto', 'system', 'Automatic updates', 'warn', 'Paused until ' + fmtDay(paused));
+      else add('updates-auto', 'system', 'Automatic updates', 'pass', 'On');
+      if (u.rebootPending != null) add('reboot', 'system', 'Restart needed to finish updates', u.rebootPending ? 'warn' : 'pass', u.rebootPending ? 'Yes' : 'No');
+      if (s.os.activated != null) add('activation', 'system', 'Windows activated', s.os.activated ? 'pass' : 'warn', s.os.activated ? 'Yes' : 'No');
+    }
+
+    // Protection
+    if (mac) {
+      const xp = sec.xprotectVersion;
+      const xpd = toDate(sec.xprotectUpdated);
+      const av = s.software.apps.map((a) => a.name).filter((n) => KB.macAntivirus.some((k) => lc(n).indexOf(k) >= 0));
+      const extra = av.length ? '; also ' + joinList(av) : '';
+      if (!xp) add('antivirus', 'security', 'Built-in malware protection (XProtect)', 'unknown', 'Not found' + extra);
+      else if (xpd && (ref - xpd) / DAY > 365) add('antivirus', 'security', 'Built-in malware protection (XProtect)', 'warn', 'Version ' + xp + ', last updated ' + fmtDay(xpd) + extra);
+      else add('antivirus', 'security', 'Built-in malware protection (XProtect)', 'pass', 'Version ' + xp + (xpd ? ', updated ' + fmtDay(xpd) : '') + extra);
+      if (sec.gatekeeper != null) add('gatekeeper', 'security', 'App safety check (Gatekeeper)', sec.gatekeeper ? 'pass' : 'fail', sec.gatekeeper ? 'On' : 'Off');
+      if (sec.sip != null) add('sip', 'security', 'System Integrity Protection', sec.sip ? 'pass' : 'fail', sec.sip ? 'On' : 'Off');
+      else if (sec.sipStatus) add('sip', 'security', 'System Integrity Protection', 'warn', sec.sipStatus);
+    } else {
+      const avs = sec.antivirus;
+      const def = sec.defender;
+      const good = avs.filter((a) => a.enabled && a.upToDate);
+      const stale = avs.filter((a) => a.enabled && !a.upToDate);
+      const off = avs.filter((a) => !a.enabled && !/defender/i.test(a.name));
+      const offText = off.length ? ' (also installed but off/expired: ' + joinList(off.map((a) => a.name)) + ')' : '';
+      if (good.length) {
+        const isDef = good.every((a) => /defender/i.test(a.name));
+        const age = num(def.signatureAgeDays);
+        if (isDef && age != null && age > 7) add('antivirus', 'security', 'Antivirus', 'warn', 'Microsoft Defender on, but definitions are ' + age + ' days old' + offText);
+        else add('antivirus', 'security', 'Antivirus', 'pass', joinList(good.map((a) => a.name.replace(/^Windows Defender$/, 'Microsoft Defender'))) + ' (on, up to date)' + offText);
+      } else if (stale.length) add('antivirus', 'security', 'Antivirus', 'warn', joinList(stale.map((a) => a.name)) + ' is on but out of date' + offText);
+      else if (!avs.length && def.antivirusEnabled && def.realtime) add('antivirus', 'security', 'Antivirus', 'pass', 'Microsoft Defender (on)');
+      else if (!avs.length && def.antivirusEnabled == null) add('antivirus', 'security', 'Antivirus', 'unknown', 'Could not read antivirus status');
+      else add('antivirus', 'security', 'Antivirus', 'fail', 'No active antivirus' + offText);
+    }
+
+    const fw = sec.firewall;
+    if (mac) {
+      if (fw.enabled === true) add('firewall', 'security', 'Firewall', 'pass', 'On' + (fw.stealth ? ' (stealth mode)' : ''));
+      else if (fw.enabled === false) add('firewall', 'security', 'Firewall', 'warn', 'Off');
+      else add('firewall', 'security', 'Firewall', 'unknown', 'Unknown');
+    } else {
+      const third = fw.products.filter((p) => p.enabled && !/windows|microsoft/i.test(p.name));
+      const offProfiles = Object.keys(fw.profiles).filter((k) => fw.profiles[k] === false);
+      if (fw.enabled === true) add('firewall', 'security', 'Firewall', 'pass', 'On');
+      else if (third.length) add('firewall', 'security', 'Firewall', 'pass', joinList(third.map((p) => p.name)) + ' (on)');
+      else if (fw.enabled === false) add('firewall', 'security', 'Firewall', 'fail', 'Off for ' + joinList(offProfiles) + ' networks');
+      else add('firewall', 'security', 'Firewall', 'unknown', 'Unknown');
+    }
+
+    const e = sec.encryption;
+    const laptop = s.device.chassis === 'laptop';
+    const encTitle = 'Disk encryption (' + (mac ? 'FileVault' : 'BitLocker') + ')';
+    const winHome = !mac && /\bhome\b|^core/i.test((s.os.edition || '') + ' ' + (s.os.name || ''));
+    if (e.enabled === true) add('encryption', 'security', encTitle, 'pass', 'On');
+    else if (/progress|encrypting/i.test(e.status || '')) add('encryption', 'security', encTitle, 'warn', 'Encrypting now');
+    else if (/suspend/i.test(e.status || '') || (lc(e.protection) === 'off' && /fullyencrypted/i.test(e.status || ''))) add('encryption', 'security', encTitle, 'warn', 'Suspended (not protecting)');
+    else if (e.enabled === false) {
+      if (winHome && !num(e.shellValue)) add('encryption', 'security', encTitle, 'info', 'Off (not available on this Windows Home PC)');
+      else add('encryption', 'security', encTitle, laptop ? 'warn' : 'info', 'Off');
+    } else add('encryption', 'security', encTitle, 'unknown', mac ? 'Unknown' : 'Not checked (needs administrator)');
+
+    if (!mac) {
+      if (sec.secureBoot === true) add('secure-boot', 'security', 'Secure Boot', 'pass', 'On');
+      else if (s.device.firmwareMode === 'Legacy BIOS') add('secure-boot', 'security', 'Secure Boot', 'warn', 'Off (legacy BIOS mode)');
+      else if (sec.secureBoot === false) add('secure-boot', 'security', 'Secure Boot', 'warn', 'Off');
+      else add('secure-boot', 'security', 'Secure Boot', 'unknown', 'Unknown');
+      const t = sec.tpm;
+      if (t.present === true && /^2/.test(String(t.version || ''))) add('tpm', 'security', 'TPM security chip', 'pass', 'TPM 2.0');
+      else if (t.present === true) add('tpm', 'security', 'TPM security chip', 'info', 'TPM ' + (t.version || '(version unknown)'));
+      else if (t.present === false) add('tpm', 'security', 'TPM security chip', 'info', 'None found');
+      const uac = sec.uac;
+      if (uac.enabled === false) add('uac', 'security', 'User Account Control', 'fail', 'Off');
+      else if (String(uac.consentPromptAdmin) === '0') add('uac', 'security', 'User Account Control', 'warn', 'Set to never notify');
+      else if (uac.enabled === true) add('uac', 'security', 'User Account Control', 'pass', 'On');
+      if (sec.smb1 != null) add('smb1', 'security', 'Old SMBv1 file sharing', sec.smb1 ? 'fail' : 'pass', sec.smb1 ? 'On' : 'Off');
+    }
+
+    // Accounts & remote access
+    const al = sec.autoLogin;
+    if (al.storedPassword && !mac) add('auto-login', 'access', 'Password needed to sign in', 'fail', 'No: signs in automatically and the password is stored in plain text');
+    else if (al.enabled) add('auto-login', 'access', 'Password needed to sign in', 'warn', 'No: signs in automatically' + (al.user ? ' as ' + al.user : ''));
+    else if (al.enabled === false) add('auto-login', 'access', 'Password needed to sign in', 'pass', 'Yes');
+
+    if (sec.guestEnabled != null) add('guest', 'access', 'Guest account', sec.guestEnabled ? 'warn' : 'pass', sec.guestEnabled ? 'On' : 'Off');
+
+    const ra = sec.remoteAccess;
+    const on = [];
+    if (mac) {
+      if (ra.ssh) on.push('Remote Login (SSH)');
+      if (ra.screenSharing) on.push('Screen Sharing');
+      if (ra.remoteManagement) on.push('Remote Management');
+      if (ra.remoteAppleEvents) on.push('Remote Apple Events');
+    } else if (ra.rdp) on.push('Remote Desktop');
+    const shareNote = mac && ra.fileSharing ? ' (File Sharing is on)' : '';
+    if (Object.keys(ra).length) add('remote-services', 'access', 'Remote access services', on.length ? 'warn' : 'pass', (on.length ? joinList(on) + ' on' : 'Off') + shareNote);
+
+    const tools = remoteTools(s);
+    add('remote-tools', 'access', 'Remote-control apps', tools.length ? 'warn' : 'pass', tools.length ? joinList(tools) : 'None found');
+
+    if (s.accounts.length) {
+      const enabled = s.accounts.filter((a) => a.enabled !== false && !a.builtin);
+      const admins = enabled.filter((a) => a.admin);
+      add('accounts', 'access', 'User accounts', 'info', plural(enabled.length, 'account') + ', ' + plural(admins.length, 'administrator'));
+    }
+    if (mac) add('findmy', 'access', 'Find My Mac', sec.findMy ? 'pass' : 'info', sec.findMy ? 'On' : 'Not detected');
+
+    // Apps & browsers
+    const bs = browserReview(s, ref, os);
+    if (bs.length) {
+      const ok = bs.filter((b) => b.state === 'ok');
+      const bad = bs.filter((b) => b.state !== 'ok');
+      const value = bs.map((b) => b.short + ' ' + b.version.split(' ')[0] + (b.esr ? ' ESR' : '') + (b.state !== 'ok' ? ' (' + (b.state === 'frozen' ? 'no longer updated' : 'out of date') + ')' : '')).join(', ');
+      add('browsers', 'software', 'Web browsers up to date', !ok.length ? 'fail' : bad.length ? 'warn' : 'pass', value);
+    } else add('browsers', 'software', 'Web browsers up to date', 'unknown', 'None found');
+    const p = pups(s);
+    add('pups', 'software', 'Unwanted or adware programs', p.length ? 'warn' : 'pass', p.length ? joinList(p) : 'None found');
+    const old = oldSoftware(s);
+    add('old-software', 'software', 'Outdated, unsafe software', old.length ? 'warn' : 'pass', old.length ? joinList(old.map((o) => o.name)) : 'None found');
+
+    // Hardware health
+    const st = s.storage.system;
+    if (mac) {
+      const h = st.health || '';
+      if (/verified/i.test(h)) add('disk-health', 'health', 'Drive health', 'pass', 'Verified (no problems reported)');
+      else if (/fail/i.test(h)) add('disk-health', 'health', 'Drive health', 'fail', 'Failing');
+      else add('disk-health', 'health', 'Drive health', 'unknown', h ? 'Not reported by this drive' : 'Unknown');
+    } else {
+      const sysDisk = s.storage.disks.find((d) => d.system) || {};
+      const wear = num(sysDisk.wearPct);
+      if (st.predictFailure === true || s.storage.smartPredictFailure === true) add('disk-health', 'health', 'Drive health', 'fail', 'Drive is warning that it may fail');
+      else if (/unhealthy|pred ?fail|bad/i.test(st.health || '')) add('disk-health', 'health', 'Drive health', 'fail', st.health);
+      else if (/warning|degraded/i.test(st.health || '') || (wear != null && wear >= 90)) add('disk-health', 'health', 'Drive health', 'warn', wear != null && wear >= 90 ? 'Worn (' + wear + '% of rated life used)' : st.health);
+      else if (/healthy|^ok$/i.test(st.health || '')) add('disk-health', 'health', 'Drive health', 'pass', 'Healthy' + (wear != null ? ' (' + wear + '% wear)' : ''));
+      else add('disk-health', 'health', 'Drive health', 'unknown', 'Unknown');
+    }
+    const free = num(st.freeGB);
+    const size = num(st.sizeGB);
+    if (free != null && size) {
+      const pct = Math.round((free / size) * 100);
+      const status = free < 8 || (pct < 3 && free < 20) ? 'fail' : free < 25 || (pct < 10 && free < 60) ? 'warn' : 'pass';
+      add('disk-space', 'health', 'Free disk space', status, gb(free) + ' GB free of ' + gb(size) + ' GB (' + pct + '%)');
+    } else add('disk-space', 'health', 'Free disk space', 'unknown', 'Unknown');
+    const type = lc(st.type);
+    if (type === 'ssd' || type === 'scm') add('storage-type', 'health', 'Fast solid-state drive (SSD)', 'pass', 'Yes' + (st.name ? ' (' + st.name + ')' : ''));
+    else if (type === 'hdd') add('storage-type', 'health', 'Fast solid-state drive (SSD)', 'warn', 'No, spinning hard drive' + (st.name ? ' (' + st.name + ')' : ''));
+    else add('storage-type', 'health', 'Fast solid-state drive (SSD)', 'unknown', 'Unknown');
+    const ram = num(s.device.ramGB);
+    if (ram != null) add('memory', 'health', 'Memory (RAM)', ram >= 7.5 ? 'pass' : ram >= 3.8 ? 'warn' : 'fail', gb(Math.round(ram)) + ' GB');
+    if (s.battery.present) {
+      const bh = batteryHealth(s.battery);
+      const cond = bh.condition || '';
+      const bad = /replace now|service battery|poor|check battery/i.test(cond);
+      const meh = /replace soon|service recommended|fair/i.test(cond);
+      let status = 'unknown';
+      if (bad || (bh.pct != null && bh.pct < 60)) status = 'fail';
+      else if (meh || (bh.pct != null && bh.pct < 80)) status = 'warn';
+      else if (bh.pct != null || /normal|good/i.test(cond)) status = 'pass';
+      const parts = [];
+      if (bh.pct != null) parts.push(bh.pct + '% of original capacity');
+      if (bh.cycles != null) parts.push(bh.cycles + ' charge cycles');
+      if (cond && !/normal|good/i.test(cond)) parts.push((mac ? 'macOS' : 'Windows') + ' says "' + cond + '"');
+      add('battery', 'health', 'Battery', status, parts.join(', ') || 'Present');
+    }
+
+    // Backups
+    const b = s.backup;
+    const apps = backupApps(s);
+    const full = apps.filter((n) => !/google drive|dropbox|pcloud|sync\.com|synology drive/i.test(n));
+    const sync = apps.filter((n) => /google drive|dropbox|pcloud|sync\.com|synology drive/i.test(n));
+    if (mac) {
+      const tm = b.timeMachine;
+      const latest = toDate(tm.latest);
+      const dests = num(tm.destinations) || 0;
+      if (latest && (ref - latest) / DAY <= 14) add('backup', 'backup', 'Backups', 'pass', 'Time Machine, last backup ' + fmtDay(latest));
+      else if (latest) add('backup', 'backup', 'Backups', 'warn', 'Time Machine last backed up ' + fmtDay(latest) + ' (' + ago(latest, ref) + ')');
+      else if (dests > 0) add('backup', 'backup', 'Backups', 'warn', 'Time Machine set up, but no recent backup could be confirmed');
+      else if (full.length) add('backup', 'backup', 'Backups', 'pass', joinList(full) + ' installed (check it is running)');
+      else if (b.iCloudSignedIn || sync.length) add('backup', 'backup', 'Backups', 'warn', 'Only cloud sync (' + joinList((b.iCloudSignedIn ? ['iCloud'] : []).concat(sync)) + '), not a full backup');
+      else add('backup', 'backup', 'Backups', 'fail', 'No backup found');
+    } else {
+      if (b.fileHistoryConfigured) add('backup', 'backup', 'Backups', 'pass', 'File History set up');
+      else if (b.oneDriveFolderBackup) add('backup', 'backup', 'Backups', 'pass', 'OneDrive backs up Desktop/Documents');
+      else if (full.length) add('backup', 'backup', 'Backups', 'pass', joinList(full) + ' installed (check it is running)');
+      else if (b.oneDriveSignedIn || sync.length) add('backup', 'backup', 'Backups', 'warn', 'Only cloud sync (' + joinList((b.oneDriveSignedIn ? ['OneDrive'] : []).concat(sync)) + '); Desktop/Documents not backed up');
+      else add('backup', 'backup', 'Backups', 'fail', 'No backup found');
+    }
+    return out;
+  }
+
+  function score(list) {
+    if (!list) return null;
+    let got = 0;
+    let max = 0;
+    const counts = { pass: 0, warn: 0, fail: 0, info: 0, unknown: 0 };
+    list.forEach((c) => {
+      counts[c.status] = (counts[c.status] || 0) + 1;
+      if (c.status !== 'pass' && c.status !== 'warn' && c.status !== 'fail') return;
+      const w = WEIGHTS[c.id] || 1;
+      max += w;
+      got += c.status === 'pass' ? w : c.status === 'warn' ? w / 2 : 0;
+    });
+    const pct = max ? Math.round((got / max) * 100) : null;
+    const grade = pct == null ? '-' : pct >= 90 ? 'A' : pct >= 80 ? 'B' : pct >= 65 ? 'C' : pct >= 50 ? 'D' : 'F';
+    return Object.assign({ pct, grade, issues: counts.warn + counts.fail }, counts);
+  }
+
+  // ------------------------------------------------------------------ diff
+
+  const IMPROVED = {
+    firewall: 'Turned on the firewall',
+    encryption: 'Turned on disk encryption',
+    'updates-auto': 'Turned on automatic updates',
+    'auto-login': 'Turned off automatic sign-in, so a password is now needed',
+    guest: 'Turned off the guest account',
+    'remote-services': 'Turned off remote access services that were not needed',
+    smb1: 'Turned off the outdated SMBv1 file-sharing protocol',
+    uac: 'Turned User Account Control back on',
+    antivirus: 'Got virus protection working and up to date',
+    'secure-boot': 'Turned on Secure Boot',
+    reboot: 'Restarted to finish installing updates',
+    activation: 'Activated Windows',
+    sip: 'Turned on System Integrity Protection',
+    gatekeeper: 'Turned on Gatekeeper app checks',
+    findmy: 'Turned on Find My Mac',
+    'updates-pending': 'Installed all waiting updates'
+  };
+  const RANK = { fail: 0, warn: 1, info: 2, unknown: 2, pass: 3 };
+
+  function appKey(a) { return lc(a.name).replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim(); }
+  // Name without version numbers, for matching renamed installs (e.g. "WinRAR 6.02" -> "WinRAR 7.13").
+  function baseName(name) {
+    return String(name || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\b(version\s+)?v?\d+(\.\d+)+\b/ig, ' ')
+      .replace(/\s+\d+\s*$/, ' ').replace(/\s+-\s*$/, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function withVer(a) {
+    const v = String(a.version || '');
+    if (!v) return a.name;
+    const short = v.split('.').slice(0, 2).join('.');
+    return a.name.indexOf(v) >= 0 || a.name.indexOf(short) >= 0 ? a.name : a.name + ' ' + v;
+  }
+  function shortUpdate(t) {
+    return String(t).replace(/\s*\(KB\d+\)/ig, '').replace(/\s+for (x64|x86|ARM64)-based Systems/ig, '')
+      .replace(/\s+for Windows (10|11) Version \w+( for (x64|x86|ARM64))?/ig, '').replace(/\s+/g, ' ').trim();
+  }
+  function vendor(m) {
+    const v = String(m || '').trim();
+    const known = [[/^dell/i, 'Dell'], [/hewlett|^hp\b/i, 'HP'], [/lenovo/i, 'Lenovo'], [/asus/i, 'ASUS'], [/^acer/i, 'Acer'],
+      [/micro-star|^msi\b/i, 'MSI'], [/^microsoft/i, 'Microsoft'], [/samsung/i, 'Samsung'], [/toshiba/i, 'Toshiba'], [/gigabyte/i, 'Gigabyte']];
+    for (const [re, name] of known) if (re.test(v)) return name;
+    if (/system manufacturer|to be filled|default string|^o\.?e\.?m/i.test(v)) return '';
+    return v.replace(/,?\s+(inc\.?|corporation|corp\.?|co\.,? ?ltd\.?|ltd\.?|llc)$/i, '').trim();
+  }
+
+  function diff(pre, post, cPre, cPost) {
+    const out = [];
+    const add = (id, text, kind) => out.push({ id, text, kind: kind || 'improved' });
+
+    // Operating system
+    if (pre.isMac && post.isMac) {
+      const a = macKey(pre.os.version);
+      const b = macKey(post.os.version);
+      if (a && b && a !== b) add('os', 'Upgraded from ' + macName(a, pre.os.version) + ' to ' + macName(b, post.os.version) + (osInfo(post, new Date()).upgrade.atNewest ? ', the newest version this Mac can run' : ''));
+      else if (pre.os.version !== post.os.version || pre.os.build !== post.os.build) add('os', 'Installed macOS updates (' + pre.os.version + ' build ' + pre.os.build + ' to ' + post.os.version + ' build ' + post.os.build + ')');
+    } else if (!pre.isMac && !post.isMac) {
+      const pb = num(pre.os.build);
+      const qb = num(post.os.build);
+      if (pb && qb && pb !== qb) add('os', 'Upgraded Windows from ' + (pre.os.name || '') + ' ' + (pre.os.displayVersion || '') + ' to ' + (post.os.name || '') + ' ' + (post.os.displayVersion || ''));
+      else if (num(pre.os.ubr) != null && num(post.os.ubr) != null && num(post.os.ubr) > num(pre.os.ubr)) add('os', 'Installed Windows updates (build ' + pb + '.' + pre.os.ubr + ' to ' + qb + '.' + post.os.ubr + ')');
+    }
+
+    // Updates installed during the visit
+    const since = toDate(pre.collectedAt);
+    const known = new Set(pre.updates.recent.map((x) => lc(x.title)));
+    const fresh = post.updates.recent.filter((x) => {
+      const d = toDate(x.date);
+      return x.title && !known.has(lc(x.title)) && (!since || !d || d >= new Date(since.getTime() - DAY));
+    }).map((x) => post.isMac ? x.title : shortUpdate(x.title));
+    if (fresh.length) add('updates', 'Installed ' + plural(uniq(fresh).length, 'update') + ': ' + joinList(fresh, 6));
+
+    // Check status changes
+    const before = {};
+    (cPre || []).forEach((c) => { before[c.id] = c; });
+    (cPost || []).forEach((c) => {
+      const b = before[c.id];
+      if (!b || b.status === c.status) return;
+      if (b.status === 'unknown' || c.status === 'unknown' || c.status === 'info' && b.status === 'pass') return;
+      const better = RANK[c.status] > RANK[b.status];
+      if (better && c.status === 'pass' && IMPROVED[c.id]) {
+        if (c.id === 'updates-pending' && fresh.length) return;
+        if (c.id === 'encryption') add(c.id, 'Turned on disk encryption (' + (post.isMac ? 'FileVault' : 'BitLocker') + ')');
+        else if (c.id === 'backup') add(c.id, 'Set up backups (' + c.value + ')');
+        else add(c.id, IMPROVED[c.id]);
+      } else if (better && c.status === 'pass' && c.id === 'backup') {
+        add(c.id, 'Set up backups (' + c.value + ')');
+      } else if (!better && ['remote-tools', 'pups', 'old-software', 'browsers', 'os-latest', 'storage-type', 'memory', 'battery', 'disk-space', 'disk-health', 'updates-recent'].indexOf(c.id) < 0) {
+        add(c.id, 'Changed: ' + c.title + ' went from "' + b.value + '" to "' + c.value + '"', 'worse');
+      }
+    });
+
+    // Software
+    const preApps = new Map(pre.software.apps.map((a) => [appKey(a), a]));
+    const postApps = new Map(post.software.apps.map((a) => [appKey(a), a]));
+    const removed = [];
+    const added = [];
+    const updated = [];
+    preApps.forEach((a, k) => { if (!postApps.has(k)) removed.push(a); });
+    postApps.forEach((a, k) => {
+      const b = preApps.get(k);
+      if (!b) added.push(a);
+      else if (a.version && b.version && a.version !== b.version) updated.push({ name: a.name, from: b.version, to: a.version });
+    });
+    // Second pass: same program under a new versioned name counts as an update, not a removal plus an install.
+    added.slice().forEach((a) => {
+      const key = lc(baseName(a.name));
+      const i = key ? removed.findIndex((b) => lc(baseName(b.name)) === key) : -1;
+      if (i < 0) return;
+      const b = removed.splice(i, 1)[0];
+      added.splice(added.indexOf(a), 1);
+      if (a.version !== b.version) updated.push({ name: baseName(a.name), from: b.version || '?', to: a.version || '?' });
+    });
+    const isApple = (a) => /^com\.apple\./.test(a.bundleId || '');
+    const rx = (defs) => defs.map((d) => new RegExp(d[1], 'i'));
+    const pupRx = rx(KB.pups);
+    const toolRx = rx(KB.remoteTools);
+    const oldRx = KB.oldSoftware.map((d) => new RegExp(d.re, 'i'));
+    const pick = (list, rxs) => list.filter((a) => rxs.some((r) => r.test(a.name)));
+    const rPup = pick(removed, pupRx);
+    const rTool = pick(removed, toolRx);
+    const rOld = pick(removed, oldRx);
+    const rOther = removed.filter((a) => rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0 && rOld.indexOf(a) < 0 && !isApple(a));
+    if (rPup.length) add('removed-pups', 'Removed unwanted software: ' + joinList(rPup.map((a) => a.name), 8));
+    if (rTool.length) add('removed-tools', 'Removed remote-control software: ' + joinList(rTool.map((a) => a.name), 8));
+    if (rOld.length) add('removed-old', 'Removed outdated, unsafe software: ' + joinList(rOld.map((a) => a.name), 8));
+    if (rOther.length) add('removed', 'Uninstalled other programs: ' + joinList(rOther.map((a) => a.name), 8));
+    const newApps = added.filter((a) => !isApple(a));
+    if (newApps.length) add('added', 'Installed: ' + joinList(newApps.map(withVer), 8));
+    if (updated.length) add('updated', 'Updated ' + plural(updated.length, 'program') + ': ' + joinList(updated.map((u) => u.name + ' ' + u.from + ' to ' + u.to), 6));
+
+    // Browsers not listed as apps (Windows per-user installs)
+    if (!post.isMac) {
+      const appNames = [...preApps.keys(), ...postApps.keys()];
+      post.software.browsers.forEach((b) => {
+        const was = pre.software.browsers.find((x) => browserName(x.name) === browserName(b.name));
+        const listed = appNames.some((n) => n.indexOf(lc(shortBrowser(browserName(b.name)))) >= 0);
+        if (listed) return;
+        if (was && was.version !== b.version) add('browser-' + b.name, 'Updated ' + b.name + ' from ' + was.version + ' to ' + b.version);
+        else if (!was) add('browser-' + b.name, 'Installed ' + b.name + ' ' + b.version);
+      });
+    }
+
+    const prePlug = pre.software.plugins.map(String);
+    const postPlug = new Set(post.software.plugins.map(String));
+    const goneP = prePlug.filter((p) => !postPlug.has(p));
+    if (goneP.length) add('plugins', 'Removed old browser plug-ins: ' + joinList(goneP.map((p) => p.replace(/\.plugin$/, ''))));
+
+    const startKey = (x) => lc(x.name || x);
+    const preStart = pre.software.startup.concat(pre.software.launchItems);
+    const postStart = new Set(post.software.startup.concat(post.software.launchItems).map(startKey));
+    const goneS = preStart.filter((x) => !postStart.has(startKey(x)));
+    if (goneS.length) add('startup', 'Removed ' + plural(goneS.length, 'startup item') + ': ' + joinList(goneS.map((x) => x.name || x), 6));
+
+    // Hardware
+    const sp = pre.storage.system;
+    const sq = post.storage.system;
+    if (sp.name && sq.name && sp.name !== sq.name) add('disk', 'Replaced the drive (' + sp.name + ') with ' + (lc(sq.type) === 'ssd' ? 'a solid-state drive (' + sq.name + ')' : sq.name));
+    else if (lc(sp.type) === 'hdd' && lc(sq.type) === 'ssd') add('disk', 'Replaced the hard drive with a solid-state drive (SSD)');
+    const fp = num(sp.freeGB);
+    const fq = num(sq.freeGB);
+    if (fp != null && fq != null && fq - fp >= 1 && sp.name === sq.name) add('space', 'Freed up ' + gb(fq - fp) + ' GB of disk space (now ' + gb(fq) + ' GB free)');
+    const rp = num(pre.device.ramGB);
+    const rq = num(post.device.ramGB);
+    if (rp && rq && rq - rp >= 1) add('ram', 'Upgraded memory from ' + gb(Math.round(rp)) + ' GB to ' + gb(Math.round(rq)) + ' GB');
+    const cp = num(pre.battery.cycleCount);
+    const cq = num(post.battery.cycleCount);
+    if (cp != null && cq != null && cp - cq > 50) add('battery', 'Replaced the battery');
+
+    // Accounts
+    const preAcc = new Map(pre.accounts.map((a) => [lc(a.name), a]));
+    post.accounts.forEach((a) => {
+      const b = preAcc.get(lc(a.name));
+      if (b && b.admin && !a.admin) add('acct-' + a.name, 'Changed the "' + a.name + '" account to a standard (non-administrator) account');
+      if (!b && a.enabled !== false) add('acct-' + a.name, 'Added the user account "' + a.name + '"', 'changed');
+    });
+    pre.accounts.forEach((b) => {
+      if (!post.accounts.some((a) => lc(a.name) === lc(b.name)) && b.enabled !== false) add('acct-' + b.name, 'Removed the user account "' + b.name + '"', 'changed');
+    });
+
+    // Restore point (Windows)
+    const rpPost = toDate(obj(post.backup.restorePoints).latest);
+    if (rpPost && since && rpPost >= since) add('restore', 'Created a Windows restore point to undo changes if needed');
+
+    return out;
+  }
+
+  // ------------------------------------------------------- recommendations
+
+  function recommend(s, ref) {
+    const recs = [];
+    const add = (r) => recs.push(Object.assign({ steps: [], tech: '' }, r));
+    const os = osInfo(s, ref);
+    const list = checks(s, ref);
+    const c = {};
+    list.forEach((x) => { c[x.id] = x; });
+    const mac = s.isMac;
+    const deviceName = mac ? os.upgrade.model.name : 'this PC';
+    const laptop = s.device.chassis === 'laptop';
+    const bs = browserReview(s, ref, os);
+
+    // ---- Operating system
+    if (mac) {
+      const up = os.upgrade;
+      if (up.known) {
+        const ts = up.targetSupport || { state: 'yes' };
+        if (ts.state === 'no') {
+          add({
+            id: 'mac-unsupported', priority: 'urgent',
+            title: 'This Mac can no longer get security updates',
+            body: 'The newest system this ' + up.model.name + ' can run is ' + up.targetName + ', and Apple stopped releasing security fixes for it in ' + ts.text + '. The Mac still works, but new security holes will not be fixed, and more websites and apps will stop working on it over time.',
+            steps: [
+              'Use a web browser that still gets security fixes (see the browser recommendation).',
+              'Do banking, shopping and other sensitive tasks on a phone, tablet or newer computer when you can.',
+              'Plan to replace it. Any Mac with Apple silicon (M1 or newer) runs the current macOS; a refurbished M1 or M2 MacBook Air is good value.',
+              'Other options to ask me about: installing a free, supported system such as Linux Mint, or running a newer macOS with OpenCore Legacy Patcher (unofficial and best for tech-savvy owners).'
+            ],
+            tech: 'OpenCore Legacy Patcher supports many 2008+ Macs, but 2011-and-older GPUs are non-Metal: expect no graphics acceleration in places and rough edges. Linux Mint runs well on these if an SSD is fitted.'
+          });
+        } else if (ts.state === 'ending' || (ts.state === 'yes' && ts.end && (ts.end - ref) / DAY < 900)) {
+          add({
+            id: 'mac-support-ending', priority: ts.state === 'ending' ? 'soon' : 'optional',
+            title: 'Plan ahead: updates for this Mac end around ' + ts.text.replace(' (expected)', ''),
+            body: up.targetName + ' is the newest system this ' + up.model.name + ' can run. Apple is expected to stop its security fixes around ' + ts.text.replace(' (expected)', '') + '. Nothing to do now, but budget for a replacement around then.',
+            tech: up.target === '26' ? 'Apple said Intel Macs on Tahoe get security updates for about three years after Tahoe; macOS 27 needs Apple silicon.' : ''
+          });
+        }
+        if (!up.atNewest) {
+          const curSupported = os.support.state === 'yes' || os.support.state === 'ending';
+          const steps = [
+            'Back up first (Time Machine to an external drive).',
+            'Get the installer from Apple\'s "How to download and install macOS" page (support.apple.com/102662).',
+            'Allow an hour or two; the Mac restarts several times.'
+          ];
+          const apps32 = s.software.apps.filter((a) => a.is32bit === true).map((a) => a.name);
+          if (apps32.length && cmpVer(up.target, '10.15') >= 0) steps.push('These older 32-bit apps will stop working after the upgrade: ' + joinList(apps32, 8) + '.');
+          add({
+            id: 'mac-upgrade', priority: ts.state === 'no' && !curSupported ? 'soon' : 'urgent',
+            title: 'Upgrade to ' + up.targetName,
+            body: 'This Mac is on ' + os.short + ' but can run ' + up.targetName + ', which is free from Apple. ' +
+              (ts.state === 'no' ? 'It is also past Apple\'s support, but it is newer, safer, and works with more apps and websites.' : 'It gets security fixes that ' + os.short + ' no longer does.'),
+            steps
+          });
+        }
+      }
+      if (KB.macKnownIssues[s.device.modelId]) {
+        add({ id: 'mac-known-issue', priority: 'optional', title: 'Known issue with this model', body: KB.macKnownIssues[s.device.modelId] + ' Keep backups current.' });
+      }
+    } else {
+      const sup = os.support.state;
+      const rel = os.rel;
+      const up = os.upgrade;
+      const elig = up.elig;
+      if (rel && num(s.os.build) < 10240) {
+        add({
+          id: 'win-old', priority: 'urgent',
+          title: rel.product + ' stopped getting security updates in ' + fmtEnd(rel.end),
+          body: rel.product + ' has not had security fixes since ' + fmtEnd(rel.end) + ', and current browsers and apps no longer support it. It should not be used for banking, email or shopping.',
+          steps: elig && up.possible
+            ? ['This PC appears to meet Windows 11\'s requirements: a clean install of Windows 11 is possible (back up first).']
+            : ['Replace this PC, or', 'install a free, supported system such as ChromeOS Flex or Linux Mint to keep using the hardware safely.']
+        });
+      } else if (rel && rel.product === 'Windows 10') {
+        if (rel.version !== '22H2') {
+          add({ id: 'win10-version', priority: 'urgent', title: 'Update Windows 10 to version 22H2',
+            body: 'Version ' + (s.os.displayVersion || rel.version) + ' stopped getting fixes in ' + fmtEnd(rel.end) + '. Version 22H2 is the final Windows 10 release and the only one covered by Extended Security Updates.',
+            steps: ['Settings > Update & Security > Windows Update, or use Microsoft\'s Windows 10 Update Assistant.'] });
+        }
+        if (elig && up.possible) {
+          add({
+            id: 'win11-upgrade', priority: 'urgent', title: 'Upgrade to Windows 11 (free)',
+            body: 'Windows 10 reached the end of support on October 14, 2025. This PC meets Windows 11\'s requirements' + (elig.verdict === 'fixable' ? ' once ' + joinList(elig.fixable) + ' is fixed in the firmware settings' : '') + ', so the upgrade is free and keeps it protected.',
+            steps: ['Back up first.', 'Settings > Update & Security > Windows Update > Upgrade to Windows 11, or use the Windows 11 Installation Assistant (microsoft.com/software-download/windows11).'],
+            tech: elig.verdict === 'fixable' ? 'Convert the disk to GPT with mbr2gpt /convert /allowFullOS, then switch firmware to UEFI and turn on Secure Boot.' : ''
+          });
+        } else if (sup === 'esu') {
+          add({
+            id: 'win10-esu-plan', priority: 'soon',
+            title: 'Windows 10 updates end October 12, 2027: plan a replacement',
+            body: 'This PC is getting Windows 10 Extended Security Updates, which run until ' + (os.support.esuText || 'October 12, 2027') + '. It cannot run Windows 11' + (elig && elig.blockers.length ? ' (' + joinList(elig.blockers) + ')' : '') + ', so plan to replace it before then, or switch it to a free system such as ChromeOS Flex or Linux Mint.',
+            tech: 'Windows 11 can be forced onto unsupported hardware, but Microsoft does not guarantee updates there; not recommended for non-technical owners.'
+          });
+        } else if (rel.version === '22H2') {
+          add({
+            id: 'win10-esu', priority: 'urgent',
+            title: 'Turn on Windows 10 Extended Security Updates',
+            body: 'Windows 10 support ended on October 14, 2025 and this PC is not getting security updates. Enrolling in the free consumer Extended Security Updates program brings back security fixes until October 12, 2027.' + (elig && elig.blockers.length ? ' This PC cannot run Windows 11 (' + joinList(elig.blockers) + '), so plan to replace it before then.' : ''),
+            steps: [
+              'Settings > Update & Security > Windows Update > "Enroll now" (if the option appears).',
+              'It is free when signed in with a Microsoft account and Windows Backup is syncing settings; 1,000 Microsoft Rewards points or a one-time fee also work.',
+              'Then run Windows Update until nothing is left.'
+            ]
+          });
+        }
+      } else if (rel && rel.product === 'Windows 11' && !up.atNewest && (sup === 'no' || sup === 'ending')) {
+        add({
+          id: 'win11-feature', priority: sup === 'no' ? 'urgent' : 'soon',
+          title: 'Install the latest Windows 11 version',
+          body: 'Windows 11 version ' + (s.os.displayVersion || rel.version) + (sup === 'no' ? ' stopped getting security updates on ' : ' stops getting security updates on ') + os.support.text + '. The free update to version ' + KB.winLatest.version + ' is in Windows Update.',
+          steps: ['Settings > Windows Update > Check for updates, then install the "Feature update to Windows 11, version ' + KB.winLatest.version + '" (or newer).']
+        });
+      }
+    }
+
+    // ---- Updates
+    if (c['updates-pending'] && c['updates-pending'].status === 'warn') {
+      const titles = s.updates.pending.map((p) => p.title).filter(Boolean);
+      add({ id: 'updates-install', priority: 'urgent', title: 'Install the ' + plural(titles.length, 'waiting update'),
+        body: 'Updates fix security holes. These were waiting: ' + joinList(titles, 5) + '.',
+        steps: [mac ? 'Apple menu > ' + (cmpVer(macKey(s.os.version), '10.14') >= 0 ? 'System Preferences/Settings > Software Update' : 'App Store > Updates') + '.' : 'Settings > Windows Update > Install all.'] });
+    }
+    if (c['updates-auto'] && c['updates-auto'].status !== 'pass') {
+      add({ id: 'updates-auto', priority: 'soon', title: 'Turn automatic updates back on',
+        body: 'Automatic updates are ' + lc(c['updates-auto'].value) + '. With them on, security fixes install without anyone having to remember.',
+        steps: [mac ? 'Software Update preferences: tick "Automatically keep my Mac up to date" and "Install system data files and security updates".' : 'Settings > Windows Update: resume updates and leave them on.'] });
+    }
+    if (c.reboot && c.reboot.status === 'warn') add({ id: 'reboot', priority: 'soon', title: 'Restart to finish installing updates', body: 'Some updates only take effect after a restart. Restarting once a week is a good habit.' });
+
+    // ---- Protection
+    if (c.antivirus && (c.antivirus.status === 'fail' || c.antivirus.status === 'warn') && !mac) {
+      const off = s.security.antivirus.filter((a) => (!a.enabled || !a.upToDate) && !/defender/i.test(a.name)).map((a) => a.name);
+      add({ id: 'antivirus', priority: 'urgent', title: 'Get virus protection working',
+        body: off.length ? joinList(off) + ' looks expired or out of date, so it is not really protecting the PC. Uninstall it so the built-in, free Microsoft Defender takes over automatically.' : 'No up-to-date antivirus was found. Microsoft Defender is built in and free; turn it on in Windows Security.',
+        steps: ['Windows Security > Virus & threat protection: make sure real-time protection is on and run "Check for updates".'] });
+    } else if (!mac) {
+      const off = s.security.antivirus.filter((a) => !a.enabled && !/defender/i.test(a.name)).map((a) => a.name);
+      if (off.length) add({ id: 'antivirus-leftover', priority: 'optional', title: 'Remove the expired antivirus (' + joinList(off) + ')', body: 'It is no longer protecting the PC and tends to show pop-ups asking for payment. Microsoft Defender is already active and is enough for most people.' });
+    }
+    if (mac && c.antivirus && c.antivirus.status === 'warn') {
+      add({ id: 'mac-malware', priority: 'soon', title: 'Add a second opinion for malware',
+        body: 'Apple\'s built-in malware list on this Mac is no longer updated. Running a free scan now and then with Malwarebytes for Mac (if it still supports this macOS version) helps catch adware and scams.' });
+    }
+    if (c.firewall && (c.firewall.status === 'fail' || c.firewall.status === 'warn')) {
+      add({ id: 'firewall', priority: mac ? 'soon' : 'urgent', title: 'Turn on the firewall',
+        body: 'The firewall blocks unwanted incoming connections, which matters most on public Wi-Fi.',
+        steps: [mac ? 'System Preferences > Security & Privacy > Firewall > Turn On Firewall.' : 'Windows Security > Firewall & network protection: turn it on for all networks.'] });
+    }
+    if (c.encryption && c.encryption.status === 'warn' && /off|suspend/i.test(c.encryption.value) || (c.encryption && c.encryption.status === 'info' && /^off$/i.test(c.encryption.value))) {
+      add({ id: 'encryption', priority: laptop ? 'soon' : 'optional', title: 'Turn on disk encryption (' + (mac ? 'FileVault' : 'BitLocker / Device encryption') + ')',
+        body: 'Encryption keeps your files private if the computer is lost or stolen. Write down the recovery key and keep it somewhere safe, or save it to your ' + (mac ? 'Apple' : 'Microsoft') + ' account: without it, files cannot be recovered if the password is forgotten.',
+        steps: [mac ? 'System Preferences > Security & Privacy > FileVault > Turn On FileVault.' : 'Settings > Privacy & security > Device encryption (or Control Panel > BitLocker Drive Encryption).'] });
+    }
+    if (c['secure-boot'] && c['secure-boot'].status === 'warn') add({ id: 'secure-boot', priority: 'optional', title: 'Turn on Secure Boot', body: 'Secure Boot stops some of the nastiest malware from loading before Windows starts. It is a firmware (BIOS) setting.', tech: c['secure-boot'].value.indexOf('legacy') >= 0 ? 'Needs GPT disk (mbr2gpt) and UEFI mode first.' : '' });
+    if (c.uac && c.uac.status !== 'pass') add({ id: 'uac', priority: 'urgent', title: 'Turn User Account Control back on', body: 'It asks before programs make system changes, which blocks a lot of malware.' });
+    if (c.smb1 && c.smb1.status === 'fail') add({ id: 'smb1', priority: 'soon', title: 'Turn off SMBv1', body: 'This decades-old file-sharing protocol was used by the WannaCry ransomware. Nothing at home should need it.', steps: ['Windows Features: untick "SMB 1.0/CIFS File Sharing Support".'] });
+    if (c.sip && c.sip.status !== 'pass') add({ id: 'sip', priority: 'urgent', title: 'Turn System Integrity Protection back on', body: 'It protects core macOS files from tampering. It is turned on from Recovery mode (csrutil enable).' });
+    if (c.gatekeeper && c.gatekeeper.status === 'fail') add({ id: 'gatekeeper', priority: 'urgent', title: 'Turn Gatekeeper back on', body: 'Gatekeeper checks apps before they open. With it off, any downloaded app can run.', steps: ['In Terminal: sudo spctl --master-enable'] });
+
+    // ---- Accounts & remote access
+    if (c['auto-login'] && c['auto-login'].status !== 'pass') {
+      add({ id: 'auto-login', priority: c['auto-login'].status === 'fail' ? 'urgent' : 'soon', title: 'Require a password to sign in',
+        body: 'The computer signs in by itself, so anyone who opens it gets straight to your email and files.' + (c['auto-login'].status === 'fail' ? ' The password is also stored in plain text where any program can read it.' : ''),
+        steps: [mac ? 'System Preferences > Users & Groups > Login Options > Automatic login: Off.' : 'Run netplwiz and tick "Users must enter a user name and password" (or remove the auto-logon settings).'] });
+    }
+    if (c.guest && c.guest.status === 'warn') add({ id: 'guest', priority: 'optional', title: 'Turn off the guest account', body: 'A guest account lets anyone use the computer without a password.' });
+    if (c['remote-services'] && c['remote-services'].status === 'warn') {
+      add({ id: 'remote-services', priority: 'soon', title: 'Turn off remote access you do not use',
+        body: c['remote-services'].value.replace(/ \(File Sharing is on\)$/, '') + '. This lets others connect to the computer over the network. Turn it off unless you use it.',
+        steps: [mac ? 'System Preferences > Sharing: untick the services you do not use.' : 'Settings > System > Remote Desktop: Off.'] });
+    }
+    const tools = remoteTools(s);
+    if (tools.length) {
+      add({ id: 'remote-tools', priority: 'soon', title: 'Check the remote-control apps: ' + joinList(tools),
+        body: 'These apps let someone control the computer over the internet. They have honest uses, but scammers often install them during fake "tech support" calls. If you do not use them, uninstall them. Remember: Microsoft, Apple and your bank will never call to fix your computer.' });
+    }
+
+    // ---- Apps & browsers
+    const frozen = bs.filter((b) => b.state === 'frozen');
+    const oldB = bs.filter((b) => b.state === 'old');
+    const esrInfo = (s.isMac ? KB.browserLimits.macos['Mozilla Firefox'] : KB.browserLimits.windows['Mozilla Firefox']).map((r) => r[3]).find(Boolean);
+    const osv = s.isMac ? macKey(s.os.version) : num(s.os.build);
+    const esrEra = esrInfo && (s.isMac ? cmpVer(osv, '10.12') >= 0 && cmpVer(osv, '10.14') <= 0 : osv >= 7600 && osv <= 9600);
+    if (esrEra) {
+      const until = endOf(esrInfo.until);
+      const hasEsr = bs.some((b) => b.name === 'Mozilla Firefox' && b.state === 'ok');
+      if (ref <= until) {
+        add({
+          id: 'browser-esr', priority: hasEsr && !frozen.length ? 'soon' : 'urgent',
+          title: hasEsr ? 'Keep using Firefox ESR and make it the default browser' : 'Use Firefox ESR as the web browser',
+          body: (frozen.length ? joinList(frozen.map((b) => b.short + ' ' + b.version.split(' ')[0])) + (frozen.length === 1 ? ' no longer gets' : ' no longer get') + ' security fixes on ' + os.short + '. ' : '') +
+            'Firefox ESR ' + esrInfo.esr + ' is the last mainstream browser still being patched for this system. Mozilla currently plans fixes until about ' + fmtEnd(esrInfo.until) + ' (they have extended this several times). After that, no supported browser will be left for this system.',
+          steps: (hasEsr ? [] : ['Download Firefox ESR from mozilla.org/firefox/enterprise (choose the ESR version), or install Firefox and let it update to ' + esrInfo.esr + ' ESR.'])
+            .concat(frozen.length ? [(function () { const rm = frozen.filter((b) => b.name !== 'Safari').map((b) => b.short); const saf = rm.length < frozen.length; return (rm.length ? 'Uninstall ' + joinList(rm) + (saf ? ', and stop using Safari (it cannot be removed),' : '') : 'Stop using Safari (it cannot be removed)') + ' so an out-of-date browser is not opened by accident.'; })()] : [])
+            .concat(['Set Firefox as the default browser.'])
+        });
+      } else {
+        add({ id: 'browser-none', priority: 'urgent', title: 'No web browser still gets security fixes on this system',
+          body: 'Firefox ESR ' + esrInfo.esr + ' was the last one, and its fixes ended around ' + fmtEnd(esrInfo.until) + '. Browsing the web on this computer is now risky; see the system recommendation.' });
+      }
+    } else if (frozen.length) {
+      const good = bs.filter((b) => b.state === 'ok');
+      add({ id: 'browser-frozen', priority: 'urgent', title: 'Stop using ' + joinList(frozen.map((b) => b.short)) + ' on this computer',
+        body: joinList(frozen.map((b) => b.short + ' ' + b.version.split(' ')[0] + ': ' + b.note)) + '.' +
+          (good.length ? ' Use ' + joinList(good.map((b) => b.short)) + ' instead.' : (s.isMac && cmpVer(osv, '10.15') >= 0 ? ' The current Firefox still supports this macOS version: install it from mozilla.org and make it the default.' : '')) });
+    }
+    if (oldB.length) {
+      add({ id: 'browser-update', priority: 'soon', title: 'Update ' + joinList(oldB.map((b) => b.short)),
+        body: joinList(oldB.map((b) => b.short + ' ' + b.version.split(' ')[0] + ' is ' + b.note)) + '. Browsers are the main way attacks arrive, so keep them current.',
+        steps: ['Open the browser\'s menu > Help > About to trigger an update, then restart it.'] });
+    }
+    const p = pups(s);
+    if (p.length) add({ id: 'pups', priority: 'soon', title: 'Remove unwanted programs: ' + joinList(p), body: 'These "cleaner", "optimizer" or toolbar programs tend to slow the computer down, show scary pop-ups, or push paid upgrades. They are not needed.' });
+    const old = oldSoftware(s);
+    if (old.length) add({ id: 'old-software', priority: 'soon', title: 'Remove or update outdated software', body: 'These programs no longer get security fixes or have known holes:', steps: old.map((o) => o.name + (o.version ? ' ' + o.version : '') + ': ' + o.why + '.') });
+
+    // ---- Hardware
+    if (c['disk-health'] && c['disk-health'].status === 'fail') add({ id: 'disk-failing', priority: 'urgent', title: 'The drive is reporting problems: back up now and replace it', body: 'The drive\'s own health check is warning of failure. Copy important files somewhere safe today, then replace the drive before it dies.' });
+    if (c['disk-space'] && c['disk-space'].status !== 'pass' && c['disk-space'].status !== 'unknown') {
+      add({ id: 'disk-space', priority: c['disk-space'].status === 'fail' ? 'urgent' : 'soon', title: 'Free up disk space (' + c['disk-space'].value.replace(/ free of.*\(/, ' free, ').replace(/\)$/, '') + ')',
+        body: 'Nearly full drives make the computer slow and can stop updates from installing.',
+        steps: mac ? ['Empty the Trash and Downloads folder.', 'Move old photos/videos to an external drive.', cmpVer(osv, '10.12') >= 0 ? 'Apple menu > About This Mac > Storage > Manage for suggestions.' : 'Remove apps you no longer use.'] : ['Settings > System > Storage: turn on Storage Sense and run Cleanup recommendations.', 'Empty Downloads and the Recycle Bin.', 'Uninstall programs you no longer use.'] });
+    }
+    if (c['storage-type'] && c['storage-type'].status === 'warn') {
+      const id = s.device.modelId || '';
+      const easy = mac && KB.macSsdUpgrade.easy.some((pfx) => id.indexOf(pfx) === 0);
+      const involved = mac && KB.macSsdUpgrade.involved.some((pfx) => id.indexOf(pfx) === 0);
+      add({ id: 'ssd-upgrade', priority: 'soon', title: 'Replace the hard drive with an SSD',
+        body: 'This computer uses a spinning hard drive, the most common cause of slowness on older machines. A solid-state drive makes it start and open apps several times faster, and is one of the cheapest, most effective upgrades.' +
+          (easy ? ' On this model it is a straightforward swap for a standard 2.5-inch SATA SSD.' : involved ? ' On this model the screen must come off to reach the drive, so it is a job for someone experienced.' : ''),
+        tech: easy ? 'Clone with Carbon Copy Cloner/SuperDuper or restore from Time Machine; a 500 GB SATA SSD is plenty.' : '' });
+    }
+    const ram = num(s.device.ramGB);
+    if (ram != null && ram < 7.5) {
+      const max = mac ? KB.macRamMax[s.device.modelId] : null;
+      if (!mac || max) {
+        add({ id: 'ram-upgrade', priority: 'optional', title: 'Add more memory (RAM)',
+          body: 'It has ' + gb(Math.round(ram)) + ' GB. ' + (mac ? 'This ' + os.upgrade.model.name + ' takes up to ' + max + ' GB, and' : 'Many PCs can take more (check whether it has a free slot; some laptops have memory soldered in), and') + ' 8 GB or more makes a big difference with a modern web browser.' });
+      }
+    }
+    if (c.battery && c.battery.status !== 'pass' && c.battery.status !== 'unknown') add({ id: 'battery', priority: c.battery.status === 'fail' ? 'soon' : 'optional', title: 'Replace the battery', body: 'The battery is worn: ' + c.battery.value + '. A replacement restores battery life and avoids sudden shutdowns' + (mac ? '; an aging battery can also swell, so watch for a lifting trackpad or case.' : '.') });
+
+    // ---- Backup
+    if (c.backup && c.backup.status !== 'pass') {
+      const none = c.backup.status === 'fail';
+      add({ id: 'backup', priority: none ? 'urgent' : 'soon', title: none ? 'Set up automatic backups' : 'Make backups complete and current',
+        body: (none ? 'No backup was found. ' : c.backup.value + '. ') + 'If the drive fails or the computer is lost, files and photos could be gone for good.',
+        steps: mac ? ['Plug in an external drive and turn on Time Machine (System Preferences > Time Machine), then leave it connected or plug it in weekly.', 'For extra safety, keep important documents in iCloud Drive or another cloud service too.'] : ['Turn on Windows Backup / OneDrive folder backup for Desktop, Documents and Pictures, or', 'use File History with an external drive (Control Panel > File History).'] });
+    }
+
+    if (!mac && s.os.activated === false) add({ id: 'activation', priority: 'optional', title: 'Activate Windows', body: 'Windows is not activated. Some personalization settings are locked and reminders will keep appearing.' });
+    if (mac && c.findmy && c.findmy.status === 'info' && os.support.state !== 'no') add({ id: 'findmy', priority: 'optional', title: 'Turn on Find My Mac', body: 'It can locate, lock or erase the Mac if it is lost or stolen.', steps: ['System Preferences > Apple ID (or iCloud) > Find My Mac.'] });
+
+    const order = { urgent: 0, soon: 1, optional: 2 };
+    recs.forEach((r, i) => { r.order = i; });
+    recs.sort((a, b) => order[a.priority] - order[b.priority] || a.order - b.order);
+    return recs;
+  }
+
+  // ---------------------------------------------------------------- summary
+
+  function deviceSummary(s, ref) {
+    const os = osInfo(s, ref);
+    const mk = vendor(s.device.manufacturer);
+    const md = String(s.device.model || '').trim();
+    const name = s.isMac ? os.upgrade.model.name : (mk && lc(md).indexOf(lc(mk)) !== 0 ? mk + ' ' + md : md || mk).trim() || 'PC';
+    const bh = s.battery.present ? batteryHealth(s.battery) : null;
+    return {
+      name,
+      computerName: s.device.computerName || '',
+      modelId: s.device.modelId || '',
+      serial: s.device.serial || '',
+      cpu: s.device.cpu || '',
+      ram: num(s.device.ramGB) != null ? gb(Math.round(num(s.device.ramGB))) + ' GB' : '',
+      chassis: s.device.chassis || '',
+      firmware: [s.device.firmware, s.device.firmwareMode].filter(Boolean).join(', '),
+      os: os.label,
+      osBuild: s.os.build ? String(s.os.build) + (s.os.ubr != null ? '.' + s.os.ubr : '') : '',
+      osInstalled: fmtDay(s.os.installDate),
+      lastBoot: s.os.lastBoot ? fmtDay(s.os.lastBoot) + ' (' + ago(s.os.lastBoot, ref) + ')' : '',
+      disk: s.storage.system,
+      battery: bh,
+      browsers: browserReview(s, ref, os),
+      accounts: s.accounts.filter((a) => a.enabled !== false && !a.builtin),
+      remoteTools: remoteTools(s),
+      startupCount: s.software.startup.length + s.software.launchItems.length,
+      appCount: s.software.apps.filter((a) => !/^com\.apple\./.test(a.bundleId || '')).length,
+      restorePoints: s.backup.restorePoints || null,
+      activationLock: s.device.activationLock || '',
+      elevated: s.elevated,
+      errors: s.errors
+    };
+  }
+
+  function summaryText(m) {
+    const name = m.meta && m.meta.deviceNickname ? m.meta.deviceNickname : 'the ' + m.device.name;
+    const parts = [];
+    const sPre = m.scorePre;
+    const sPost = m.scorePost;
+    if (m.pre && m.post) {
+      const preIssues = (m.checksPre || []).filter((c) => c.status === 'warn' || c.status === 'fail');
+      const postById = {};
+      m.checksPost.forEach((c) => { postById[c.id] = c; });
+      const fixed = preIssues.filter((c) => postById[c.id] && postById[c.id].status === 'pass');
+      const left = m.checksPost.filter((c) => c.status === 'warn' || c.status === 'fail');
+      parts.push('I checked ' + name + ' and found ' + plural(preIssues.length, 'thing') + ' that needed attention. I fixed ' + fixed.length + ' of them' + (sPre && sPost ? ', raising its check-up score from ' + sPre.pct + '% to ' + sPost.pct + '%' : '') + '.');
+      if (left.length) parts.push(plural(left.length, 'item') + ' still ' + (left.length === 1 ? 'needs' : 'need') + ' attention; the recommendations below explain each one.');
+      else parts.push('Everything I checked is now in good shape.');
+    } else {
+      const s = m.post ? m.checksPost : m.checksPre;
+      const issues = s.filter((c) => c.status === 'warn' || c.status === 'fail');
+      parts.push('I checked ' + name + ' and found ' + plural(issues.length, 'thing') + ' that ' + (issues.length === 1 ? 'needs' : 'need') + ' attention.');
+    }
+    const top = m.recs.find((r) => r.priority === 'urgent');
+    if (top) parts.push('The most important next step: ' + top.title.charAt(0).toLowerCase() + top.title.slice(1) + '.');
+    return parts.join(' ');
+  }
+
+  function analyze(preRaw, postRaw, opts) {
+    opts = opts || {};
+    const pre = prepare(preRaw);
+    const post = prepare(postRaw);
+    const latest = post || pre;
+    if (!latest) return null;
+    const ref = toDate(opts.refDate) || toDate(latest.collectedAt) || new Date();
+    const refPre = pre ? toDate(pre.collectedAt) || ref : null;
+    const checksPre = pre ? checks(pre, refPre) : null;
+    const checksPost = post ? checks(post, ref) : null;
+    const warnings = [];
+    if (pre && post) {
+      if (pre.platform !== post.platform) warnings.push('The before and after files are from different kinds of computer (Mac vs Windows).');
+      else if (pre.device.serial && post.device.serial && pre.device.serial !== post.device.serial) warnings.push('The before and after files have different serial numbers, so they may be from different computers.');
+      if (toDate(pre.collectedAt) && toDate(post.collectedAt) && toDate(pre.collectedAt) > toDate(post.collectedAt)) warnings.push('The "before" file is newer than the "after" file. Are they swapped?');
+    }
+    const rows = [];
+    const seen = new Set();
+    const byId = (list) => { const o = {}; (list || []).forEach((c) => { o[c.id] = c; }); return o; };
+    const a = byId(checksPre);
+    const b = byId(checksPost);
+    AREAS.forEach(([area]) => {
+      (checksPost || checksPre).concat(checksPre && checksPost ? checksPre : []).forEach((c) => {
+        if (c.area !== area || seen.has(c.id)) return;
+        seen.add(c.id);
+        rows.push({ id: c.id, area, title: c.title, pre: a[c.id] || null, post: b[c.id] || null });
+      });
+    });
+    const model = {
+      kbDate: KB.dataDate,
+      pre, post, latest, ref,
+      platform: latest.platform,
+      checksPre, checksPost, rows,
+      areas: AREAS.map(([id, label]) => ({ id, label })),
+      scorePre: score(checksPre),
+      scorePost: score(checksPost),
+      changes: pre && post ? diff(pre, post, checksPre, checksPost) : [],
+      recs: recommend(latest, ref),
+      os: osInfo(latest, ref),
+      osPre: pre ? osInfo(pre, refPre) : null,
+      device: deviceSummary(latest, ref),
+      warnings,
+      meta: opts.meta || {}
+    };
+    model.os.supportText = supportText(model.os);
+    if (model.osPre) model.osPre.supportText = supportText(model.osPre);
+    model.summary = summaryText(model);
+    return model;
+  }
+
+  return {
+    analyze, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText,
+    win11Eligibility, cpuWin11, browserStatus, batteryHealth, macKey, macModel, cmpVer,
+    fmtDay, fmtEnd, AREAS
+  };
+}));

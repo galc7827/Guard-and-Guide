@@ -1,0 +1,354 @@
+{
+  "schema": "checkup/1",
+  "collector": {
+    "name": "Assess-Windows.ps1",
+    "version": "1.0.0",
+    "psVersion": "5.1.19041.5007"
+  },
+  "phase": "pre",
+  "platform": "windows",
+  "collectedAt": "2026-12-10T16:00:00Z",
+  "elevated": true,
+  "device": {
+    "computerName": "DESKTOP-7K2Q9LM",
+    "manufacturer": "Dell Inc.",
+    "model": "Inspiron 5559",
+    "serial": "SAMPLE7",
+    "cpu": "Intel(R) Core(TM) i5-6200U CPU @ 2.30GHz",
+    "cpuCores": 2,
+    "cpuThreads": 4,
+    "arch": "AMD64",
+    "ramGB": 7.9,
+    "firmware": "1.6.0",
+    "firmwareDate": "2018-03-05T00:00:00Z",
+    "chassis": "laptop",
+    "firmwareMode": "UEFI"
+  },
+  "os": {
+    "name": "Windows 10 Home",
+    "version": "10.0.19045",
+    "build": 19045,
+    "ubr": 5011,
+    "displayVersion": "22H2",
+    "edition": "Core",
+    "installationType": "Client",
+    "arch": "64-bit",
+    "installDate": "2016-08-14T19:02:00Z",
+    "lastBoot": "2026-12-01T08:15:00Z",
+    "language": "en-US",
+    "activated": true,
+    "esuLicenses": []
+  },
+  "storage": {
+    "volumes": [
+      {
+        "name": "C:",
+        "label": "OS",
+        "fileSystem": "NTFS",
+        "sizeGB": 914.3,
+        "freeGB": 41.2,
+        "system": true
+      }
+    ],
+    "disks": [
+      {
+        "name": "ST1000LM035-1RK172",
+        "type": "HDD",
+        "bus": "SATA",
+        "sizeGB": 931.5,
+        "health": "Healthy",
+        "system": true
+      }
+    ],
+    "smartPredictFailure": false,
+    "system": {
+      "name": "ST1000LM035-1RK172",
+      "type": "HDD",
+      "health": "Healthy",
+      "diskSizeGB": 931.5,
+      "predictFailure": false,
+      "sizeGB": 914.3,
+      "freeGB": 41.2,
+      "fileSystem": "NTFS"
+    }
+  },
+  "battery": {
+    "present": true,
+    "chargePct": 87,
+    "designCapacity": 41998,
+    "fullChargeCapacity": 23880,
+    "manufacturer": "SMP",
+    "chemistry": "LION"
+  },
+  "updates": {
+    "recent": [
+      {
+        "title": "2024-10 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems",
+        "date": "2024-10-09T03:12:00Z"
+      },
+      {
+        "title": "Windows Malicious Software Removal Tool x64 - v5.129",
+        "date": "2024-10-09T03:05:00Z"
+      }
+    ],
+    "lastInstalled": "2024-10-09T03:12:00Z",
+    "policyNoAutoUpdate": 1,
+    "policyAUOptions": null,
+    "pausedUntil": null,
+    "serviceStartMode": "Manual",
+    "notificationLevel": 1,
+    "rebootPending": false,
+    "scanned": true,
+    "pending": [
+      {
+        "title": "2025-10 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems",
+        "categories": "Security Updates",
+        "severity": "Critical",
+        "kb": "",
+        "driver": false
+      },
+      {
+        "title": "2025-10 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Windows 10 Version 22H2 for x64",
+        "categories": "Security Updates",
+        "severity": "Important",
+        "kb": "",
+        "driver": false
+      },
+      {
+        "title": "Windows Malicious Software Removal Tool x64 - v5.137",
+        "categories": "Update Rollups",
+        "severity": "",
+        "kb": "",
+        "driver": false
+      }
+    ]
+  },
+  "security": {
+    "antivirus": [
+      {
+        "name": "McAfee LiveSafe",
+        "enabled": true,
+        "upToDate": false,
+        "productState": 266256
+      },
+      {
+        "name": "Windows Defender",
+        "enabled": false,
+        "upToDate": true,
+        "productState": 393472
+      }
+    ],
+    "defender": {
+      "serviceEnabled": true,
+      "antivirusEnabled": false,
+      "realtime": false,
+      "signatureAgeDays": 412,
+      "quickScanAgeDays": 4294967295,
+      "fullScanAgeDays": 4294967295,
+      "runningMode": "Passive Mode",
+      "puaProtection": 0
+    },
+    "smartScreen": "Warn",
+    "firewall": {
+      "profiles": {
+        "Domain": true,
+        "Private": true,
+        "Public": false
+      },
+      "products": [
+        {
+          "name": "McAfee Firewall",
+          "enabled": false
+        }
+      ],
+      "enabled": false
+    },
+    "encryption": {
+      "method": "BitLocker",
+      "enabled": false,
+      "status": "Off"
+    },
+    "secureBoot": true,
+    "tpm": {
+      "present": true,
+      "version": "2.0",
+      "enabled": true,
+      "activated": true
+    },
+    "memoryIntegrity": false,
+    "uac": {
+      "enabled": true,
+      "consentPromptAdmin": 5,
+      "secureDesktop": 1
+    },
+    "autoLogin": {
+      "enabled": false,
+      "user": null,
+      "storedPassword": false
+    },
+    "remoteAccess": {
+      "rdp": false,
+      "remoteAssistance": true
+    },
+    "smb1": false,
+    "guestEnabled": false,
+    "adminMembers": [
+      "Administrator",
+      "Robin"
+    ]
+  },
+  "accounts": [
+    {
+      "name": "Robin",
+      "enabled": true,
+      "admin": true,
+      "lastLogon": "2026-12-10T15:40:00Z",
+      "passwordLastSet": "2019-02-01T10:00:00Z",
+      "passwordRequired": true,
+      "source": "MicrosoftAccount",
+      "builtin": false
+    }
+  ],
+  "software": {
+    "apps": [
+      {
+        "name": "Adobe Acrobat Reader DC",
+        "version": "23.006.20320",
+        "publisher": "Adobe"
+      },
+      {
+        "name": "AnyDesk",
+        "version": "ad 7.1.8",
+        "publisher": "AnyDesk Software GmbH"
+      },
+      {
+        "name": "Dell SupportAssist",
+        "version": "3.10.4.18",
+        "publisher": "Dell Inc."
+      },
+      {
+        "name": "Driver Booster 9",
+        "version": "9.3.0",
+        "publisher": "IObit"
+      },
+      {
+        "name": "Google Chrome",
+        "version": "128.0.6613.120",
+        "publisher": "Google LLC"
+      },
+      {
+        "name": "iTunes",
+        "version": "12.12.10.1",
+        "publisher": "Apple Inc."
+      },
+      {
+        "name": "McAfee LiveSafe",
+        "version": "16.0 R95",
+        "publisher": "McAfee, LLC"
+      },
+      {
+        "name": "McAfee WebAdvisor",
+        "version": "4.1.1.816",
+        "publisher": "McAfee, LLC"
+      },
+      {
+        "name": "Microsoft Edge",
+        "version": "158.0.3912.48",
+        "publisher": "Microsoft Corporation"
+      },
+      {
+        "name": "Microsoft Office Home and Student 2016 - en-us",
+        "version": "16.0.4266.1001",
+        "publisher": "Microsoft Corporation"
+      },
+      {
+        "name": "Microsoft OneDrive",
+        "version": "25.180.0914.0001",
+        "publisher": "Microsoft Corporation"
+      },
+      {
+        "name": "Realtek High Definition Audio Driver",
+        "version": "6.0.1.7541",
+        "publisher": "Realtek Semiconductor Corp."
+      },
+      {
+        "name": "Spotify",
+        "version": "1.2.50.335",
+        "publisher": "Spotify AB"
+      },
+      {
+        "name": "WinRAR 6.02 (64-bit)",
+        "version": "6.02.0",
+        "publisher": "win.rar GmbH"
+      },
+      {
+        "name": "Zoom Workplace",
+        "version": "6.2.11",
+        "publisher": "Zoom Video Communications, Inc."
+      }
+    ],
+    "browsers": [
+      {
+        "name": "Google Chrome",
+        "version": "128.0.6613.120",
+        "channel": null
+      },
+      {
+        "name": "Microsoft Edge",
+        "version": "158.0.3912.48",
+        "channel": null
+      }
+    ],
+    "startup": [
+      {
+        "name": "AnyDesk",
+        "command": "\"C:\\Program Files (x86)\\AnyDesk\\AnyDesk.exe\" --tray",
+        "location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+      },
+      {
+        "name": "Driver Booster",
+        "command": "\"C:\\Program Files (x86)\\IObit\\Driver Booster\\9.3.0\\DriverBooster.exe\" /autorun",
+        "location": "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run"
+      },
+      {
+        "name": "McAfee WebAdvisor",
+        "command": "\"C:\\Program Files\\McAfee\\WebAdvisor\\UIHost.exe\"",
+        "location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+      },
+      {
+        "name": "OneDrive",
+        "command": "\"C:\\Users\\Robin\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe\" /background",
+        "location": "HKU\\S-1-5-21\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+      },
+      {
+        "name": "Spotify",
+        "command": "\"C:\\Users\\Robin\\AppData\\Roaming\\Spotify\\Spotify.exe\" --autostart",
+        "location": "HKU\\S-1-5-21\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+      }
+    ]
+  },
+  "backup": {
+    "oneDriveSignedIn": true,
+    "oneDriveFolderBackup": false,
+    "fileHistoryConfigured": false,
+    "restorePoints": {
+      "count": 0,
+      "latest": null
+    }
+  },
+  "win11": {
+    "indicators": [
+      {
+        "key": "GE24H2",
+        "upgEx": "Red",
+        "redReason": "CpuFms"
+      },
+      {
+        "key": "GE25H2",
+        "upgEx": "Red",
+        "redReason": "CpuFms"
+      }
+    ]
+  },
+  "errors": []
+}

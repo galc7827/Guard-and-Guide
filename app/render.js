@@ -1,10 +1,14 @@
 /*
  * Computer Check-Up Kit - report renderer.
  *
- * renderReport(model, input) -> a complete, self-contained HTML document
- * (inline CSS, no scripts) that prints cleanly to PDF and can be emailed.
- * `model` comes from CheckupEngine.analyze(); `input` holds what the
- * technician chose in the Report Builder.
+ * renderReport(model, input) -> a complete, self-contained HTML document (inline CSS and
+ * SVG icons, no scripts) that prints cleanly to PDF and can be emailed.
+ * renderCombined(items, meta) -> one document for several computers of the same person:
+ * a cover page comparing them, then each computer's report. items: [{ model, input }].
+ *
+ * Written for people who are not computer-savvy, and for black-and-white printers: every
+ * status has its own icon shape and a word, so nothing depends on color. Color is only a
+ * help on screen.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -21,87 +25,87 @@
     return String(text || '').split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
       .map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('');
   }
+  const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
 
-  const PILL = {
-    pass: ['Good', '&#10003;'],
-    warn: ['Attention', '!'],
-    fail: ['Problem', '&#10005;'],
-    info: ['Note', 'i'],
-    unknown: ['Not checked', '?']
+  // Pictures from the computer (program icons, the Mac's own picture) are PNG data URIs made
+  // by the collectors. Anything else is dropped.
+  const PNG_RX = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+  function img(src, cls) {
+    return typeof src === 'string' && src.length < 40000 && PNG_RX.test(src) ? '<img class="' + cls + '" src="' + src + '" alt="">' : '';
+  }
+
+  // ------------------------------------------------------------------ icons
+  // Line icons drawn in currentColor, so they print black.
+
+  const LINE = ' fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+  const ICON = {
+    windows: '<path fill="currentColor" d="M3 3h8.4v8.4H3zM12.6 3H21v8.4h-8.4zM3 12.6h8.4V21H3zM12.6 12.6H21V21h-8.4z"/>',
+    apple: '<path fill="currentColor" d="M16.37 12.73c-.02-2.33 1.9-3.45 1.99-3.5-1.08-1.59-2.77-1.8-3.37-1.83-1.43-.15-2.8.84-3.53.84-.73 0-1.85-.82-3.04-.8-1.56.02-3 .91-3.81 2.31-1.63 2.82-.42 7 1.17 9.29.78 1.12 1.7 2.38 2.91 2.33 1.17-.05 1.61-.75 3.02-.75 1.41 0 1.81.75 3.04.73 1.26-.02 2.05-1.14 2.82-2.27.89-1.3 1.25-2.56 1.27-2.62-.03-.01-2.44-.94-2.47-3.73zM14.06 5.9c.64-.78 1.08-1.86.96-2.94-.93.04-2.05.62-2.72 1.4-.6.69-1.12 1.79-.98 2.85 1.04.08 2.1-.53 2.74-1.31z"/>',
+    laptop: '<g' + LINE + '><rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2 19h20"/></g>',
+    desktop: '<g' + LINE + '><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/></g>',
+    system: '<g' + LINE + '><path d="M20 11a8 8 0 0 0-14.6-4.5M4 3.5V7h3.5M4 13a8 8 0 0 0 14.6 4.5M20 20.5V17h-3.5"/></g>',
+    security: '<g' + LINE + '><path d="M12 2.8 4.5 5.6v5.9c0 4.7 3.2 8.3 7.5 9.7 4.3-1.4 7.5-5 7.5-9.7V5.6z"/><path d="m8.8 12 2.3 2.3 4.2-4.6"/></g>',
+    access: '<g' + LINE + '><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5V17"/></g>',
+    software: '<g' + LINE + '><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></g>',
+    health: '<g' + LINE + '><path d="M12 20.5s-8-4.7-8-10.6A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 8 2.6c0 5.9-8 10.6-8 10.6z"/><path d="M7 12h2.5l1.5-2.5 2 5 1.5-2.5H17"/></g>',
+    backup: '<g' + LINE + '><path d="M7 19h10.5a4 4 0 0 0 .6-8A6 6 0 0 0 6.5 9.5 4.8 4.8 0 0 0 7 19z"/><path d="M12 16.5V11m-2.5 2.5L12 11l2.5 2.5"/></g>',
+    app: '<g' + LINE + '><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17"/></g>',
+    wrench: '<g' + LINE + '><path d="M14.7 6.3a4 4 0 0 0-5.3 5.3l-5.9 5.9a1.6 1.6 0 0 0 2.3 2.3l5.9-5.9a4 4 0 0 0 5.3-5.3l-2.5 2.5-2.3-.5-.5-2.3z"/></g>',
+    clipboard: '<g' + LINE + '><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.3 2.3 4.7-4.8"/></g>',
+    list: '<g' + LINE + '><path d="M9.5 6H20M9.5 12H20M9.5 18H20"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="3.2"/></g>',
+    key: '<g' + LINE + '><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5l2.5 2.5M14 9l2 2"/></g>',
+    phone: '<g' + LINE + '><rect x="6.5" y="2.5" width="11" height="19" rx="2"/><path d="m9.5 12 1.8 1.8 3.4-3.6M11 18.5h2"/></g>',
+    scam: '<g' + LINE + '><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/><path d="m15 3 6 6m0-6-6 6"/></g>',
+    restart: '<g' + LINE + '><path d="M12 3v8"/><path d="M6.6 6.6a7.5 7.5 0 1 0 10.8 0"/></g>',
+    mail: '<g' + LINE + '><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></g>',
+    bulb: '<g' + LINE + '><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></g>',
+    arrow: '<g' + LINE + '><path d="M4 12h15M14 6.5l5.5 5.5-5.5 5.5"/></g>'
   };
+  const STATUS_ICON = {
+    pass: '<circle cx="12" cy="12" r="10.5" fill="currentColor"/><path d="m7.2 12.4 3.2 3.2 6.4-6.6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    warn: '<path d="M12 2.8 22 20.5H2z" fill="#fff" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 9.2v5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.4" fill="currentColor"/>',
+    fail: '<path d="M7.87 2.02h8.26l5.85 5.85v8.26l-5.85 5.85H7.87l-5.85-5.85V7.87z" fill="currentColor"/><path d="m8.6 8.6 6.8 6.8m0-6.8-6.8 6.8" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>',
+    info: '<circle cx="12" cy="12" r="10" fill="#fff" stroke="currentColor" stroke-width="2"/><path d="M12 11v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor"/>',
+    unknown: '<circle cx="12" cy="12" r="10" fill="#fff" stroke="currentColor" stroke-width="2" stroke-dasharray="3.2 2.6"/><path d="M9.4 9.4a2.7 2.7 0 1 1 3.8 2.5c-.8.4-1.2 1-1.2 1.8v.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.3" fill="currentColor"/>',
+    urgent: '<path d="M7.87 2.02h8.26l5.85 5.85v8.26l-5.85 5.85H7.87l-5.85-5.85V7.87z" fill="currentColor"/><path d="M12 6.8v6.4" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17" r="1.5" fill="#fff"/>'
+  };
+  function icon(name, cls) {
+    const body = ICON[name] || STATUS_ICON[name];
+    return body ? '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + body + '</svg>' : '';
+  }
+  const STATUS_WORD = { pass: 'Good', warn: 'Needs attention', fail: 'Problem', info: 'Note', unknown: 'Not checked' };
+  function status(st, word, cls) {
+    const k = STATUS_WORD[st] ? st : 'unknown';
+    return '<span class="st st-' + k + (cls ? ' ' + cls : '') + '">' + icon(k) + '<b>' + esc(word || STATUS_WORD[k]) + '</b></span>';
+  }
+
+  const AREA_ICON = { system: 'system', security: 'security', access: 'access', software: 'software', health: 'health', backup: 'backup' };
   const PRIORITY = [
-    ['urgent', 'Important', 'Do these soon. They affect safety or could lead to lost files.'],
+    ['urgent', 'Important: do these first', 'They affect safety, or could lead to lost files.'],
     ['soon', 'Recommended', 'Worth doing in the next few weeks.'],
-    ['optional', 'Optional', 'Nice to have.']
+    ['optional', 'Nice to have', '']
   ];
+  const PRI_ICON = { urgent: 'urgent', soon: 'warn', optional: 'bulb' };
+  const SUPPORT_STATUS = { yes: 'pass', ending: 'warn', esu: 'warn', no: 'fail' };
 
-  function pill(c) {
-    if (!c) return '<span class="na">&ndash;</span>';
-    const p = PILL[c.status] || PILL.unknown;
-    return '<span class="pill ' + esc(c.status) + '"><b>' + p[1] + '</b> ' + p[0] + '</span>' +
-      (c.value ? '<span class="val">' + esc(c.value) + '</span>' : '');
+  function osIcon(model, cls) { return icon(model.platform === 'macos' ? 'apple' : 'windows', cls); }
+  function deviceIcon(model, cls) {
+    const d = model.device;
+    return img(d.image, 'devimg ' + (cls || '')) ||
+      icon(d.chassis === 'laptop' || /macbook/i.test(d.name) ? 'laptop' : 'desktop', 'devic ' + (cls || ''));
   }
-
-  function gradeClass(g) {
-    return g === 'A' || g === 'B' ? 'good' : g === 'C' ? 'ok' : 'bad';
-  }
-
-  function scoreBlock(label, s) {
-    if (!s || s.pct == null) return '';
-    return '<div class="score"><div class="grade ' + gradeClass(s.grade) + '">' + esc(s.grade) + '</div>' +
-      '<div><div class="score-label">' + esc(label) + '</div><div class="score-pct">' + s.pct + '%</div></div></div>';
-  }
+  function h2(iconName, text) { return '<h2>' + (iconName ? icon(iconName, 'h2ic') : '') + esc(text) + '</h2>'; }
 
   function tips(platform) {
     const mac = platform === 'macos';
     return [
-      'Use a password manager (' + (mac ? 'iCloud Keychain / Apple Passwords' : 'the one built into your browser') + ', or Bitwarden) so every website gets its own strong password.',
-      'Turn on two-step verification for your email, ' + (mac ? 'Apple ID' : 'Microsoft account') + ' and bank.',
-      'Microsoft, Apple, your bank and the police will never phone you or show a pop-up asking you to call a number or install a program. Hang up or close the page, and call me instead.',
-      'Restart the computer about once a week so updates can finish installing.',
-      'Be careful with links and attachments in email and texts, even from people you know. When in doubt, ask.',
-      'Keep your backup going: if it is a drive, leave it plugged in or connect it every week.'
+      ['key', 'Use a password manager (' + (mac ? 'Apple Passwords / iCloud Keychain' : 'the one built into your web browser') + ', or Bitwarden) so every website gets its own strong password.'],
+      ['phone', 'Turn on two-step verification for your email, ' + (mac ? 'Apple Account' : 'Microsoft account') + ' and bank.'],
+      ['scam', 'Microsoft, Apple, your bank and the police will never phone you or show a pop-up asking you to call a number or install a program. Hang up or close the page, and call me instead.'],
+      ['restart', 'Restart the computer about once a week so updates can finish installing.'],
+      ['mail', 'Be careful with links and attachments in email and texts, even from people you know. When in doubt, ask.'],
+      ['backup', 'Keep your backup going: if it is a drive, leave it plugged in or connect it every week.']
     ];
-  }
-
-  function row(label, value) {
-    if (value == null || value === '' || (Array.isArray(value) && !value.length)) return '';
-    return '<div class="kv"><dt>' + esc(label) + '</dt><dd>' + (Array.isArray(value) ? value.map(esc).join('<br>') : esc(value)) + '</dd></div>';
-  }
-
-  function appendix(model, opts) {
-    const d = model.device;
-    const disk = d.disk || {};
-    const gb = (x) => (x == null || x === '' ? '' : (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10) + ' GB');
-    const bat = d.battery;
-    const browsers = d.browsers.map((b) => b.short + ' ' + b.version + (b.esr ? ' ESR' : '') + ' - ' + (b.state === 'ok' ? 'OK' + (b.note ? ' (' + b.note + ')' : '') : b.note || 'out of date'));
-    const accounts = d.accounts.map((a) => a.name + (a.admin ? ' (administrator)' : ' (standard)'));
-    const rp = d.restorePoints;
-    const notes = [];
-    if (d.elevated === false && model.platform === 'windows') notes.push('Some checks were skipped because the assessment ran without administrator rights.');
-    if (d.errors && d.errors.length) notes.push(d.errors.length + ' check(s) could not run on this computer.');
-    return '<section class="appendix"><h2>Computer details</h2><div class="grid">' +
-      '<dl><h3>Computer</h3>' +
-        row('Model', d.name) + row('Model ID', d.modelId) + (opts.serial ? row('Serial number', d.serial) : '') +
-        row('Computer name', d.computerName) + row('Processor', d.cpu) + row('Memory', d.ram) +
-        row('Type', d.chassis ? d.chassis.charAt(0).toUpperCase() + d.chassis.slice(1) : '') + row('Firmware', d.firmware) +
-        row('Activation Lock', d.activationLock ? d.activationLock.replace(/^activation_lock_/, '') : '') +
-      '</dl>' +
-      '<dl><h3>System</h3>' +
-        row('Operating system', d.os) + row('Build', d.osBuild) + row('Installed', d.osInstalled) + row('Last restart', d.lastBoot) +
-        row('Support', model.os.supportText) +
-      '</dl>' +
-      '<dl><h3>Storage</h3>' +
-        row('Drive', disk.name) + row('Type', disk.type) + row('Capacity', gb(disk.sizeGB)) + row('Free space', gb(disk.freeGB)) + row('Health', disk.health) +
-      '</dl>' +
-      (bat ? '<dl><h3>Battery</h3>' + row('Capacity', bat.pct != null ? bat.pct + '% of original' : '') + row('Charge cycles', bat.cycles != null ? String(bat.cycles) : '') + row('Condition', bat.condition) + '</dl>' : '') +
-      '<dl><h3>Software</h3>' +
-        row('Web browsers', browsers) + row('Programs installed', d.appCount ? String(d.appCount) : '') +
-        row('Startup items', d.startupCount ? String(d.startupCount) : '') + row('Remote-control apps', d.remoteTools.length ? d.remoteTools : 'None found') +
-        (rp ? row('Restore points', rp.count + (rp.latest ? ', latest ' + rp.latest.slice(0, 10) : '')) : '') +
-      '</dl>' +
-      '<dl><h3>User accounts</h3>' + row('Accounts', accounts) + '</dl>' +
-      '</div>' + (notes.length ? '<p class="small">' + notes.map(esc).join(' ') + '</p>' : '') + '</section>';
   }
 
   // 2026-12-13 -> December 13, 2026 (other text is left as is).
@@ -112,167 +116,423 @@
     return months[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1];
   }
 
-  function renderReport(model, input) {
-    input = input || {};
-    const meta = input.meta || {};
-    const opts = Object.assign({ tips: true, appendix: true, serial: true }, input.options || {});
-    const d = model.device;
-    const hasPost = !!model.post;
-    const title = meta.deviceNickname || d.name;
-    const date = longDate(meta.reportDate || '');
-    const actions = (input.actions || []).filter(Boolean);
-    const recs = input.recs || [];
+  // -------------------------------------------------------------- pieces
 
-    const preIssues = (model.checksPre || []).filter((c) => c.status === 'warn' || c.status === 'fail');
+  // Counts for the summary: problems at the first check, how many were fixed, and what is left.
+  function tally(model) {
+    const two = !!(model.pre && model.post);
+    const bad = (c) => c.status === 'warn' || c.status === 'fail';
+    const first = (model.checksPre || []).filter(bad);
     const post = {};
     (model.checksPost || []).forEach((c) => { post[c.id] = c; });
-    const fixed = hasPost ? preIssues.filter((c) => post[c.id] && post[c.id].status === 'pass').length : 0;
-    const remaining = (model.checksPost || model.checksPre || []).filter((c) => c.status === 'warn' || c.status === 'fail').length;
-    const sup = model.os.support.state;
-    const supClass = sup === 'yes' ? 'good' : sup === 'no' ? 'bad' : 'ok';
+    const fixed = two ? first.filter((c) => post[c.id] && post[c.id].status === 'pass').length : 0;
+    const now = (two ? model.checksPost : model.checksPre || model.checksPost || []).filter(bad);
+    const overall = now.some((c) => c.status === 'fail') ? 'fail' : now.length ? 'warn' : 'pass';
+    return { two, found: first.length, fixed, left: now.length, overall };
+  }
+  function headline(t) {
+    if (t.overall === 'pass') return t.two ? 'In good shape now' : 'In good shape';
+    if (t.overall === 'warn') return 'In fair shape: a few things need attention';
+    return t.two ? 'Better, but some important problems remain' : 'Has some important problems';
+  }
+  function grade(label, s) {
+    if (!s || s.pct == null) return '';
+    return '<div class="grade"><div class="grade-ring">' + esc(s.grade) + '</div><div><div class="grade-label">' + esc(label) + '</div><div class="grade-pct">' + s.pct + ' out of 100</div></div></div>';
+  }
 
-    let html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
-      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-      '<title>' + esc('Computer Check-Up Report' + (meta.client ? ' - ' + meta.client : '') + (date ? ' - ' + date : '')) + '</title>' +
-      '<style>' + CSS + '</style></head><body><main class="page">';
+  function shortVersion(model, input, t) {
+    const meta = input.meta || {};
+    const grades = t.two && model.scorePre && model.scorePost
+      ? grade('At the first check', model.scorePre) + icon('arrow', 'grade-arrow') + grade('Now', model.scorePost)
+      : grade('Check-up score', model.scorePost || model.scorePre);
+    const counts = t.two
+      ? '<li><b>' + t.found + '</b> ' + (t.found === 1 ? 'thing needed' : 'things needed') + ' attention at the first check</li><li><b>' + t.fixed + '</b> fixed</li><li><b>' + t.left + '</b> still ' + (t.left === 1 ? 'needs' : 'need') + ' attention</li>'
+      : '<li><b>' + t.left + '</b> ' + (t.left === 1 ? 'thing needs' : 'things need') + ' attention</li>';
+    return '<section class="short">' +
+      '<div class="short-head st-' + t.overall + '">' + icon(t.overall, 'big') + '<div><div class="short-kicker">The short version</div><div class="short-title">' + esc(headline(t)) + '</div></div></div>' +
+      para(input.summary || model.summary) +
+      '<div class="short-row"><div class="grades">' + grades + '</div><ul class="counts">' + counts + '</ul></div>' +
+      '<p class="grade-key">Scores: A (90 or more) is excellent, B is good, C is fair, D and F need work.</p>' +
+      (meta.note ? '<blockquote><div class="q-label">A note' + (meta.technician ? ' from ' + esc(meta.technician) : '') + '</div>' + para(meta.note) + '</blockquote>' : '') +
+      '</section>';
+  }
 
-    html += '<header class="hero"><div class="eyebrow">Computer Check-Up Report</div>' +
+  // "Is it up to date?": where the system was, where it is, how far this computer can go, and
+  // what new computers run; then the two answers and the details.
+  function upToDate(model) {
+    const u = model.updates;
+    if (!u) return '';
+    const two = !!u.first;
+    const kind = model.platform === 'macos' ? 'Macs' : 'PCs';
+    const box = (title, name, st, word, note) => '<div class="ud-box">' +
+      '<div class="ud-title">' + esc(title) + '</div><div class="ud-os">' + osIcon(model, 'osic') + '<span>' + esc(name) + '</span></div>' +
+      status(st, word) + (note ? '<div class="ud-note">' + esc(note) + '</div>' : '') + '</div>';
+    const supBox = (title, snap) => box(title, snap.label, SUPPORT_STATUS[snap.supportState] || 'unknown',
+      ({ no: 'No security fixes', yes: 'Gets security fixes', ending: 'Fixes ending soon', esu: 'Extended fixes only' })[snap.supportState] || 'Support unknown', cap(snap.support));
+    const c = u.ceiling;
+    const boxes = [];
+    if (two) boxes.push(supBox('At the first check (' + u.first.date + ')', u.first));
+    boxes.push(supBox(two ? 'Now (' + u.now.date + ')' : 'Now', u.now));
+    boxes.push(c ? box('The newest this computer can run', c.name, c.at ? 'pass' : 'warn', c.at ? 'Already on it' : 'Not on it yet', c.at ? '' : cap(c.support))
+      : box('The newest this computer can run', 'Not known', 'unknown', 'Could not tell', ''));
+    boxes.push(box('What new ' + kind + ' run', u.newest, u.modern === 'yes' ? 'pass' : u.modern === 'not-yet' ? 'warn' : u.modern === 'no' ? 'fail' : 'unknown',
+      u.modern === 'yes' ? 'This computer has it' : u.modern === 'not-yet' ? 'Can have it after an upgrade' : u.modern === 'no' ? 'This computer can\'t run it' : 'Could not tell', ''));
+    const track = '<div class="ud-track">' + boxes.join(icon('arrow', 'ud-arrow')) + '</div>';
+
+    const furthestSt = u.furthest === 'yes' ? 'pass' : u.furthest === 'no' ? 'warn' : 'unknown';
+    const ceilSt = c ? c.supportState : 'unknown';
+    const modernSt = u.modern === 'yes' ? 'pass' : u.modern === 'not-yet' ? 'warn' : u.modern === 'no' ? (ceilSt === 'no' ? 'fail' : ceilSt === 'yes' ? 'info' : 'warn') : 'unknown';
+    const answers = '<div class="answers">' +
+      '<div class="answer st-' + furthestSt + '">' + icon(furthestSt, 'mid') + '<div><div class="q">Was everything updated as far as this computer allows?</div><div>' + esc(u.furthestText) + '</div></div></div>' +
+      '<div class="answer st-' + modernSt + '">' + icon(modernSt, 'mid') + '<div><div class="q">Is that as up to date as a new computer?</div><div>' + esc(u.modernText) + '</div></div></div>' +
+      '</div>';
+
+    const pend = (n) => (n == null ? 'Not checked' : n === 0 ? 'None' : String(n));
+    const row = (label, a, b, ic) => '<tr><td class="c1">' + (ic || '') + esc(label) + '</td>' + (two ? '<td>' + a + '</td>' : '') + '<td>' + b + '</td></tr>';
+    const bState = (v, st, note) => {
+      if (v == null) return st === 'removed' ? '<span class="muted">Removed</span>' : '<span class="muted">Not installed</span>';
+      const ver = esc(String(v).split(' ')[0]);
+      if (st === 'ok') return status('pass', 'Up to date') + '<span class="val">Version ' + ver + '</span>';
+      if (st === 'frozen') return status('fail', 'No more fixes') + '<span class="val">Version ' + ver + (note ? ': ' + esc(note) : '') + '</span>';
+      return status('warn', 'Out of date') + '<span class="val">Version ' + ver + (note ? ': ' + esc(note) : '') + '</span>';
+    };
+    let rows = row('Updates waiting to install', esc(pend(two ? u.first.pending : null)), esc(pend(u.now.pending))) +
+      row('Last system update installed', esc(two ? u.first.last || 'Unknown' : ''), esc(u.now.last || 'Unknown'));
+    if (model.platform !== 'macos' && (u.now.restart || (two && u.first.restart))) rows += row('Restart needed to finish updates', two && u.first.restart ? 'Yes' : 'No', u.now.restart ? 'Yes' : 'No');
+    u.browsers.forEach((b) => {
+      rows += row(b.name, bState(b.before, b.beforeState, ''), bState(b.now, b.state, b.note), img(b.icon, 'appic sm') || icon('app', 'appic sm'));
+    });
+    const table = '<table class="grid ud-table"><thead><tr><th class="c1"></th>' + (two ? '<th>At the first check</th><th>Now</th>' : '<th>Now</th>') + '</tr></thead><tbody>' + rows + '</tbody></table>';
+    return '<section>' + h2('system', 'Is it up to date?') + track + answers + table + '</section>';
+  }
+
+  function whatIDid(actions) {
+    if (!actions.length) return '';
+    return '<section>' + h2('wrench', 'What I did') + '<ul class="done">' + actions.map((a) => '<li>' + icon('pass', 'sm st-pass') + '<span>' + esc(a) + '</span></li>').join('') + '</ul></section>';
+  }
+
+  function change(pre, post) {
+    if (!pre || !post) return '';
+    const bad = (s) => s === 'warn' || s === 'fail';
+    if (bad(pre.status) && post.status === 'pass') return '<span class="tag tag-fixed">Fixed</span>';
+    if (pre.status === 'fail' && post.status === 'warn') return '<span class="tag">Better</span>';
+    if (pre.status === 'pass' && bad(post.status)) return '<span class="tag">Got worse</span>';
+    return '';
+  }
+  function cell(c) {
+    if (!c) return '<span class="muted">&ndash;</span>';
+    return status(c.status) + (c.value ? '<span class="val">' + esc(c.value) + '</span>' : '');
+  }
+
+  function legend() {
+    return '<p class="legend"><b>How to read this:</b> ' + ['pass', 'warn', 'fail', 'info', 'unknown'].map((k) => status(k)).join(' ') + '</p>';
+  }
+
+  function whatIChecked(model) {
+    const two = !!(model.pre && model.post);
+    let html = '<section>' + h2('clipboard', 'What I checked') + legend() +
+      '<table class="grid checks"><thead><tr><th class="c1">Check</th>' + (two ? '<th>At the first check</th><th>Now</th>' : '<th>Result</th>') + '</tr></thead><tbody>';
+    model.areas.forEach((area) => {
+      const rows = model.rows.filter((r) => r.area === area.id);
+      if (!rows.length) return;
+      html += '<tr class="area"><td colspan="' + (two ? 3 : 2) + '">' + icon(AREA_ICON[area.id] || 'clipboard', 'areaic') + esc(area.label) + '</td></tr>';
+      rows.forEach((r) => {
+        html += '<tr><td class="c1"><b>' + esc(r.title) + '</b>' + (r.help ? '<span class="help">' + esc(r.help) + '</span>' : '') + '</td>' +
+          (two ? '<td>' + cell(r.pre) + '</td><td>' + cell(r.post) + change(r.pre, r.post) + '</td>' : '<td>' + cell(r.post || r.pre) + '</td>') + '</tr>';
+      });
+    });
+    return html + '</tbody></table></section>';
+  }
+
+  const KIND = {
+    pup: 'Unwanted', remote: 'Remote control', old: 'Outdated', unknown: 'Unknown maker'
+  };
+  const VERDICT = { remove: 'Remove it', ask: 'Ask about it', update: 'Update it' };
+  const verdictWord = (x) => (x.kind === 'old' && x.verdict === 'remove' ? 'Remove or replace it' : VERDICT[x.verdict]);
+  function programs(model) {
+    const p = model.programs;
+    if (!p) return '';
+    const two = !!(model.pre && model.post);
+    const intro = '<p>I looked through all ' + p.total + ' programs on this computer for ones that are unwanted, outdated, unusual or risky.</p>';
+    if (!p.list.length) return '<section>' + h2('software', 'Programs to look at') + intro + '<p class="all-good st-pass">' + icon('pass', 'mid') + '<b>None of them look unusual.</b></p></section>';
+    const order = { removed: 0, updated: 1, still: 2, new: 3, now: 2 };
+    const list = p.list.slice().sort((a, b) => (order[a.state] - order[b.state]));
+    const card = (x) => {
+      const kind = x.kind === 'flag' ? (x.verdict === 'remove' ? 'Questionable' : 'Unusual') : KIND[x.kind] || '';
+      const done = x.state === 'removed' || x.state === 'updated';
+      const state = done ? status('pass', x.state === 'removed' ? 'Removed' : 'Updated')
+        : x.state === 'still' ? status(x.verdict === 'ask' ? 'info' : 'warn', 'Still on the computer: ' + verdictWord(x).toLowerCase())
+          : x.state === 'new' ? status('warn', 'New since the first check: ' + verdictWord(x).toLowerCase())
+            : status(x.verdict === 'ask' ? 'info' : 'warn', verdictWord(x));
+      return '<div class="prog' + (done ? ' done' : '') + '">' + (img(x.icon, 'appic') || icon('app', 'appic')) +
+        '<div class="prog-body"><div class="prog-name">' + esc(x.name) + (x.version && x.name.indexOf(x.version) < 0 ? ' <span class="muted">' + esc(x.version) + '</span>' : '') + '</div>' +
+        '<div class="prog-kind">' + esc(kind) + ': ' + esc(x.why) + '.</div>' + state + '</div></div>';
+    };
+    const removed = list.filter((x) => x.state === 'removed' || x.state === 'updated').length;
+    const summary = two ? '<p>' + (removed ? removed + ' of the ' + list.length + ' I flagged ' + (removed === 1 ? 'was' : 'were') + ' removed or updated.' : 'I flagged ' + list.length + '.') + '</p>' : '';
+    return '<section>' + h2('software', 'Programs to look at') + intro + summary + '<div class="progs">' + list.map(card).join('') + '</div></section>';
+  }
+
+  function recommendations(recs) {
+    if (!recs.length) return '';
+    let html = '<section>' + h2('list', 'Recommendations') + '<p>What to do next, most important first.</p>';
+    let n = 0;
+    PRIORITY.forEach(([key, label, hint]) => {
+      const group = recs.filter((r) => r.priority === key);
+      if (!group.length) return;
+      html += '<div class="rec-group"><h3 class="rg pri-' + key + '">' + icon(PRI_ICON[key], 'mid') + '<span>' + esc(label) + (hint ? ' <span class="hint">' + esc(hint) + '</span>' : '') + '</span></h3>';
+      group.forEach((r) => {
+        n += 1;
+        html += '<article class="rec pri-' + key + '"><h4><span class="num">' + n + '</span>' + esc(r.title) + '</h4>' + para(r.body) +
+          (r.steps && r.steps.length ? '<ol>' + r.steps.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>' : '') + '</article>';
+      });
+      html += '</div>';
+    });
+    return html + '</section>';
+  }
+
+  function stayingSafe(platform) {
+    return '<section class="tips">' + h2('security', 'Staying safe') + '<ul>' + tips(platform).map(([ic, t]) => '<li>' + icon(ic, 'tipic') + '<span>' + esc(t) + '</span></li>').join('') + '</ul></section>';
+  }
+
+  function kv(label, value) {
+    if (value == null || value === '' || (Array.isArray(value) && !value.length)) return '';
+    return '<div class="kv"><dt>' + esc(label) + '</dt><dd>' + (Array.isArray(value) ? value.map(esc).join('<br>') : esc(value)) + '</dd></div>';
+  }
+  function appendix(model, opts) {
+    const d = model.device;
+    const disk = d.disk || {};
+    const gb = (x) => (x == null || x === '' ? '' : (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10) + ' GB');
+    const bat = d.battery;
+    const accounts = d.accounts.map((a) => a.name + (a.admin ? ' (administrator)' : ' (standard)'));
+    const rp = d.restorePoints;
+    const notes = [];
+    if (d.elevated === false && model.platform === 'windows') notes.push('Some checks were skipped because the assessment ran without administrator rights.');
+    if (d.errors && d.errors.length) notes.push(d.errors.length + ' check(s) could not run on this computer.');
+    return '<section class="appendix">' + h2(d.chassis === 'laptop' || /macbook/i.test(d.name) ? 'laptop' : 'desktop', 'Computer details') + '<div class="cols">' +
+      '<dl><h3>Computer</h3>' +
+        kv('Model', d.name) + kv('Model ID', d.modelId) + (opts.serial ? kv('Serial number', d.serial) : '') +
+        kv('Computer name', d.computerName) + kv('Processor', d.cpu) + kv('Memory', d.ram) +
+        kv('Type', cap(d.chassis)) + kv('Firmware', d.firmware) +
+        kv('Activation Lock', d.activationLock ? d.activationLock.replace(/^activation_lock_/, '') : '') +
+      '</dl>' +
+      '<dl><h3>System</h3>' +
+        kv('Operating system', d.os) + kv('Build', d.osBuild) + kv('Installed', d.osInstalled) + kv('Last restart', d.lastBoot) +
+        kv('Support', cap(model.os.supportText)) +
+      '</dl>' +
+      '<dl><h3>Storage</h3>' +
+        kv('Drive', disk.name) + kv('Type', disk.type) + kv('Capacity', gb(disk.sizeGB)) + kv('Free space', gb(disk.freeGB)) + kv('Health', disk.health) +
+      '</dl>' +
+      (bat ? '<dl><h3>Battery</h3>' + kv('Capacity', bat.pct != null ? bat.pct + '% of original' : '') + kv('Charge cycles', bat.cycles != null ? String(bat.cycles) : '') + kv('Condition', bat.condition) + '</dl>' : '') +
+      '<dl><h3>Software</h3>' +
+        kv('Programs installed', d.appCount ? String(d.appCount) : '') +
+        kv('Startup items', d.startupCount ? String(d.startupCount) : '') +
+        (rp ? kv('Restore points', rp.count + (rp.latest ? ', latest ' + rp.latest.slice(0, 10) : '')) : '') +
+      '</dl>' +
+      '<dl><h3>User accounts</h3>' + kv('Accounts', accounts) + '</dl>' +
+      '</div>' + (notes.length ? '<p class="small">' + notes.map(esc).join(' ') + '</p>' : '') + '</section>';
+  }
+
+  function header(model, meta, date) {
+    const d = model.device;
+    const title = meta.deviceNickname || d.name;
+    return '<header class="hero"><div class="hero-pic">' + deviceIcon(model) + '</div><div class="hero-main">' +
+      '<div class="eyebrow">' + osIcon(model, 'eyeic') + 'Computer Check-Up Report</div>' +
       '<h1>' + esc(title) + '</h1>' +
       '<div class="sub">' + esc(meta.deviceNickname ? d.name + ' · ' : '') + esc(d.os) + '</div>' +
       '<dl class="meta">' +
         (meta.client ? '<div><dt>Prepared for</dt><dd>' + esc(meta.client) + '</dd></div>' : '') +
         (meta.technician ? '<div><dt>Prepared by</dt><dd>' + esc(meta.technician) + (meta.contact ? '<br><span class="muted">' + esc(meta.contact) + '</span>' : '') + '</dd></div>' : '') +
         (date ? '<div><dt>Date</dt><dd>' + esc(date) + '</dd></div>' : '') +
-      '</dl></header>';
-
-    html += '<section class="glance">' +
-      (hasPost && model.scorePre ? '<div class="card scores">' + scoreBlock('Before', model.scorePre) + '<div class="arrow">&rarr;</div>' + scoreBlock('After', model.scorePost) + '</div>'
-        : '<div class="card scores">' + scoreBlock('Check-up score', model.scorePost || model.scorePre) + '</div>') +
-      (hasPost ? '<div class="card stat"><div class="big good-t">' + fixed + '</div><div>' + (fixed === 1 ? 'issue' : 'issues') + ' fixed</div></div>' : '') +
-      '<div class="card stat"><div class="big ' + (remaining ? 'warn-t' : 'good-t') + '">' + remaining + '</div><div>' + (remaining === 1 ? 'item needs' : 'items need') + ' attention</div></div>' +
-      '<div class="card stat wide"><div class="label">System</div><div class="os">' + esc(model.os.label) + '</div>' +
-        '<span class="badge ' + supClass + '">' + esc(model.os.supportText.charAt(0).toUpperCase() + model.os.supportText.slice(1)) + '</span></div>' +
-      '</section>';
-
-    html += '<section><h2>Summary</h2>' + para(input.summary || model.summary) +
-      (meta.note ? '<blockquote><div class="q-label">A note' + (meta.technician ? ' from ' + esc(meta.technician) : '') + '</div>' + para(meta.note) + '</blockquote>' : '') + '</section>';
-
-    if (actions.length) {
-      html += '<section><h2>What I did</h2><ul class="done">' + actions.map((a) => '<li>' + esc(a) + '</li>').join('') + '</ul></section>';
-    }
-
-    html += '<section><h2>Check results</h2><table class="checks"><thead><tr><th class="c1">Check</th>' +
-      (hasPost && model.pre ? '<th>Before</th><th>After</th>' : '<th>Result</th>') + '</tr></thead><tbody>';
-    model.areas.forEach((area) => {
-      const rows = model.rows.filter((r) => r.area === area.id);
-      if (!rows.length) return;
-      html += '<tr class="area"><td colspan="' + (hasPost && model.pre ? 3 : 2) + '">' + esc(area.label) + '</td></tr>';
-      rows.forEach((r) => {
-        html += '<tr><td class="c1">' + esc(r.title) + '</td>' +
-          (hasPost && model.pre ? '<td>' + pill(r.pre) + '</td><td>' + pill(r.post) + '</td>' : '<td>' + pill(r.post || r.pre) + '</td>') + '</tr>';
-      });
-    });
-    html += '</tbody></table><p class="legend">' + Object.keys(PILL).map((k) => '<span class="pill ' + k + '"><b>' + PILL[k][1] + '</b> ' + PILL[k][0] + '</span>').join(' ') + '</p></section>';
-
-    if (recs.length) {
-      html += '<section><h2>Recommendations</h2>';
-      PRIORITY.forEach(([key, label, hint]) => {
-        const group = recs.filter((r) => r.priority === key);
-        if (!group.length) return;
-        html += '<div class="rec-group"><h3 class="rg ' + key + '">' + esc(label) + ' <span class="hint">' + esc(hint) + '</span></h3>';
-        group.forEach((r) => {
-          html += '<article class="rec ' + key + '"><h4>' + esc(r.title) + '</h4>' + para(r.body) +
-            (r.steps && r.steps.length ? '<ul>' + r.steps.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ul>' : '') + '</article>';
-        });
-        html += '</div>';
-      });
-      html += '</section>';
-    }
-
-    if (opts.tips) {
-      html += '<section class="tips"><h2>Staying safe</h2><ul>' + tips(model.platform).map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul></section>';
-    }
-    if (opts.appendix) html += appendix(model, opts);
-
-    html += '<footer>Prepared with the Computer Check-Up Kit' + (date ? ' on ' + esc(date) : '') + '. Support dates as of ' + esc(longDate(model.kbDate)) + '. ' +
-      'This is a friendly, best-effort review, not a warranty or professional guarantee.</footer>';
-    html += '</main></body></html>';
-    return html;
+      '</dl></div></header>';
   }
 
+  function footer(model, date) {
+    return '<footer>Prepared with the Computer Check-Up Kit' + (date ? ' on ' + esc(date) : '') + '. Support dates as of ' + esc(longDate(model.kbDate)) + '. ' +
+      'This is a friendly, best-effort review, not a warranty or professional guarantee.</footer>';
+  }
+
+  // One computer's report, as a <main class="page"> block.
+  function reportBody(model, input) {
+    input = input || {};
+    const meta = input.meta || {};
+    const opts = Object.assign({ tips: true, appendix: true, serial: true }, input.options || {});
+    const date = longDate(meta.reportDate || '');
+    const t = tally(model);
+    return '<main class="page">' + header(model, meta, date) +
+      shortVersion(model, input, t) +
+      upToDate(model) +
+      whatIDid((input.actions || []).filter(Boolean)) +
+      recommendations(input.recs || []) +
+      whatIChecked(model) +
+      programs(model) +
+      (opts.tips ? stayingSafe(model.platform) : '') +
+      (opts.appendix ? appendix(model, opts) : '') +
+      footer(model, date) + '</main>';
+  }
+
+  function doc(title, body) {
+    return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';
+  }
+
+  function renderReport(model, input) {
+    input = input || {};
+    const meta = input.meta || {};
+    const date = longDate(meta.reportDate || '');
+    return doc('Computer Check-Up Report' + (meta.client ? ' - ' + meta.client : '') + (date ? ' - ' + date : ''), reportBody(model, input));
+  }
+
+  // Several computers of one person: a cover page that compares them, then each report.
+  function renderCombined(items, meta) {
+    meta = meta || {};
+    items = (items || []).filter((x) => x && x.model);
+    const date = longDate(meta.reportDate || '');
+    const who = meta.client || '';
+    const rows = items.map(({ model, input }) => {
+      const m = (input && input.meta) || {};
+      const t = tally(model);
+      const u = model.updates || {};
+      const top = ((input && input.recs) || model.recs).find((r) => r.priority === 'urgent') || ((input && input.recs) || model.recs)[0];
+      const sPre = model.scorePre;
+      const sPost = model.scorePost;
+      const score = t.two && sPre && sPost ? esc(sPre.grade) + ' &rarr; <b>' + esc(sPost.grade) + '</b>' : '<b>' + esc((sPost || sPre || {}).grade || '-') + '</b>';
+      const furthestSt = u.furthest === 'yes' ? 'pass' : u.furthest === 'no' ? 'warn' : 'unknown';
+      const modernSt = u.modern === 'yes' ? 'pass' : u.modern === 'not-yet' ? 'warn' : u.modern === 'no' ? 'fail' : 'unknown';
+      return '<tr><td class="c1"><div class="fleet-pc">' + deviceIcon(model, 'sm') + '<div><b>' + esc(m.deviceNickname || model.device.name) + '</b>' +
+        '<span class="val">' + osIcon(model, 'inl') + esc(model.os.label) + '</span></div></div></td>' +
+        '<td class="score-cell">' + score + '</td>' +
+        '<td>' + status(t.overall, t.overall === 'pass' ? 'In good shape' : t.overall === 'warn' ? 'A few things to do' : 'Important problems left') + '<span class="val">' + (t.two ? t.fixed + ' fixed, ' : '') + t.left + ' still to do</span></td>' +
+        '<td>' + status(furthestSt, u.furthest === 'yes' ? 'Fully updated' : u.furthest === 'no' ? 'More updates possible' : 'Not known') +
+          status(modernSt, u.modern === 'yes' ? 'As current as a new computer' : u.modern === 'not-yet' ? 'Can be as current as a new one' : u.modern === 'no' ? 'Older than new computers' : 'Not known') + '</td>' +
+        '<td>' + (top ? esc(top.title) : 'Nothing urgent') + '</td></tr>';
+    }).join('');
+    const cover = '<main class="page cover"><header class="hero"><div class="hero-pic">' + icon('laptop', 'devic') + '</div><div class="hero-main">' +
+      '<div class="eyebrow">Computer Check-Up Report</div><h1>' + esc(who ? who + ': ' : '') + items.length + ' computers</h1>' +
+      '<dl class="meta">' + (who ? '<div><dt>Prepared for</dt><dd>' + esc(who) + '</dd></div>' : '') +
+      (meta.technician ? '<div><dt>Prepared by</dt><dd>' + esc(meta.technician) + (meta.contact ? '<br><span class="muted">' + esc(meta.contact) + '</span>' : '') + '</dd></div>' : '') +
+      (date ? '<div><dt>Date</dt><dd>' + esc(date) + '</dd></div>' : '') + '</dl></div></header>' +
+      '<section>' + h2('clipboard', 'All computers at a glance') + '<p>Each computer has its own report on the pages that follow.</p>' +
+      '<table class="grid fleet"><thead><tr><th class="c1">Computer</th><th>Score</th><th>Condition</th><th>Up to date?</th><th>Most important next step</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<p class="grade-key">Scores: A (90 or more) is excellent, B is good, C is fair, D and F need work. Where there are two, the first is from the first check.</p>' +
+      legend() + '</section></main>';
+    return doc('Computer Check-Up Report' + (who ? ' - ' + who : '') + (date ? ' - ' + date : ''),
+      cover + items.map(({ model, input }) => reportBody(model, input)).join(''));
+  }
+
+  // Black text on white. Status shapes carry the meaning; on screen they also get color.
   const CSS = [
-    ':root{--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--soft:#f8fafc;--accent:#0f766e;--accent-soft:#ccfbf1;}',
+    ':root{--ink:#111;--soft-ink:#3a3a3a;--line:#9a9a9a;--faint:#d4d4d4;--panel:#f4f4f4}',
     '*{box-sizing:border-box}',
     'html{-webkit-print-color-adjust:exact;print-color-adjust:exact}',
-    'body{margin:0;background:#eef2f6;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}',
-    '.page{max-width:860px;margin:24px auto;background:#fff;padding:40px 48px;border-radius:14px;box-shadow:0 4px 24px rgba(15,23,42,.08)}',
-    '.hero{border-bottom:3px solid var(--accent);padding-bottom:18px;margin-bottom:22px}',
-    '.eyebrow{text-transform:uppercase;letter-spacing:.12em;font-size:12px;font-weight:700;color:var(--accent)}',
-    'h1{font-size:30px;line-height:1.15;margin:6px 0 4px}',
-    '.sub{color:var(--muted);font-size:15px}',
-    '.meta{display:flex;flex-wrap:wrap;gap:8px 36px;margin:16px 0 0}',
-    '.meta dt{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}',
-    '.meta dd{margin:2px 0 0;font-weight:600}',
-    '.muted{color:var(--muted);font-weight:400}',
-    '.glance{display:grid;grid-template-columns:auto auto auto 1fr;gap:12px;margin-bottom:8px}',
-    '.card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:var(--soft);display:flex;align-items:center;gap:12px}',
-    '.card.stat{flex-direction:column;align-items:flex-start;gap:0;justify-content:center;font-size:13px;color:var(--muted)}',
-    '.card.wide .os{font-weight:700;color:var(--ink);font-size:15px;margin:2px 0 6px}',
-    '.label{font-size:11px;text-transform:uppercase;letter-spacing:.08em}',
-    '.big{font-size:30px;font-weight:800;line-height:1.1}',
-    '.good-t{color:#15803d}.warn-t{color:#b45309}',
-    '.score{display:flex;align-items:center;gap:10px}',
-    '.grade{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:#fff}',
-    '.grade.good{background:#16a34a}.grade.ok{background:#d97706}.grade.bad{background:#dc2626}',
-    '.score-label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}',
-    '.score-pct{font-size:18px;font-weight:700}',
-    '.arrow{font-size:22px;color:var(--muted)}',
-    '.badge{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px}',
-    '.badge.good{background:#dcfce7;color:#166534}.badge.ok{background:#fef3c7;color:#92400e}.badge.bad{background:#fee2e2;color:#991b1b}',
-    'section{margin-top:26px}',
-    'h2{font-size:19px;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}',
+    'body{margin:0;background:#e9e9e9;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}',
+    '.page{max-width:880px;margin:24px auto;background:#fff;padding:40px 48px;border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.08)}',
+    '.ic{width:1.2em;height:1.2em;flex:none;vertical-align:-.22em}',
+    '.ic.sm{width:1em;height:1em}.ic.mid{width:1.6em;height:1.6em}.ic.big{width:3em;height:3em}',
+    '.st{display:inline-flex;align-items:center;gap:.35em;margin-right:.6em;white-space:nowrap}',
+    '.st b{font-weight:700;color:var(--ink)}',
+    '.st-pass{color:#15803d}.st-warn{color:#b45309}.st-fail{color:#b91c1c}.st-info{color:#1d4ed8}.st-unknown{color:#666}',
+    '.muted{color:var(--soft-ink);font-weight:400}',
+    '.hero{display:flex;gap:22px;align-items:center;border-bottom:3px solid var(--ink);padding-bottom:18px;margin-bottom:22px}',
+    '.hero-pic{flex:none;width:92px;height:92px;display:flex;align-items:center;justify-content:center;border:2px solid var(--ink);border-radius:18px}',
+    '.devimg{width:76px;height:76px;object-fit:contain}.devic{width:60px;height:60px}',
+    '.devimg.sm{width:40px;height:40px}.devic.sm{width:34px;height:34px}',
+    '.eyebrow{font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;display:flex;align-items:center;gap:8px}',
+    '.eyeic{width:20px;height:20px}',
+    'h1{font-size:32px;line-height:1.15;margin:4px 0 4px}',
+    '.sub{color:var(--soft-ink);font-size:16px}',
+    '.meta{display:flex;flex-wrap:wrap;gap:6px 36px;margin:12px 0 0}',
+    '.meta dt{font-size:13px;color:var(--soft-ink)}.meta dd{margin:0;font-weight:700}',
+    'section{margin-top:30px}',
+    'h2{font-size:22px;margin:0 0 12px;padding-bottom:6px;border-bottom:2px solid var(--ink);display:flex;align-items:center;gap:10px;break-after:avoid;page-break-after:avoid}',
+    '.h2ic{width:26px;height:26px}',
+    'h3{font-size:17px}',
     'p{margin:0 0 10px}',
-    'blockquote{margin:12px 0 0;padding:12px 16px;background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:8px}',
-    '.q-label{font-size:12px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}',
-    'blockquote p:last-child{margin:0}',
+    '.short{border:2px solid var(--ink);border-radius:14px;padding:18px 22px;margin-top:0;break-inside:avoid;page-break-inside:avoid}',
+    '.short-head{display:flex;align-items:center;gap:14px;margin-bottom:10px}',
+    '.short-kicker{font-size:14px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--soft-ink)}',
+    '.short-title{font-size:24px;font-weight:800;color:var(--ink);line-height:1.2}',
+    '.short-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px 36px;margin-top:6px}',
+    '.grades{display:flex;align-items:center;gap:12px}',
+    '.grade{display:flex;align-items:center;gap:10px}',
+    '.grade-ring{width:54px;height:54px;border:3px solid var(--ink);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800}',
+    '.grade-label{font-size:14px;color:var(--soft-ink)}.grade-pct{font-weight:700}',
+    '.grade-arrow{width:28px;height:28px}',
+    '.counts{list-style:none;margin:0;padding:0}.counts li{margin:2px 0}.counts b{font-size:20px}',
+    '.grade-key{font-size:13px;color:var(--soft-ink);margin:10px 0 0}',
+    'blockquote{margin:14px 0 0;padding:12px 16px;border-left:5px solid var(--ink);background:var(--panel)}',
+    '.q-label{font-weight:700;margin-bottom:4px}blockquote p:last-child{margin:0}',
+    '.ud-track{display:flex;align-items:stretch;gap:6px;margin:4px 0 14px}',
+    '.ud-box{flex:1 1 0;min-width:0;border:2px solid var(--ink);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;break-inside:avoid}',
+    '.ud-title{font-size:13px;font-weight:700;color:var(--soft-ink);line-height:1.3}',
+    '.ud-os{display:flex;align-items:center;gap:8px;font-weight:800;font-size:16px;line-height:1.25}',
+    '.osic{width:22px;height:22px}',
+    '.ud-box .st{white-space:normal;align-items:flex-start;margin:0}',
+    '.ud-note{font-size:13px;color:var(--soft-ink);line-height:1.35}',
+    '.ud-arrow{width:22px;height:22px;align-self:center}',
+    '.answers{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}',
+    '.answer{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 14px;color:var(--ink);break-inside:avoid}',
+    '.answer>div{color:var(--ink)}.answer .q{font-weight:800}',
+    'table.grid{width:100%;border-collapse:collapse;font-size:15px}',
+    'table.grid th{text-align:left;font-size:14px;padding:6px 8px;border-bottom:2px solid var(--ink)}',
+    'table.grid td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}',
+    'table.grid tr{break-inside:avoid;page-break-inside:avoid}',
+    'table.grid td.c1{width:34%}',
+    '.ud-table td.c1{font-weight:700}',
+    '.appic{width:32px;height:32px;flex:none;object-fit:contain}.appic.sm{width:20px;height:20px;vertical-align:-4px;margin-right:6px}',
+    'svg.appic{color:var(--soft-ink)}',
+    '.val{display:block;color:var(--soft-ink);font-size:14px;margin-top:2px}',
+    '.help{display:block;color:var(--soft-ink);font-size:13.5px;font-weight:400;margin-top:2px;line-height:1.4}',
+    'table.checks tr.area td{background:var(--panel);font-weight:800;font-size:16px;padding-top:12px;border-bottom:2px solid var(--ink)}',
+    '.areaic{width:22px;height:22px;margin-right:8px;vertical-align:-5px}',
+    '.tag{display:inline-block;margin-top:5px;font-size:13px;font-weight:800;border:1.5px solid var(--ink);border-radius:6px;padding:0 6px}',
+    '.tag-fixed{background:var(--ink);color:#fff}',
+    '.legend{font-size:14px;margin:0 0 10px;line-height:2}',
     'ul.done{list-style:none;padding:0;margin:0}',
-    'ul.done li{position:relative;padding:5px 0 5px 28px;border-bottom:1px dashed var(--line)}',
-    'ul.done li:before{content:"\\2713";position:absolute;left:4px;top:5px;color:#16a34a;font-weight:800}',
-    'table.checks{width:100%;border-collapse:collapse;font-size:13.5px}',
-    'table.checks th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:6px 8px;border-bottom:2px solid var(--line)}',
-    'table.checks td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}',
-    'table.checks td.c1{font-weight:600;width:30%}',
-    'table.checks tr.area td{background:var(--soft);font-weight:700;color:var(--accent);font-size:12px;text-transform:uppercase;letter-spacing:.08em;padding-top:10px}',
-    'table.checks tr{break-inside:avoid;page-break-inside:avoid}',
-    '.pill{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;white-space:nowrap}',
-    '.pill b{display:inline-block;width:1em;text-align:center}',
-    '.pill.pass{background:#dcfce7;color:#166534}.pill.warn{background:#fef3c7;color:#92400e}.pill.fail{background:#fee2e2;color:#991b1b}',
-    '.pill.info{background:#e0e7ff;color:#3730a3}.pill.unknown{background:#f1f5f9;color:#64748b}',
-    '.val{display:block;color:#334155;margin-top:3px;font-size:12.5px}',
-    '.na{color:var(--muted)}',
-    '.legend{margin-top:8px;font-size:12px;color:var(--muted)}',
-    '.legend .pill{margin-right:4px}',
-    '.rec-group{margin-bottom:8px}',
-    'h3.rg{font-size:14px;text-transform:uppercase;letter-spacing:.08em;margin:16px 0 8px}',
-    'h3.rg.urgent{color:#b91c1c}h3.rg.soon{color:#b45309}h3.rg.optional{color:#475569}',
-    '.hint{font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted);font-size:13px;margin-left:6px}',
-    '.rec{border:1px solid var(--line);border-left:5px solid #94a3b8;border-radius:10px;padding:12px 16px;margin-bottom:10px;break-inside:avoid;page-break-inside:avoid}',
-    '.rec.urgent{border-left-color:#dc2626}.rec.soon{border-left-color:#d97706}',
-    '.rec h4{margin:0 0 6px;font-size:15.5px}',
-    '.rec ul{margin:4px 0 0;padding-left:20px}.rec li{margin:3px 0}',
+    'ul.done li{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:1px dashed var(--line)}',
+    'ul.done li .ic{margin-top:.25em}',
+    '.progs{display:grid;grid-template-columns:1fr 1fr;gap:10px}',
+    '.prog{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--ink);border-radius:10px;padding:10px 12px;break-inside:avoid;page-break-inside:avoid}',
+    '.prog.done{border-style:dashed}',
+    '.prog-name{font-weight:800}.prog-kind{font-size:14px;color:var(--soft-ink);margin:2px 0 4px;line-height:1.4}',
+    '.all-good{display:flex;align-items:center;gap:10px}.all-good b{color:var(--ink)}',
+    '.rec-group{margin-bottom:6px}',
+    'h3.rg{display:flex;align-items:center;gap:10px;margin:18px 0 8px;break-after:avoid;page-break-after:avoid}',
+    'h3.rg.pri-urgent{color:#b91c1c}h3.rg.pri-soon{color:#b45309}h3.rg.pri-optional{color:#444}',
+    'h3.rg>span{color:var(--ink)}',
+    '.hint{font-weight:400;font-size:15px;color:var(--soft-ink);margin-left:4px}',
+    '.rec{border:1.5px solid var(--ink);border-left-width:8px;border-radius:10px;padding:12px 16px;margin-bottom:10px;break-inside:avoid;page-break-inside:avoid}',
+    '.rec.pri-soon{border-left-style:double}.rec.pri-optional{border-left-width:2px;border-style:dashed}',
+    '.rec h4{margin:0 0 6px;font-size:17px;display:flex;gap:10px;align-items:baseline}',
+    '.num{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--ink);color:#fff;font-size:14px}',
+    '.rec ol{margin:6px 0 0;padding-left:24px}.rec li{margin:4px 0}',
     '.rec p:last-child{margin-bottom:0}',
-    '.tips ul{margin:0;padding-left:20px}.tips li{margin:5px 0}',
-    '.appendix .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px}',
+    '.tips ul{list-style:none;margin:0;padding:0}',
+    '.tips li{display:flex;gap:12px;align-items:flex-start;margin:8px 0}',
+    '.tipic{width:28px;height:28px;flex:none}',
+    '.appendix .cols{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px}',
     '.appendix dl{margin:0 0 12px;break-inside:avoid;page-break-inside:avoid}',
-    '.appendix h3{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);margin:4px 0 6px}',
-    '.kv{display:grid;grid-template-columns:130px 1fr;gap:8px;font-size:13px;padding:3px 0;border-bottom:1px dotted var(--line)}',
-    '.kv dt{color:var(--muted)}.kv dd{margin:0;word-break:break-word}',
-    '.small{font-size:12px;color:var(--muted)}',
-    'footer{margin-top:30px;padding-top:12px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}',
-    '@media (max-width:700px){.page{padding:22px 18px;margin:0;border-radius:0}.glance{grid-template-columns:1fr 1fr}.appendix .grid{grid-template-columns:1fr}table.checks td.c1{width:auto}}',
-    '@page{margin:14mm 12mm}',
-    '@media print{body{background:#fff;font-size:12.5px}.page{box-shadow:none;margin:0;padding:0;max-width:none;border-radius:0}h2{break-after:avoid;page-break-after:avoid}.glance{grid-template-columns:auto auto auto 1fr}}'
+    '.appendix h3{margin:4px 0 6px}',
+    '.kv{display:grid;grid-template-columns:135px 1fr;gap:8px;font-size:14.5px;padding:3px 0;border-bottom:1px dotted var(--line)}',
+    '.kv dt{color:var(--soft-ink)}.kv dd{margin:0;word-break:break-word}',
+    '.small{font-size:13px;color:var(--soft-ink)}',
+    '.fleet td{font-size:14.5px}.fleet td.c1{width:28%}',
+    '.fleet .st{display:flex;align-items:flex-start;margin:0 0 6px;white-space:normal}.fleet .st .ic{margin-top:.15em}',
+    '.fleet-pc{display:flex;gap:10px;align-items:center}',
+    '.inl{width:14px;height:14px;margin-right:5px;vertical-align:-2px}',
+    '.score-cell{font-size:20px;white-space:nowrap}',
+    'footer{margin-top:30px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--soft-ink)}',
+    '@media (max-width:720px){.page{padding:22px 16px;margin:0;border-radius:0}.ud-track{flex-direction:column}.ud-arrow{transform:rotate(90deg)}.progs,.appendix .cols{grid-template-columns:1fr}table.grid td.c1{width:auto}.hero{flex-direction:column;align-items:flex-start}}',
+    '@page{margin:13mm 12mm}',
+    '@media print{body{background:#fff;font-size:11pt;line-height:1.4}section{margin-top:20px}h2{margin-bottom:8px}' +
+      'table.grid td{padding:4px 6px}table.checks tr.area td{padding-top:7px}ul.done li{padding:2px 0}.short{padding:12px 16px}.rec{padding:8px 12px;margin-bottom:8px}.rec h4{margin-bottom:3px}' +
+      '.prog{padding:7px 10px}.ud-box{padding:8px 10px}.answer{padding:7px 12px}.answers{gap:6px;margin-bottom:10px}.tips li{margin:4px 0}.hero{padding-bottom:12px;margin-bottom:14px}' +
+      '.page{box-shadow:none;margin:0;padding:0;max-width:none;border-radius:0}.page+.page{break-before:page;page-break-before:always}' +
+      '.st-pass,.st-warn,.st-fail,.st-info,h3.rg{color:#000!important}.st-unknown{color:#444!important}svg.appic{color:#000}' +
+      'img.appic,img.devimg{filter:grayscale(1) contrast(1.1)}h1{font-size:24pt}h2{font-size:15pt}.short-title{font-size:17pt}' +
+      'table.grid{font-size:10pt}.help,.val,.ud-note,.prog-kind{font-size:9.5pt}.kv{font-size:9.5pt}footer{font-size:9pt}}'
   ].join('\n');
 
-  return { renderReport, esc };
+  return { renderReport, renderCombined, esc };
 }));

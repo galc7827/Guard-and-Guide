@@ -175,7 +175,6 @@
     return defs.filter((d) => anyMatch(names, d[1])).map((d) => d[0]);
   }
   function remoteTools(s) { return findDefs(s, KB.remoteTools); }
-  function pups(s) { return findDefs(s, KB.pups); }
 
   function oldSoftware(s) {
     const found = [];
@@ -196,6 +195,80 @@
   function backupApps(s) {
     const names = s.software.apps.map((a) => a.name);
     return KB.backupApps.map((re) => anyMatch(names, re)).filter(Boolean);
+  }
+
+  // ---------------------------------------------------------- program review
+
+  // A program's icon as the collector recorded it: only a PNG data URI is accepted, so a
+  // tampered file can't put anything else into the report.
+  const ICON_RX = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+  function safeIcon(v) { return typeof v === 'string' && v.length < 40000 && ICON_RX.test(v) ? v : null; }
+  // The icon of the installed app that is this web browser, if the collector found one.
+  function browserIcon(s, b) {
+    if (b.icon) return b.icon;
+    const keys = [lc(b.name), lc(b.short)];
+    const a = s.software.apps.find((x) => {
+      const n = lc(x.name);
+      return safeIcon(x.icon) && !/webview|update/.test(n) && keys.some((k) => n === k || n.indexOf(k + ' ') === 0);
+    });
+    return a ? safeIcon(a.icon) : null;
+  }
+  function isSystemApp(a) { return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple'; }
+
+  // Every program worth a second look: known unwanted programs, remote-control apps, outdated
+  // ones, programs matching KB.appFlags, and programs whose maker is unknown (no publisher on
+  // Windows; not signed by a known developer on a Mac). Each item:
+  // { name, version, icon, kind: pup|remote|old|flag|unknown, verdict: remove|ask|update, why }.
+  function appReview(s) {
+    const items = [];
+    const taken = new Set();
+    const apps = s.software.apps;
+    const push = (a, name, kind, verdict, why) => {
+      const key = lc(a ? a.name : name);
+      if (taken.has(key)) return;
+      taken.add(key);
+      items.push({ name: a ? a.name : name, version: a && a.version ? String(a.version) : '', icon: safeIcon(a && a.icon), kind, verdict, why });
+    };
+    const appFor = (re) => { const rx = new RegExp(re, 'i'); return apps.find((a) => rx.test(a.name)); };
+    const names = allNames(s);
+    KB.pups.forEach((d) => { if (anyMatch(names, d[1])) push(appFor(d[1]), d[0], 'pup', 'remove', 'slows the computer down, shows ads or pushes paid upgrades'); });
+    KB.remoteTools.forEach((d) => { if (anyMatch(names, d[1])) push(appFor(d[1]), d[0], 'remote', 'ask', 'lets someone control the computer from far away. Scammers use these'); });
+    oldSoftware(s).forEach((o) => {
+      const def = KB.oldSoftware.find((d) => d.name === o.name);
+      push(apps.find((a) => a.name === o.app) || null, o.name, 'old', def && def.update ? 'update' : 'remove', o.why);
+    });
+    const flags = KB.appFlags.map((d) => ({ rx: new RegExp(d[1], 'i'), verdict: d[2], why: d[3] }));
+    apps.forEach((a) => {
+      if (isSystemApp(a)) return;
+      const f = flags.find((x) => x.rx.test(a.name));
+      if (f) push(a, a.name, 'flag', f.verdict, f.why);
+      else if (s.isMac && a.signer === 'unsigned') push(a, a.name, 'unknown', 'ask', 'not signed by a known developer, so the Mac cannot check who made it');
+      else if (s.isMac && a.signer === 'Developer build') push(a, a.name, 'unknown', 'ask', 'a test version, not a normal release');
+      else if (!s.isMac && !String(a.publisher || '').trim() && !/^microsoft\b/i.test(a.name)) push(a, a.name, 'unknown', 'ask', 'no maker is listed, so it is not clear where it came from');
+    });
+    return items;
+  }
+  const isUnwanted = (x) => x.kind === 'pup' || (x.kind === 'flag' && x.verdict === 'remove');
+  const isUnusual = (x) => x.kind === 'unknown' || (x.kind === 'flag' && x.verdict === 'ask');
+
+  // The review for the report: what is flagged now and, after a visit, what was removed or
+  // updated since the first check. state: now (single check) | still | new | removed | updated.
+  function programReview(pre, post) {
+    const s = post || pre;
+    const now = appReview(s);
+    const before = pre && post ? appReview(pre) : null;
+    const key = (n) => lc(baseName(n));
+    const list = now.map((x) => Object.assign({}, x, {
+      state: !before ? 'now' : before.some((b) => key(b.name) === key(x.name)) ? 'still' : 'new'
+    }));
+    if (before) {
+      before.forEach((b) => {
+        if (now.some((x) => key(x.name) === key(b.name))) return;
+        const kept = s.software.apps.find((a) => key(a.name) === key(b.name));
+        list.push(Object.assign({}, b, { state: kept && b.verdict === 'update' ? 'updated' : 'removed' }));
+      });
+    }
+    return { list, total: s.software.apps.filter((a) => !isSystemApp(a)).length };
   }
 
   // ------------------------------------------------------------------ macOS
@@ -399,6 +472,95 @@
     }
   }
 
+  // ------------------------------------------------------- how up to date
+
+  // The newest system any computer of this kind runs today.
+  function newestSystem(platform) {
+    return platform === 'macos' ? macShort(KB.macCurrent) : KB.winLatest.product + ' ' + KB.winLatest.version;
+  }
+
+  // The newest system this computer can run: { name, at (already on it), isNewest (it is the
+  // newest for any computer), support } or null when the kit can't tell.
+  function osCeiling(s, os, ref) {
+    const up = os.upgrade || {};
+    if (!up.known) return null;
+    if (s.isMac) {
+      const st = up.atNewest ? os.support : up.targetSupport || { state: 'unknown', text: '' };
+      return { name: up.targetName, at: !!up.atNewest, isNewest: cmpVer(up.target, KB.macCurrent) >= 0, support: st };
+    }
+    if (up.elig) {
+      if (up.possible) return { name: newestSystem('windows'), at: false, isNewest: true, support: { state: 'yes', text: '' } };
+      if (up.elig.verdict !== 'no') return null;
+      // Can't run Windows 11: the last Windows 10 is as far as it goes.
+      const last = KB.windows.filter((r) => r.product === 'Windows 10').sort((a, b) => b.build - a.build)[0];
+      const at = os.rel.product === 'Windows 10' && os.edition.build >= last.build;
+      return { name: last.product + ' ' + last.version, at, isNewest: false, support: at ? os.support : supportState(last.end, ref) };
+    }
+    return { name: up.atNewest ? os.label : up.target, at: !!up.atNewest, isNewest: true, support: up.atNewest ? os.support : { state: 'yes', text: '' } };
+  }
+
+  // For the report's "Is it up to date?" part: the system and updates at the first check and
+  // now, the newest system this computer can run and the newest any computer runs, the web
+  // browsers, and two plain answers: furthest (was everything updated as far as this computer
+  // allows?) and modern (is that as current as a new computer?).
+  function updateReview(m) {
+    const s = m.latest;
+    const first = m.pre && m.post ? m.pre : null;
+    const mac = s.isMac;
+    const ceil = osCeiling(s, m.os, m.ref);
+    const newest = newestSystem(m.platform);
+    const pending = (x) => (x.updates.scanned === true ? x.updates.pending.length : null);
+    const snap = (x, os) => ({ label: os.label, support: supportText(os), supportState: os.support.state, date: fmtDay(x.collectedAt),
+      pending: pending(x), last: fmtDay(x.updates.lastInstalled), restart: x.updates.rebootPending === true });
+    const refFirst = first ? toDate(first.collectedAt) || m.ref : null;
+    const bNow = browserReview(s, m.ref, m.os);
+    const bFirst = first ? browserReview(first, refFirst, m.osPre) : [];
+    const browsers = bNow.map((b) => {
+      const was = bFirst.find((x) => x.name === b.name);
+      return { name: b.name, short: b.short, icon: browserIcon(s, b), before: was ? was.version : null, beforeState: was ? was.state : null, now: b.version, state: b.state, note: b.note, esr: !!b.esr };
+    });
+    bFirst.forEach((x) => {
+      if (!bNow.some((b) => b.name === x.name)) browsers.push({ name: x.name, short: x.short, icon: browserIcon(first, x), before: x.version, beforeState: x.state, now: null, state: 'removed', note: '', esr: !!x.esr });
+    });
+
+    const left = [];
+    if (ceil && !ceil.at) left.push(mac ? 'the Mac can be upgraded to ' + ceil.name : m.os.upgrade.elig ? 'it can be upgraded to Windows 11 for free' : 'it can be updated to ' + ceil.name);
+    const pn = pending(s);
+    if (pn) left.push(plural(pn, 'update') + (pn === 1 ? ' is' : ' are') + ' still waiting to install');
+    if (!mac && s.updates.rebootPending === true) left.push('a restart is needed to finish installing updates');
+    const oldB = browsers.filter((b) => b.state === 'old');
+    if (oldB.length) left.push(joinList(oldB.map((b) => b.short)) + (oldB.length === 1 ? ' is' : ' are') + ' out of date');
+    const oldApps = oldSoftware(s).filter((o) => { const d = KB.oldSoftware.find((x) => x.name === o.name); return d && d.update; });
+    if (oldApps.length) left.push(joinList(oldApps.map((o) => o.app)) + ' can be updated');
+    const furthest = left.length ? 'no' : ceil ? 'yes' : 'unknown';
+
+    let modern = 'unknown';
+    if (ceil) modern = !ceil.isNewest ? 'no' : ceil.at ? 'yes' : 'not-yet';
+    const kind = mac ? 'Mac' : 'PC';
+    let ceilSupport = '';
+    if (ceil) {
+      const st = ceil.support;
+      if (st.state === 'no') ceilSupport = ', which no longer gets security fixes';
+      else if (st.state === 'esu') ceilSupport = ', which only gets extended security updates, until ' + st.esuText;
+      else if (st.text) ceilSupport = ', which gets security fixes until ' + st.text.replace(/ \(expected\)$/, '') + (/expected/.test(st.text) ? ' (expected)' : '');
+    }
+    const texts = {
+      furthest: furthest === 'yes' ? 'Yes. Everything that can be updated on this computer is up to date' + (pn == null ? ' (waiting updates were not checked)' : '') + '.'
+        : furthest === 'no' ? 'Not yet: ' + joinList(left, 9) + '.'
+          : 'Could not tell: this computer model is not in the kit\'s list.',
+      modern: modern === 'yes' ? 'Yes. It runs ' + newest + ', the newest system for any ' + kind + '.'
+        : modern === 'not-yet' ? 'Not yet, but it can be: this ' + kind + ' can run ' + newest + ', the newest system, once it is upgraded.'
+          : modern === 'no' ? 'No. New ' + kind + 's run ' + newest + ', but the newest this computer can run is ' + ceil.name + ceilSupport + '.'
+            : 'Could not tell which systems this computer can run.'
+    };
+    return {
+      first: first ? snap(first, m.osPre) : null,
+      now: snap(s, m.os),
+      ceiling: ceil ? { name: ceil.name, at: ceil.at, isNewest: ceil.isNewest, supportState: ceil.support.state, support: supportText({ support: ceil.support }) } : null,
+      newest, browsers, left, furthest, modern, furthestText: texts.furthest, modernText: texts.modern
+    };
+  }
+
   // --------------------------------------------------------------- browsers
 
   function browserName(n) {
@@ -423,7 +585,7 @@
     const name = browserName(b.name);
     const version = String(b.version || '');
     const major = parseInt(version, 10);
-    const out = { name, short: shortBrowser(name), version, state: 'ok', note: '' };
+    const out = { name, short: shortBrowser(name), version, state: 'ok', note: '', icon: safeIcon(b.icon) };
     if (name === 'Safari') {
       if (os.support.state === 'no') { out.state = 'frozen'; out.note = 'no longer updated on ' + os.short; }
       return out;
@@ -727,8 +889,11 @@
       const value = bs.map((b) => b.short + ' ' + b.version.split(' ')[0] + (b.esr ? ' ESR' : '') + (b.state !== 'ok' ? ' (' + (b.state === 'frozen' ? 'no longer updated' : 'out of date') + ')' : '')).join(', ');
       add('browsers', 'software', 'Web browsers up to date', !ok.length ? 'fail' : bad.length ? 'warn' : 'pass', value);
     } else add('browsers', 'software', 'Web browsers up to date', 'unknown', 'None found');
-    const p = pups(s);
-    add('pups', 'software', 'Unwanted or adware programs', p.length ? 'warn' : 'pass', p.length ? joinList(p) : 'None found');
+    const review = appReview(s);
+    const unwanted = review.filter(isUnwanted);
+    add('pups', 'software', 'Unwanted programs', unwanted.length ? 'warn' : 'pass', unwanted.length ? joinList(unwanted.map((x) => x.name)) : 'None found');
+    const unusual = review.filter(isUnusual);
+    add('unusual-apps', 'software', 'Unusual programs to ask about', unusual.length ? 'warn' : 'pass', unusual.length ? joinList(unusual.map((x) => x.name)) : 'None found');
     const old = oldSoftware(s);
     add('old-software', 'software', 'Outdated, unsafe software', old.length ? 'warn' : 'pass', old.length ? joinList(old.map((o) => o.name)) : 'None found');
 
@@ -907,7 +1072,7 @@
         else add(c.id, IMPROVED[c.id]);
       } else if (better && c.status === 'pass' && c.id === 'backup') {
         add(c.id, 'Set up backups (' + c.value + ')');
-      } else if (!better && ['remote-tools', 'pups', 'old-software', 'browsers', 'os-latest', 'storage-type', 'memory', 'battery', 'disk-space', 'disk-health', 'updates-recent', 'admins'].indexOf(c.id) < 0) {
+      } else if (!better && ['remote-tools', 'pups', 'unusual-apps', 'old-software', 'browsers', 'os-latest', 'storage-type', 'memory', 'battery', 'disk-space', 'disk-health', 'updates-recent', 'admins'].indexOf(c.id) < 0) {
         add(c.id, 'Changed: ' + c.title + ' went from "' + b.value + '" to "' + c.value + '"', 'worse');
       }
     });
@@ -939,13 +1104,19 @@
     const toolRx = rx(KB.remoteTools);
     const oldRx = KB.oldSoftware.map((d) => new RegExp(d.re, 'i'));
     const pick = (list, rxs) => list.filter((a) => rxs.some((r) => r.test(a.name)));
-    const rPup = pick(removed, pupRx);
-    const rTool = pick(removed, toolRx);
-    const rOld = pick(removed, oldRx);
-    const rOther = removed.filter((a) => rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0 && rOld.indexOf(a) < 0 && !isApple(a));
+    const preReview = appReview(pre);
+    const flagged = (test) => new Set(preReview.filter((x) => x.kind === 'flag' || x.kind === 'unknown').filter(test).map((x) => lc(x.name)));
+    const flagRemove = flagged(isUnwanted);
+    const flagAsk = flagged(isUnusual);
+    const rPup = removed.filter((a) => pupRx.some((r) => r.test(a.name)) || flagRemove.has(lc(a.name)));
+    const rTool = pick(removed, toolRx).filter((a) => rPup.indexOf(a) < 0);
+    const rOld = pick(removed, oldRx).filter((a) => rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0);
+    const rOdd = removed.filter((a) => flagAsk.has(lc(a.name)) && rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0 && rOld.indexOf(a) < 0);
+    const rOther = removed.filter((a) => rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0 && rOld.indexOf(a) < 0 && rOdd.indexOf(a) < 0 && !isApple(a));
     if (rPup.length) add('removed-pups', 'Removed unwanted software: ' + joinList(rPup.map((a) => a.name), 8));
     if (rTool.length) add('removed-tools', 'Removed remote-control software: ' + joinList(rTool.map((a) => a.name), 8));
     if (rOld.length) add('removed-old', 'Removed outdated, unsafe software: ' + joinList(rOld.map((a) => a.name), 8));
+    if (rOdd.length) add('removed-unusual', 'Removed unusual programs nobody used: ' + joinList(rOdd.map((a) => a.name), 8));
     if (rOther.length) add('removed', 'Uninstalled other programs: ' + joinList(rOther.map((a) => a.name), 8));
     const newApps = added.filter((a) => !isApple(a));
     if (newApps.length) add('added', 'Installed: ' + joinList(newApps.map(withVer), 8));
@@ -1251,8 +1422,24 @@
         body: joinList(oldB.map((b) => b.short + ' ' + b.version.split(' ')[0] + ' is ' + b.note)) + '. Browsers are the main way attacks arrive, so keep them current.',
         steps: ['Open the browser\'s menu > Help > About to trigger an update, then restart it.'] });
     }
-    const p = pups(s);
-    if (p.length) add({ id: 'pups', priority: 'soon', title: 'Remove unwanted programs: ' + joinList(p), body: 'These "cleaner", "optimizer" or toolbar programs tend to slow the computer down, show scary pop-ups, or push paid upgrades. They are not needed.' });
+    const review = appReview(s);
+    const howRemove = mac ? 'To remove an app: open Finder > Applications and drag it to the Trash. If it came with its own uninstaller (MacKeeper does), use that instead.'
+      : 'To remove a program: Settings > Apps > Installed apps (Apps & features on Windows 10), click the three dots (or the program) and choose Uninstall.';
+    const unwanted = review.filter(isUnwanted);
+    if (unwanted.length) {
+      add({ id: 'pups', priority: 'soon', title: 'Remove unwanted programs: ' + joinList(unwanted.map((x) => x.name)),
+        body: 'These "cleaner", "optimizer" or toolbar programs tend to slow the computer down, show scary pop-ups, or push paid upgrades. They are not needed.',
+        steps: unwanted.filter((x) => x.kind === 'flag').map((x) => x.name + ': ' + x.why + '.').concat([howRemove]) });
+    }
+    const unusual = review.filter(isUnusual);
+    if (unusual.length) {
+      const one = unusual.length === 1;
+      add({ id: 'unusual-apps', priority: 'soon',
+        title: one ? 'Remove "' + unusual[0].name + '" unless someone uses it' : 'Remove these unusual programs unless someone uses them',
+        body: one ? 'This program is not typical for a home computer. If nobody knows what it is or uses it, remove it.'
+          : 'These programs are not typical for a home computer. If nobody knows what one is or uses it, remove it.',
+        steps: unusual.map((x) => x.name + ': ' + x.why + '.').concat([howRemove]) });
+    }
     const old = oldSoftware(s);
     if (old.length) add({ id: 'old-software', priority: 'soon', title: 'Remove or update outdated software', body: 'These programs no longer get security fixes or have known holes:', steps: old.map((o) => o.name + (o.version ? ' ' + o.version : '') + ': ' + o.why + '.') });
 
@@ -1394,6 +1581,7 @@
       disk: s.storage.system,
       battery: bh,
       browsers: browserReview(s, ref, os),
+      image: safeIcon(s.device.image),
       accounts: s.accounts.filter((a) => a.enabled !== false && !a.builtin),
       remoteTools: remoteTools(s),
       startupCount: s.software.startup.length + s.software.launchItems.length,
@@ -1483,12 +1671,53 @@
     // Next to "Password needed to sign in" when there is one.
     const at = m.rows.findIndex((x) => x.id === 'auto-login');
     out.rows = m.rows.slice();
-    out.rows.splice(at >= 0 ? at + 1 : out.rows.length, 0, { id: 'password', area: 'access', title: r.check.title, pre: two ? r.before : r.check, post: two ? r.check : null });
+    out.rows.splice(at >= 0 ? at + 1 : out.rows.length, 0, { id: 'password', area: 'access', title: r.check.title, help: KB.checkHelp.password, pre: two ? r.before : r.check, post: two ? r.check : null });
     out.scorePre = score(out.checksPre);
     out.scorePost = score(out.checksPost);
     out.password = r;
     out.summary = summaryText(out);
     return out;
+  }
+
+  // What a report shows, from the technician's choices in the Report Builder. work is the
+  // builder's saved form: { fields, changeSel, taskSel, recSel, recPri, custom, pw }. Choices
+  // not made take the builder's defaults: every change except ones that got worse, every
+  // recommendation at its own priority, and the owner and notes typed at the computer.
+  // opts: { tech, contact, reportDate } for fields the work leaves blank.
+  // Returns the input for CheckupRender.renderReport, with the model to render as .model.
+  function reportInput(model, work, opts) {
+    work = obj(work);
+    opts = obj(opts);
+    const f = obj(work.fields);
+    const m = withPassword(model, work.pw);
+    const visit = obj((m.post && m.post.visit) || (m.pre && m.pre.visit));
+    const str = (v) => (v == null ? '' : String(v).trim());
+    const meta = {
+      client: f.client != null ? str(f.client) : str(visit.owner),
+      deviceNickname: f.nickname != null ? str(f.nickname) : str(visit.nickname),
+      technician: str(f.tech) || str(opts.tech),
+      contact: str(f.contact) || str(opts.contact),
+      reportDate: str(f.reportDate) || str(opts.reportDate),
+      note: str(f.note)
+    };
+    const sel = obj(work.changeSel);
+    const tasks = obj(work.taskSel);
+    const recSel = obj(work.recSel);
+    const recPri = obj(work.recPri);
+    const actions = [];
+    m.changes.forEach((c) => { if (c.id in sel ? sel[c.id] : c.kind !== 'worse') actions.push(c.text); });
+    if (m.password && m.password.action) actions.push(m.password.action);
+    KB.commonTasks.forEach((t, i) => { if (tasks[i]) actions.push(t); });
+    const other = f.otherWork != null ? String(f.otherWork) : arr(visit.notes).join('\n');
+    other.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).forEach((x) => actions.push(x));
+    const recs = m.recs.filter((r) => (r.id in recSel ? recSel[r.id] : true))
+      .map((r) => Object.assign({}, r, { priority: recPri[r.id] || r.priority }));
+    if (m.password && m.password.rec) recs.push(m.password.rec);
+    arr(work.custom).filter((r) => r && r.on !== false && r.title)
+      .forEach((r) => recs.push({ id: 'custom', priority: r.priority || 'soon', title: String(r.title), body: String(r.body || ''), steps: [] }));
+    const summary = summaryText(Object.assign({}, m, { meta, recs: recs.length ? recs : m.recs }));
+    const opt = (k) => (f[k] == null ? true : !!f[k]);
+    return { model: m, meta, actions, recs, summary, options: { tips: opt('optTips'), appendix: opt('optAppendix'), serial: opt('optSerial') } };
   }
 
   function analyze(preRaw, postRaw, opts) {
@@ -1517,7 +1746,7 @@
       (checksPost || checksPre).concat(checksPre && checksPost ? checksPre : []).forEach((c) => {
         if (c.area !== area || seen.has(c.id)) return;
         seen.add(c.id);
-        rows.push({ id: c.id, area, title: c.title, pre: a[c.id] || null, post: b[c.id] || null });
+        rows.push({ id: c.id, area, title: c.title, help: KB.checkHelp[c.id] || '', pre: a[c.id] || null, post: b[c.id] || null });
       });
     });
     const model = {
@@ -1538,12 +1767,15 @@
     };
     model.os.supportText = supportText(model.os);
     if (model.osPre) model.osPre.supportText = supportText(model.osPre);
+    model.updates = updateReview(model);
+    model.programs = programReview(pre, post);
     model.summary = summaryText(model);
     return model;
   }
 
   return {
     analyze, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText, adminReview, passwordReview, withPassword,
+    appReview, programReview, updateReview, safeIcon, reportInput,
     win11Eligibility, cpuWin11, browserStatus, batteryHealth, macKey, macModel, cmpVer,
     fmtDay, fmtEnd, AREAS
   };

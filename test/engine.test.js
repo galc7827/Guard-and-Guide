@@ -300,3 +300,160 @@ test('password check: added to the check results, scores and report without chan
   const single = Engine.withPassword(Engine.analyze(sample('mac-2011-pre.json')), { checked: true, crit: {} });
   assert.equal(single.rows.find((r) => r.id === 'password').pre.status, 'fail');
 });
+// ------------------------------------------------------------- programs
+
+const flagged = (s) => Engine.appReview(Engine.prepare(s));
+const byName = (list) => Object.fromEntries(list.map((x) => [x.name, x]));
+
+test('programs: unwanted, unusual and unknown-maker programs are flagged; normal ones are not', () => {
+  const w = byName(flagged(sample('windows10-pre.json')));
+  assert.equal(w['Wise Registry Cleaner'].kind, 'flag');
+  assert.equal(w['Wise Registry Cleaner'].verdict, 'remove');
+  assert.equal(w.uTorrent.verdict, 'ask');
+  assert.equal(w['SysHelper Service'].kind, 'unknown');
+  assert.match(w['SysHelper Service'].why, /no maker is listed/);
+  assert.equal(w['Driver Booster 9'].kind, 'pup');
+  assert.equal(w.AnyDesk.kind, 'remote');
+  assert.equal(w['WinRAR 6.02 (64-bit)'].verdict, 'update');
+  for (const n of ['Google Chrome', 'Spotify', 'Zoom Workplace', 'Microsoft Edge', 'iTunes']) assert.ok(!w[n], n + ' is normal');
+  const m = byName(flagged(sample('mac-2011-pre.json')));
+  assert.equal(m['Photo Converter Pro'].kind, 'unknown');
+  assert.match(m['Photo Converter Pro'].why, /not signed by a known developer/);
+  assert.equal(m['CleanMyMac X'].verdict, 'ask');
+  assert.equal(m.MacKeeper.kind, 'pup');
+  assert.equal(m['Microsoft Excel'].verdict, 'remove', 'Office 2011 needs replacing, not a free update');
+  for (const n of ['Kindle', 'Spotify', 'VLC', 'Safari']) assert.ok(!m[n], n + ' is normal');
+  // Apple's own apps and Microsoft's unnamed components are never "unknown maker".
+  const s = clone(sample('windows10-pre.json'));
+  s.software.apps.push({ name: 'Microsoft Windows Application Compatibility Fix Database', version: '1', publisher: '' });
+  assert.ok(!byName(flagged(s))['Microsoft Windows Application Compatibility Fix Database']);
+  const mac = clone(sample('mac-2011-pre.json'));
+  mac.software.apps.push({ name: 'Chess', version: '3', bundleId: 'com.apple.Chess', signer: 'unsigned' });
+  assert.ok(!byName(flagged(mac)).Chess);
+});
+
+test('programs: check rows, recommendations and the work done', () => {
+  const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
+  const pre = Object.fromEntries(m.checksPre.map((c) => [c.id, c]));
+  const post = Object.fromEntries(m.checksPost.map((c) => [c.id, c]));
+  assert.equal(pre.pups.value, 'Driver Booster 9, McAfee WebAdvisor and Wise Registry Cleaner');
+  assert.equal(pre['unusual-apps'].value, 'SysHelper Service and uTorrent');
+  assert.equal(post.pups.status, 'pass');
+  assert.equal(post['unusual-apps'].value, 'uTorrent');
+  assert.match(texts(m), /Removed unwanted software: Driver Booster 9, McAfee WebAdvisor and Wise Registry Cleaner/);
+  assert.match(texts(m), /Removed unusual programs nobody used: SysHelper Service/);
+  const rec = m.recs.find((r) => r.id === 'unusual-apps');
+  assert.equal(rec.title, 'Remove "uTorrent" unless someone uses it');
+  assert.match(rec.steps.join('\n'), /^uTorrent: file-sharing programs/);
+  assert.match(rec.steps.join('\n'), /Settings > Apps > Installed apps/);
+  const pre1 = Engine.analyze(sample('windows10-pre.json'));
+  assert.match(pre1.recs.find((r) => r.id === 'pups').steps.join('\n'), /Wise Registry Cleaner: a "cleaner" or "speed-up" program/);
+  // The report list: what was removed or updated, and what is still there.
+  const states = Object.fromEntries(m.programs.list.map((x) => [x.name, x.state]));
+  assert.equal(states['Wise Registry Cleaner'], 'removed');
+  assert.equal(states['WinRAR 6.02 (64-bit)'], 'updated');
+  assert.equal(states.uTorrent, 'still');
+  assert.ok(m.programs.total > 10);
+});
+
+test('icons: only PNG data URIs are accepted', () => {
+  const ok = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(Engine.safeIcon(ok), ok);
+  for (const bad of ['javascript:alert(1)', 'data:image/svg+xml;base64,PHN2Zz4=', ok + '" onerror="alert(1)', 'data:image/png;base64,' + 'A'.repeat(50000), null, 5]) {
+    assert.equal(Engine.safeIcon(bad), null, String(bad).slice(0, 40));
+  }
+  const s = clone(sample('windows10-pre.json'));
+  s.software.apps.find((a) => a.name === 'uTorrent').icon = ok + '"><script>';
+  assert.equal(byName(flagged(s)).uTorrent.icon, null);
+  assert.ok(Engine.analyze(sample('windows10-pre.json')).updates.browsers.every((b) => /^data:image\/png;base64,/.test(b.icon)));
+});
+
+// ------------------------------------------------------------- up to date
+
+test('up to date: the 2011 Mac went as far as it can, which is not as current as a new Mac', () => {
+  const u = Engine.analyze(sample('mac-2011-pre.json'), sample('mac-2011-post.json')).updates;
+  assert.equal(u.first.label, 'macOS 10.12.6 Sierra');
+  assert.equal(u.first.pending, 2);
+  assert.equal(u.now.label, 'macOS 10.13.6 High Sierra');
+  assert.equal(u.now.pending, 0);
+  assert.deepEqual([u.ceiling.name, u.ceiling.at, u.ceiling.isNewest], ['macOS High Sierra', true, false]);
+  assert.equal(u.furthest, 'yes');
+  assert.equal(u.furthestText, 'Yes. Everything that can be updated on this computer is up to date.');
+  assert.equal(u.modern, 'no');
+  assert.match(u.modernText, /^No\. New Macs run macOS .+, but the newest this computer can run is macOS High Sierra, which no longer gets security fixes\.$/);
+  const chrome = u.browsers.find((b) => b.name === 'Google Chrome');
+  assert.deepEqual([chrome.before, chrome.now, chrome.state], ['103.0.5060.134', '116.0.5845.187', 'frozen']);
+  assert.equal(u.browsers.find((b) => b.name === 'Mozilla Firefox').before, null);
+  // Before the visit there was more to do.
+  const first = Engine.analyze(sample('mac-2011-pre.json')).updates;
+  assert.equal(first.furthest, 'no');
+  assert.match(first.furthestText, /the Mac can be upgraded to macOS High Sierra and 2 updates are still waiting to install/);
+});
+
+test('up to date: Windows 10 that cannot run Windows 11, and PCs that can', () => {
+  const u = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json')).updates;
+  assert.equal(u.ceiling.name, 'Windows 10 22H2');
+  assert.equal(u.furthest, 'yes');
+  assert.equal(u.modern, 'no');
+  assert.match(u.modernText, /but the newest this computer can run is Windows 10 22H2, which only gets extended security updates, until October 12, 2027\./);
+  const single = Engine.analyze(sample('windows10-pre.json')).updates;
+  assert.equal(single.first, null);
+  assert.match(single.furthestText, /3 updates are still waiting to install, Chrome is out of date and WinRAR 6\.02 \(64-bit\) can be updated/);
+  // A Windows 11-capable Windows 10 PC can be as current as a new one after an upgrade.
+  const cap = clone(sample('windows10-post.json'));
+  cap.device.cpu = 'Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz';
+  cap.security.tpm = { present: true, version: '2.0' };
+  cap.win11 = { indicators: [] };
+  const c = Engine.analyze(cap).updates;
+  assert.equal(c.modern, 'not-yet');
+  assert.match(c.furthestText, /it can be upgraded to Windows 11 for free/);
+  // The newest Windows 11.
+  const w11 = win11Pc({ firmware: 2023 });
+  Object.assign(w11.os, { build: 26300, displayVersion: '26H2', version: '10.0.26300' });
+  const n = Engine.analyze(w11).updates;
+  assert.deepEqual([n.furthest, n.modern], ['yes', 'yes']);
+  assert.match(n.modernText, /^Yes\. It runs Windows 11 26H2, the newest system for any PC\.$/);
+});
+
+test('up to date: an Apple silicon Mac one version behind can catch up', () => {
+  const s = clone(sample('mac-2011-post.json'));
+  Object.assign(s.device, { modelId: 'Mac16,10', marketingName: 'Mac mini (2024)', cpu: 'Apple M4', arch: 'arm64' });
+  s.os = { name: 'macOS', version: '26.6.2', build: '25G83' };
+  const u = Engine.analyze(s).updates;
+  assert.equal(u.modern, 'not-yet');
+  assert.match(u.furthestText, /the Mac can be upgraded to macOS/);
+  s.os = { name: 'macOS', version: '27.1', build: '26B50' };
+  assert.equal(Engine.analyze(s).updates.modern, 'yes');
+});
+
+// ------------------------------------------------------------- report input
+
+test('report input: builder defaults, saved choices, and the owner typed at the computer', () => {
+  const pre = sample('windows10-pre.json');
+  const post = clone(sample('windows10-post.json'));
+  post.visit = { owner: 'Robin Lee', nickname: 'Laptop', notes: ['Replaced the charger'] };
+  const m = Engine.analyze(pre, post);
+  const d = Engine.reportInput(m, null, { tech: 'Sam', reportDate: '2026-12-10' });
+  assert.deepEqual([d.meta.client, d.meta.deviceNickname, d.meta.technician, d.meta.reportDate], ['Robin Lee', 'Laptop', 'Sam', '2026-12-10']);
+  assert.equal(d.recs.length, m.recs.length);
+  assert.ok(d.actions.includes('Replaced the charger'));
+  assert.equal(d.actions.length, m.changes.filter((c) => c.kind !== 'worse').length + 1);
+  assert.deepEqual(d.options, { tips: true, appendix: true, serial: true });
+  const first = m.recs[0].id;
+  const w = Engine.reportInput(m, {
+    fields: { client: '', nickname: 'Robin\'s laptop', otherWork: 'Cleaned the fan', optSerial: false },
+    changeSel: { [m.changes[0].id]: false }, taskSel: { 1: true }, recSel: { [first]: false }, recPri: { [m.recs[1].id]: 'optional' },
+    custom: [{ title: 'Buy a surge protector', body: '', priority: 'optional', on: true }, { title: 'Off', on: false }],
+    pw: { checked: true, changed: false, crit: { guess: true } }
+  });
+  assert.equal(w.meta.client, '', 'a cleared field stays cleared');
+  assert.ok(!w.actions.includes(m.changes[0].text));
+  assert.ok(w.actions.includes('Cleaned dust out of the vents and fans'));
+  assert.ok(w.actions.includes('Cleaned the fan') && !w.actions.includes('Replaced the charger'));
+  assert.ok(!w.recs.some((r) => r.id === first));
+  assert.equal(w.recs.find((r) => r.id === m.recs[1].id).priority, 'optional');
+  assert.ok(w.recs.some((r) => r.title === 'Buy a surge protector') && !w.recs.some((r) => r.title === 'Off'));
+  assert.ok(w.recs.some((r) => r.id === 'password'));
+  assert.ok(w.model.rows.some((r) => r.id === 'password'));
+  assert.equal(w.options.serial, false);
+});

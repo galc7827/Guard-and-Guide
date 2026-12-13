@@ -5,9 +5,10 @@
  *   node tools/make-report.js --pre before.json [--post after.json] [--client "Pat Jones"]
  *        [--nickname "Pat's laptop"] [--tech "Your name"] [--contact "phone or email"] [--note "text"]
  *        [--task 1 --task 3] [--work "Replaced the charger"] [--no-serial] [--out report.html] [--pdf]
- *   node tools/make-report.js --sample mac|win [--pdf]
+ *   node tools/make-report.js --sample mac|win|all [--pdf]
  *
  * Includes every detected change and recommendation. --pdf also prints a PDF with Edge or Chrome (headless).
+ * --sample all makes one report for both sample computers, as for a person with several computers.
  */
 'use strict';
 const fs = require('fs');
@@ -69,49 +70,64 @@ function main() {
     console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\n?/, '').replace(/^ \* ?/gm, ''));
     return;
   }
-  let pre;
-  let post;
-  let meta = {};
-  if (o.sample) {
-    const stem = { mac: 'mac-2011', win: 'windows10' }[o.sample];
-    if (!stem) throw new Error('--sample must be mac or win');
-    const dir = path.join(__dirname, '..', 'samples');
-    pre = readJson(path.join(dir, stem + '-pre.json'));
-    post = readJson(path.join(dir, stem + '-post.json'));
+  const dir = path.join(__dirname, '..', 'samples');
+  const today = new Date().toISOString().slice(0, 10);
+  const sampleMeta = (key) => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'samples.js'), 'utf8');
     const sandbox = { window: {} };
     new Function('window', src)(sandbox.window);
-    meta = sandbox.window.CHECKUP_SAMPLES[o.sample].meta;
-    o.out = o.out || path.join(dir, stem + '-report.html');
-  } else {
-    pre = readJson(o.pre);
-    post = o.post ? readJson(o.post) : null;
-  }
-  // A lone file is reported as a single check-up; if it was an "after" file, treat it as the latest state.
-  // The sign-in password checklist (samples only; the Report Builder has tick boxes for it).
-  const model = Engine.withPassword(Engine.analyze(pre, post), meta.password);
-  const pw = model.password || {};
-  const tasks = (meta.tasks || []).concat(o.task.map(Number)).map((i) => KB.commonTasks[i]).filter(Boolean);
-  const actions = model.changes.filter((c) => c.kind !== 'worse').map((c) => c.text).concat(pw.action ? [pw.action] : [], tasks, meta.otherWork || [], o.work);
-  const input = {
-    meta: {
-      client: o.client || meta.client || '',
-      deviceNickname: o.nickname || meta.deviceNickname || '',
-      technician: o.tech || '',
-      contact: o.contact || '',
-      reportDate: new Date().toISOString().slice(0, 10),
-      note: o.note != null ? o.note : meta.note || ''
-    },
-    actions,
-    recs: model.recs.concat(pw.rec ? [pw.rec] : []),
-    options: { tips: true, appendix: true, serial: !o['no-serial'] }
+    return sandbox.window.CHECKUP_SAMPLES[key].meta;
   };
-  input.summary = Engine.summaryText(Object.assign({}, model, { meta: input.meta }));
-  const html = Render.renderReport(model, input);
+  // The same input the Report Builder makes: every change and recommendation, plus the
+  // ticked tasks, extra work and (samples only) the sign-in password checklist.
+  const inputFor = (pre, post, meta) => {
+    const taskSel = {};
+    (meta.tasks || []).concat(o.task.map(Number)).forEach((i) => { if (KB.commonTasks[i]) taskSel[i] = true; });
+    return Engine.reportInput(Engine.analyze(pre, post), {
+      pw: meta.password, taskSel,
+      fields: {
+        client: o.client || meta.client || '', nickname: o.nickname || meta.deviceNickname || '',
+        tech: o.tech || '', contact: o.contact || '', reportDate: today,
+        note: o.note != null ? o.note : meta.note || '',
+        otherWork: (meta.otherWork || []).concat(o.work).join('\n'),
+        optSerial: !o['no-serial']
+      }
+    });
+  };
+  const stems = { mac: 'mac-2011', win: 'windows10' };
+  let html;
+  let warnings = [];
+  if (o.sample === 'all') {
+    const items = Object.keys(stems).map((k) => {
+      const input = inputFor(readJson(path.join(dir, stems[k] + '-pre.json')), readJson(path.join(dir, stems[k] + '-post.json')), Object.assign({}, sampleMeta(k), { client: 'Pat Jones' }));
+      return { model: input.model, input };
+    });
+    html = Render.renderCombined(items, { client: 'Pat Jones', technician: o.tech || '', contact: o.contact || '', reportDate: today });
+    o.out = o.out || path.join(dir, 'combined-report.html');
+  } else {
+    let pre;
+    let post;
+    let meta = {};
+    if (o.sample) {
+      const stem = stems[o.sample];
+      if (!stem) throw new Error('--sample must be mac, win or all');
+      pre = readJson(path.join(dir, stem + '-pre.json'));
+      post = readJson(path.join(dir, stem + '-post.json'));
+      meta = sampleMeta(o.sample);
+      o.out = o.out || path.join(dir, stem + '-report.html');
+    } else {
+      // A lone file is reported as a single check-up.
+      pre = readJson(o.pre);
+      post = o.post ? readJson(o.post) : null;
+    }
+    const input = inputFor(pre, post, meta);
+    html = Render.renderReport(input.model, input);
+    warnings = input.model.warnings;
+  }
   const out = path.resolve(o.out || 'checkup-report.html');
   fs.writeFileSync(out, html);
   console.log('Report: ' + out);
-  if (model.warnings.length) model.warnings.forEach((w) => console.log('Warning: ' + w));
+  warnings.forEach((w) => console.log('Warning: ' + w));
   if (o.pdf) {
     const pdf = out.replace(/\.html?$/i, '') + '.pdf';
     printPdf(out, pdf);

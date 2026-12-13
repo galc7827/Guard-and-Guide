@@ -12,6 +12,10 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const appleApp = (name, version, id) => ({ name, version, bundleId: 'com.apple.' + id, location: null });
+// A few real program icons (32x32 PNG) so the sample reports show what icons look like.
+const ICONS = JSON.parse(fs.readFileSync(path.join(__dirname, 'sample-icons.json'), 'utf8'));
+const iconFor = (set, name) => { const k = Object.keys(set).find((n) => name === n || name.indexOf(n + ' ') === 0); return k ? set[k] : null; };
+const addIcons = (list, set) => list.map((a) => Object.assign({}, a, { icon: iconFor(set, a.name) }));
 
 // ------------------------------------------------ 2011 MacBook Pro on Sierra
 
@@ -114,12 +118,16 @@ Object.assign(macPost.security, {
   remoteAccess: { ssh: false, screenSharing: false, fileSharing: false, remoteManagement: false, remoteAppleEvents: false },
   findMy: true
 });
+macPre.software.apps = addIcons(macPre.software.apps.concat([
+  { name: 'CleanMyMac X', version: '4.10.2', bundleId: 'com.macpaw.CleanMyMac4', signer: 'Developer ID: MacPaw Inc.' },
+  { name: 'Photo Converter Pro', version: '2.1', bundleId: 'com.pcvt.photoconverter', signer: 'unsigned' }
+]).sort((a, b) => a.name.localeCompare(b.name)), ICONS.mac);
 macPost.software.apps = macPre.software.apps
-  .filter((a) => !/MacKeeper|TeamViewer|Flash|Skype/.test(a.name))
+  .filter((a) => !/MacKeeper|TeamViewer|Flash|Skype|CleanMyMac|Photo Converter/.test(a.name))
   .map((a) => (a.name === 'Safari' ? Object.assign({}, a, { version: '13.1.2' })
     : a.name === 'Google Chrome' ? Object.assign({}, a, { version: '116.0.5845.187' })
       : a.name === 'iTunes' ? Object.assign({}, a, { version: '12.8.3' }) : a))
-  .concat([{ name: 'Firefox', version: '115.18.0', bundleId: 'org.mozilla.firefox' }])
+  .concat(addIcons([{ name: 'Firefox', version: '115.18.0', bundleId: 'org.mozilla.firefox' }], ICONS.mac))
   .sort((a, b) => a.name.localeCompare(b.name));
 macPost.software.browsers = [{ name: 'Safari', version: '13.1.2' }, { name: 'Google Chrome', version: '116.0.5845.187' }, { name: 'Mozilla Firefox', version: '115.18.0' }];
 macPost.software.launchItems = [{ name: 'com.google.keystone.agent', scope: 'system agent' }];
@@ -243,13 +251,19 @@ winPost.updates = {
 winPost.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDate: true, productState: 397568 }];
 winPost.security.defender = { serviceEnabled: true, antivirusEnabled: true, realtime: true, signatureAgeDays: 0, quickScanAgeDays: 0, fullScanAgeDays: 0, runningMode: 'Normal', tamperProtected: true, puaProtection: 1 };
 winPost.security.firewall = { profiles: { Domain: true, Private: true, Public: true }, products: [], enabled: true };
+winPre.software.apps = addIcons(winPre.software.apps.concat([
+  { name: 'Wise Registry Cleaner', version: '11.1.5', publisher: 'WiseCleaner.com' },
+  { name: 'SysHelper Service', version: '1.0.3', publisher: '' },
+  { name: 'uTorrent', version: '3.6.0.46884', publisher: 'BitTorrent Inc.', scope: 'user' }
+]).sort((a, b) => a.name.localeCompare(b.name)), ICONS.win);
+winPre.software.browsers = addIcons(winPre.software.browsers, ICONS.win);
 winPost.software.apps = winPre.software.apps
-  .filter((a) => !/AnyDesk|McAfee|Driver Booster/.test(a.name))
+  .filter((a) => !/AnyDesk|McAfee|Driver Booster|Wise Registry|SysHelper/.test(a.name))
   .map((a) => (a.name === 'Google Chrome' ? Object.assign({}, a, { version: '158.0.8127.109' })
     : /^WinRAR/.test(a.name) ? Object.assign({}, a, { name: 'WinRAR 7.13 (64-bit)', version: '7.13.0' }) : a))
   .concat([{ name: 'Malwarebytes version 5.2.10.204', version: '5.2.10.204', publisher: 'Malwarebytes' }])
   .sort((a, b) => a.name.localeCompare(b.name));
-winPost.software.browsers = [{ name: 'Google Chrome', version: '158.0.8127.109', channel: null }, { name: 'Microsoft Edge', version: '158.0.3912.48', channel: null }];
+winPost.software.browsers = addIcons([{ name: 'Google Chrome', version: '158.0.8127.109', channel: null }, { name: 'Microsoft Edge', version: '158.0.3912.48', channel: null }], ICONS.win);
 winPost.software.startup = winPre.software.startup.filter((s) => !/AnyDesk|Driver Booster|McAfee/.test(s.name));
 winPost.backup = { oneDriveSignedIn: true, oneDriveFolderBackup: true, fileHistoryConfigured: false, restorePoints: { count: 1, latest: '2026-12-10T16:20:00Z' } };
 
@@ -271,7 +285,7 @@ const samples = {
     meta: {
       client: 'Robin Lee', deviceNickname: "Robin's Dell laptop",
       tasks: [1, 2, 5, 9],
-      otherWork: ['Uninstalled AnyDesk: Robin did not recognize it (likely left by a scam call last year)', 'Turned on two-step verification for the Microsoft account'],
+      otherWork: ['Uninstalled AnyDesk: Robin did not recognize it (likely left by a scam call last year)', 'Turned on two-step verification for the Microsoft account', 'Left uTorrent in place: Robin uses it, and we talked about only downloading files from trusted sources'],
       password: { checked: true, changed: true, crit: { length: true, guess: true, unique: true, hidden: true, private: true } },
       note: ''
     }

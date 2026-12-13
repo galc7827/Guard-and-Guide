@@ -193,57 +193,38 @@
 
   // --------------------------------------------------------- report
 
-  function fmtLongDate(v) {
-    if (!v) return '';
-    const d = new Date(v + 'T12:00:00');
-    if (isNaN(d)) return v;
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  // The report's content from the form, the same way the combined report reads saved work.
+  function collectInput() {
+    return Engine.reportInput(state.model, workData(), {});
   }
 
-  function collectInput() {
-    const m = Engine.withPassword(state.model, state.pw);
-    const meta = {
-      client: $('client').value.trim(),
-      deviceNickname: $('nickname').value.trim(),
-      technician: $('tech').value.trim(),
-      contact: $('contact').value.trim(),
-      reportDate: fmtLongDate($('reportDate').value),
-      note: $('note').value.trim()
-    };
-    const actions = [];
-    m.changes.forEach((c) => { if (state.changeSel[c.id]) actions.push(c.text); });
-    if (m.password && m.password.action) actions.push(m.password.action);
-    TASKS.forEach((t, i) => { if (state.taskSel[i]) actions.push(t); });
-    $('otherWork').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).forEach((s) => actions.push(s));
-    const recs = m.recs.filter((r) => state.recSel[r.id]).map((r) => Object.assign({}, r, { priority: state.recPri[r.id] || r.priority }));
-    if (m.password && m.password.rec) recs.push(m.password.rec);
-    state.custom.filter((r) => r.on !== false).forEach((r) => recs.push({ id: 'custom', priority: r.priority, title: r.title, body: r.body, steps: [] }));
-    const summary = Engine.summaryText(Object.assign({}, m, { meta, recs: recs.length ? recs : m.recs }));
-    return {
-      meta, actions, recs, summary,
-      options: { tips: $('optTips').checked, appendix: $('optAppendix').checked, serial: $('optSerial').checked }
-    };
+  function showHtml(html, keepScroll) {
+    lastHtml = html;
+    const frame = $('frame');
+    const y = keepScroll && frame.contentWindow && frame.contentWindow.scrollY;
+    frame.onload = () => { if (y) frame.contentWindow.scrollTo(0, y); };
+    frame.srcdoc = html;
+    $('preview').classList.add('ready');
   }
 
   function update(now) {
     if (!state.model) return;
     clearTimeout(timer);
     const run = () => {
-      lastHtml = Render.renderReport(Engine.withPassword(state.model, state.pw), collectInput());
-      const frame = $('frame');
-      const y = frame.contentWindow && frame.contentWindow.scrollY;
-      frame.onload = () => { if (y) frame.contentWindow.scrollTo(0, y); };
-      frame.srcdoc = lastHtml;
-      $('preview').classList.add('ready');
+      const keep = !combined;
+      setCombined(null);
+      const input = collectInput();
+      showHtml(Render.renderReport(input.model, input), keep);
       autosave();
     };
     if (now) run(); else timer = setTimeout(run, 250);
   }
 
   function reportFileName(ext) {
+    const date = $('reportDate').value || new Date().toISOString().slice(0, 10);
+    if (combined) return ('Check-Up Report - ' + combined.owner + ' - all computers - ' + new Date().toISOString().slice(0, 10)).replace(/[\\/:*?"<>|]+/g, '-') + ext;
     const input = collectInput();
     const who = input.meta.client || input.meta.deviceNickname || state.model.device.name;
-    const date = $('reportDate').value || new Date().toISOString().slice(0, 10);
     return ('Check-Up Report - ' + who + ' - ' + date).replace(/[\\/:*?"<>|]+/g, '-') + ext;
   }
 
@@ -353,6 +334,22 @@
       .then(renderSaved);
   }
 
+  // Saved check-ups by computer (newest visit first), newest computer first.
+  function computerGroups() {
+    const groups = {};
+    savedIndex.forEach((v) => {
+      if (!v || !v.id) return;
+      const k = v.key || String(v.id).split('/')[0];
+      (groups[k] = groups[k] || []).push(v);
+    });
+    const latestOf = (list) => list.reduce((m, v) => { const d = v.after || v.before || ''; return d > m ? d : m; }, '');
+    return Object.keys(groups).map((k) => {
+      const list = groups[k].slice().sort((a, b) => String(b.id).localeCompare(String(a.id)));
+      return { key: k, list, top: list[0], latest: latestOf(list) };
+    }).sort((a, b) => b.latest.localeCompare(a.latest));
+  }
+  const ownerKey = (v) => String((v && v.owner) || '').trim().toLowerCase();
+
   function renderSaved() {
     const box = $('saved');
     const filter = $('savedFilter');
@@ -363,19 +360,12 @@
     }
     filter.style.display = savedIndex.length > 4 ? '' : 'none';
     const q = filter.value.trim().toLowerCase();
-    const groups = {};
-    savedIndex.forEach((v) => {
-      if (!v || !v.id) return;
-      const k = v.key || String(v.id).split('/')[0];
-      (groups[k] = groups[k] || []).push(v);
-    });
-    const latestOf = (list) => list.reduce((m, v) => { const d = v.after || v.before || ''; return d > m ? d : m; }, '');
-    const keys = Object.keys(groups).sort((a, b) => latestOf(groups[b]).localeCompare(latestOf(groups[a])));
-    const html = keys.map((k) => {
-      const list = groups[k].slice().sort((a, b) => String(b.id).localeCompare(String(a.id)));
-      const top = list[0];
+    const comps = computerGroups().filter(({ top }) => {
       const title = top.nickname || top.name || String(top.id).split('/')[0];
-      if (q && [title, top.name, top.owner, top.model].join(' ').toLowerCase().indexOf(q) < 0) return '';
+      return !q || [title, top.name, top.owner, top.model].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+    const pcHtml = ({ list, top }) => {
+      const title = top.nickname || top.name || String(top.id).split('/')[0];
       const sub = [top.owner, top.model, top.os].filter(Boolean).join(' · ');
       return '<div class="pc"><div class="pc-name">' + esc(title) + '</div>' + (sub ? '<div class="pc-sub">' + esc(sub) + '</div>' : '') +
         list.map((v) => '<div class="visit' + (v.id === state.caseId ? ' current' : '') + '"><span>' +
@@ -383,8 +373,66 @@
           (v.before ? ' <span class="tag ok">before</span>' : '') +
           (v.after ? ' <span class="tag ok">after</span>' : ' <span class="tag">no after yet</span>') +
           '</span><button type="button" data-case="' + esc(v.id) + '">Open</button></div>').join('') + '</div>';
+    };
+    // Computers of the same owner sit together, under one "Report for all" button.
+    const owners = [];
+    const byOwner = {};
+    comps.forEach((c) => {
+      const o = ownerKey(c.top);
+      if (!byOwner[o]) { byOwner[o] = []; owners.push(o); }
+      byOwner[o].push(c);
+    });
+    const html = owners.map((o) => {
+      const cs = byOwner[o];
+      if (!o || cs.length < 2) return cs.map(pcHtml).join('');
+      return '<div class="owner"><div class="owner-head"><span><b>' + esc(String(cs[0].top.owner).trim()) + '</b> · ' + cs.length + ' computers</span>' +
+        '<button type="button" data-owner="' + esc(o) + '">Report for all ' + cs.length + '</button></div>' + cs.map(pcHtml).join('') + '</div>';
     }).join('');
     box.innerHTML = html || '<div class="empty-note">No matches.</div>';
+  }
+
+  // ------------------------------------------------- report for several computers
+
+  let combined = null; // { owner, count } while the preview shows one person's computers together
+
+  function setCombined(c) {
+    combined = c;
+    $('preview').classList.toggle('combined', !!c);
+    $('combinedNote').classList.toggle('on', !!c);
+    $('combinedText').textContent = c ? 'Report for all of ' + c.owner + "'s computers (" + c.count + '). Print or download it with the buttons above.' + (c.missed ? ' Could not open: ' + c.missed + '.' : '') : '';
+  }
+
+  // Each computer's newest visit, with the choices saved for it in this browser (or the defaults).
+  async function openOwnerReport(o) {
+    const comps = computerGroups().filter((c) => ownerKey(c.top) === o);
+    if (!comps.length) return;
+    const tech = $('tech').value.trim();
+    const contact = $('contact').value.trim();
+    const items = [];
+    const missed = [];
+    for (const c of comps) {
+      const id = c.top.id;
+      try {
+        window.CHECKUP_CASE = undefined;
+        await loadScript(casePath(id));
+        const cs = window.CHECKUP_CASE;
+        if (!cs || (!cs.before && !cs.after)) throw new Error('no assessment files');
+        const model = cs.before ? Engine.analyze(cs.before, cs.after) : Engine.analyze(cs.after, null);
+        let work = null;
+        try { work = JSON.parse(localStorage.getItem('checkup.work.' + id) || 'null'); } catch (e) { work = null; }
+        const latest = cs.after || cs.before;
+        const input = Engine.reportInput(model, work, { tech, contact, reportDate: String(latest.collectedAt || '').slice(0, 10) });
+        items.push({ model: input.model, input });
+      } catch (e) {
+        missed.push(c.top.nickname || c.top.name || String(id).split('/')[0]);
+      }
+    }
+    if (!items.length) { alert('Could not open those check-ups.'); return; }
+    clearTimeout(timer);
+    const owner = String(comps[0].top.owner).trim();
+    showHtml(Render.renderCombined(items, { client: owner, technician: tech, contact, reportDate: new Date().toISOString().slice(0, 10) }), false);
+    setCombined({ owner, count: items.length, missed: missed.join(', ') });
+    ['btnPrint', 'btnDownload'].forEach((id) => { $(id).disabled = false; });
   }
 
   function prefillFromVisit() {
@@ -507,14 +555,21 @@
 
     $('savedFilter').addEventListener('input', renderSaved);
     $('saved').addEventListener('click', (e) => {
-      const id = e.target && e.target.getAttribute && e.target.getAttribute('data-case');
-      if (id) openCase(id);
+      const t = e.target && e.target.getAttribute ? e.target : null;
+      if (!t) return;
+      if (t.getAttribute('data-case')) openCase(t.getAttribute('data-case'));
+      else if (t.getAttribute('data-owner') != null) openOwnerReport(t.getAttribute('data-owner'));
+    });
+    $('combinedBack').addEventListener('click', () => {
+      setCombined(null);
+      if (state.model) update(true);
+      else { $('preview').classList.remove('ready'); ['btnPrint', 'btnDownload'].forEach((id) => { $(id).disabled = true; }); }
     });
     window.addEventListener('hashchange', () => { const id = caseFromHash(); if (id && id !== state.caseId) openCase(id); });
     loadIndex().then(() => { const id = caseFromHash(); if (id) openCase(id); });
 
     $('btnPrint').addEventListener('click', () => {
-      update(true);
+      if (!combined) update(true);
       const frame = $('frame');
       const go = () => {
         const old = document.title;
@@ -528,7 +583,7 @@
       if (frame.contentDocument && frame.contentDocument.readyState === 'complete') setTimeout(go, 150);
       else frame.addEventListener('load', () => setTimeout(go, 150), { once: true });
     });
-    $('btnDownload').addEventListener('click', () => { update(true); download(reportFileName('.html'), lastHtml, 'text/html'); });
+    $('btnDownload').addEventListener('click', () => { if (!combined) update(true); download(reportFileName('.html'), lastHtml, 'text/html'); });
     $('btnSave').addEventListener('click', () => {
       const who = $('client').value.trim() || (state.model && state.model.device.computerName) || 'computer';
       download(('Check-Up Work - ' + who + ' - ' + new Date().toISOString().slice(0, 10)).replace(/[\\/:*?"<>|]+/g, '-') + '.json', JSON.stringify(workData(), null, 2), 'application/json');

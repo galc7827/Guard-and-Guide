@@ -272,10 +272,30 @@
       ['Search Protect', 'search protect'], ['Ask Toolbar', 'ask toolbar'], ['Babylon', 'babylon'], ['ByteFence', 'bytefence'],
       ['Total PC Cleaner', 'total pc cleaner'], ['PC Accelerate', 'pc accelerate'], ['MyPC Backup', 'mypc backup'],
       ['SlimCleaner', 'slimcleaner'], ['PC Cleaner Pro', 'pc cleaner pro'], ['Bonzi', 'bonzi'], ['McAfee WebAdvisor', 'webadvisor'],
-      ['Hola VPN', '^hola'], ['PC App Store', 'pc app store'], ['Iobit Uninstaller', 'iobit']
+      ['Hola VPN', '^hola'], ['PC App Store', 'pc app store'], ['Iobit Uninstaller', 'iobit'],
+      ['Fortect', 'fortect'], ['Outbyte', 'outbyte'], ['SpyHunter', 'spyhunter'], ['PC Protect', 'pc ?protect'],
+      ['OneStart', 'onestart'], ['PDF Spark / PDF Hub', 'pdf ?(spark|hub)'], ['Manual Finder', 'manual finder'],
+      ['Conduit / Mindspark toolbars', 'conduit|mindspark|mywebsearch']
     ],
 
-    // Unsupported or vulnerable software. minVersion: flag only versions below it.
+    // Other programs worth questioning, matched by name: [what it is, pattern, verdict, why].
+    // 'remove': suggest removing it. 'ask': ask the owner; remove it if nobody uses it.
+    // Programs with no listed maker (Windows) or not signed by a known developer (Mac) are
+    // flagged 'ask' as well, in the engine.
+    appFlags: [
+      ['Cleaner or speed-up program', 'ccleaner|\\b(cleaner|clean ?up|optimi[sz]er|booster|speed ?up|tune ?up|fixer|registry|pc repair)\\b', 'remove', 'a "cleaner" or "speed-up" program. The computer does not need one, and most show scary warnings to sell upgrades'],
+      ['Driver updater', 'driver ?(updater|booster|fix|support|easy|genius|reviver|tonic|max|talent|hub)', 'remove', 'a driver updater. Windows Update already does this, and these often install the wrong drivers'],
+      ['Toolbar or search changer', 'toolbar|search ?(protect|manager|assistant|bar|helper)|new ?tab', 'remove', 'changes the web browser\'s search or home page to show ads'],
+      ['Shopping add-on', 'coupon|shopping ?(assistant|helper)|price ?(comparison|checker|alert)|deals? ?finder', 'remove', 'shows ads and tracks shopping'],
+      ['Crypto miner', '\\bminer\\b|nicehash|xmrig|crypto ?tab', 'remove', 'uses the computer to make cryptocurrency, which slows it down and wears it out'],
+      ['Free VPN', 'free ?vpn|betternet|urban ?vpn|touch ?vpn|hotspot shield', 'ask', 'free VPN services often sell what you do online'],
+      ['File-sharing (torrent) program', 'torrent|vuze|frostwire|limewire|bitcomet', 'ask', 'file-sharing programs often come with adware, and files from them can carry viruses'],
+      ['Mac cleaner', 'cleanmymac|^onyx$', 'ask', 'not needed: macOS keeps itself tidy'],
+      ['Extra that came with the computer', 'wildtangent|booking\\.com|amazon assistant|dropbox (promotion|offer)', 'ask', 'a trial or extra that came with the computer and is not needed']
+    ],
+
+    // Unsupported or vulnerable software. minVersion: flag only versions below it. update: a free
+    // update fixes it (otherwise it should be removed or replaced).
     oldSoftware: [
       { name: 'Adobe Flash Player', re: 'flash player', why: 'discontinued in 2020 and no longer safe' },
       { name: 'QuickTime for Windows', re: '^quicktime', platform: 'windows', why: 'abandoned by Apple in 2016 with unfixed security holes' },
@@ -292,8 +312,8 @@
       { name: 'Microsoft Office 2021', re: 'office.*2021', why: 'support ended in October 2026' },
       { name: 'Microsoft Office 2011 for Mac', re: '^microsoft (word|excel|powerpoint|outlook)$', platform: 'macos', minVersion: '15', why: 'support ended in 2017' },
       { name: 'Adobe Reader (old)', re: '^adobe (acrobat )?reader (9|x|xi)\\b', why: 'no longer supported; replace with the current Acrobat Reader' },
-      { name: 'WinRAR (old version)', re: '^winrar', minVersion: '7.13', why: 'older versions have security holes that are actively exploited' },
-      { name: '7-Zip (old version)', re: '^7-zip', minVersion: '25.01', why: 'older versions have known security holes' }
+      { name: 'WinRAR (old version)', re: '^winrar', minVersion: '7.13', update: true, why: 'older versions have security holes that are actively exploited' },
+      { name: '7-Zip (old version)', re: '^7-zip', minVersion: '25.01', update: true, why: 'older versions have known security holes' }
     ],
 
     // Backup software that counts as "backup present".
@@ -332,6 +352,43 @@
       'Checked the battery, charger and cables',
       'Showed the owner how to spot scam pop-ups and calls'
     ],
+    // Plain-language explanation of each check, shown under its name in the report.
+    checkHelp: {
+      'os-support': 'The maker still sends fixes for security holes. Without them, the computer gets less safe every month.',
+      'os-latest': 'Whether a newer version of the system can be installed on this computer.',
+      'updates-pending': 'Updates that have downloaded but are not installed yet.',
+      'updates-recent': 'When the last update went in. Regular updates keep the computer safe.',
+      'updates-auto': 'Whether the computer installs updates by itself.',
+      reboot: 'Some updates only finish after a restart.',
+      activation: 'Whether this copy of Windows is properly licensed.',
+      antivirus: 'Watches for viruses and other harmful programs.',
+      gatekeeper: 'Warns before opening apps from unknown makers.',
+      sip: 'Stops harmful software from changing the core of macOS.',
+      firewall: 'Blocks unwanted connections from the internet and the network.',
+      encryption: 'Scrambles the files so nobody can read them if the computer is lost or stolen.',
+      'secure-boot': 'Stops harmful software from loading while the computer starts.',
+      tpm: 'A security chip that protects passwords and keys. Windows 11 needs it.',
+      uac: 'Asks before programs make big changes to the computer.',
+      smb1: 'An old, unsafe way of sharing files that viruses have used to spread.',
+      'auto-login': 'Whether a password is needed to get into the computer.',
+      password: 'Whether the sign-in password is hard to guess. It was checked by hand and is not written down anywhere.',
+      guest: 'Lets anyone use the computer without a password.',
+      'remote-services': 'Settings that let other computers connect to this one.',
+      'remote-tools': 'Apps that let someone control the computer from far away. Scammers use them.',
+      accounts: 'The people who can sign in to this computer.',
+      admins: 'Accounts that can change anything on the computer. Unused ones are a risk.',
+      findmy: 'Helps find the Mac if it is lost, and stops a thief from using it.',
+      browsers: 'The programs used to go on the internet. They need the latest fixes most of all.',
+      pups: 'Programs that slow the computer down, show ads or push paid upgrades.',
+      'unusual-apps': 'Programs that are unusual on a home computer and worth asking about.',
+      'old-software': 'Programs that no longer get security fixes.',
+      'disk-health': 'Whether the drive that holds all the files is working properly.',
+      'disk-space': 'Room left for files and updates. A full drive makes the computer slow.',
+      'storage-type': 'Solid-state drives (SSDs) are much faster than old spinning hard drives.',
+      memory: 'Memory (RAM) lets the computer do several things at once. Too little makes it slow.',
+      battery: 'How much charge the battery holds compared with when it was new.',
+      backup: 'A copy of the files kept somewhere else, in case the computer breaks or is lost.'
+    },
     // Antivirus apps on Mac (for display only).
     macAntivirus: ['malwarebytes', 'intego', 'sophos', 'avast', 'avg', 'bitdefender', 'norton', 'mcafee', 'eset', 'kaspersky', 'trend micro', 'clamxav']
   };

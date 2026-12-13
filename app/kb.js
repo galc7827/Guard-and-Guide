@@ -303,7 +303,22 @@
       'google drive', 'dropbox', 'pcloud', 'sync.com'
     ],
 
-    // Antivirus apps on Mac (for display only).
+    // Sign-in password checklist in the Report Builder. The technician ticks what is true;
+    // the password itself is never stored. core: failing it makes the password weak.
+    // label = tick box, short/miss = report check row, problem = recommendation text.
+    passwordCriteria: [
+      { id: 'length', core: true, label: 'At least 12 characters long, or 3 or more random words',
+        short: '12+ characters', miss: 'too short', problem: 'is too short' },
+      { id: 'guess', core: true, label: 'Hard to guess: not a name, birthday, pet, address, team, keyboard pattern (qwerty, 1234) or "password"',
+        short: 'hard to guess', miss: 'easy to guess', problem: 'is easy to guess' },
+      { id: 'unique', label: 'Not used for email, banking or any other account (ask the owner)',
+        short: 'not used elsewhere', miss: 'also used for other accounts', problem: 'is also used for other accounts' },
+      { id: 'hidden', label: 'Not written on or near the computer (a note kept safely at home, or a password manager, is fine)',
+        short: 'not left near the computer', miss: 'written down near the computer', problem: 'is written down near the computer' },
+      { id: 'private', label: 'Known only to the people who use this computer (ask the owner)',
+        short: 'kept private', miss: 'known to others', problem: 'is known to people who do not use this computer' }
+    ],
+
     // Common hands-on jobs offered as tick boxes in the Report Builder ("What I did").
     commonTasks: [
       'Made a backup or restore point before starting',
@@ -317,6 +332,7 @@
       'Checked the battery, charger and cables',
       'Showed the owner how to spot scam pop-ups and calls'
     ],
+    // Antivirus apps on Mac (for display only).
     macAntivirus: ['malwarebytes', 'intego', 'sophos', 'avast', 'avg', 'bitdefender', 'norton', 'mcafee', 'eset', 'kaspersky', 'trend micro', 'clamxav']
   };
 }));

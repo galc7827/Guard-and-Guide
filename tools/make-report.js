@@ -88,9 +88,11 @@ function main() {
     post = o.post ? readJson(o.post) : null;
   }
   // A lone file is reported as a single check-up; if it was an "after" file, treat it as the latest state.
-  const model = Engine.analyze(pre, post);
+  // The sign-in password checklist (samples only; the Report Builder has tick boxes for it).
+  const model = Engine.withPassword(Engine.analyze(pre, post), meta.password);
+  const pw = model.password || {};
   const tasks = (meta.tasks || []).concat(o.task.map(Number)).map((i) => KB.commonTasks[i]).filter(Boolean);
-  const actions = model.changes.filter((c) => c.kind !== 'worse').map((c) => c.text).concat(tasks, meta.otherWork || [], o.work);
+  const actions = model.changes.filter((c) => c.kind !== 'worse').map((c) => c.text).concat(pw.action ? [pw.action] : [], tasks, meta.otherWork || [], o.work);
   const input = {
     meta: {
       client: o.client || meta.client || '',
@@ -101,7 +103,7 @@ function main() {
       note: o.note != null ? o.note : meta.note || ''
     },
     actions,
-    recs: model.recs,
+    recs: model.recs.concat(pw.rec ? [pw.rec] : []),
     options: { tips: true, appendix: true, serial: !o['no-serial'] }
   };
   input.summary = Engine.summaryText(Object.assign({}, model, { meta: input.meta }));

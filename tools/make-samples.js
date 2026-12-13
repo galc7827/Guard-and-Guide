@@ -58,9 +58,10 @@ const macPre = {
     guestEnabled: true,
     remoteAccess: { ssh: false, screenSharing: true, fileSharing: false, remoteManagement: false, remoteAppleEvents: false },
     findMy: null,
-    mdmEnrollment: null
+    mdmEnrollment: null,
+    loginHistorySince: '2025-11-02T09:14:00Z'
   },
-  accounts: [{ name: 'pat', admin: true, enabled: true }],
+  accounts: [{ name: 'pat', admin: true, enabled: true, lastLogon: '2026-12-13T15:10:00Z', created: '2011-06-04T18:25:00Z' }],
   software: {
     apps: [
       appleApp('App Store', '2.2', 'appstore'), appleApp('Calendar', '9.0', 'iCal'), appleApp('GarageBand', '10.1.6', 'garageband10'),
@@ -94,6 +95,7 @@ const macPre = {
 
 const macPost = clone(macPre);
 Object.assign(macPost, { phase: 'post', collectedAt: '2026-12-13T20:40:00Z' });
+macPost.accounts[0].lastLogon = '2026-12-13T20:40:00Z';
 macPost.os = { name: 'Mac OS X', version: '10.13.6', build: '17G14042', installDate: '2011-06-04T18:22:10Z', lastBoot: '2026-12-13T19:58:00Z' };
 macPost.storage.system.freeKB = 93323264;
 macPost.updates.pending = [];
@@ -181,9 +183,12 @@ const winPre = {
     remoteAccess: { rdp: false, remoteAssistance: true },
     smb1: false,
     guestEnabled: false,
-    adminMembers: ['Administrator', 'Robin']
+    adminMembers: ['Administrator', 'Robin', 'Mike']
   },
-  accounts: [{ name: 'Robin', enabled: true, admin: true, lastLogon: '2026-12-10T15:40:00Z', passwordLastSet: '2019-02-01T10:00:00Z', passwordRequired: true, source: 'MicrosoftAccount', builtin: false }],
+  accounts: [
+    { name: 'Robin', enabled: true, admin: true, lastLogon: '2026-12-10T15:40:00Z', profileLastUsed: '2026-12-10T15:40:00Z', passwordLastSet: '2019-02-01T10:00:00Z', passwordRequired: true, source: 'MicrosoftAccount', builtin: false },
+    { name: 'Mike', enabled: true, admin: true, lastLogon: '2021-07-18T19:22:00Z', profileLastUsed: '2021-07-18T21:05:00Z', passwordLastSet: '2018-03-11T16:00:00Z', passwordRequired: true, source: 'Local', builtin: false }
+  ],
   software: {
     apps: [
       { name: 'Adobe Acrobat Reader DC', version: '23.006.20320', publisher: 'Adobe' },
@@ -220,6 +225,7 @@ const winPost = clone(winPre);
 Object.assign(winPost, { phase: 'post', collectedAt: '2026-12-10T21:30:00Z' });
 winPost.os.ubr = 6692;
 winPost.os.lastBoot = '2026-12-10T21:02:00Z';
+winPost.accounts[0].profileLastUsed = '2026-12-10T21:01:00Z';
 winPost.storage.volumes[0].freeGB = 96.4;
 winPost.storage.system.freeGB = 96.4;
 winPost.updates = {
@@ -256,6 +262,7 @@ const samples = {
       client: 'Pat Jones', deviceNickname: "Pat's MacBook Pro",
       tasks: [1, 3, 9],
       otherWork: ['Ran a Malwarebytes scan: removed 2 adware items left behind by MacKeeper', 'Set up Time Machine on a new 1 TB external drive'],
+      password: { checked: true, changed: false, crit: { guess: true, unique: true, hidden: true, private: true } },
       note: 'Thanks for letting me take a look! This Mac has served you well for 15 years. It is safer now, but see the first recommendation about what to plan for next.'
     }
   },
@@ -264,7 +271,8 @@ const samples = {
     meta: {
       client: 'Robin Lee', deviceNickname: "Robin's Dell laptop",
       tasks: [1, 2, 5, 9],
-      otherWork: ['Uninstalled AnyDesk: Robin did not recognize it (likely left by a scam call last year)', 'Changed the Microsoft account password and turned on two-step verification'],
+      otherWork: ['Uninstalled AnyDesk: Robin did not recognize it (likely left by a scam call last year)', 'Turned on two-step verification for the Microsoft account'],
+      password: { checked: true, changed: true, crit: { length: true, guess: true, unique: true, hidden: true, private: true } },
       note: ''
     }
   }

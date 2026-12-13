@@ -178,7 +178,8 @@
     "guestEnabled": false,
     "adminMembers": [
       "Administrator",
-      "Robin"
+      "Robin",
+      "Mike"
     ]
   },
   "accounts": [
@@ -187,9 +188,21 @@
       "enabled": true,
       "admin": true,
       "lastLogon": "2026-12-10T15:40:00Z",
+      "profileLastUsed": "2026-12-10T21:01:00Z",
       "passwordLastSet": "2019-02-01T10:00:00Z",
       "passwordRequired": true,
       "source": "MicrosoftAccount",
+      "builtin": false
+    },
+    {
+      "name": "Mike",
+      "enabled": true,
+      "admin": true,
+      "lastLogon": "2021-07-18T19:22:00Z",
+      "profileLastUsed": "2021-07-18T21:05:00Z",
+      "passwordLastSet": "2018-03-11T16:00:00Z",
+      "passwordRequired": true,
+      "source": "Local",
       "builtin": false
     }
   ],

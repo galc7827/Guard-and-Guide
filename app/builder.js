@@ -7,12 +7,22 @@
   const esc = Render.esc;
 
   const TASKS = window.CheckupKB.commonTasks;
+  const PW_CRITERIA = window.CheckupKB.passwordCriteria;
+  // Sign-in password checklist: only which criteria were ticked, never the password.
+  function freshPw() { return { checked: false, changed: false, crit: {} }; }
+  function cleanPw(p) {
+    p = p && typeof p === 'object' ? p : {};
+    const crit = {};
+    PW_CRITERIA.forEach((c) => { if (p.crit && p.crit[c.id] === true) crit[c.id] = true; });
+    return { checked: p.checked === true, changed: p.changed === true, crit };
+  }
   const PRI_LABEL = { urgent: 'Important', soon: 'Recommended', optional: 'Optional' };
 
   const state = {
     pre: null, post: null, preName: '', postName: '', caseId: null, isSample: false,
     model: null,
-    changeSel: {}, taskSel: {}, recSel: {}, recPri: {}, custom: []
+    changeSel: {}, taskSel: {}, recSel: {}, recPri: {}, custom: [],
+    pw: freshPw()
   };
   let timer = null;
   let lastHtml = '';
@@ -118,6 +128,7 @@
     $('warnings').innerHTML = state.model.warnings.map((w) => '<div class="warn-box">' + esc(w) + '</div>').join('');
     renderChanges();
     renderRecs();
+    renderPwVerdict();
     ['btnPrint', 'btnDownload', 'btnSave'].forEach((id) => { $(id).disabled = false; });
     update(true);
   }
@@ -162,6 +173,24 @@
       '<div class="meta"><button type="button" class="x" data-del="' + i + '">Remove</button></div></div>').join('');
   }
 
+  function renderPw() {
+    const pw = state.pw;
+    $('pwOn').checked = pw.checked;
+    $('pwChanged').checked = pw.changed;
+    $('pwBox').hidden = !pw.checked;
+    $('pwCrit').innerHTML = PW_CRITERIA.map((c) => '<label><input type="checkbox" data-pw="' + esc(c.id) + '"' + (pw.crit[c.id] ? ' checked' : '') + '> <span>' + esc(c.label) + '</span></label>').join('');
+    renderPwVerdict();
+  }
+
+  function renderPwVerdict() {
+    const r = Engine.passwordReview(state.pw, state.model ? state.model.platform : '');
+    const box = $('pwVerdict');
+    if (!r) { box.className = 'verdict'; box.innerHTML = ''; return; }
+    box.className = 'verdict ' + r.check.status;
+    box.innerHTML = '<b>' + (r.check.status === 'pass' ? 'Sufficient' : 'Not sufficient') + '</b>' + esc(r.check.value.replace(/^(Strong|Not strong) enough: /, '').replace(/ \(checked by hand\)$/, '')) +
+      (r.rec ? '<br>The report will recommend: ' + esc(r.rec.title.charAt(0).toLowerCase() + r.rec.title.slice(1)) + '.' : '');
+  }
+
   // --------------------------------------------------------- report
 
   function fmtLongDate(v) {
@@ -172,7 +201,7 @@
   }
 
   function collectInput() {
-    const m = state.model;
+    const m = Engine.withPassword(state.model, state.pw);
     const meta = {
       client: $('client').value.trim(),
       deviceNickname: $('nickname').value.trim(),
@@ -183,9 +212,11 @@
     };
     const actions = [];
     m.changes.forEach((c) => { if (state.changeSel[c.id]) actions.push(c.text); });
+    if (m.password && m.password.action) actions.push(m.password.action);
     TASKS.forEach((t, i) => { if (state.taskSel[i]) actions.push(t); });
     $('otherWork').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).forEach((s) => actions.push(s));
     const recs = m.recs.filter((r) => state.recSel[r.id]).map((r) => Object.assign({}, r, { priority: state.recPri[r.id] || r.priority }));
+    if (m.password && m.password.rec) recs.push(m.password.rec);
     state.custom.filter((r) => r.on !== false).forEach((r) => recs.push({ id: 'custom', priority: r.priority, title: r.title, body: r.body, steps: [] }));
     const summary = Engine.summaryText(Object.assign({}, m, { meta, recs: recs.length ? recs : m.recs }));
     return {
@@ -198,7 +229,7 @@
     if (!state.model) return;
     clearTimeout(timer);
     const run = () => {
-      lastHtml = Render.renderReport(state.model, collectInput());
+      lastHtml = Render.renderReport(Engine.withPassword(state.model, state.pw), collectInput());
       const frame = $('frame');
       const y = frame.contentWindow && frame.contentWindow.scrollY;
       frame.onload = () => { if (y) frame.contentWindow.scrollTo(0, y); };
@@ -235,7 +266,7 @@
     return {
       kind: 'checkup-work', version: 1, savedAt: new Date().toISOString(), caseId: state.caseId,
       pre: state.pre, post: state.post, preName: state.preName, postName: state.postName,
-      fields, changeSel: state.changeSel, taskSel: state.taskSel, recSel: state.recSel, recPri: state.recPri, custom: state.custom
+      fields, changeSel: state.changeSel, taskSel: state.taskSel, recSel: state.recSel, recPri: state.recPri, custom: state.custom, pw: state.pw
     };
   }
 
@@ -258,6 +289,8 @@
     state.recSel = w.recSel || {};
     state.recPri = w.recPri || {};
     state.custom = Array.isArray(w.custom) ? w.custom : [];
+    state.pw = cleanPw(w.pw);
+    renderPw();
     const f = w.fields || {};
     ['client', 'nickname', 'reportDate', 'otherWork', 'note'].forEach((id) => { if (f[id] != null) $(id).value = f[id]; });
     ['tech', 'contact'].forEach((id) => { if (f[id]) $(id).value = f[id]; }); // blank keeps your usual name
@@ -397,6 +430,8 @@
     state.recSel = {};
     state.recPri = {};
     state.custom = [];
+    state.pw = freshPw();
+    renderPw();
   }
 
   // ----------------------------------------------------------- wiring
@@ -405,6 +440,7 @@
     setupDrop('dropPre', 'pre');
     setupDrop('dropPost', 'post');
     renderTasks();
+    renderPw();
     $('kbNote').textContent = 'Support dates and limits are as of ' + window.CheckupKB.dataDate + ' (edit app/kb.js to update).';
 
     ['tech', 'contact'].forEach((id) => {
@@ -422,6 +458,9 @@
       else if (t.dataset.rec) state.recSel[t.dataset.rec] = t.checked;
       else if (t.dataset.pri) state.recPri[t.dataset.pri] = t.value;
       else if (t.dataset.custom) state.custom[+t.dataset.custom].on = t.checked;
+      else if (t.dataset.pw) { state.pw.crit[t.dataset.pw] = t.checked; renderPwVerdict(); }
+      else if (t.id === 'pwOn') { state.pw.checked = t.checked; renderPw(); }
+      else if (t.id === 'pwChanged') { state.pw.changed = t.checked; renderPwVerdict(); }
       autosave();
       update(false);
     });
@@ -459,6 +498,8 @@
       $('note').value = s.meta.note || '';
       $('reportDate').value = '';
       (s.meta.tasks || []).forEach((i) => { state.taskSel[i] = true; });
+      state.pw = cleanPw(s.meta.password);
+      renderPw();
       renderTasks();
       afterLoad();
       renderSaved();

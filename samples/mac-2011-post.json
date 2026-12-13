@@ -161,13 +161,16 @@
       "remoteAppleEvents": false
     },
     "findMy": true,
-    "mdmEnrollment": null
+    "mdmEnrollment": null,
+    "loginHistorySince": "2025-11-02T09:14:00Z"
   },
   "accounts": [
     {
       "name": "pat",
       "admin": true,
-      "enabled": true
+      "enabled": true,
+      "lastLogon": "2026-12-13T20:40:00Z",
+      "created": "2011-06-04T18:25:00Z"
     }
   ],
   "software": {

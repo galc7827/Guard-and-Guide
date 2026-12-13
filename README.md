@@ -31,7 +31,7 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
    - **Mac:** the first time, **right-click** `Start Check-Up (Mac).command` and choose **Open**, then **Open** again. If macOS asks whether Terminal may access files on a removable volume, click **Allow**. No admin password is needed.
 2. Choose **1 = Before**, then type the owner's name and a nickname for the computer (e.g. *Pat's laptop*). It takes from a few seconds to about 6 minutes; most of that is asking for available updates. At the end it offers to open the BEFORE report, which shows what needs fixing.
 3. Do your work: updates, cleanup, settings, removing junk.
-4. Run **Start Check-Up** again. It recognizes the computer by its serial number and suggests **2 = After**. List what you did, one item per line (press Return on an empty line to finish). It then offers to open the before-and-after report.
+4. Run **Start Check-Up** again. It recognizes the computer by its serial number and suggests **2 = After**, then scans everything again. The report compares the two scans by itself: updates installed, programs removed or updated, settings fixed, and what is still recommended. It asks only for work a scan can't see (cleaned the fans, ran a malware scan, showed the owner how to spot scams); this is optional, so press Return to skip. It then offers to open the before-and-after report.
 5. In the report page: check the names, untick anything you don't want in the report, add notes and recommendations, then:
    - **Print / Save as PDF** and choose "Save as PDF" as the printer: this is the file to email.
    - Or **Download report (.html)**, which opens in any browser.

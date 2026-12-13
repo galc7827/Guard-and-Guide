@@ -303,7 +303,10 @@ if ($Interactive) {
     $a = Read-Host ("  Nickname for this PC, e.g. Pat's laptop [{0}]" -f $Nickname)
     if ("$a".Trim()) { $Nickname = "$a".Trim() }
     if ($Phase -eq 'post') {
-        Write-Host '  What did you do? One item per line; press Enter on an empty line to finish.'
+        Write-Host '  Updates, removed programs and changed settings are found automatically by' -ForegroundColor Gray
+        Write-Host '  comparing with the BEFORE check-up, and the report says what is still left to do.' -ForegroundColor Gray
+        Write-Host '  Optional: add work a scan can''t see, e.g. "Cleaned the fans" or "Showed Pat how'
+        Write-Host '  to spot scam calls". One item per line; press Enter on an empty line to finish.'
         $typed = @()
         while ($true) {
             $line = Read-Host '    -'
@@ -1048,7 +1051,10 @@ if (-not $OnStick) {
 if ($BackedUp) { Write-Host '  A backup copy is kept on this PC until the AFTER check-up.' -ForegroundColor Gray }
 Write-Host ''
 if ($Phase -eq 'pre') { Write-Host '  Next: do your work, then run Start Check-Up again and choose AFTER.' -ForegroundColor Gray }
-else { Write-Host '  To see any saved check-up later, open "Check-Up Reports.html" on the stick.' -ForegroundColor Gray }
+else {
+    Write-Host '  The report compares this with the BEFORE check-up: what changed, and what is still recommended.' -ForegroundColor Gray
+    Write-Host '  To see any saved check-up later, open "Check-Up Reports.html" on the stick.' -ForegroundColor Gray
+}
 Write-Host ''
 if ($Interactive -and -not $NoOpen) {
     $q = 'Open the before-and-after report now?'

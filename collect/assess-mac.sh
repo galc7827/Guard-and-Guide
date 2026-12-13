@@ -299,7 +299,10 @@ if [ "$INTERACTIVE" = "1" ]; then
   ans=""; printf "  Owner's name [%s]: " "$OWNER"; read -r ans; [ -n "$ans" ] && OWNER=$ans
   ans=""; printf "  Nickname for this Mac, e.g. Pat's laptop [%s]: " "$NICKNAME"; read -r ans; [ -n "$ans" ] && NICKNAME=$ans
   if [ "$PHASE" = "post" ]; then
-    echo "  What did you do? One item per line; press Return on an empty line to finish."
+    echo "  Updates, removed programs and changed settings are found automatically by"
+    echo "  comparing with the BEFORE check-up, and the report says what is still left to do."
+    echo "  Optional: add work a scan can't see, e.g. \"Cleaned the fans\" or \"Showed Pat how"
+    echo "  to spot scam calls\". One item per line; press Return on an empty line to finish."
     while :; do
       line=""; printf '    - '
       IFS= read -r line || break
@@ -842,6 +845,7 @@ echo ""
 if [ "$PHASE" = "pre" ]; then
   echo "  Next: do your work, then run Start Check-Up again and choose AFTER."
 else
+  echo "  The report compares this with the BEFORE check-up: what changed, and what is still recommended."
   echo "  To see any saved check-up later, open \"Check-Up Reports.html\" on the stick."
 fi
 echo ""

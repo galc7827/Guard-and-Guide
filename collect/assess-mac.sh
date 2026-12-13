@@ -18,7 +18,7 @@
 # Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only.
 # No administrator password needed.
 
-CHECKUP_VERSION="1.2.0"
+CHECKUP_VERSION="1.3.0"
 
 PHASE=""
 DATA=""
@@ -211,6 +211,45 @@ run_limited() {
 
 section() { printf '  - %s\n' "$1"; }
 
+# Scratch folder for icon conversion; removed on exit.
+TMPD=$(mktemp -d "${TMPDIR:-/tmp}/checkup.XXXXXX" 2>/dev/null)
+trap 'rm -rf "$TMPD" 2>/dev/null' EXIT
+trap 'exit 130' INT TERM
+
+# png_uri FILE SIZE MAXLEN: convert an image to a PNG data URI in $PNG_URI (empty on any failure).
+PNG_URI=""
+png_uri() {
+  PNG_URI=""
+  [ -n "$TMPD" ] && [ -d "$TMPD" ] && [ -f "$1" ] || return 1
+  rm -f "$TMPD/i.png"
+  sips -s format png -Z "$2" "$1" --out "$TMPD/i.png" >/dev/null 2>&1 || return 1
+  [ -s "$TMPD/i.png" ] || return 1
+  local b
+  b=$(base64 < "$TMPD/i.png" 2>/dev/null | tr -d '\n\r ')
+  [ -n "$b" ] || return 1
+  [ ${#b} -lt "$3" ] || return 1
+  PNG_URI="data:image/png;base64,$b"
+}
+
+# app_signer APP: who signed the app, in $SIGNER (empty when unknown). Display only, no verification.
+SIGNER=""
+app_signer() {
+  SIGNER=""
+  command -v codesign >/dev/null 2>&1 || return 0
+  local o a
+  o=$(codesign -dv --verbose=2 "$1" 2>&1)
+  a=$(printf '%s\n' "$o" | sed -n 's/^Authority=//p' | head -n 1)
+  case "$a" in
+    "Software Signing") SIGNER="Apple" ;;
+    "Apple Mac OS Application Signing") SIGNER="App Store" ;;
+    "Developer ID Application: "*) a=${a#Developer ID Application: }; a=${a% (*}; SIGNER="Developer ID: $a" ;;
+    "Apple Development: "*|"Mac Developer: "*) SIGNER="Developer build" ;;
+    "") case "$o" in
+          *"not signed at all"*|*"Signature=adhoc"*) SIGNER="unsigned" ;;
+        esac ;;
+  esac
+}
+
 # ------------------------------------------------------------------- setup --
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -393,6 +432,35 @@ jn ramGB "$RAMGB"
 js firmware "$FIRMWARE"
 js chassis "$CHASSIS"
 js activationLock "$(pkey "$HW" activation_lock_status)"
+# This model's own picture, from macOS's CoreTypes bundle (or one of its sub-bundles).
+DEV_IMG=""
+if [ -n "$MODEL_ID" ]; then
+  CT="$R/System/Library/CoreServices/CoreTypes.bundle"
+  for plist in "$CT/Contents/Info.plist" "$CT"/Contents/Library/*/Contents/Info.plist; do
+    [ -f "$plist" ] || continue
+    PX=$(plutil -convert xml1 -o - "$plist" 2>/dev/null)
+    case "$PX" in *"<string>$MODEL_ID</string>"*) ;; *) continue ;; esac
+    IFS='|' read -r D_ID D_ICON D_PARENT <<EOF
+$(printf '%s\n' "$PX" | awk -v m="<string>$MODEL_ID</string>" '
+  /^\t\t<dict>/ { id = ""; ic = ""; pa = ""; nx = "" }
+  /<key>UTTypeIdentifier<\/key>/ { nx = "id"; next }
+  /<key>UTTypeIconFile<\/key>/ { nx = "ic"; next }
+  /<key>UTTypeConformsTo<\/key>/ { nx = "pa"; next }
+  nx != "" { if (match($0, /<string>[^<]*<\/string>/)) { v = substr($0, RSTART + 8, RLENGTH - 17); if (nx == "id") id = v; if (nx == "ic") ic = v; if (nx == "pa") pa = v }; nx = "" }
+  index($0, m) { print id "|" ic "|" pa; exit }')
+EOF
+    RES="${plist%/Info.plist}/Resources"
+    for cand in "$D_ICON" "$D_ID.icns" "$D_PARENT.icns"; do
+      case "$cand" in ''|.icns) continue ;; esac
+      if [ -f "$RES/$cand" ]; then F="$RES/$cand"
+      elif [ -f "$CT/Contents/Resources/$cand" ]; then F="$CT/Contents/Resources/$cand"
+      else continue; fi
+      if png_uri "$F" 128 100000; then DEV_IMG="$PNG_URI"; break; fi
+    done
+    [ -n "$DEV_IMG" ] && break
+  done
+fi
+js image "$DEV_IMG"
 jc
 
 # ---------------------------------------------------------------------- os --
@@ -668,19 +736,21 @@ jac
 
 section "Installed apps"
 BROWSERS=""
+ICON_COUNT=0
 jo software
 ja apps
 for app in "$R"/Applications/*.app "$R"/Applications/*/*.app "$HOME"/Applications/*.app; do
   [ -d "$app" ] || continue
   INFO=$(defaults read "$app/Contents/Info" 2>/dev/null)
-  IFS='|' read -r A_VER A_ID A_EXE <<EOF
+  IFS='|' read -r A_VER A_ID A_EXE A_ICON <<EOF
 $(printf '%s\n' "$INFO" | awk '
   function val(s) { sub(/^[^=]*= /, "", s); sub(/;[ \t]*$/, "", s); gsub(/^"|"$/, "", s); gsub(/\|/, "/", s); return s }
   /^    CFBundleShortVersionString = / { v = val($0) }
   /^    CFBundleVersion = / { bv = val($0) }
   /^    CFBundleIdentifier = / { id = val($0) }
   /^    CFBundleExecutable = / { ex = val($0) }
-  END { if (v == "") v = bv; print v "|" id "|" ex }')
+  /^    CFBundleIconFile = / { ic = val($0) }
+  END { if (v == "") v = bv; print v "|" id "|" ex "|" ic }')
 EOF
   NAME=${app##*/}
   NAME=${NAME%.app}
@@ -692,10 +762,26 @@ EOF
       *i386*|*ppc*) ARCH32=true ;;
     esac
   fi
+  APP_ICON=""
+  if [ "$ICON_COUNT" -lt 300 ]; then
+    RES="$app/Contents/Resources"
+    for cand in "$A_ICON" "AppIcon.icns"; do
+      [ -n "$cand" ] || continue
+      case "$cand" in *.*) ;; *) cand="$cand.icns" ;; esac
+      if [ -f "$RES/$cand" ]; then
+        ICON_COUNT=$((ICON_COUNT + 1))
+        png_uri "$RES/$cand" 32 20000 && APP_ICON="$PNG_URI"
+        break
+      fi
+    done
+  fi
+  app_signer "$app"
   jo ""
   js name "$NAME"
   js version "$A_VER"
   js bundleId "$A_ID"
+  js icon "$APP_ICON"
+  js signer "$SIGNER"
   case "$app" in "$HOME"/*) js location "user" ;; */Applications/*/*.app) js location "${app%/*}" ;; *) js location "" ;; esac
   [ -n "$ARCH32" ] && jb is32bit "$ARCH32"
   jc

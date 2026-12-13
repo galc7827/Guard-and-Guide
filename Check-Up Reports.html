@@ -30,6 +30,14 @@
   .visit button { padding: 3px 10px; font-size: 12.5px; }
   .tag { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 999px; background: #e2e8f0; color: #334155; margin-left: 4px; }
   .tag.ok { background: #ccfbf1; color: #115e59; }
+  .owner { border: 1px solid #99f6e4; border-radius: 10px; padding: 4px 8px 2px; margin: 8px 0; background: var(--soft); }
+  .owner-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; }
+  .owner-head button { padding: 3px 10px; font-size: 12.5px; border-color: var(--accent); color: var(--accent-d); font-weight: 600; }
+  .owner .pc:last-child { border-bottom: 0; }
+  .combined-note { display: none; position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: var(--ink); color: #fff; padding: 8px 14px; font-size: 13px; align-items: center; justify-content: space-between; gap: 10px; }
+  .combined-note.on { display: flex; }
+  .combined-note button { padding: 3px 10px; font-size: 12.5px; }
+  .preview.combined iframe { height: calc(100% - 38px); margin-top: 38px; }
   .step h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
   .step h2 span { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
   .drops { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -91,6 +99,7 @@
     <section class="step" id="savedStep">
       <h2>Check-ups on this stick</h2>
       <input type="text" id="savedFilter" placeholder="Search by computer or owner" aria-label="Search saved check-ups">
+      <p class="hint" style="margin:6px 0 0">Computers with the same owner name are grouped, with one report for all of them.</p>
       <div id="saved" class="saved-list"><div class="empty-note">Looking for saved check-ups...</div></div>
     </section>
 
@@ -179,6 +188,7 @@
       </ol>
       <p class="hint">Every check-up is kept in the <code>Check-Ups</code> folder on the stick, one folder per computer. Open any of them from the list on the left, on a Windows PC or a Mac. Nothing is uploaded.</p>
     </div>
+    <div id="combinedNote" class="combined-note"><span id="combinedText"></span><button type="button" id="combinedBack">Back to one computer</button></div>
     <iframe id="frame" title="Report preview" sandbox="allow-same-origin allow-modals"></iframe>
   </section>
 </div>

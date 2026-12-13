@@ -131,6 +131,18 @@ function buildMacFixture(dir, opts) {
   S('defaults', '[ "$1" = read ] || exit 1\ndom="$2"; key="${3:-_all}"\n' +
     'if [ -d "$dom.d" ]; then d="$dom.d"; else d="' + D + '/defaults/${dom##*/}"; fi\n[ -f "$d/$key" ] || exit 1\ncat "$d/$key"');
   S('PlistBuddy', 'case "$2" in Print) cat "' + D + '/ih.txt" ;; *) exit 1 ;; esac');
+  // sips writes a tiny valid PNG to the --out path; plutil just prints the (already XML) plist.
+  S('sips', 'out=""; while [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done\n[ -n "$out" ] || exit 1\n' +
+    'echo "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==" | base64 -d > "$out"');
+  S('plutil', 'cat "$5"');
+  S('codesign', 'last="${@: -1}"\ncase "$last" in\n' +
+    '  *Safari.app) echo "Authority=Software Signing" >&2; echo "Authority=Apple Code Signing Certification Authority" >&2 ;;\n' +
+    '  *"Google Chrome.app") echo "Authority=Developer ID Application: Google LLC (EQHXZ8M8AV)" >&2; echo "Authority=Developer ID Certification Authority" >&2 ;;\n' +
+    '  *MacKeeper.app) echo "$last: code object is not signed at all" >&2; exit 1 ;;\n' +
+    '  *TeamViewer.app) echo "Authority=Apple Mac OS Application Signing" >&2 ;;\n' +
+    '  *"Microsoft Word.app") echo "Signature=adhoc" >&2 ;;\n' +
+    '  *Spotify.app) echo "Authority=Mac Developer: Someone (ABCDE12345)" >&2 ;;\n' +
+    'esac');
   S('socketfilterfw', 'case "$1" in --getglobalstate) echo "Firewall is disabled. (State = 0)" ;; --getstealthmode) echo "Stealth mode disabled" ;; esac');
 
   // --- fake file system
@@ -142,19 +154,28 @@ function buildMacFixture(dir, opts) {
   write(xp + '.plist', '<plist/>');
   stamp(xp + '.plist', '2019-08-20T10:01:00Z');
   write(path.join(xp + '.d', 'Version'), '2103\n');
-  const app = (base, name, id, ver, exe) => {
+  const app = (base, name, id, ver, exe, icon) => {
     const c = path.join(base, name + '.app', 'Contents');
     write(path.join(c, 'Info.d', '_all'), '{\n    CFBundleExecutable = "' + exe + '";\n    CFBundleIdentifier = "' + id + '";\n' +
-      '    CFBundleShortVersionString = "' + ver + '";\n    CFBundleVersion = "9999";\n}\n');
+      '    CFBundleShortVersionString = "' + ver + '";\n    CFBundleVersion = "9999";\n' + (icon ? '    CFBundleIconFile = "' + icon + '";\n' : '') + '}\n');
     write(path.join(c, 'MacOS', exe), 'bin');
+    if (icon) write(path.join(c, 'Resources', icon.indexOf('.') < 0 ? icon + '.icns' : icon), 'icns');
   };
   const apps = path.join(root, 'Applications');
-  app(apps, 'Safari', 'com.apple.Safari', '12.1.1', 'Safari');
-  app(apps, 'Google Chrome', 'com.google.Chrome', '103.0.5060.134', 'Google Chrome');
-  app(apps, 'MacKeeper', 'com.mackeeper.MacKeeper', '5.9.2', 'MacKeeper');
+  app(apps, 'Safari', 'com.apple.Safari', '12.1.1', 'Safari', 'Safari');
+  app(apps, 'Google Chrome', 'com.google.Chrome', '103.0.5060.134', 'Google Chrome', 'app.icns');
+  app(apps, 'MacKeeper', 'com.mackeeper.MacKeeper', '5.9.2', 'MacKeeper', 'AppIcon.icns');
   app(apps, 'TeamViewer', 'com.teamviewer.TeamViewer', '15.2.2756', 'TeamViewer');
   app(path.join(apps, 'Microsoft Office 2011'), 'Microsoft Word', 'com.microsoft.Word', '14.7.7', 'Microsoft Word');
   app(path.join(home, 'Applications'), 'Spotify', 'com.spotify.client', '1.1.10.546', 'Spotify');
+  // This model's own picture: a declaration in a CoreTypes sub-bundle matching hw.model.
+  const ctb = path.join(root, 'System', 'Library', 'CoreServices', 'CoreTypes.bundle', 'Contents', 'Library', 'CoreTypes-0001.bundle', 'Contents');
+  write(path.join(ctb, 'Info.plist'), '<?xml version="1.0"?>\n<plist version="1.0">\n<dict>\n\t<key>UTExportedTypeDeclarations</key>\n\t<array>\n' +
+    '\t\t<dict>\n\t\t\t<key>UTTypeConformsTo</key>\n\t\t\t<string>com.apple.macbookpro-13-unibody</string>\n\t\t\t<key>UTTypeIcons</key>\n\t\t\t<dict>\n' +
+    '\t\t\t\t<key>UTTypeIconFile</key>\n\t\t\t\t<string>com.apple.macbookpro-13-early-2011.icns</string>\n\t\t\t</dict>\n' +
+    '\t\t\t<key>UTTypeIdentifier</key>\n\t\t\t<string>com.apple.macbookpro-13-early-2011</string>\n\t\t\t<key>UTTypeTagSpecification</key>\n\t\t\t<dict>\n' +
+    '\t\t\t\t<key>com.apple.device-model-code</key>\n\t\t\t\t<array>\n\t\t\t\t\t<string>MacBookPro8,1</string>\n\t\t\t\t</array>\n\t\t\t</dict>\n\t\t</dict>\n\t</array>\n</dict>\n</plist>\n');
+  write(path.join(ctb, 'Resources', 'com.apple.macbookpro-13-early-2011.icns'), 'icns');
   write(path.join(root, 'Library', 'LaunchDaemons', 'com.mackeeper.MacKeeper.Helper.plist'), '');
   write(path.join(root, 'Library', 'LaunchAgents', 'com.teamviewer.teamviewer.plist'), '');
   write(path.join(home, 'Library', 'LaunchAgents', 'com.mackeeper.MacKeeper.Agent.plist'), '');
@@ -272,6 +293,13 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.equal(apps.Safari.is32bit, false);
     assert.equal(apps.Spotify.location, 'user');
     assert.equal(apps['Google Chrome'].version, '103.0.5060.134');
+    const DATA_URI = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+    for (const n of ['Safari', 'Google Chrome', 'MacKeeper']) assert.match(apps[n].icon, DATA_URI, n + ' icon');
+    for (const n of ['TeamViewer', 'Microsoft Word', 'Spotify']) assert.equal(apps[n].icon, null, n + ' has no icon file');
+    assert.ok(apps.Safari.icon.length < 20000);
+    assert.deepEqual(Object.keys(apps).map((n) => [n, apps[n].signer]).sort(), [['Google Chrome', 'Developer ID: Google LLC'], ['MacKeeper', 'unsigned'],
+      ['Microsoft Word', 'unsigned'], ['Safari', 'Apple'], ['Spotify', 'Developer build'], ['TeamViewer', 'App Store']]);
+    assert.match(j.device.image, DATA_URI, 'device picture found through the CoreTypes sub-bundle');
     assert.deepEqual(j.software.browsers, [{ name: 'Google Chrome', version: '103.0.5060.134' }, { name: 'Safari', version: '12.1.1' }]);
     assert.deepEqual(j.software.launchItems.map((x) => x.scope).sort(), ['system agent', 'system daemon', 'user']);
     assert.deepEqual(j.software.plugins, ['Flash Player.plugin', 'JavaAppletPlugin.plugin']);
@@ -383,6 +411,16 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
     assert.deepEqual(j.visit, { owner: 'Pat Smith', nickname: 'Office PC', notes: [] });
     assert.ok(j.os.build > 0);
     assert.ok(j.software.apps.length > 0);
+    for (const app of j.software.apps) {
+      assert.ok(app.scope === 'user' || app.scope === 'machine', 'scope of ' + app.name);
+      assert.ok('location' in app && 'icon' in app, 'location and icon keys on ' + app.name);
+      if (app.icon !== null) { assert.match(app.icon, /^data:image\/png;base64,[A-Za-z0-9+/=]+$/); assert.ok(app.icon.length < 20000); }
+    }
+    assert.ok(j.software.apps.some((x) => x.icon), 'at least one program has an icon');
+    for (const b of j.software.browsers) {
+      assert.ok('icon' in b, 'icon key on browser ' + b.name);
+      if (b.icon !== null) assert.match(b.icon, /^data:image\/png;base64,[A-Za-z0-9+/=]+$/);
+    }
     assert.ok(j.storage.system && j.storage.system.sizeGB > 0);
     assert.deepEqual(fs.readdirSync(bk).sort(), [j.device.key + '-before.json', j.device.key + '-visit.txt'], 'backup copy kept on the PC');
     // Accounts carry when they were last used (null when never), and the review reads them.

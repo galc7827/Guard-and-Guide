@@ -16,7 +16,7 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
 | `Check-Up Reports.html` | Open to see saved check-ups and make reports |
 | `Check-Ups/` | Saved check-ups, one folder per computer (created on first run) |
 | `app/`, `collect/` | The report page's code and the two check-up scripts |
-| `samples/` | Two worked examples (a 2011 MacBook Pro on Sierra, a Windows 10 laptop), with finished reports |
+| `samples/` | Two worked examples (a 2011 MacBook Pro on Sierra, a Windows 10 laptop), with finished reports, and a combined report for both |
 | `tools/` | Command-line report maker and the sample generator |
 
 ## Setting up the stick
@@ -39,6 +39,19 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
 
 You can also make a report from just a BEFORE check-up, as a quick assessment with recommendations.
 
+### What the report shows
+
+It is written for people who aren't computer-savvy, and for black-and-white printers: every result has its own icon shape and a word (a filled circle with a tick for *Good*, a triangle for *Needs attention*, an octagon with a cross for *Problem*, a circle with an *i* for *Note*, a dashed circle for *Not checked*), so nothing depends on color. Windows reports carry the Windows logo and Mac reports the Apple logo; a Mac report also shows that Mac model's own picture, and programs and web browsers show their real icons.
+
+1. **The short version:** how the computer is doing, the score at the first check and now, and how many problems were found, fixed and left.
+2. **Is it up to date?** The system at the first check, now, the newest this computer can run, and what new computers run, then two plain answers: was everything updated as far as this computer allows, and is that as up to date as a new computer? Below that, waiting updates, the last update and each web browser, before and now.
+3. **What I did**, then the **Recommendations**, numbered, most important first, with steps.
+4. **What I checked:** every check with a one-line explanation of what it means, at the first check and now, marked *Fixed* where it was fixed.
+5. **Programs to look at:** unwanted, outdated, unusual or risky programs, with their icons, why each was flagged, and whether it was removed.
+6. **Staying safe** tips and the **Computer details**.
+
+**Unusual programs:** besides known junk ("cleaners", driver updaters, toolbars, adware browsers), remote-control apps and outdated software, the check-up flags programs that match common junk patterns (registry cleaners, coupon add-ons, crypto miners, free VPNs, torrent programs) and programs whose maker is unknown: no publisher listed on Windows, or not signed by a known developer on a Mac. Unwanted ones are recommended for removal; unusual ones are recommended for removal unless someone uses them.
+
 **Administrator accounts:** the report lists each administrator account and when it was last used. One not used for about 6 months (or never signed in to) is recommended for removal or for changing to a standard account, but one administrator is always kept: the one in use, or the most recently used. Accounts added during the visit are not flagged. Windows uses the account's last sign-in and its profile's last use; a Mac uses its login records, which only go back so far (the report says "no sign-in since" that date).
 
 **Repair or replace?** When an older computer needs several costly fixes, or its system is running out of security updates, the part-by-part suggestions become one recommendation that weighs repairs against a new computer.
@@ -46,6 +59,8 @@ You can also make a report from just a BEFORE check-up, as a quick assessment wi
 ### Finding a check-up later
 
 Open **Check-Up Reports.html** on the stick (on any computer). It lists every computer and visit, newest first, with a search box. Click **Open** to load one. Each visit folder also has an **Open report.html** shortcut.
+
+**Several computers for one person:** computers with the same owner name are grouped in that list. **Report for all** makes one report for all of them: a cover page comparing the computers (score, condition, how up to date, most important next step), then each computer's own report, using the choices you made for each one in this browser. Print or download it with the usual buttons.
 
 Files are kept like this, so they're easy to find or copy by hand:
 
@@ -84,6 +99,7 @@ Requires [Node.js](https://nodejs.org/) 18 or newer.
 ```
 node tools/make-report.js --pre before.json --post after.json --client "Pat Jones" --tech "Your name" --pdf
 node tools/make-report.js --sample mac --pdf
+node tools/make-report.js --sample all --pdf      # one report for both sample computers
 npm test
 ```
 
@@ -92,7 +108,7 @@ npm test
 ## Privacy
 
 - Everything stays local. Nothing is sent anywhere, by the check-up scripts or by the report page.
-- The saved check-ups contain the computer's name, serial number, owner's name, user account names, and the list of installed programs. They never contain passwords, files, browsing history or the stored auto-login password (only whether one exists).
+- The saved check-ups contain the computer's name, serial number, owner's name, user account names, and the list of installed programs with their icons. They never contain passwords, files, browsing history or the stored auto-login password (only whether one exists).
 - Email the PDF, not the check-up files. The stick holds every check-up you have done: keep it somewhere safe, and delete a computer's folder from `Check-Ups` when you no longer need it.
 - To leave the serial number out of the report, untick **Show the serial number**.
 
@@ -104,8 +120,8 @@ Support dates (which macOS and Windows versions still get fixes, the last browse
 
 `npm test` runs:
 
-- engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds, repair or replace, unused administrator accounts, the password checklist)
-- report checks (complete HTML, no scripts, everything escaped)
+- engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds, repair or replace, unused administrator accounts, the password checklist, unusual programs, how up to date, the report's content)
+- report checks (complete HTML, no scripts, everything escaped, icons that only accept pictures, statuses readable in black and white, the combined report)
 - the Mac script against simulated macOS tools on a simulated stick: BEFORE, AFTER, a renamed computer, a lost BEFORE file restored from the safety copy, and the saved list (needs Git Bash on Windows)
 - the Windows script for real on the current PC, BEFORE then AFTER, into a temporary folder (Windows only)
 

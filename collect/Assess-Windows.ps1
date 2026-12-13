@@ -47,7 +47,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '1.2.0'
+$CollectorVersion = '1.3.0'
 $Interactive = -not $Phase
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $script:Errors = New-Object System.Collections.ArrayList
@@ -824,9 +824,72 @@ Invoke-Section 'User accounts' {
 
 # --------------------------------------------------------------- software --
 
+# Windows Installer's "packed" form of a product code ({GUID} uninstall key name), or $null.
+function Get-PackedGuid([string]$Guid) {
+    $h = $Guid.Trim().Trim('{', '}').Replace('-', '')
+    if ($h -notmatch '^[0-9A-Fa-f]{32}$') { return $null }
+    $out = ''
+    foreach ($part in @(@(0, 8), @(8, 4), @(12, 4))) {
+        $c = $h.Substring($part[0], $part[1]).ToCharArray()
+        [Array]::Reverse($c)
+        $out += (-join $c)
+    }
+    for ($i = 16; $i -lt 32; $i += 2) { $out += $h.Substring($i + 1, 1) + $h.Substring($i, 1) }
+    return $out.ToUpper()
+}
+
+# 32x32 PNG data URI of the icon named by an uninstall entry's DisplayIcon, or $null. Never throws.
+$script:iconCache = @{}
+function Get-AppIconUri([string]$DisplayIcon) {
+    $ico = $null; $src = $null; $bmp = $null; $g = $null; $ms = $null
+    try {
+        $p = "$DisplayIcon".Trim()
+        if ($p -eq '') { return $null }
+        if ($p.StartsWith('"')) {
+            $e = $p.IndexOf('"', 1)
+            if ($e -gt 0) { $p = $p.Substring(1, $e - 1) } else { $p = $p.Trim('"') }
+        } else {
+            $p = $p -replace ',\s*-?\d+\s*$', ''
+        }
+        $p = [Environment]::ExpandEnvironmentVariables($p.Trim().Trim('"'))
+        if ($p -eq '') { return $null }
+        if ($script:iconCache.ContainsKey($p)) { return $script:iconCache[$p] }
+        $script:iconCache[$p] = $null
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
+        if ([IO.Path]::GetExtension($p).ToLower() -eq '.ico') { $ico = New-Object System.Drawing.Icon($p, 32, 32) }
+        else { $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($p) }
+        if (-not $ico) { return $null }
+        $src = $ico.ToBitmap()
+        $bmp = New-Object System.Drawing.Bitmap(32, 32)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.DrawImage($src, 0, 0, 32, 32)
+        $ms = New-Object System.IO.MemoryStream
+        $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+        $uri = 'data:image/png;base64,' + [Convert]::ToBase64String($ms.ToArray())
+        if ($uri.Length -ge 20000) { return $null }
+        $script:iconCache[$p] = $uri
+        return $uri
+    } catch {
+        return $null
+    } finally {
+        if ($ms) { $ms.Dispose() }
+        if ($g) { $g.Dispose() }
+        if ($bmp) { $bmp.Dispose() }
+        if ($src) { $src.Dispose() }
+        if ($ico) { $ico.Dispose() }
+    }
+}
+
 Invoke-Section 'Installed programs' {
     $roots = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
-    foreach ($h in @(Get-UserHives)) { $roots += ($h + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall') }
+    $userRoots = @{}
+    foreach ($h in @(Get-UserHives)) { $ur = ($h + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'); $roots += $ur; $userRoots[$ur] = $true }
+    $iconsOk = $false
+    try { [void][Reflection.Assembly]::LoadWithPartialName('System.Drawing'); $iconsOk = $true } catch {}
+    $iconCount = 0
     $seen = @{}
     $apps = New-Object System.Collections.ArrayList
     foreach ($root in $roots) {
@@ -842,7 +905,26 @@ Invoke-Section 'Installed programs' {
             $id = ($name + '|' + $ver).ToLower()
             if ($seen.ContainsKey($id)) { continue }
             $seen[$id] = $true
-            [void]$apps.Add(@{ name = $name; version = $ver; publisher = "$($p.Publisher)".Trim(); installDate = (ConvertTo-IsoDate $p.InstallDate) })
+            $icon = $null
+            $iconFile = "$($p.DisplayIcon)".Trim()
+            # Windows Installer (MSI) programs often list no DisplayIcon; their icon is kept with
+            # the installer's product registration instead.
+            if ($iconFile -eq '' -and $iconsOk) {
+                $packed = Get-PackedGuid $key.PSChildName
+                if ($packed) {
+                    $pi = Get-ItemProperty -Path ('HKLM:\SOFTWARE\Classes\Installer\Products\' + $packed) -ErrorAction SilentlyContinue
+                    if ($pi) { $iconFile = "$($pi.ProductIcon)".Trim() }
+                }
+            }
+            if ($iconsOk -and $iconCount -lt 300 -and $iconFile -ne '') {
+                $iconCount++
+                $icon = Get-AppIconUri $iconFile
+            }
+            $scope = 'machine'
+            if ($userRoots.ContainsKey($root)) { $scope = 'user' }
+            $loc = "$($p.InstallLocation)".Trim()
+            if ($loc -eq '') { $loc = $null }
+            [void]$apps.Add(@{ name = $name; version = $ver; publisher = "$($p.Publisher)".Trim(); installDate = (ConvertTo-IsoDate $p.InstallDate); icon = $icon; scope = $scope; location = $loc })
         }
     }
     $software.apps = @($apps | Sort-Object { $_.name })
@@ -884,7 +966,7 @@ Invoke-Section 'Web browsers' {
             $id = ($b.name + '|' + $ver)
             if ($seen.ContainsKey($id)) { continue }
             $seen[$id] = $true
-            $found += @{ name = $b.name; version = $ver; channel = $channel }
+            $found += @{ name = $b.name; version = $ver; channel = $channel; icon = (Get-AppIconUri $path) }
         }
     }
     $software.browsers = $found

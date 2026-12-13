@@ -267,6 +267,45 @@ winPost.software.browsers = addIcons([{ name: 'Google Chrome', version: '158.0.8
 winPost.software.startup = winPre.software.startup.filter((s) => !/AnyDesk|Driver Booster|McAfee/.test(s.name));
 winPost.backup = { oneDriveSignedIn: true, oneDriveFolderBackup: true, fileHistoryConfigured: false, restorePoints: { count: 1, latest: '2026-12-10T16:20:00Z' } };
 
+// Browser add-ons, notification permissions, search engine and redirection (collector 1.4).
+const ext = (browser, user, id, name, version, overrides, enabled) => ({ browser, user, profile: 'Default', id, name, version, enabled: enabled !== false, overrides: overrides || [], icon: null });
+winPre.software.extensions = [
+  ext('Google Chrome', 'Robin', 'ghbmnnjooekpmoecnnnilnnbdlolhkhi', 'Google Docs Offline', '1.97.1'),
+  ext('Google Chrome', 'Robin', 'kbfnbcaeplbcioakkpcpgfkobkghlhen', 'Grammarly: AI Writing Assistant', '14.1210.0'),
+  ext('Google Chrome', 'Robin', 'sbaronsearchxxxxxxxxxxxxxxxxxxxx', 'Search Baron', '3.2.1', ['search', 'newtab']),
+  ext('Microsoft Edge', 'Robin', 'easypdfconverterxxxxxxxxxxxxxxxx', 'Easy PDF Converter Pro', '1.4.0'),
+  ext('Google Chrome', 'Mike', 'couponstodayxxxxxxxxxxxxxxxxxxxx', 'Coupons Today', '2.0.7')
+];
+winPre.software.browserProfiles = [
+  { browser: 'Google Chrome', user: 'Robin', profile: 'Default', notifications: ['news-alerts-now.example', 'prize-winner.example', 'mail.google.com'], search: 'Search Baron', searchHost: 'search-baron.example' },
+  { browser: 'Microsoft Edge', user: 'Robin', profile: 'Default', notifications: [], search: null, searchHost: null },
+  { browser: 'Google Chrome', user: 'Mike', profile: 'Default', notifications: ['streaming-deals.example'], search: null, searchHost: null }
+];
+winPre.network = { proxy: { enabled: true, server: '127.0.0.1:8877', autoConfigUrl: null }, hosts: { total: 0, entries: [] }, active: 'Wi-Fi',
+  wifi: { ssid: 'LeeFamily', security: 'WPA2-Personal', cipher: 'CCMP', signal: 38, rssi: null, noise: null, channel: '6', band: '2.4 GHz', phy: '802.11n', rateMbps: 65 },
+  dns: { servers: ['45.77.10.20', '192.168.1.1'], manual: ['45.77.10.20'] }, shares: [{ name: 'Users', path: 'C:\\Users' }] };
+winPost.software.extensions = [winPre.software.extensions[0], winPre.software.extensions[1], Object.assign({}, winPre.software.extensions[4], { enabled: false })];
+winPost.software.browserProfiles = [
+  { browser: 'Google Chrome', user: 'Robin', profile: 'Default', notifications: ['mail.google.com'], search: null, searchHost: null },
+  winPre.software.browserProfiles[1],
+  { browser: 'Google Chrome', user: 'Mike', profile: 'Default', notifications: [], search: null, searchHost: null }
+];
+winPost.network = { proxy: { enabled: false, server: null, autoConfigUrl: null }, hosts: { total: 0, entries: [] }, active: 'Wi-Fi',
+  wifi: winPre.network.wifi, dns: { servers: ['192.168.1.1'], manual: [] }, shares: [] };
+macPre.software.extensions = [
+  ext('Google Chrome', 'pat', 'ghbmnnjooekpmoecnnnilnnbdlolhkhi', 'Google Docs Offline', '1.40.0'),
+  ext('Google Chrome', 'pat', 'weatherforecastnowxxxxxxxxxxxxxx', 'Weather Forecast Now', '5.1.0', ['newtab'])
+];
+macPre.software.browserProfiles = [
+  { browser: 'Google Chrome', user: 'pat', profile: 'Default', notifications: ['you-won-a-prize.example', 'calendar.google.com'], search: null, searchHost: null }
+];
+macPre.network = { proxy: { enabled: false, server: null, autoConfigUrl: null }, hosts: { total: 0, entries: [] }, active: 'Wi-Fi',
+  wifi: { ssid: null, security: 'WPA2 Personal', cipher: null, signal: null, rssi: -58, noise: -91, channel: '44', band: '5 GHz', phy: '802.11n', rateMbps: 144 },
+  dns: { servers: ['192.168.0.1'], manual: [] }, shares: [] };
+macPost.software.extensions = [macPre.software.extensions[0]];
+macPost.software.browserProfiles = [{ browser: 'Google Chrome', user: 'pat', profile: 'Default', notifications: ['calendar.google.com'], search: null, searchHost: null }];
+macPost.network = macPre.network;
+
 // ------------------------------------------------------------------- write
 
 const samples = {
@@ -274,7 +313,7 @@ const samples = {
     pre: macPre, post: macPost,
     meta: {
       client: 'Pat Jones', deviceNickname: "Pat's MacBook Pro",
-      tasks: [1, 3, 9],
+      tasks: [1, 9],
       otherWork: ['Ran a Malwarebytes scan: removed 2 adware items left behind by MacKeeper', 'Set up Time Machine on a new 1 TB external drive'],
       password: { checked: true, changed: false, crit: { guess: true, unique: true, hidden: true, private: true } },
       note: 'Thanks for letting me take a look! This Mac has served you well for 15 years. It is safer now, but see the first recommendation about what to plan for next.'

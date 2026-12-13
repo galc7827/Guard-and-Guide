@@ -294,6 +294,24 @@
       ['Extra that came with the computer', 'wildtangent|booking\\.com|amazon assistant|dropbox (promotion|offer)', 'ask', 'a trial or extra that came with the computer and is not needed']
     ],
 
+    // Browser add-ons. Add-ons that change the search engine, home page or new tab page are
+    // flagged in the engine; these name patterns (and appFlags) catch common junk add-ons.
+    addonFlags: [
+      ['Free utility add-on', '\\b(pdf|file|video|audio|image) ?(converter|convert|merger|downloader)\\b|video ?download|youtube ?(download|mp3)|\\bweather\\b|manuals? ?(finder|search|online)|package ?track|track ?(my )?package|e-?mail ?(login|access|checker)|maps? (and|&) directions|easy ?(maps|recipes|pdf)|recipes? ?(search|hub|now)|streaming ?(search|plus|guide|hub)|\\b(tv|sports?|games?|movies?|news|lottery|horoscope) ?(search|hub|tab|plus|now)\\b|speed ?test', 'ask', 'a free add-on of a kind often made to show ads or collect what you do online']
+    ],
+    // Add-ons from these makers are not questioned by name (they still are if they take over search).
+    trustedAddonMakers: '^(adobe|google|microsoft|grammarly|lastpass|1password|bitwarden|dashlane|keeper|norton|mcafee|avast|avg|bitdefender|malwarebytes|kaspersky|eset|ublock|adblock|duckduckgo|zoom|dropbox|evernote|pinterest|amazon|paypal|apple|icloud)\\b',
+    // Add-ons that Chrome and Edge install themselves (Docs Offline, Web Store Payments, Media Router,
+    // the old default apps), so they are not counted or questioned.
+    // Search add-ons from the search engines themselves (DuckDuckGo for Chrome and Firefox, Ecosia).
+    searchAddonIds: ['bkdgflcldnnnapblkhphbgpggdiikppg', 'jid1-ZAdIEUB7XOzOJw@jetpack', 'eedlgdlajadkbbjoobobefphmfkcchfk'],
+    builtinExtensions: ['ghbmnnjooekpmoecnnnilnnbdlolhkhi', 'nmmhkkegccagdldgiimedpiccmgmieda', 'pkedcjkdefgpdelpbcmbmeomcjbeemfm',
+      'aapocclcgogkmnckokdopfmhonfmgoek', 'aohghmighlieiainnegkcijnfilokake', 'apdfllckaahabafndbhieahigkjlhalf',
+      'blpcfgokakmgnkcojhhkbfbldkacnbeo', 'felcaaldnbdncclmgdcncolpebgiejap', 'pjkljhegncpnkpknbcohdijeoejaedia',
+      'jmjflgjpcpepeafmmgdpfkogkghcpiha'], // Edge: "Edge relevant text changes"
+    // Well-known websites whose notifications people usually want (mail, chat, calendar, social).
+    notifyKnown: '(^|\\.)(google\\.com|whatsapp\\.com|facebook\\.com|messenger\\.com|instagram\\.com|live\\.com|outlook\\.com|office\\.com|microsoft\\.com|cloud\\.microsoft|slack\\.com|discord\\.com|zoom\\.us|linkedin\\.com|x\\.com|twitter\\.com|youtube\\.com|icloud\\.com|yahoo\\.com|proton\\.me|telegram\\.org|signal\\.org|skype\\.com)$',
+
     // Unsupported or vulnerable software. minVersion: flag only versions below it. update: a free
     // update fixes it (otherwise it should be removed or replaced).
     oldSoftware: [
@@ -387,7 +405,15 @@
       'storage-type': 'Solid-state drives (SSDs) are much faster than old spinning hard drives.',
       memory: 'Memory (RAM) lets the computer do several things at once. Too little makes it slow.',
       battery: 'How much charge the battery holds compared with when it was new.',
-      backup: 'A copy of the files kept somewhere else, in case the computer breaks or is lost.'
+      backup: 'A copy of the files kept somewhere else, in case the computer breaks or is lost.',
+      'browser-addons': 'Small extras added to the web browser. Some change the search engine or show ads.',
+      'browser-notifications': 'Websites allowed to pop up messages on the screen. Scam sites use this to show fake virus warnings.',
+      'browser-search': 'The search engine the browser uses. Adware often changes it to one that shows more ads.',
+      'web-redirect': 'Whether web traffic goes straight to the websites you visit, or is sent somewhere else first, as adware and scams sometimes do.',
+      'wifi-security': 'The type of lock on the Wi-Fi. Without a good one, people nearby can use it or see what is sent.',
+      'wifi-signal': 'How strong the Wi-Fi is where the computer was checked. A weak signal makes the internet slow.',
+      dns: 'The service that turns website names into addresses. If someone changes it, they can send you to fake websites.',
+      shares: 'Folders that other computers on the network can open.'
     },
     // Antivirus apps on Mac (for display only).
     macAntivirus: ['malwarebytes', 'intego', 'sophos', 'avast', 'avg', 'bitdefender', 'norton', 'mcafee', 'eset', 'kaspersky', 'trend micro', 'clamxav']

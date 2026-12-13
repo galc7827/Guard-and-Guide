@@ -374,6 +374,98 @@
         "command": "\"C:\\Users\\Robin\\AppData\\Roaming\\Spotify\\Spotify.exe\" --autostart",
         "location": "HKU\\S-1-5-21\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
       }
+    ],
+    "extensions": [
+      {
+        "browser": "Google Chrome",
+        "user": "Robin",
+        "profile": "Default",
+        "id": "ghbmnnjooekpmoecnnnilnnbdlolhkhi",
+        "name": "Google Docs Offline",
+        "version": "1.97.1",
+        "enabled": true,
+        "overrides": [],
+        "icon": null
+      },
+      {
+        "browser": "Google Chrome",
+        "user": "Robin",
+        "profile": "Default",
+        "id": "kbfnbcaeplbcioakkpcpgfkobkghlhen",
+        "name": "Grammarly: AI Writing Assistant",
+        "version": "14.1210.0",
+        "enabled": true,
+        "overrides": [],
+        "icon": null
+      },
+      {
+        "browser": "Google Chrome",
+        "user": "Robin",
+        "profile": "Default",
+        "id": "sbaronsearchxxxxxxxxxxxxxxxxxxxx",
+        "name": "Search Baron",
+        "version": "3.2.1",
+        "enabled": true,
+        "overrides": [
+          "search",
+          "newtab"
+        ],
+        "icon": null
+      },
+      {
+        "browser": "Microsoft Edge",
+        "user": "Robin",
+        "profile": "Default",
+        "id": "easypdfconverterxxxxxxxxxxxxxxxx",
+        "name": "Easy PDF Converter Pro",
+        "version": "1.4.0",
+        "enabled": true,
+        "overrides": [],
+        "icon": null
+      },
+      {
+        "browser": "Google Chrome",
+        "user": "Mike",
+        "profile": "Default",
+        "id": "couponstodayxxxxxxxxxxxxxxxxxxxx",
+        "name": "Coupons Today",
+        "version": "2.0.7",
+        "enabled": true,
+        "overrides": [],
+        "icon": null
+      }
+    ],
+    "browserProfiles": [
+      {
+        "browser": "Google Chrome",
+        "user": "Robin",
+        "profile": "Default",
+        "notifications": [
+          "news-alerts-now.example",
+          "prize-winner.example",
+          "mail.google.com"
+        ],
+        "search": "Search Baron",
+        "searchHost": "search-baron.example"
+      },
+      {
+        "browser": "Microsoft Edge",
+        "user": "Robin",
+        "profile": "Default",
+        "notifications": [],
+        "search": null,
+        "searchHost": null
+      },
+      {
+        "browser": "Google Chrome",
+        "user": "Mike",
+        "profile": "Default",
+        "notifications": [
+          "streaming-deals.example"
+        ],
+        "search": null,
+        "searchHost": null
+      }
     ]
   },
   "backup": {
@@ -399,5 +491,44 @@
       }
     ]
   },
-  "errors": []
+  "errors": [],
+  "network": {
+    "proxy": {
+      "enabled": true,
+      "server": "127.0.0.1:8877",
+      "autoConfigUrl": null
+    },
+    "hosts": {
+      "total": 0,
+      "entries": []
+    },
+    "active": "Wi-Fi",
+    "wifi": {
+      "ssid": "LeeFamily",
+      "security": "WPA2-Personal",
+      "cipher": "CCMP",
+      "signal": 38,
+      "rssi": null,
+      "noise": null,
+      "channel": "6",
+      "band": "2.4 GHz",
+      "phy": "802.11n",
+      "rateMbps": 65
+    },
+    "dns": {
+      "servers": [
+        "45.77.10.20",
+        "192.168.1.1"
+      ],
+      "manual": [
+        "45.77.10.20"
+      ]
+    },
+    "shares": [
+      {
+        "name": "Users",
+        "path": "C:\\Users"
+      }
+    ]
+  }
 }

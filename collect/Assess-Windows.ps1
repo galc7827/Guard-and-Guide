@@ -31,6 +31,9 @@
 .PARAMETER UpdateScanTimeoutSec
     Give up on the Windows Update scan after this many seconds (default 300).
 
+.PARAMETER ProfilesDir
+    For tests only: a folder whose subfolders stand in for the user profiles on this PC.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Assess-Windows.ps1 -Phase pre
 #>
@@ -43,11 +46,12 @@ param(
     [switch]$SkipUpdateScan,
     [switch]$NoOpen,
     [int]$UpdateScanTimeoutSec = 300,
-    [string]$BackupDir = ''
+    [string]$BackupDir = '',
+    [string]$ProfilesDir = ''
 )
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '1.3.0'
+$CollectorVersion = '1.4.0'
 $Interactive = -not $Phase
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $script:Errors = New-Object System.Collections.ArrayList
@@ -289,7 +293,7 @@ if ($Phase -ne 'pre' -and $Phase -ne 'post') {
     }
     Write-Host ''
     Write-Host '  1 = BEFORE  (you have not worked on this PC yet; starts a new check-up)'
-    Write-Host '  2 = AFTER   (you have finished your work)'
+    Write-Host '  2 = AFTER   (you have finished your work; run it again after more work, earlier scans are kept and compared)'
     $answer = Read-Host ('  Which is this? [default {0}]' -f $default)
     if ($null -eq $answer -or "$answer".Trim() -eq '') { $answer = $default }
     if ("$answer".Trim() -eq '2') { $Phase = 'post' } else { $Phase = 'pre' }
@@ -336,7 +340,9 @@ $battery = @{ present = $false }
 $updates = @{ pending = @(); recent = @(); scanned = $false }
 $security = @{}
 $accounts = @()
-$software = @{ apps = @(); browsers = @(); startup = @() }
+$software = @{ apps = @(); browsers = @(); startup = @(); extensions = @(); browserProfiles = @() }
+$network = @{ active = $null; proxy = @{ enabled = $null; server = $null; autoConfigUrl = $null }; hosts = @{ total = $null; entries = @() }
+    wifi = $null; wifiBlocked = $null; dns = @{ servers = @(); manual = @() }; shares = @() }
 $backup = @{}
 $win11 = @{ indicators = @() }
 
@@ -980,6 +986,498 @@ Invoke-Section 'Startup programs' {
     $software.startup = $items
 }
 
+# ------------------------------------------------- extensions and network --
+# Read-only: extension folders and manifests, a few fields of each browser profile's
+# Preferences / Secure Preferences, Firefox's extensions.json, the proxy settings and
+# the hosts file. Never history, cookies, passwords, autofill, bookmarks or sessions.
+
+$script:JsonParser = $null
+function Initialize-JsonParser {
+    try {
+        Add-Type -AssemblyName System.Web.Extensions -ErrorAction Stop
+        $s = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $s.MaxJsonLength = [int]::MaxValue
+        $s.RecursionLimit = 1000
+        $script:JsonParser = $s
+        return $true
+    } catch { return $false }
+}
+
+# Parsed JSON (dictionaries, object[] and scalars), or $null on any problem.
+# Files larger than MaxBytes are skipped, so a huge or hostile file cannot stall the check-up.
+function Read-JsonFile([string]$Path, [long]$MaxBytes = 1048576) {
+    $fs = $null
+    try {
+        if (-not [IO.File]::Exists($Path)) { return $null }
+        $fs = New-Object System.IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        if ($fs.Length -gt $MaxBytes) { return $null }
+        $sr = New-Object System.IO.StreamReader($fs, [Text.Encoding]::UTF8, $true)
+        $t = $sr.ReadToEnd()
+        $fs.Dispose()
+        $fs = $null
+        if ($t.Length -gt 0 -and [int][char]$t[0] -eq 65279) { $t = $t.Substring(1) }
+        $obj = $script:JsonParser.DeserializeObject($t)
+        return ,$obj
+    } catch {
+        return $null
+    } finally {
+        if ($fs) { $fs.Dispose() }
+    }
+}
+
+# IDictionary.Contains by reflection: PowerShell hides it on the generic Dictionary the parser returns.
+$script:DictContains = [System.Collections.IDictionary].GetMethod('Contains')
+function Get-JKey($Obj, [string]$Key) {
+    if ($Obj -is [System.Collections.IDictionary]) {
+        if ($script:DictContains.Invoke($Obj, @($Key))) { return ,$Obj[$Key] }
+    }
+    return $null
+}
+
+function Get-JPath($Obj, [string[]]$Keys) {
+    $c = $Obj
+    foreach ($k in $Keys) {
+        $c = Get-JKey $c $k
+        if ($null -eq $c) { return $null }
+    }
+    return ,$c
+}
+
+function Format-CleanText($Value) {
+    if ($null -eq $Value) { return '' }
+    $s = [regex]::Replace([string]$Value, '[\x00-\x1f\x7f\u2028\u2029]', ' ').Trim()
+    if ($s.Length -gt 300) { $s = $s.Substring(0, 300) }
+    return $s
+}
+
+# Host name of a Chrome content-setting key such as "https://news.example:443,*"; $null if none.
+function Get-NotifHost([string]$Key) {
+    $k = $Key
+    $c = $k.IndexOf(',')
+    if ($c -ge 0) { $k = $k.Substring(0, $c) }
+    $k = $k -replace '^[A-Za-z][A-Za-z0-9+.\-]*://', ''
+    $k = $k -replace '^\[\*\.\]', ''
+    $k = $k -replace '^\*\.', ''
+    $k = $k -replace '[/?#].*$', ''
+    $k = $k -replace ':\d+$', ''
+    $k = $k.Trim().ToLower()
+    if ($k -eq '' -or $k.Length -gt 253 -or $k -notmatch '^[^\s:/\\*,\[\]@]+$') { return $null }
+    return $k
+}
+
+function Get-UrlHost([string]$Url) {
+    if ($Url -match '^[A-Za-z][A-Za-z0-9+.\-]*://(?:[^/@?#\\\s]*@)?([^/:?#\[\]{}\\@\s]{1,253})(?:[/:?#\\]|$)') { return $Matches[1].ToLower() }
+    return $null
+}
+
+function Compare-VerName([string]$A, [string]$B) {
+    $pa = @($A -split '[._\-]')
+    $pb = @($B -split '[._\-]')
+    $n = [Math]::Max($pa.Count, $pb.Count)
+    for ($i = 0; $i -lt $n; $i++) {
+        $x = [long]0
+        $y = [long]0
+        if ($i -lt $pa.Count) { [void][long]::TryParse($pa[$i], [ref]$x) }
+        if ($i -lt $pb.Count) { [void][long]::TryParse($pb[$i], [ref]$y) }
+        if ($x -gt $y) { return 1 }
+        if ($x -lt $y) { return -1 }
+    }
+    return 0
+}
+
+# Extension name: the manifest's, or the translated text when it is a __MSG_key__ placeholder.
+function Resolve-ExtName($Manifest, [string]$VerDir) {
+    $name = Get-JKey $Manifest 'name'
+    if (-not ($name -is [string])) { return '' }
+    if ($name -notmatch '^__MSG_(.+)__$') { return $name }
+    $key = $Matches[1].ToLower()
+    $locs = @()
+    $dl = Get-JKey $Manifest 'default_locale'
+    if ($dl -is [string] -and $dl -ne '') { $locs += $dl }
+    $locs += 'en'
+    $locs += 'en_US'
+    foreach ($loc in $locs) {
+        if ($loc -match '[\\/:]|\.\.') { continue }
+        $msgs = Read-JsonFile ([IO.Path]::Combine($VerDir, '_locales\' + $loc + '\messages.json'))
+        if (-not ($msgs -is [System.Collections.IDictionary])) { continue }
+        foreach ($mk in @($msgs.Keys)) {
+            if (([string]$mk).ToLower() -ne $key) { continue }
+            $m = Get-JKey (Get-JKey $msgs ([string]$mk)) 'message'
+            if ($m -is [string] -and $m.Trim() -ne '') { return $m }
+        }
+    }
+    return $name
+}
+
+# File of the icon to show (size 32, else 48, else the nearest at least 16), or $null.
+function Get-ManifestIconPath($Manifest, [string]$VerDir) {
+    $icons = Get-JKey $Manifest 'icons'
+    if (-not ($icons -is [System.Collections.IDictionary])) { return $null }
+    $pairs = @()
+    foreach ($k in @($icons.Keys)) {
+        $rel = $icons[$k]
+        if ($rel -is [string] -and ([string]$k) -match '^\d{1,5}$') { $pairs += @{ size = [int]([string]$k); rel = $rel } }
+    }
+    $order = @()
+    foreach ($want in @(32, 48)) { foreach ($p in $pairs) { if ($p.size -eq $want) { $order += $p } } }
+    foreach ($p in @($pairs | Where-Object { $_.size -ge 16 -and $_.size -ne 32 -and $_.size -ne 48 } | Sort-Object { $_.size })) { $order += $p }
+    foreach ($p in @($pairs | Where-Object { $_.size -lt 16 } | Sort-Object { $_.size } -Descending)) { $order += $p }
+    foreach ($p in $order) {
+        $rel = [string]$p.rel
+        if ($rel -match '(^|[\\/])\.\.([\\/]|$)' -or $rel.Contains(':')) { continue }
+        $full = [IO.Path]::Combine($VerDir, $rel.TrimStart('/', '\').Replace('/', '\'))
+        if ([IO.File]::Exists($full)) { return $full }
+    }
+    return $null
+}
+
+# 32x32 PNG data URI of an image file (anything System.Drawing can decode), or $null. Never throws.
+function Get-ImageFileIconUri([string]$Path) {
+    $ms = $null; $src = $null; $bmp = $null; $g = $null; $out = $null
+    try {
+        if ((New-Object System.IO.FileInfo($Path)).Length -gt 3145728) { return $null }
+        $ms = New-Object System.IO.MemoryStream(, [IO.File]::ReadAllBytes($Path))
+        $src = [System.Drawing.Image]::FromStream($ms)
+        $bmp = New-Object System.Drawing.Bitmap(32, 32)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.DrawImage($src, 0, 0, 32, 32)
+        $out = New-Object System.IO.MemoryStream
+        $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
+        $uri = 'data:image/png;base64,' + [Convert]::ToBase64String($out.ToArray())
+        if ($uri.Length -ge 20000) { return $null }
+        return $uri
+    } catch {
+        return $null
+    } finally {
+        if ($out) { $out.Dispose() }
+        if ($g) { $g.Dispose() }
+        if ($bmp) { $bmp.Dispose() }
+        if ($src) { $src.Dispose() }
+        if ($ms) { $ms.Dispose() }
+    }
+}
+
+# 'true' / 'false' / $null from the profile's extensions.settings entries for one extension.
+function Get-ExtEnabled($SettingsList, [string]$Id) {
+    $found = $false
+    $off = $false
+    foreach ($st in $SettingsList) {
+        $e = Get-JKey $st $Id
+        if (-not ($e -is [System.Collections.IDictionary])) { continue }
+        $found = $true
+        $state = Get-JKey $e 'state'
+        if ($null -ne $state -and "$state" -eq '0') { $off = $true }
+        $dr = Get-JKey $e 'disable_reasons'
+        if ($dr -is [System.Collections.IList]) { if ($dr.Count -gt 0) { $off = $true } }
+        elseif ($null -ne $dr -and $dr -isnot [string] -and $dr -isnot [bool]) {
+            try { if ([double]$dr -ne 0) { $off = $true } } catch {}
+        }
+    }
+    if (-not $found) { return $null }
+    return (-not $off)
+}
+
+function Get-ExtOverrides($Manifest) {
+    $o = @()
+    $cso = Get-JKey $Manifest 'chrome_settings_overrides'
+    if ($cso -is [System.Collections.IDictionary]) {
+        if ((Get-JKey $cso 'search_provider') -is [System.Collections.IDictionary]) { $o += 'search' }
+        $hp = Get-JKey $cso 'homepage'
+        if ($hp -is [string] -and $hp.Trim() -ne '') { $o += 'homepage' }
+        $sp = Get-JKey $cso 'startup_pages'
+        if ($sp -is [System.Collections.IList] -and $sp.Count -gt 0) { $o += 'startup' }
+    }
+    $cuo = Get-JKey $Manifest 'chrome_url_overrides'
+    if ($cuo -is [System.Collections.IDictionary]) {
+        $nt = Get-JKey $cuo 'newtab'
+        if ($null -ne $nt -and "$nt" -ne '') { $o += 'newtab' }
+    }
+    return ,$o
+}
+
+# One Chromium "User Data" folder: every profile's extensions plus its notification and search settings.
+function Read-ChromiumData([string]$Browser, [string]$UserName, [string]$DataRoot, $ExtList, $ProfList) {
+    $profDirs = @()
+    foreach ($d in @([IO.Directory]::GetDirectories($DataRoot))) {
+        $leaf = [IO.Path]::GetFileName($d)
+        if ($leaf -match '^(Default|Profile \d+)$') { $profDirs += $d }
+    }
+    $profDirs = @($profDirs | Sort-Object { $l = [IO.Path]::GetFileName($_); if ($l -eq 'Default') { 0 } else { [int]($l -replace '\D', '') } })
+    foreach ($pd in $profDirs) {
+        $profName = [IO.Path]::GetFileName($pd)
+        $prefs = Read-JsonFile ([IO.Path]::Combine($pd, 'Preferences')) 33554432
+        $sprefs = Read-JsonFile ([IO.Path]::Combine($pd, 'Secure Preferences')) 33554432
+        if ($prefs -is [System.Collections.IDictionary]) {
+            $hosts = New-Object System.Collections.ArrayList
+            $ex = Get-JPath $prefs @('profile', 'content_settings', 'exceptions', 'notifications')
+            if ($ex -is [System.Collections.IDictionary]) {
+                foreach ($nk in @($ex.Keys)) {
+                    if ($hosts.Count -ge 50) { break }
+                    $e = $ex[$nk]
+                    if (-not ($e -is [System.Collections.IDictionary])) { continue }
+                    $setting = Get-JKey $e 'setting'
+                    if ($null -eq $setting -or "$setting" -ne '1') { continue }
+                    $h = Get-NotifHost ([string]$nk)
+                    if ($h -and -not $hosts.Contains($h)) { [void]$hosts.Add($h) }
+                }
+            }
+            $td = Get-JPath $prefs @('default_search_provider_data', 'template_url_data')
+            $sn = Get-JKey $td 'short_name'
+            $searchName = $null
+            if ($sn -is [string] -and (Format-CleanText $sn) -ne '') { $searchName = Format-CleanText $sn }
+            $searchHost = $null
+            $su = Get-JKey $td 'url'
+            if ($su -is [string]) { $searchHost = Get-UrlHost $su }
+            [void]$ProfList.Add(@{ browser = $Browser; user = $UserName; profile = $profName; notifications = @($hosts); search = $searchName; searchHost = $searchHost })
+        }
+        $settingsList = @((Get-JPath $sprefs @('extensions', 'settings')), (Get-JPath $prefs @('extensions', 'settings')))
+        $extRoot = [IO.Path]::Combine($pd, 'Extensions')
+        if (-not [IO.Directory]::Exists($extRoot)) { continue }
+        $perProfile = 0
+        $idDirs = @([IO.Directory]::GetDirectories($extRoot))
+        [Array]::Sort($idDirs, [StringComparer]::Ordinal)
+        foreach ($idDir in $idDirs) {
+            if ($perProfile -ge 60 -or $script:extTotal -ge 200) { break }
+            try {
+                $id = [IO.Path]::GetFileName($idDir)
+                if ($id -cnotmatch '^[a-z]{32}$') { continue }
+                $verDir = $null
+                $verName = $null
+                foreach ($vd in @([IO.Directory]::GetDirectories($idDir))) {
+                    $vn = [IO.Path]::GetFileName($vd)
+                    if (-not [IO.File]::Exists([IO.Path]::Combine($vd, 'manifest.json'))) { continue }
+                    if ($null -eq $verName -or (Compare-VerName $vn $verName) -gt 0) { $verName = $vn; $verDir = $vd }
+                }
+                if (-not $verDir) { continue }
+                $manifest = Read-JsonFile ([IO.Path]::Combine($verDir, 'manifest.json'))
+                if (-not ($manifest -is [System.Collections.IDictionary])) { continue }
+                $name = ''
+                try { $name = Format-CleanText (Resolve-ExtName $manifest $verDir) } catch {}
+                if ($name -eq '') { $name = $id }
+                $ver = Get-JKey $manifest 'version'
+                if ($ver -is [string] -and $ver.Trim() -ne '') { $ver = Format-CleanText $ver } else { $ver = Format-CleanText $verName }
+                $icon = $null
+                if ($script:extIconsOk) {
+                    try {
+                        $ip = Get-ManifestIconPath $manifest $verDir
+                        if ($ip) { $icon = Get-ImageFileIconUri $ip }
+                    } catch { $icon = $null }
+                }
+                [void]$ExtList.Add(@{
+                    browser = $Browser; user = $UserName; profile = $profName; id = $id; name = $name; version = $ver
+                    enabled = (Get-ExtEnabled $settingsList $id); overrides = (Get-ExtOverrides $manifest); icon = $icon
+                })
+                $perProfile++
+                $script:extTotal++
+            } catch {}
+        }
+    }
+}
+
+# Firefox: extensions installed into the profile (not built-in or system ones).
+function Read-FirefoxData([string]$UserName, [string]$ProfilesRoot, $ExtList) {
+    foreach ($pd in @([IO.Directory]::GetDirectories($ProfilesRoot))) {
+        $data = Read-JsonFile ([IO.Path]::Combine($pd, 'extensions.json')) 16777216
+        $addons = Get-JKey $data 'addons'
+        if (-not ($addons -is [System.Collections.IList])) { continue }
+        $perProfile = 0
+        foreach ($a in $addons) {
+            if ($perProfile -ge 60 -or $script:extTotal -ge 200) { break }
+            try {
+                if (-not ($a -is [System.Collections.IDictionary])) { continue }
+                if ("$(Get-JKey $a 'type')" -ne 'extension' -or "$(Get-JKey $a 'location')" -ne 'app-profile') { continue }
+                $name = Format-CleanText (Get-JKey (Get-JKey $a 'defaultLocale') 'name')
+                $id = Format-CleanText (Get-JKey $a 'id')
+                if ($id -eq '') { continue }
+                if ($name -eq '') { $name = $id }
+                $act = Get-JKey $a 'active'
+                $en = $null
+                if ($act -is [bool]) { $en = $act }
+                [void]$ExtList.Add(@{
+                    browser = 'Mozilla Firefox'; user = $UserName; profile = [IO.Path]::GetFileName($pd); id = $id; name = $name
+                    version = (Format-CleanText (Get-JKey $a 'version')); enabled = $en; overrides = @(); icon = $null
+                })
+                $perProfile++
+                $script:extTotal++
+            } catch {}
+        }
+    }
+}
+
+# Folders of the accounts to look at: -ProfilesDir (tests), else every user profile on this PC.
+function Get-CheckupUserDirs {
+    $list = New-Object System.Collections.ArrayList
+    $skip = @('public', 'default', 'default user', 'all users', 'defaultuser0')
+    if ($ProfilesDir) {
+        try { foreach ($d in [IO.Directory]::GetDirectories($ProfilesDir)) { [void]$list.Add($d) } } catch {}
+        return $list
+    }
+    $seen = @{}
+    try {
+        foreach ($k in @(Get-ChildItem -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction Stop)) {
+            if ($k.PSChildName -notmatch '^S-1-(5-21|12-1)-[\d-]+$') { continue }
+            $pp = [Environment]::ExpandEnvironmentVariables("$(Get-RegValue $k.PSPath 'ProfileImagePath')")
+            if ($pp -and [IO.Directory]::Exists($pp) -and $skip -notcontains ([IO.Path]::GetFileName($pp)).ToLower() -and -not $seen.ContainsKey($pp.ToLower())) {
+                $seen[$pp.ToLower()] = $true
+                [void]$list.Add($pp)
+            }
+        }
+    } catch {}
+    if ($list.Count -eq 0) {
+        try {
+            $users = [IO.Path]::Combine([IO.Path]::GetPathRoot($env:SystemRoot), 'Users')
+            foreach ($d in [IO.Directory]::GetDirectories($users)) {
+                if ($skip -notcontains ([IO.Path]::GetFileName($d)).ToLower()) { [void]$list.Add($d) }
+            }
+        } catch {}
+    }
+    return $list
+}
+
+Invoke-Section 'Browser extensions' {
+    if (-not (Initialize-JsonParser)) { Add-Err 'Browser extensions' 'JSON reader not available'; return }
+    $script:extIconsOk = $false
+    try { [void][Reflection.Assembly]::LoadWithPartialName('System.Drawing'); $script:extIconsOk = $true } catch {}
+    $script:extTotal = 0
+    $extList = New-Object System.Collections.ArrayList
+    $profList = New-Object System.Collections.ArrayList
+    $chromium = @(
+        @{ name = 'Google Chrome'; rel = 'AppData\Local\Google\Chrome\User Data' },
+        @{ name = 'Microsoft Edge'; rel = 'AppData\Local\Microsoft\Edge\User Data' },
+        @{ name = 'Brave'; rel = 'AppData\Local\BraveSoftware\Brave-Browser\User Data' }
+    )
+    foreach ($ud in @(Get-CheckupUserDirs)) {
+        $userName = [IO.Path]::GetFileName($ud)
+        foreach ($b in $chromium) {
+            try {
+                $root = [IO.Path]::Combine($ud, $b.rel)
+                if ([IO.Directory]::Exists($root)) { Read-ChromiumData $b.name $userName $root $extList $profList }
+            } catch {}
+        }
+        try {
+            $ff = [IO.Path]::Combine($ud, 'AppData\Roaming\Mozilla\Firefox\Profiles')
+            if ([IO.Directory]::Exists($ff)) { Read-FirefoxData $userName $ff $extList }
+        } catch {}
+    }
+    $software.extensions = @($extList)
+    $software.browserProfiles = @($profList)
+}
+
+Invoke-Section 'Network settings' {
+    $px = $null
+    try { $px = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop } catch {}
+    if ($px) {
+        $en = ($px.ProxyEnable -eq 1)
+        $network.proxy.enabled = $en
+        $srv = "$($px.ProxyServer)".Trim()
+        if ($en -and $srv -ne '') { $network.proxy.server = Format-CleanText $srv }
+        $pac = "$($px.AutoConfigURL)".Trim()
+        if ($pac -ne '') { $network.proxy.autoConfigUrl = Format-CleanText $pac }
+    }
+    $hostsFile = [IO.Path]::Combine($env:SystemRoot, 'System32\drivers\etc\hosts')
+    $loopIps = @('127.0.0.1', '::1', '255.255.255.255', 'fe80::1%lo0')
+    $loopNames = @('localhost', 'localhost.localdomain', 'broadcasthost', 'ip6-localhost', 'ip6-loopback', 'local')
+    if ([IO.File]::Exists($hostsFile) -and (New-Object IO.FileInfo($hostsFile)).Length -le 33554432) {
+        $entries = @()
+        $total = 0
+        foreach ($line in [IO.File]::ReadAllLines($hostsFile)) {
+            $t = $line
+            $hash = $t.IndexOf('#')
+            if ($hash -ge 0) { $t = $t.Substring(0, $hash) }
+            $parts = @($t.Trim() -split '\s+' | Where-Object { $_ -ne '' })
+            if ($parts.Count -lt 2) { continue }
+            for ($i = 1; $i -lt $parts.Count; $i++) {
+                if ($loopIps -contains $parts[0].ToLower() -and $loopNames -contains $parts[$i].ToLower()) { continue }
+                $total++
+                if ($entries.Count -lt 50) { $entries += @{ ip = (Format-CleanText $parts[0]); host = (Format-CleanText $parts[$i]) } }
+            }
+        }
+        $network.hosts.total = $total
+        $network.hosts.entries = @($entries)
+    }
+}
+
+function Add-Unique($List, [string]$Value, [int]$Max) {
+    $v = (Format-CleanText $Value)
+    if ($v -ne '' -and $List.Count -lt $Max -and -not $List.Contains($v)) { [void]$List.Add($v) }
+}
+
+function Get-NetshValue([string]$Text, [string]$Label) {
+    $m = [regex]::Match($Text, '(?m)^\s*' + $Label + '\s*:\s*(.*?)\s*$')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return ''
+}
+
+Invoke-Section 'Network connection' {
+    $cfgs = @()
+    try { $cfgs = @(Get-Wmi 'Win32_NetworkAdapterConfiguration' 'root\cimv2' 'IPEnabled=True') } catch {}
+    # The connection carrying the default route.
+    try {
+        $gw = @($cfgs | Where-Object { @($_.DefaultIPGateway).Count -gt 0 -and "$(@($_.DefaultIPGateway)[0])" -ne '' } | Sort-Object { if ($null -ne $_.IPConnectionMetric) { [int]$_.IPConnectionMetric } else { 9999 } })
+        if ($gw.Count -gt 0) {
+            $nic = $null
+            try { $nic = @(Get-Wmi 'Win32_NetworkAdapter' 'root\cimv2' ("DeviceID='" + $gw[0].Index + "'"))[0] } catch {}
+            $conn = ''
+            $desc = "$($gw[0].Description)"
+            if ($nic) { $conn = "$($nic.NetConnectionID)".Trim(); $desc = "$($nic.Name) $($nic.AdapterType)" }
+            if (("$conn $desc") -match 'Wi-?Fi|Wireless|WLAN|802\.11') { $network.active = 'Wi-Fi' }
+            elseif ($conn -match '^Ethernet( \d+)?$') { $network.active = 'Ethernet' }
+            elseif ($conn -ne '') { $network.active = (Format-CleanText $conn) }
+            elseif ($desc.Trim() -ne '') { $network.active = (Format-CleanText $desc) }
+        }
+    } catch {}
+    # DNS servers in use, and those typed in by hand (not handed out by the router).
+    try {
+        $servers = New-Object System.Collections.ArrayList
+        foreach ($c in $cfgs) { foreach ($s in @($c.DNSServerSearchOrder)) { Add-Unique $servers "$s" 20 } }
+        $manual = New-Object System.Collections.ArrayList
+        foreach ($base in @('HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces', 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces')) {
+            foreach ($k in @(Get-ChildItem -Path $base -ErrorAction SilentlyContinue)) {
+                $ns = "$(Get-RegValue $k.PSPath 'NameServer')"
+                foreach ($s in @($ns -split '[,\s;]+')) { Add-Unique $manual $s 20 }
+            }
+        }
+        $network.dns.servers = @($servers)
+        $network.dns.manual = @($manual)
+    } catch {}
+    # Wi-Fi details from netsh (read-only). Windows 11 24H2 can refuse without location permission.
+    if ($network.active -eq 'Wi-Fi') {
+        try {
+            $txt = ''
+            if (Get-Command netsh -ErrorAction SilentlyContinue) { $txt = (& netsh wlan show interfaces 2>&1 | Out-String) }
+            if ($txt -match 'location' -and $txt -match 'permission') {
+                $network.wifiBlocked = 'location'
+            } elseif ($txt -match '(?m)^\s*SSID\s*:') {
+                $ssid = Format-CleanText (Get-NetshValue $txt 'SSID')
+                $ch = Format-CleanText (Get-NetshValue $txt 'Channel')
+                $band = Format-CleanText (Get-NetshValue $txt 'Band')
+                if ($band -eq '' -and $ch -match '^\d+$') { if ([int]$ch -le 14) { $band = '2.4 GHz' } else { $band = '5 GHz' } }
+                $sig = $null
+                if ((Get-NetshValue $txt 'Signal') -match '^(\d+)') { $sig = [int]$Matches[1] }
+                $rate = $null
+                $rv = Get-NetshValue $txt 'Receive rate \(Mbps\)'
+                if ($rv -match '^[\d.]+$') { $rate = [double]::Parse($rv, [Globalization.CultureInfo]::InvariantCulture) }
+                $w = @{ ssid = $ssid; security = (Format-CleanText (Get-NetshValue $txt 'Authentication')); cipher = (Format-CleanText (Get-NetshValue $txt 'Cipher'))
+                        signal = $sig; rssi = $null; noise = $null; channel = $ch; band = $band; phy = (Format-CleanText (Get-NetshValue $txt 'Radio type')); rateMbps = $rate }
+                foreach ($wk in @($w.Keys)) { if ($w[$wk] -is [string] -and $w[$wk] -eq '') { $w[$wk] = $null } }
+                $network.wifi = $w
+            }
+        } catch {}
+    }
+    # Folders this PC shares with others (not the built-in admin shares).
+    try {
+        $sh = @()
+        foreach ($s in @(Get-Wmi 'Win32_Share')) {
+            if ($sh.Count -ge 30) { break }
+            if ($s.Type -eq 0 -and "$($s.Name)" -notmatch '\$$') { $sh += @{ name = (Format-CleanText $s.Name); path = (Format-CleanText $s.Path) } }
+        }
+        $network.shares = @($sh)
+    } catch {}
+}
+
 # ----------------------------------------------------------------- backup --
 
 Invoke-Section 'Backup' {
@@ -1044,6 +1542,7 @@ $result = @{
     security = $security
     accounts = $accounts
     software = $software
+    network = $network
     backup = $backup
     win11 = $win11
     visit = @{ owner = $(if ($Owner) { $Owner } else { $null }); nickname = $(if ($Nickname) { $Nickname } else { $null }); notes = @($Notes | Where-Object { "$_".Trim() }) }
@@ -1061,7 +1560,15 @@ if ($Phase -eq 'post') { $name = 'after' }
 $file = [IO.Path]::Combine($Visit, $name + '.json')
 try {
     [void][IO.Directory]::CreateDirectory($Visit)
-    if ([IO.File]::Exists($file)) { try { [IO.File]::Move($file, [IO.Path]::Combine($Visit, ('{0} (replaced {1}).json' -f $name, $NowStamp))) } catch {} }
+    if ([IO.File]::Exists($file)) {
+        $rp = [IO.Path]::Combine($Visit, ('{0} (replaced {1}).json' -f $name, $NowStamp))
+        $rn = 2
+        while ([IO.File]::Exists($rp)) { $rp = [IO.Path]::Combine($Visit, ('{0} (replaced {1} {2}).json' -f $name, $NowStamp, $rn)); $rn++ }
+        try { [IO.File]::Move($file, $rp) } catch {
+            Write-Host ('  Could not keep the earlier scan (' + $_.Exception.Message + '). Close any program that has it open, then run this again.') -ForegroundColor Red
+            exit 1
+        }
+    }
     [IO.File]::WriteAllText($file, (ConvertTo-CheckupJson $result), $Utf8)
 } catch {
     Write-Host ('  Could not save the file: ' + $_.Exception.Message) -ForegroundColor Red
@@ -1094,15 +1601,35 @@ function Get-TopString([string]$File, [string]$Name) {
     if ($m.Success) { return $m.Groups[1].Value }
     return $null
 }
+# A scan file's text, or $null when it is not a complete JSON object (cut off or damaged).
+function Read-ScanText([string]$Path) {
+    try {
+        $t = ([IO.File]::ReadAllText($Path)).Trim()
+        if ($t.StartsWith('{') -and $t.EndsWith('}') -and $null -ne $script:JsonParser -and ($script:JsonParser.DeserializeObject($t) -is [System.Collections.IDictionary])) { return $t }
+        if ($t.StartsWith('{') -and $t.EndsWith('}') -and $null -eq $script:JsonParser) { return $t }
+    } catch {}
+    return $null
+}
 function Write-VisitFiles([string]$V) {
     $id = $V.Substring($DataDir.Length).TrimStart('\', '/').Replace('\', '/')
     $b = [IO.Path]::Combine($V, 'before.json')
     $a = [IO.Path]::Combine($V, 'after.json')
     $bj = 'null'
-    if ([IO.File]::Exists($b)) { $bj = ([IO.File]::ReadAllText($b)).Trim() }
+    if ([IO.File]::Exists($b)) { $bt = Read-ScanText $b; if ($bt) { $bj = $bt } }
     $aj = 'null'
-    if ([IO.File]::Exists($a)) { $aj = ([IO.File]::ReadAllText($a)).Trim() }
-    $js = 'window.CHECKUP_CASE = {"id":' + (Format-JsonString $id) + ',"before":' + $bj + ',"after":' + $aj + "};`n"
+    if ([IO.File]::Exists($a)) { $at = Read-ScanText $a; if ($at) { $aj = $at } }
+    # Earlier AFTER scans of this visit (kept as "after (replaced ...).json"), oldest first.
+    $rc = @()
+    foreach ($rf in @([IO.Directory]::GetFiles($V, 'after (replaced*.json'))) {
+        $rt = Read-ScanText $rf
+        if ($rt) { $rc += @{ at = "$(Get-TopString $rf 'collectedAt')"; json = $rt } }
+    }
+    $rc = @($rc | Sort-Object { $_.at })
+    $rj = (@($rc | ForEach-Object { $_.json })) -join ','
+    $scans = $rc.Count
+    if ([IO.File]::Exists($b)) { $scans++ }
+    if ([IO.File]::Exists($a)) { $scans++ }
+    $js = 'window.CHECKUP_CASE = {"id":' + (Format-JsonString $id) + ',"before":' + $bj + ',"after":' + $aj + ',"rechecks":[' + $rj + "]};`n"
     [IO.File]::WriteAllText([IO.Path]::Combine($V, 'checkup-data.js'), (ConvertTo-JsSafe $js), $Utf8)
     if ([IO.File]::Exists($Template)) { try { [IO.File]::Copy($Template, [IO.Path]::Combine($V, 'Open report.html'), $true) } catch {} }
     $maker = "$($device.manufacturer)" -replace ',?\s+(Inc\.?|Corporation|Corp\.?|Co\.,? ?Ltd\.?|Ltd\.?|LLC)$', ''
@@ -1110,7 +1637,7 @@ function Write-VisitFiles([string]$V) {
         id = $id; key = $Key; name = $ComputerLabel; platform = 'windows'
         owner = $(if ($Owner) { $Owner } else { $null }); nickname = $(if ($Nickname) { $Nickname } else { $null })
         model = ("$maker $($device.model)").Trim(); os = ("$($osInfo.name) $($osInfo.displayVersion)").Trim()
-        before = (Get-TopString $b 'collectedAt'); after = (Get-TopString $a 'collectedAt')
+        before = (Get-TopString $b 'collectedAt'); after = (Get-TopString $a 'collectedAt'); scans = $scans
     }
     [IO.File]::WriteAllText([IO.Path]::Combine($V, 'summary.json'), (ConvertTo-JsSafe (ConvertTo-CheckupJson $summary)) + "`n", $Utf8)
 }

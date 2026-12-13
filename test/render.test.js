@@ -103,3 +103,35 @@ test('several computers: a cover page that compares them, then each report', () 
   const evil = Render.renderCombined(items, { client: EVIL });
   assert.doesNotMatch(evil, /<script|<img src=x/i);
 });
+
+test('browser add-ons appear with the programs, and the next check-up is suggested', () => {
+  const input = Engine.reportInput(Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json')), { fields: { reportDate: '2026-12-13' } });
+  const html = Render.renderReport(input.model, input);
+  assert.ok(html.includes('and its web browser add-ons for ones that are unwanted'));
+  assert.ok(html.includes('Add-on in Chrome, Robin: changes the web browser&#39;s search engine') || html.includes('Add-on in Chrome, Robin: changes the web browser&#039;s search engine') || html.includes("Add-on in Chrome, Robin: changes the web browser's search engine"));
+  assert.ok(html.includes('<b>Turned off</b>'));
+  assert.match(html, /<b>Next check-up:<\/b> around (March|June) 2027/);
+  const noNext = Render.renderReport(Engine.analyze(sample('windows10-pre.json')), Engine.reportInput(Engine.analyze(sample('windows10-pre.json')), { fields: { optNext: false } }));
+  assert.ok(!noNext.includes('Next check-up'));
+});
+
+test('since the last check-up: what slipped is shown, and can be left out', () => {
+  const done = sample('windows10-post.json');
+  const later = JSON.parse(JSON.stringify(done));
+  later.collectedAt = '2026-12-20T15:00:00Z';
+  later.security.firewall = { profiles: { Domain: false, Private: false, Public: false }, products: [], enabled: false };
+  later.software.apps.push({ name: 'Coupon <b>Hero</b>', version: '2.3', publisher: 'x' });
+  const m = Engine.analyze(later, null);
+  const input = Engine.reportInput(m, null, { previous: { snapshot: done } });
+  const html = Render.renderReport(input.model, input);
+  assert.ok(html.includes('>Since the last check-up<'));
+  assert.ok(html.includes('The last check-up was on December 10, 2026.'));
+  assert.ok(html.includes('<th>Slipped since then</th>'));
+  assert.ok(html.includes('<b>Firewall</b>'));
+  assert.ok(html.includes('Coupon &lt;b&gt;Hero&lt;/b&gt;'));
+  assert.ok(html.indexOf('Since the last check-up') < html.indexOf('>Recommendations<'));
+  const off = Engine.reportInput(m, { fields: { optSince: false } }, { previous: { snapshot: done } });
+  assert.ok(!Render.renderReport(off.model, off).includes('Since the last check-up'));
+  // The network area has its own heading and icon in "What I checked".
+  assert.ok(html.includes('Network &amp; Wi-Fi'));
+});

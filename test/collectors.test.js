@@ -54,6 +54,60 @@ const HISTORY = [
 const loadJs = (file, name) => { const ctx = { window: {} }; vm.runInNewContext(fs.readFileSync(file, 'utf8'), ctx); return JSON.parse(JSON.stringify(ctx.window[name])); };
 const dirs = (p) => fs.readdirSync(p).filter((d) => fs.statSync(path.join(p, d)).isDirectory());
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const DATA_URI_RE = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+
+// A Chrome "User Data" folder with a Default profile: three extensions (one with an older version
+// folder, one with a translated name, one overriding search and the new tab), one disabled in
+// Secure Preferences, two allowed and one blocked notification site, and a custom search engine.
+const EXT_UBLOCK = 'cjpalhdlnbpafiamejdnhcphjbkeiagm';
+const EXT_MSG = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+const EXT_OVR = 'dddddddddddddddddddddddddddddddd';
+function buildChromeFixture(userData) {
+  const def = path.join(userData, 'Default');
+  const json = (file, obj) => write(file, JSON.stringify(obj));
+  json(path.join(def, 'Preferences'), {
+    profile: { content_settings: { exceptions: { notifications: {
+      'https://news-alerts.example:443,*': { setting: 1, last_modified: '1' },
+      'https://[*.]shop.example:443,*': { setting: 1 },
+      'https://blocked.example:443,*': { setting: 2 }
+    } } } },
+    default_search_provider_data: { template_url_data: { short_name: 'Search Baron', url: 'https://search-baron.example/?q={searchTerms}' } }
+  });
+  json(path.join(def, 'Secure Preferences'), { extensions: { settings: { [EXT_UBLOCK]: { state: 1 }, [EXT_OVR]: { state: 0 } } } });
+  const ext = (id, ver, manifest) => json(path.join(def, 'Extensions', id, ver, 'manifest.json'), Object.assign({ manifest_version: 3, version: ver.replace(/_\d+$/, '') }, manifest));
+  ext(EXT_UBLOCK, '1.49.0_0', { name: 'uBlock Old' });
+  ext(EXT_UBLOCK, '1.50.0_0', { name: 'uBlock Origin', icons: { 16: 'img/icon16.png', 32: 'img/icon32.png', 128: 'img/icon128.png' } });
+  fs.mkdirSync(path.join(def, 'Extensions', EXT_UBLOCK, '1.50.0_0', 'img'), { recursive: true });
+  fs.writeFileSync(path.join(def, 'Extensions', EXT_UBLOCK, '1.50.0_0', 'img', 'icon32.png'), TINY_PNG);
+  ext(EXT_MSG, '2.0_0', { name: '__MSG_appName__', default_locale: 'en' });
+  json(path.join(def, 'Extensions', EXT_MSG, '2.0_0', '_locales', 'en', 'messages.json'), { APPNAME: { message: 'Tab Helper' } });
+  ext(EXT_OVR, '3.1_0', { name: 'Search Baron Helper', chrome_settings_overrides: { search_provider: { name: 'Search Baron' } }, chrome_url_overrides: { newtab: 'newtab.html' } });
+  // Not profiles, and not extensions: must be ignored.
+  json(path.join(userData, 'Guest Profile', 'Preferences'), { profile: { content_settings: { exceptions: { notifications: { 'https://guest.example:443,*': { setting: 1 } } } } } });
+}
+function buildFirefoxFixture(profilesDir) {
+  const mk = (id, location, active, name) => ({ id, type: 'extension', location, active, version: '1.2', defaultLocale: { name } });
+  write(path.join(profilesDir, 'abc123.default-release', 'extensions.json'), JSON.stringify({ schemaVersion: 35, addons: [
+    mk('helper@example.org', 'app-profile', true, 'Firefox Helper'), mk('builtin@mozilla.org', 'app-builtin', true, 'Built In'), mk('theme@example.org', 'app-profile', true, 'x')
+  ].map((a, i) => (i === 2 ? Object.assign(a, { type: 'theme' }) : a)) }));
+}
+const EXPECT_EXTENSIONS = [
+  { browser: 'Google Chrome', user: 'pat', profile: 'Default', id: EXT_MSG, name: 'Tab Helper', version: '2.0', enabled: null, overrides: [], icon: null },
+  { browser: 'Google Chrome', user: 'pat', profile: 'Default', id: EXT_UBLOCK, name: 'uBlock Origin', version: '1.50.0', enabled: true, overrides: [], icon: 'PNG' },
+  { browser: 'Google Chrome', user: 'pat', profile: 'Default', id: EXT_OVR, name: 'Search Baron Helper', version: '3.1', enabled: false, overrides: ['search', 'newtab'], icon: null }
+];
+const EXPECT_FIREFOX = { browser: 'Mozilla Firefox', user: 'pat', profile: 'abc123.default-release', id: 'helper@example.org', name: 'Firefox Helper', version: '1.2', enabled: true, overrides: [], icon: null };
+const EXPECT_PROFILE = { browser: 'Google Chrome', user: 'pat', profile: 'Default', notifications: ['news-alerts.example', 'shop.example'], search: 'Search Baron', searchHost: 'search-baron.example' };
+// Compares extensions with what the fixture should give; icon 'PNG' means "a PNG data URI".
+function assertExtensions(list, expected) {
+  assert.equal(list.length, expected.length, JSON.stringify(list.map((e) => e.name)));
+  list.forEach((e, i) => {
+    const x = expected[i];
+    if (x.icon === 'PNG') { assert.match(e.icon, DATA_URI_RE, x.name + ' icon'); assert.ok(e.icon.length < 20000); } else assert.equal(e.icon, null, x.name + ' icon');
+    assert.deepEqual(Object.assign({}, e, { icon: null }), Object.assign({}, x, { icon: null }));
+  });
+}
 
 function buildMacFixture(dir, opts) {
   const stub = path.join(dir, 'stub');
@@ -96,12 +150,22 @@ function buildMacFixture(dir, opts) {
   def('MobileMeAccounts', 'Accounts', '(\n        {\n        AccountID = "someone@example.com";\n        DisplayName = "Pat";\n    }\n)');
 
   // --- tool stubs
-  S('scutil', 'cat "' + D + '/name.txt"');
+  write(path.join(stub, 'proxy.txt'), '<dictionary> {\n  ExceptionsList : <array> {\n    0 : *.local\n  }\n  HTTPEnable : 1\n  HTTPPort : 8888\n  HTTPProxy : 127.0.0.1\n  HTTPSEnable : 0\n  ProxyAutoConfigEnable : 0\n}\n');
+  write(path.join(stub, 'dns.txt'), 'DNS configuration\n\nresolver #1\n  search domain[0] : lan\n  nameserver[0] : 192.168.1.1\n  nameserver[1] : 45.77.10.20\n  nameserver[2] : 192.168.1.1\n  if_index : 14 (en0)\n\nresolver #2\n  domain   : local\n  nameserver[0] : 8.8.8.8\n');
+  write(path.join(stub, 'airport.txt'), 'Wi-Fi:\n\n      Software Versions:\n          CoreWLAN: 16.0\n      Interfaces:\n        en0:\n          Card Type: Wi-Fi\n          Status: Connected\n          Current Network Information:\n            HomeNet:\n              PHY Mode: 802.11ac\n              Channel: 36 (5GHz, 80MHz)\n              Country Code: US\n              Network Type: Infrastructure\n              Security: WPA2 Personal\n              Signal / Noise: -71 dBm / -92 dBm\n              Transmit Rate: 866\n              MCS Index: 9\n          Other Local Wi-Fi Networks:\n            Neighbor:\n              PHY Mode: 802.11n\n              Channel: 6 (2GHz, 20MHz)\n              Security: WPA2 Personal\n              Signal / Noise: -50 dBm / -90 dBm\n');
+  write(path.join(stub, 'hwports.txt'), 'Hardware Port: Ethernet\nDevice: en1\nEthernet Address: aa:bb\n\nHardware Port: Wi-Fi\nDevice: en0\nEthernet Address: cc:dd\n');
+  S('scutil', 'case "$1" in --proxy) cat "' + D + '/proxy.txt" ;; --dns) cat "' + D + '/dns.txt" ;; *) cat "' + D + '/name.txt" ;; esac');
+  S('route', 'echo "   route to: default"; echo "  interface: en0"');
+  S('networksetup', 'case "$1" in\n  -listallhardwareports) cat "' + D + '/hwports.txt" ;;\n' +
+    '  -listallnetworkservices) printf "An asterisk (*) denotes that a network service is disabled.\\nEthernet\\nWi-Fi\\n*Thunderbolt Bridge\\n" ;;\n' +
+    '  -getdnsservers) case "$2" in Wi-Fi) echo 45.77.10.20 ;; *) echo "There aren\'t any DNS Servers set on $2." ;; esac ;;\nesac');
+  // JXA is not available off a Mac: run the program under node instead.
+  S('osascript', 'if [ "$1" = -l ] && [ "$2" = JavaScript ]; then f="$3"; shift 3; exec "' + posix(process.execPath) + '" "$f" "$@"; fi\nexit 1');
   S('sw_vers', 'case "$1" in -productVersion) echo 10.12.6 ;; -productName) echo "Mac OS X" ;; -buildVersion) echo 16G1036 ;; esac');
   S('uname', 'echo x86_64');
   S('sysctl', 'case "$2" in hw.model) echo MacBookPro8,1 ;; machdep.cpu.brand_string) echo "Intel(R) Core(TM) i5-2415M CPU @ 2.30GHz" ;;\n' +
     '  hw.memsize) echo 4294967296 ;; hw.physicalcpu) echo 2 ;; kern.boottime) echo "{ sec = 1764000000, usec = 0 } Mon Nov 24 16:00:00 2025" ;; *) exit 1 ;; esac');
-  S('system_profiler', 'case "$2" in SPHardwareDataType) cat "' + D + '/hw.xml" ;; SPPowerDataType) cat "' + D + '/power.xml" ;; esac');
+  S('system_profiler', '[ "$1" = SPAirPortDataType ] && { cat "' + D + '/airport.txt"; exit 0; }\ncase "$2" in SPHardwareDataType) cat "' + D + '/hw.xml" ;; SPPowerDataType) cat "' + D + '/power.xml" ;; esac');
   S('diskutil', 'case "$3" in /) cat "' + D + '/di-root.xml" ;; disk0) cat "' + D + '/di-disk0.xml" ;; *) exit 1 ;; esac');
   S('df', 'cat "' + D + '/df.txt"');
   S('ioreg', 'case "$*" in *IOPlatformExpertDevice*) echo \'    "IOPlatformUUID" = "ABCD1234-EF56-7890-ABCD-1234567890AB"\' ;; *AppleSmartBattery*) cat "' + D + '/ioreg.txt" ;; esac');
@@ -149,6 +213,10 @@ function buildMacFixture(dir, opts) {
   write(path.join(root, 'var', 'db', '.AppleSetupDone'), '');
   stamp(path.join(root, 'var', 'db', '.AppleSetupDone'), '2011-06-04T18:22:10Z');
   write(path.join(root, 'etc', 'kcpassword'), 'x');
+  write(path.join(root, 'etc', 'hosts'), '##\n# Host Database\n##\n127.0.0.1\tlocalhost\n255.255.255.255\tbroadcasthost\n::1             localhost\nfe80::1%lo0\tlocalhost\n\n0.0.0.0 ads.example\n203.0.113.5 www.bank.example # bank?\n');
+  const appSupport = path.join(home, 'Library', 'Application Support');
+  buildChromeFixture(path.join(appSupport, 'Google', 'Chrome'));
+  buildFirefoxFixture(path.join(appSupport, 'Firefox', 'Profiles'));
   write(path.join(root, 'Library', 'Receipts', 'InstallHistory.plist'), '<plist/>');
   const xp = path.join(root, 'System', 'Library', 'CoreServices', 'CoreTypes.bundle', 'Contents', 'Resources', 'XProtect.meta');
   write(xp + '.plist', '<plist/>');
@@ -200,7 +268,7 @@ function makeMac(opts) {
     CK_BIN: posix(fx.bin), CK_HOME: posix(fx.home), CK_SCRIPT: posix(path.join(stick, 'collect', 'assess-mac.sh')),
     CHECKUP_ROOT: posix(fx.root), CHECKUP_PLISTBUDDY: posix(path.join(fx.bin, 'PlistBuddy')),
     CHECKUP_SOCKETFILTERFW: posix(path.join(fx.bin, 'socketfilterfw')), CHECKUP_UPDATE_TIMEOUT: opts.timeout || '30',
-    CHECKUP_BACKUP_DIR: posix(backup), TZ: 'UTC', LC_ALL: 'C'
+    CHECKUP_BACKUP_DIR: posix(backup), CHECKUP_USER: 'pat', TZ: 'UTC', LC_ALL: 'C'
   });
   const run = (args, input) => spawnSync(bash, ['-c', 'export PATH="$CK_BIN:$PATH" HOME="$CK_HOME"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
     { env, encoding: 'utf8', timeout: 120000, input: input || '' });
@@ -304,6 +372,20 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.deepEqual(j.software.launchItems.map((x) => x.scope).sort(), ['system agent', 'system daemon', 'user']);
     assert.deepEqual(j.software.plugins, ['Flash Player.plugin', 'JavaAppletPlugin.plugin']);
 
+    // Browser extensions, profile settings and network settings (read through the JavaScript helper).
+    assertExtensions(j.software.extensions, EXPECT_EXTENSIONS.concat([EXPECT_FIREFOX]));
+    assert.deepEqual(j.software.browserProfiles, [EXPECT_PROFILE]);
+    assert.deepEqual(j.network, {
+      active: 'Wi-Fi',
+      proxy: { enabled: true, server: '127.0.0.1:8888', autoConfigUrl: null },
+      hosts: { total: 2, entries: [{ ip: '0.0.0.0', host: 'ads.example' }, { ip: '203.0.113.5', host: 'www.bank.example' }] },
+      wifi: { ssid: 'HomeNet', security: 'WPA2 Personal', cipher: null, signal: 58, rssi: -71, noise: -92, channel: '36', band: '5 GHz', phy: '802.11ac', rateMbps: 866 },
+      wifiBlocked: null,
+      dns: { servers: ['192.168.1.1', '45.77.10.20'], manual: ['45.77.10.20'] },
+      shares: []
+    });
+    assert.ok(!/guest\.example|blocked\.example/.test(beforeText), 'blocked and guest sites are not stored');
+
     assert.equal(j.backup.iCloudSignedIn, true);
     assert.equal(j.backup.timeMachine.destinations, 0);
     assert.equal(j.backup.timeMachine.latest, null);
@@ -326,7 +408,7 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.equal(kase.after, null);
     let index = loadJs(path.join(mac.data, 'index.js'), 'CHECKUP_INDEX');
     assert.deepEqual(index, [{ id, key: 'C02TEST0DH2', name: 'Pat\u2019s MacBook Pro', owner: 'Pat Smith', nickname: 'Pat\'s laptop', platform: 'macos',
-      model: 'MacBook Pro (13-inch, Early 2011)', os: 'macOS 10.12.6', before: j.collectedAt, after: null }]);
+      model: 'MacBook Pro (13-inch, Early 2011)', os: 'macOS 10.12.6', before: j.collectedAt, after: null, scans: 1 }]);
     assert.deepEqual(readJson(path.join(visitDir, 'summary.json')), index[0]);
     assert.equal(fs.readFileSync(path.join(caseDir, 'owner.txt'), 'utf8'), 'owner=Pat Smith\nnickname=Pat\'s laptop\n');
     assert.equal(fs.readFileSync(path.join(mac.backup, 'C02TEST0DH2-before.json'), 'utf8'), beforeText, 'backup copy kept on the Mac');
@@ -360,6 +442,15 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.match(r3.stdout, /\[default 2\]/);
     assert.deepEqual(readJson(path.join(visitDir, 'after.json')).visit.notes, ['Cleaned up']);
     assert.equal(readJson(path.join(visitDir, 'after.json')).visit.owner, 'Pat Smith');
+    // The first AFTER is kept as a re-check; the newest is "after"; the before, the re-check and the after make 3 scans.
+    kase = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
+    assert.equal(kase.rechecks.length, 1);
+    assert.equal(kase.rechecks[0].phase, 'post');
+    assert.deepEqual(kase.rechecks[0].visit.notes, ['Removed MacKeeper', 'He said "hi" \\ ok']);
+    assert.deepEqual(kase.after.visit.notes, ['Cleaned up']);
+    assert.ok(kase.rechecks[0].collectedAt <= kase.after.collectedAt);
+    assert.equal(readJson(path.join(visitDir, 'summary.json')).scans, 3);
+    assert.equal(loadJs(path.join(mac.data, 'index.js'), 'CHECKUP_INDEX')[0].scans, 3);
     assert.equal(fs.readdirSync(visitDir).filter((f) => /^after \(replaced \d{4}-\d\d-\d\d \d{4}\)\.json$/.test(f)).length, 1);
   } finally {
     mac.cleanup();
@@ -422,6 +513,35 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
       if (b.icon !== null) assert.match(b.icon, /^data:image\/png;base64,[A-Za-z0-9+/=]+$/);
     }
     assert.ok(j.storage.system && j.storage.system.sizeGB > 0);
+    assert.ok(Array.isArray(j.software.extensions) && Array.isArray(j.software.browserProfiles));
+    for (const e of j.software.extensions) {
+      assert.deepEqual(Object.keys(e).sort(), ['browser', 'enabled', 'icon', 'id', 'name', 'overrides', 'profile', 'user', 'version']);
+      assert.ok(Array.isArray(e.overrides) && e.overrides.every((o) => ['search', 'homepage', 'startup', 'newtab'].includes(o)));
+      assert.ok(e.enabled === null || typeof e.enabled === 'boolean');
+      if (e.icon !== null) { assert.match(e.icon, DATA_URI_RE); assert.ok(e.icon.length < 20000); }
+    }
+    assert.ok(j.software.extensions.length <= 200);
+    for (const b of j.software.browserProfiles) {
+      assert.deepEqual(Object.keys(b).sort(), ['browser', 'notifications', 'profile', 'search', 'searchHost', 'user']);
+      assert.ok(Array.isArray(b.notifications) && b.notifications.length <= 50);
+      for (const n of b.notifications) assert.ok(typeof n === 'string' && !n.includes('://') && !n.includes(':') && !n.includes('*'), 'host only: ' + n);
+    }
+    assert.ok(j.network.active === null || typeof j.network.active === 'string');
+    if (j.network.wifi !== null) {
+      assert.deepEqual(Object.keys(j.network.wifi).sort(), ['band', 'channel', 'cipher', 'noise', 'phy', 'rateMbps', 'rssi', 'security', 'signal', 'ssid']);
+      assert.equal(j.network.active, 'Wi-Fi');
+    }
+    assert.ok(j.network.wifiBlocked === null || j.network.wifiBlocked === 'location');
+    for (const k of ['servers', 'manual']) {
+      assert.ok(Array.isArray(j.network.dns[k]) && j.network.dns[k].length <= 20 && j.network.dns[k].every((s) => typeof s === 'string'), 'dns ' + k);
+    }
+    assert.ok(Array.isArray(j.network.shares) && j.network.shares.length <= 30);
+    for (const s of j.network.shares) { assert.deepEqual(Object.keys(s).sort(), ['name', 'path']); assert.ok(!s.name.endsWith('$')); }
+    assert.equal(typeof j.network.proxy, 'object');
+    assert.ok(j.network.proxy.enabled === null || typeof j.network.proxy.enabled === 'boolean');
+    assert.ok(j.network.hosts && Array.isArray(j.network.hosts.entries) && j.network.hosts.entries.length <= 50);
+    for (const h of j.network.hosts.entries) assert.deepEqual(Object.keys(h).sort(), ['host', 'ip']);
+    assert.deepEqual(j.errors, [], 'no collection errors');
     assert.deepEqual(fs.readdirSync(bk).sort(), [j.device.key + '-before.json', j.device.key + '-visit.txt'], 'backup copy kept on the PC');
     // Accounts carry when they were last used (null when never), and the review reads them.
     assert.ok(j.accounts.length > 0);
@@ -450,7 +570,38 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
     assert.equal(index.length, 1);
     assert.deepEqual([index[0].platform, index[0].owner, index[0].before, index[0].after], ['windows', 'Pat Smith', j.collectedAt, a.collectedAt]);
     assert.ok(fs.existsSync(path.join(visitDir, 'Open report.html')));
+    // A second AFTER keeps the first as a re-check.
+    const r3 = run(['-Phase', 'post', '-Notes', 'Second look']);
+    assert.equal(r3.status, 0, r3.stderr + r3.stdout);
+    const kase3 = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
+    assert.equal(kase3.rechecks.length, 1);
+    assert.equal(kase3.rechecks[0].visit.notes[0], note);
+    assert.deepEqual(kase3.after.visit.notes, ['Second look']);
+    assert.equal(readJson(path.join(visitDir, 'summary.json')).scans, 3);
     assert.deepEqual(fs.readdirSync(tmp), ['Check-Ups'], 'backup removed; no stray files');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Windows collector: extensions and browser settings from a fixture profile folder', { skip: process.platform !== 'win32' && 'Windows only', timeout: 300000 }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-winx-'));
+  const data = path.join(tmp, 'Check-Ups');
+  const profiles = path.join(tmp, 'Users');
+  buildChromeFixture(path.join(profiles, 'pat', 'AppData', 'Local', 'Google', 'Chrome', 'User Data'));
+  buildFirefoxFixture(path.join(profiles, 'pat', 'AppData', 'Roaming', 'Mozilla', 'Firefox', 'Profiles'));
+  fs.mkdirSync(path.join(profiles, 'sam'), { recursive: true });
+  try {
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'collect', 'Assess-Windows.ps1'),
+      '-DataDir', data, '-BackupDir', path.join(tmp, 'backup'), '-SkipUpdateScan', '-ProfilesDir', profiles, '-Phase', 'pre'], { encoding: 'utf8', timeout: 140000, cwd: tmp });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const caseDir = path.join(data, dirs(data)[0]);
+    const j = readJson(path.join(caseDir, dirs(caseDir)[0], 'before.json'));
+    assert.equal(j.collector.version, '1.4.0');
+    assertExtensions(j.software.extensions, EXPECT_EXTENSIONS.concat([EXPECT_FIREFOX]));
+    assert.deepEqual(j.software.browserProfiles, [EXPECT_PROFILE]);
+    assert.ok(!JSON.stringify(j).includes('guest.example') && !JSON.stringify(j).includes('blocked.example'));
+    assert.deepEqual(j.errors, []);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

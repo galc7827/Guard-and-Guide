@@ -18,7 +18,7 @@
 # Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only.
 # No administrator password needed.
 
-CHECKUP_VERSION="1.3.0"
+CHECKUP_VERSION="1.4.0"
 
 PHASE=""
 DATA=""
@@ -221,6 +221,9 @@ PNG_URI=""
 png_uri() {
   PNG_URI=""
   [ -n "$TMPD" ] && [ -d "$TMPD" ] && [ -f "$1" ] || return 1
+  local sz
+  sz=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
+  [ -n "$sz" ] && [ "$sz" -le 3145728 ] || return 1
   rm -f "$TMPD/i.png"
   sips -s format png -Z "$2" "$1" --out "$TMPD/i.png" >/dev/null 2>&1 || return 1
   [ -s "$TMPD/i.png" ] || return 1
@@ -348,7 +351,7 @@ if [ "$PHASE" != "pre" ] && [ "$PHASE" != "post" ]; then
   fi
   echo ""
   echo "  1 = BEFORE  (you have not worked on this Mac yet; starts a new check-up)"
-  echo "  2 = AFTER   (you have finished your work)"
+  echo "  2 = AFTER   (you have finished your work; run it again after more work, earlier scans are kept and compared)"
   printf '  Which is this? [default %s]: ' "$def"
   ans=""
   read -r ans
@@ -824,6 +827,484 @@ for f in "$R/Library/Internet Plug-Ins"/*; do
   vs "${f##*/}"
 done
 jac
+
+# Browser extensions and settings (read-only): extension folders and manifests, a few fields of
+# each Chromium profile's Preferences / Secure Preferences, and Firefox's extensions.json.
+# Never history, cookies, passwords, autofill, bookmarks or sessions. bash cannot read JSON, so a
+# small JavaScript program (JXA via osascript, OS X 10.10+; node in the tests) does the reading
+# and prints plain records. Every value is escaped by the helpers above, never pasted as is.
+section "Browser extensions"
+US=$(printf '\037')
+EXT_USER="${CHECKUP_USER:-$(id -un 2>/dev/null)}"
+EXT_JS="$TMPD/ext.js"
+EXT_OUT="$TMPD/ext.txt"
+EXT_ARGS=()
+AS="$HOME/Library/Application Support"
+for pair in "Google Chrome|Google/Chrome" "Microsoft Edge|Microsoft Edge" "Brave|BraveSoftware/Brave-Browser"; do
+  [ -d "$AS/${pair#*|}" ] && EXT_ARGS[${#EXT_ARGS[@]}]="chromium" && EXT_ARGS[${#EXT_ARGS[@]}]="${pair%%|*}" && EXT_ARGS[${#EXT_ARGS[@]}]="$AS/${pair#*|}"
+done
+[ -d "$AS/Firefox/Profiles" ] && EXT_ARGS[${#EXT_ARGS[@]}]="firefox" && EXT_ARGS[${#EXT_ARGS[@]}]="Mozilla Firefox" && EXT_ARGS[${#EXT_ARGS[@]}]="$AS/Firefox/Profiles"
+[ -n "$TMPD" ] && [ -d "$TMPD" ] && : > "$EXT_OUT" 2>/dev/null
+if [ ${#EXT_ARGS[@]} -gt 0 ] && [ -n "$TMPD" ] && [ -d "$TMPD" ] && command -v osascript >/dev/null 2>&1; then
+  cat > "$EXT_JS" <<'CHECKUP_JS_END'
+// Computer Check-Up Kit: reads browser extension details (read-only).
+// Runs under macOS JXA (osascript -l JavaScript FILE ARGS) and under node (tests).
+// Args come in threes: kind (chromium|firefox), browser name, folder. Prints one record per line,
+// fields separated by character 31, values cleaned of tabs, newlines and control characters.
+var IS_NODE = (typeof process !== 'undefined') && !!process.versions && !!process.versions.node;
+var readText, listDir, exists;
+if (IS_NODE) {
+  var fs = require('fs');
+  readText = function (p, max) { try { if (fs.statSync(p).size > (max || 1048576)) return null; return fs.readFileSync(p, 'utf8'); } catch (e) { return null; } };
+  listDir = function (p) { try { return fs.readdirSync(p); } catch (e) { return []; } };
+  exists = function (p) { try { fs.statSync(p); return true; } catch (e) { return false; } };
+} else {
+  ObjC.import('Foundation');
+  readText = function (p, max) {
+    try {
+      var at = ObjC.deepUnwrap($.NSFileManager.defaultManager.attributesOfItemAtPathError($(p), $()));
+      if (!at || typeof at.NSFileSize !== 'number' || at.NSFileSize > (max || 1048576)) return null;
+      var s = ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError($(p), $.NSUTF8StringEncoding, $()));
+      return typeof s === 'string' ? s : null;
+    } catch (e) { return null; }
+  };
+  listDir = function (p) {
+    try {
+      var a = ObjC.deepUnwrap($.NSFileManager.defaultManager.contentsOfDirectoryAtPathError($(p), $()));
+      return Object.prototype.toString.call(a) === '[object Array]' ? a : [];
+    } catch (e) { return []; }
+  };
+  exists = function (p) { try { return !!$.NSFileManager.defaultManager.fileExistsAtPath($(p)); } catch (e) { return false; } };
+}
+
+var US = String.fromCharCode(31);
+var MAX_TOTAL = 200, MAX_PER_PROFILE = 60, MAX_HOSTS = 50;
+
+function clean(v) {
+  if (v === null || v === undefined) return '';
+  return String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/^\s+|\s+$/g, '').slice(0, 300);
+}
+function parseJson(t) {
+  if (typeof t !== 'string') return null;
+  if (t.charCodeAt(0) === 0xFEFF) t = t.slice(1);
+  try { return JSON.parse(t); } catch (e) { return null; }
+}
+function isObj(v) { return v !== null && typeof v === 'object' && Object.prototype.toString.call(v) === '[object Object]'; }
+function isArr(v) { return Object.prototype.toString.call(v) === '[object Array]'; }
+function get(o, k) { return isObj(o) && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; }
+function getPath(o, keys) {
+  for (var i = 0; i < keys.length; i++) { o = get(o, keys[i]); if (o === undefined) return undefined; }
+  return o;
+}
+function join(a, b) { return a.replace(/\/+$/, '') + '/' + b; }
+function lastPart(p) { var n = p.replace(/\/+$/, ''); return n.slice(n.lastIndexOf('/') + 1); }
+function outPath(p) { return (IS_NODE && process.platform === 'win32') ? p.replace(/\\/g, '/') : p; }
+
+function verCmp(a, b) {
+  var pa = a.split(/[._\-]/), pb = b.split(/[._\-]/), n = Math.max(pa.length, pb.length), i, x, y;
+  for (i = 0; i < n; i++) {
+    x = parseInt(pa[i], 10); y = parseInt(pb[i], 10);
+    if (isNaN(x)) x = 0;
+    if (isNaN(y)) y = 0;
+    if (x > y) return 1;
+    if (x < y) return -1;
+  }
+  return 0;
+}
+
+function resolveName(manifest, verDir) {
+  var name = get(manifest, 'name');
+  if (typeof name !== 'string') return '';
+  var m = /^__MSG_(.+)__$/.exec(name);
+  if (!m) return name;
+  var key = m[1].toLowerCase(), locs = [], dl = get(manifest, 'default_locale'), i, k, msgs, msg;
+  if (typeof dl === 'string' && dl) locs.push(dl);
+  locs.push('en');
+  locs.push('en_US');
+  for (i = 0; i < locs.length; i++) {
+    if (/[\/\\:]|\.\./.test(locs[i])) continue;
+    msgs = parseJson(readText(join(verDir, '_locales/' + locs[i] + '/messages.json')));
+    if (!isObj(msgs)) continue;
+    for (k in msgs) {
+      if (Object.prototype.hasOwnProperty.call(msgs, k) && k.toLowerCase() === key) {
+        msg = get(msgs[k], 'message');
+        if (typeof msg === 'string' && clean(msg)) return msg;
+      }
+    }
+  }
+  return name;
+}
+
+function pickIcon(manifest, verDir) {
+  var icons = get(manifest, 'icons');
+  if (!isObj(icons)) return '';
+  var pairs = [], order = [], k, i, j, rel, full;
+  for (k in icons) {
+    if (Object.prototype.hasOwnProperty.call(icons, k) && /^\d{1,5}$/.test(k) && typeof icons[k] === 'string') pairs.push({ size: parseInt(k, 10), rel: icons[k] });
+  }
+  var wants = [32, 48];
+  for (i = 0; i < wants.length; i++) for (j = 0; j < pairs.length; j++) if (pairs[j].size === wants[i]) order.push(pairs[j]);
+  var big = pairs.filter(function (p) { return p.size >= 16 && p.size !== 32 && p.size !== 48; }).sort(function (a, b) { return a.size - b.size; });
+  var small = pairs.filter(function (p) { return p.size < 16; }).sort(function (a, b) { return b.size - a.size; });
+  order = order.concat(big, small);
+  for (i = 0; i < order.length; i++) {
+    rel = order[i].rel;
+    if (/(^|[\/\\])\.\.([\/\\]|$)/.test(rel) || rel.indexOf(':') >= 0) continue;
+    full = join(verDir, rel.replace(/\\/g, '/').replace(/^\/+/, ''));
+    if (exists(full)) return full;
+  }
+  return '';
+}
+
+function enabledOf(settingsList, id) {
+  var found = false, off = false, i, e, st, dr;
+  for (i = 0; i < settingsList.length; i++) {
+    e = get(settingsList[i], id);
+    if (!isObj(e)) continue;
+    found = true;
+    st = get(e, 'state');
+    if (st !== undefined && st !== null && String(st) === '0') off = true;
+    dr = get(e, 'disable_reasons');
+    if (isArr(dr)) { if (dr.length > 0) off = true; }
+    else if (typeof dr === 'number') { if (dr !== 0) off = true; }
+  }
+  if (!found) return '';
+  return off ? '0' : '1';
+}
+
+function overridesOf(manifest) {
+  var o = [], cso = get(manifest, 'chrome_settings_overrides'), hp, sp, nt;
+  if (isObj(cso)) {
+    if (isObj(get(cso, 'search_provider'))) o.push('search');
+    hp = get(cso, 'homepage');
+    if (typeof hp === 'string' && clean(hp)) o.push('homepage');
+    sp = get(cso, 'startup_pages');
+    if (isArr(sp) && sp.length > 0) o.push('startup');
+  }
+  nt = getPath(manifest, ['chrome_url_overrides', 'newtab']);
+  if (nt !== undefined && nt !== null && nt !== '') o.push('newtab');
+  return o.join(',');
+}
+
+function notifHost(key) {
+  var k = String(key).split(',')[0];
+  k = k.replace(/^[A-Za-z][A-Za-z0-9+.\-]*:\/\//, '').replace(/^\[\*\.\]/, '').replace(/^\*\./, '').replace(/[\/?#].*$/, '').replace(/:\d+$/, '');
+  k = k.replace(/^\s+|\s+$/g, '').toLowerCase();
+  if (k === '' || k.length > 253 || !/^[^\s:\/\\*,\[\]@]+$/.test(k)) return '';
+  return k;
+}
+function urlHost(u) {
+  var m = /^[A-Za-z][A-Za-z0-9+.\-]*:\/\/(?:[^\/@?#\\\s]*@)?([^\/:?#\[\]{}\\@\s]{1,253})(?:[\/:?#\\]|$)/.exec(String(u));
+  return m ? m[1].toLowerCase() : '';
+}
+
+function profileOrder(a, b) {
+  if (a === 'Default') return b === 'Default' ? 0 : -1;
+  if (b === 'Default') return 1;
+  return parseInt(a.slice(8), 10) - parseInt(b.slice(8), 10);
+}
+
+function doChromium(browser, dir, out, state) {
+  var profs = listDir(dir).filter(function (n) { return /^(Default|Profile \d+)$/.test(n); }).sort(profileOrder);
+  var pi, p, pdir, prefs, sprefs, settings, notif, seen, ex, key, e, h, td, sn, su, extRoot, ids, ii, id, idDir, vers, vi, best, manifest, name, ver, icon, per;
+  for (pi = 0; pi < profs.length; pi++) {
+    p = profs[pi];
+    pdir = join(dir, p);
+    prefs = parseJson(readText(join(pdir, 'Preferences'), 33554432));
+    sprefs = parseJson(readText(join(pdir, 'Secure Preferences'), 33554432));
+    if (isObj(prefs)) {
+      notif = []; seen = {};
+      ex = getPath(prefs, ['profile', 'content_settings', 'exceptions', 'notifications']);
+      if (isObj(ex)) {
+        for (key in ex) {
+          if (notif.length >= MAX_HOSTS) break;
+          if (!Object.prototype.hasOwnProperty.call(ex, key)) continue;
+          e = ex[key];
+          if (!isObj(e) || e.setting !== 1) continue;
+          h = notifHost(key);
+          if (h && !seen['$' + h]) { seen['$' + h] = true; notif.push(h); }
+        }
+      }
+      td = getPath(prefs, ['default_search_provider_data', 'template_url_data']);
+      sn = get(td, 'short_name');
+      su = get(td, 'url');
+      out.push(['P', browser, p, typeof sn === 'string' ? clean(sn) : '', typeof su === 'string' ? urlHost(su) : '', notif.join(',')].join(US));
+    }
+    settings = [getPath(sprefs, ['extensions', 'settings']), getPath(prefs, ['extensions', 'settings'])];
+    extRoot = join(pdir, 'Extensions');
+    ids = listDir(extRoot).sort();
+    per = 0;
+    for (ii = 0; ii < ids.length; ii++) {
+      if (per >= MAX_PER_PROFILE || state.total >= MAX_TOTAL) break;
+      id = ids[ii];
+      if (!/^[a-z]{32}$/.test(id)) continue;
+      idDir = join(extRoot, id);
+      vers = listDir(idDir);
+      best = null;
+      for (vi = 0; vi < vers.length; vi++) {
+        if (!exists(join(join(idDir, vers[vi]), 'manifest.json'))) continue;
+        if (best === null || verCmp(vers[vi], best) > 0) best = vers[vi];
+      }
+      if (best === null) continue;
+      manifest = parseJson(readText(join(join(idDir, best), 'manifest.json')));
+      if (!isObj(manifest)) continue;
+      name = clean(resolveName(manifest, join(idDir, best))) || clean(id);
+      if (!name) continue;
+      ver = get(manifest, 'version');
+      ver = (typeof ver === 'string' && clean(ver)) ? clean(ver) : clean(best);
+      icon = pickIcon(manifest, join(idDir, best));
+      out.push(['X', browser, p, id, name, ver, enabledOf(settings, id), overridesOf(manifest), outPath(icon)].join(US));
+      per++;
+      state.total++;
+    }
+  }
+}
+
+function doFirefox(browser, dir, out, state) {
+  var profs = listDir(dir).sort(), pi, data, addons, ai, a, per, name, id, act;
+  for (pi = 0; pi < profs.length; pi++) {
+    data = parseJson(readText(join(join(dir, profs[pi]), 'extensions.json'), 16777216));
+    addons = get(data, 'addons');
+    if (!isArr(addons)) continue;
+    per = 0;
+    for (ai = 0; ai < addons.length; ai++) {
+      if (per >= MAX_PER_PROFILE || state.total >= MAX_TOTAL) break;
+      a = addons[ai];
+      if (!isObj(a) || a.type !== 'extension' || a.location !== 'app-profile') continue;
+      name = clean(getPath(a, ['defaultLocale', 'name']));
+      id = clean(a.id);
+      if (!id) continue;
+      if (!name) name = id;
+      act = a.active === true ? '1' : (a.active === false ? '0' : '');
+      out.push(['X', browser, profs[pi], id, name, clean(a.version), act, '', ''].join(US));
+      per++;
+      state.total++;
+    }
+  }
+}
+
+function run(argv) {
+  var out = [], state = { total: 0 }, i;
+  for (i = 0; i + 2 < argv.length; i += 3) {
+    try {
+      if (String(argv[i]) === 'chromium') doChromium(String(argv[i + 1]), String(argv[i + 2]), out, state);
+      else if (String(argv[i]) === 'firefox') doFirefox(String(argv[i + 1]), String(argv[i + 2]), out, state);
+    } catch (e) {}
+  }
+  return out.join('\n') + '\n';
+}
+if (IS_NODE) process.stdout.write(run(process.argv.slice(2)));
+CHECKUP_JS_END
+  # One quick attempt with a time limit; the program only reads a few small files.
+  osascript -l JavaScript "$EXT_JS" "${EXT_ARGS[@]}" > "$EXT_OUT" 2>/dev/null </dev/null &
+  EXT_PID=$!
+  EXT_N=0
+  while kill -0 "$EXT_PID" 2>/dev/null; do
+    if [ "$EXT_N" -ge 100 ]; then kill "$EXT_PID" 2>/dev/null; sleep 1; kill -9 "$EXT_PID" 2>/dev/null; break; fi
+    sleep 0.2
+    EXT_N=$((EXT_N + 1))
+  done
+  wait "$EXT_PID" 2>/dev/null || { : > "$EXT_OUT"; adderr "Browser extensions: could not be read"; }
+fi
+
+# Items in a comma-separated list, one vs call each (host names and keywords never hold commas).
+vs_list() {
+  local old_ifs=$IFS item
+  IFS=,
+  set -f
+  for item in $1; do [ -n "$item" ] && vs "$item"; done
+  set +f
+  IFS=$old_ifs
+}
+
+ja extensions
+EXT_N=0
+if [ -s "$EXT_OUT" ]; then
+  while IFS="$US" read -r X_T X_BR X_PROF X_ID X_NAME X_VER X_EN X_OV X_ICON; do
+    [ "$X_T" = X ] || continue
+    [ "$EXT_N" -lt 200 ] || break
+    EXT_N=$((EXT_N + 1))
+    X_URI=""
+    [ -n "$X_ICON" ] && png_uri "$X_ICON" 32 20000 </dev/null && X_URI="$PNG_URI"
+    jo ""
+    js browser "$X_BR"; js user "$EXT_USER"; js profile "$X_PROF"; js id "$X_ID"; js name "$X_NAME"; js version "$X_VER"
+    jb enabled "$X_EN"
+    ja overrides; vs_list "$X_OV"; jac
+    js icon "$X_URI"
+    jc
+  done < "$EXT_OUT"
+fi
+jac
+
+ja browserProfiles
+if [ -s "$EXT_OUT" ]; then
+  while IFS="$US" read -r P_T P_BR P_PROF P_SEARCH P_HOST P_NOTIF; do
+    [ "$P_T" = P ] || continue
+    jo ""
+    js browser "$P_BR"; js user "$EXT_USER"; js profile "$P_PROF"
+    ja notifications; vs_list "$P_NOTIF"; jac
+    js search "$P_SEARCH"; js searchHost "$P_HOST"
+    jc
+  done < "$EXT_OUT"
+fi
+jac
+jc
+
+# ----------------------------------------------------------------- network --
+
+# Proxy settings (scutil --proxy) and the hosts file. Unknown values are null.
+section "Network settings"
+PROXY_TXT=$(scutil --proxy 2>/dev/null)
+PX_EN=""; PX_SRV=""; PX_PAC=""
+if [ -n "$PROXY_TXT" ]; then
+  IFS="$US" read -r PX_EN PX_SRV PX_PAC <<EOF
+$(printf '%s\n' "$PROXY_TXT" | awk -v u="$US" '
+  function val(s) { sub(/^[^:]*: */, "", s); sub(/[ \t\r]+$/, "", s); return s }
+  /^ *HTTPEnable :/ { he = val($0) }
+  /^ *HTTPProxy :/ { hh = val($0) }
+  /^ *HTTPPort :/ { hp = val($0) }
+  /^ *HTTPSEnable :/ { se = val($0) }
+  /^ *HTTPSProxy :/ { sh = val($0) }
+  /^ *HTTPSPort :/ { sp = val($0) }
+  /^ *SOCKSEnable :/ { ke = val($0) }
+  /^ *SOCKSProxy :/ { kh = val($0) }
+  /^ *SOCKSPort :/ { kp = val($0) }
+  /^ *ProxyAutoConfigEnable :/ { pe = val($0) }
+  /^ *ProxyAutoConfigURLString :/ { pu = val($0) }
+  function hostport(h, p) { return (p == "" ? h : h ":" p) }
+  END {
+    en = "false"; srv = ""; pac = ""
+    if (he == 1 || se == 1 || ke == 1 || pe == 1) en = "true"
+    if (he == 1 && hh != "") srv = hostport(hh, hp)
+    else if (se == 1 && sh != "") srv = hostport(sh, sp)
+    else if (ke == 1 && kh != "") srv = hostport(kh, kp)
+    if (pe == 1) pac = pu
+    gsub(/[[:cntrl:]]/, " ", srv); gsub(/[[:cntrl:]]/, " ", pac)
+    print en u substr(srv, 1, 300) u substr(pac, 1, 300)
+  }')
+EOF
+fi
+jo network
+jo proxy
+jb enabled "$PX_EN"
+js server "$PX_SRV"
+js autoConfigUrl "$PX_PAC"
+jc
+HOSTS_FILE="$R/etc/hosts"
+jo hosts
+if [ -f "$HOSTS_FILE" ]; then
+  HOSTS_LINES=$(awk -v t="$TAB" '
+    { sub(/\r$/, ""); sub(/#.*/, ""); if (NF < 2) next
+      ip = $1
+      for (i = 2; i <= NF; i++) {
+        h = tolower($i)
+        if ((ip == "127.0.0.1" || ip == "::1" || ip == "255.255.255.255" || ip == "fe80::1%lo0") &&
+            (h == "localhost" || h == "localhost.localdomain" || h == "broadcasthost" || h == "ip6-localhost" || h == "ip6-loopback" || h == "local")) continue
+        n++
+        if (n <= 50) print ip t $i
+      }
+    }
+    END { print "#total" t n + 0 }' "$HOSTS_FILE" 2>/dev/null)
+  HOSTS_TOTAL=$(printf '%s\n' "$HOSTS_LINES" | awk -F'\t' '$1 == "#total" { print $2 }')
+  jn total "$HOSTS_TOTAL"
+  ja entries
+  while IFS="$TAB" read -r H_IP H_HOST; do
+    case "$H_IP" in ''|'#total') continue ;; esac
+    jo ""; js ip "$H_IP"; js host "$H_HOST"; jc
+  done <<EOF
+$HOSTS_LINES
+EOF
+  jac
+else
+  jn total ""
+  ja entries; jac
+fi
+jc
+
+# Connection in use, Wi-Fi details (no password, no keychain), and DNS servers.
+vs_lines() { local l; while IFS= read -r l; do [ -n "$l" ] && vs "$l"; done <<EOF
+$1
+EOF
+}
+ACT_IF=$(route -n get default 2>/dev/null | awk '/interface:/ { print $2; exit }')
+ACT_NAME=""
+if [ -n "$ACT_IF" ]; then
+  ACT_PORT=$(networksetup -listallhardwareports 2>/dev/null | awk -v d="$ACT_IF" '/^Hardware Port:/ { p = substr($0, 16) } $1 == "Device:" && $2 == d { print p; exit }')
+  case "$ACT_PORT" in
+    *Wi-Fi*|*AirPort*|*WiFi*) ACT_NAME="Wi-Fi" ;;
+    *Ethernet*) ACT_NAME="Ethernet" ;;
+    '') ACT_NAME="$ACT_IF" ;;
+    *) ACT_NAME="$ACT_PORT" ;;
+  esac
+fi
+js active "$ACT_NAME"
+WIFI_REC=""
+if [ "$ACT_NAME" = "Wi-Fi" ]; then
+  WIFI_REC=$(system_profiler SPAirPortDataType 2>/dev/null | awk -v u="$US" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+    function after(s) { return trim(substr(s, index(s, ":") + 1)) }
+    /^ *Current Network Information:/ { if (!done) { inb = 1; hdr = match($0, /[^ ]/); first = 1; found = 1 } ; next }
+    inb {
+      if ($0 ~ /^[ \t\r]*$/) next
+      ind = match($0, /[^ ]/)
+      if (ind <= hdr) { inb = 0; done = 1; next }
+      line = trim($0)
+      if (first) {
+        first = 0
+        sub(/:$/, "", line)
+        if (line != "<redacted>") ssid = line
+        next
+      }
+      v = after(line)
+      if (line ~ /^Security:/) sec = v
+      else if (line ~ /^PHY Mode:/) phy = v
+      else if (line ~ /^Transmit Rate:/) rate = v
+      else if (line ~ /^Signal \/ Noise:/) {
+        if (match(v, /-?[0-9]+/)) { rssi = substr(v, RSTART, RLENGTH); rest = substr(v, RSTART + RLENGTH)
+          if (match(rest, /-?[0-9]+/)) noise = substr(rest, RSTART, RLENGTH) }
+      }
+      else if (line ~ /^Channel:/) {
+        if (match(v, /^[0-9]+/)) ch = substr(v, RSTART, RLENGTH)
+        if (match(v, /\([0-9.]+ ?GHz/)) { b = substr(v, RSTART + 1, RLENGTH - 1); sub(/ ?GHz/, "", b); band = b " GHz" }
+      }
+    }
+    END { if (found) print ssid u sec u rssi u noise u ch u band u phy u rate }')
+fi
+if [ -n "$WIFI_REC" ]; then
+  IFS="$US" read -r W_SSID W_SEC W_RSSI W_NOISE W_CH W_BAND W_PHY W_RATE <<EOF
+$WIFI_REC
+EOF
+  W_SIG=""
+  case "$W_RSSI" in
+    ''|*[!0-9-]*) ;;
+    *) W_SIG=$((2 * (W_RSSI + 100))); [ "$W_SIG" -lt 0 ] && W_SIG=0; [ "$W_SIG" -gt 100 ] && W_SIG=100 ;;
+  esac
+  W_RATE=${W_RATE%%.*}
+  jo wifi
+  js ssid "$W_SSID"; js security "$W_SEC"; js cipher ""; jn signal "$W_SIG"; jn rssi "$W_RSSI"; jn noise "$W_NOISE"
+  js channel "$W_CH"; js band "$W_BAND"; js phy "$W_PHY"; jn rateMbps "$W_RATE"
+  jc
+else
+  _k wifi; OUT="${OUT}null"
+fi
+_k wifiBlocked; OUT="${OUT}null"
+
+DNS_SERVERS=$(scutil --dns 2>/dev/null | awk '/^resolver #/ { n++ } n == 1 && /nameserver\[[0-9]+\]/ { print $3 }' | awk '!s[$0]++' | head -n 20)
+DNS_MANUAL=""
+SVCS=$(networksetup -listallnetworkservices 2>/dev/null | sed '1d' | grep -v '^\*')
+while IFS= read -r svc; do
+  [ -n "$svc" ] || continue
+  d=$(networksetup -getdnsservers "$svc" 2>/dev/null </dev/null)
+  case "$d" in ''|*"aren't any"*) ;; *) DNS_MANUAL="$DNS_MANUAL$d$NL" ;; esac
+done <<EOF
+$SVCS
+EOF
+DNS_MANUAL=$(printf '%s\n' "$DNS_MANUAL" | awk '/^[0-9a-fA-F:.%a-z]+$/ && /[.:]/ && !s[$0]++' | head -n 20)
+jo dns
+ja servers; vs_lines "$DNS_SERVERS"; jac
+ja manual; vs_lines "$DNS_MANUAL"; jac
+jc
+ja shares; jac
 jc
 
 # ------------------------------------------------------------------ backup --
@@ -880,7 +1361,14 @@ if ! mkdir -p "$VISIT" 2>/dev/null; then
   echo "  Could not create the folder $VISIT"
   exit 1
 fi
-[ -f "$FILE" ] && mv "$FILE" "$VISIT/$NAME (replaced $NOW_STAMP).json" 2>/dev/null
+if [ -f "$FILE" ]; then
+  RP="$VISIT/$NAME (replaced $NOW_STAMP).json"; rn=2
+  while [ -e "$RP" ]; do RP="$VISIT/$NAME (replaced $NOW_STAMP $rn).json"; rn=$((rn + 1)); done
+  if ! mv "$FILE" "$RP" 2>/dev/null; then
+    echo "  Could not keep the earlier scan ($FILE). Run this again; if it keeps failing, copy that file somewhere safe first."
+    exit 1
+  fi
+fi
 if ! printf '%s\n' "$SNAPSHOT" > "$FILE"; then
   echo "  Could not save the file to $FILE"
   exit 1
@@ -900,16 +1388,34 @@ fi
 js_safe() { LC_ALL=C sed -e "s/$(printf '\342\200\250')/\\\\u2028/g" -e "s/$(printf '\342\200\251')/\\\\u2029/g"; }
 json_top() { sed -n "s/.*\"$2\": *\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -n 1; }
 
+# scan_ok FILE: true when FILE looks like a complete JSON object (not cut off).
+scan_ok() { [ -s "$1" ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | head -c 1)" = '{' ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | tail -c 1)" = '}' ]; }
 write_visit_files() {
-  local v="$1" id b a
+  local v="$1" id b a rc="" rcn=0 rl="" rf ra rb scans
   id="${v#"$DATA"/}"
+  # Earlier AFTER scans of this visit (kept as "after (replaced ...).json"), oldest first.
+  for rf in "$v/after (replaced"*.json; do
+    [ -f "$rf" ] || continue
+    ra=$(json_top "$rf" collectedAt); [ -n "$ra" ] || ra=0
+    rl="$rl$ra$TAB$rf$NL"
+  done
+  rl=$(printf '%s' "$rl" | sort)
+  while IFS="$TAB" read -r ra rb; do
+    [ -n "$rb" ] && scan_ok "$rb" || continue
+    rc="${rc:+$rc,}$(cat "$rb")"; rcn=$((rcn + 1))
+  done <<EOF
+$rl
+EOF
+  scans=$rcn
+  scan_ok "$v/before.json" && scans=$((scans + 1))
+  scan_ok "$v/after.json" && scans=$((scans + 1))
   _esc "$id"
   {
     printf 'window.CHECKUP_CASE = {"id":"%s","before":' "$ESC"
-    if [ -f "$v/before.json" ]; then cat "$v/before.json"; else printf 'null'; fi
+    if scan_ok "$v/before.json"; then cat "$v/before.json"; else printf 'null'; fi
     printf ',"after":'
-    if [ -f "$v/after.json" ]; then cat "$v/after.json"; else printf 'null'; fi
-    printf '};\n'
+    if scan_ok "$v/after.json"; then cat "$v/after.json"; else printf 'null'; fi
+    printf ',"rechecks":[%s]};\n' "$rc"
   } | js_safe > "$v/checkup-data.js"
   [ -f "$TEMPLATE" ] && cp "$TEMPLATE" "$v/Open report.html" 2>/dev/null
   b=""; a=""
@@ -917,7 +1423,7 @@ write_visit_files() {
   [ -f "$v/after.json" ] && a=$(json_top "$v/after.json" collectedAt)
   OUT=""; SEP=""
   jo ""; js id "$id"; js key "$KEY"; js name "$COMPUTER"; js owner "$OWNER"; js nickname "$NICKNAME"
-  js platform "macos"; js model "${MARKETING:-$MODEL_ID}"; js os "macOS $OS_VER"; js before "$b"; js after "$a"; jc
+  js platform "macos"; js model "${MARKETING:-$MODEL_ID}"; js os "macOS $OS_VER"; js before "$b"; js after "$a"; jn scans "$scans"; jc
   printf '%s\n' "$OUT" | js_safe > "$v/summary.json"
 }
 

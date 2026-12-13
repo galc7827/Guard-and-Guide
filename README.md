@@ -105,6 +105,8 @@ Support dates (which macOS and Windows versions still get fixes, the last browse
 - the Mac script against simulated macOS tools on a simulated stick: BEFORE, AFTER, a renamed computer, a lost BEFORE file restored from the safety copy, and the saved list (needs Git Bash on Windows)
 - the Windows script for real on the current PC, BEFORE then AFTER, into a temporary folder (Windows only)
 
+GitHub Actions runs the same tests on every pull request (Linux, so the Windows script test is skipped there; run `npm test` on a Windows PC before pushing).
+
 ## Known limits
 
 - The Mac script has been run on a real Mac mini (M4, macOS 26.6) as well as against simulated older Macs; it is written for OS X 10.9 and later but hasn't been run on a real old Mac yet.

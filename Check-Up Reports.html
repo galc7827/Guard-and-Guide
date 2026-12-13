@@ -81,6 +81,24 @@
   #empty ol { padding-left: 20px; } #empty li { margin: 8px 0; }
   code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .preview { min-height: 80vh; } }
+  .scan-sel { font-size: 13px; margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .scan-sel select { font-size: 13px; max-width: 100%; }
+  .cmp { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 13px; background: #f8fafc; }
+  .cmp-h { font-weight: 700; margin-bottom: 2px; }
+  .cmp-sub { color: #64748b; font-size: 12px; margin-bottom: 4px; }
+  .cmp-row { margin: 5px 0 0; }
+  .cmp-row ul { margin: 2px 0 0; padding-left: 18px; }
+  .cmp-row.ok > b { color: #15803d; }
+  .cmp-row.bad > b { color: #b91c1c; }
+  .cmp-row.left > b { color: #b45309; }
+  .modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 20px; }
+  .modal[hidden] { display: none; }
+  .modal-card { background: #fff; border-radius: 12px; padding: 18px 20px; width: 640px; max-width: 100%; max-height: 100%; overflow: auto; box-shadow: 0 10px 40px rgba(0, 0, 0, .25); }
+  .modal-card h2 { margin: 0 0 6px; font-size: 18px; }
+  .copy-row { display: flex; gap: 8px; }
+  .copy-row input { flex: 1; }
+  .modal-card textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.45; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -89,10 +107,23 @@
   <div class="actions">
     <button id="btnPrint" class="primary" disabled title="Opens the print dialog: choose Save as PDF to make a file you can email">Print / Save as PDF</button>
     <button id="btnDownload" disabled>Download report (.html)</button>
+    <button id="btnEmail" disabled title="A short message to paste into your email, to send with the PDF">Email text</button>
     <button id="btnSave" disabled title="Save everything (files, notes, choices) to continue later">Save work</button>
     <label class="btn" title="Open a file saved with Save work">Open saved work<input type="file" id="fileWork" accept=".json,application/json" hidden></label>
   </div>
 </header>
+
+<div class="modal" id="emailBox" role="dialog" aria-modal="true" aria-labelledby="emailTitle" hidden>
+  <div class="modal-card">
+    <h2 id="emailTitle">Email to send with the report</h2>
+    <p class="hint">Save the report as a PDF and attach it, then paste this. You can change anything before you send it.</p>
+    <label class="f" for="emailSubject">Subject</label>
+    <div class="copy-row"><input id="emailSubject" readonly><button type="button" data-copy="emailSubject">Copy</button></div>
+    <label class="f" for="emailBody">Message</label>
+    <textarea id="emailBody" rows="16"></textarea>
+    <div class="modal-actions"><button type="button" class="primary" data-copy="emailBody">Copy message</button><button type="button" id="emailClose">Close</button></div>
+  </div>
+</div>
 
 <div class="layout">
   <aside class="panel">
@@ -112,6 +143,7 @@
           <div class="dz-title">After <span style="font-weight:400;color:#64748b">(optional)</span></div><div class="dz-body">Drop the <b>post</b> file here, or click to choose</div></label>
       </div>
       <div id="warnings"></div>
+      <div id="scanBox"></div>
       <p class="hint">Open a check-up above, or drop files here. No files yet? Try a sample: <a href="#" data-sample="mac">2011 MacBook Pro on Sierra</a> or <a href="#" data-sample="win">Windows 10 laptop</a>.</p>
     </section>
 
@@ -171,6 +203,8 @@
         <label><input type="checkbox" id="optTips" checked> Include "Staying safe" tips</label>
         <label><input type="checkbox" id="optAppendix" checked> Include computer details (specs, browsers, accounts)</label>
         <label><input type="checkbox" id="optSerial" checked> Show the serial number</label>
+        <label><input type="checkbox" id="optNext" checked> Suggest when the next check-up should be</label>
+        <label><input type="checkbox" id="optSince" checked> Show what changed since the last check-up (when there was one)</label>
       </div>
     </section>
     <p class="hint" id="kbNote"></p>

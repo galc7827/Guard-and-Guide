@@ -438,7 +438,7 @@ test('report input: builder defaults, saved choices, and the owner typed at the 
   assert.equal(d.recs.length, m.recs.length);
   assert.ok(d.actions.includes('Replaced the charger'));
   assert.equal(d.actions.length, m.changes.filter((c) => c.kind !== 'worse').length + 1);
-  assert.deepEqual(d.options, { tips: true, appendix: true, serial: true });
+  assert.deepEqual(d.options, { tips: true, appendix: true, serial: true, next: true, since: true });
   const first = m.recs[0].id;
   const w = Engine.reportInput(m, {
     fields: { client: '', nickname: 'Robin\'s laptop', otherWork: 'Cleaned the fan', optSerial: false },
@@ -456,4 +456,206 @@ test('report input: builder defaults, saved choices, and the owner typed at the 
   assert.ok(w.recs.some((r) => r.id === 'password'));
   assert.ok(w.model.rows.some((r) => r.id === 'password'));
   assert.equal(w.options.serial, false);
+});
+
+// ------------------------------------------------------------- browsers
+
+test('browsers: add-ons, notifications and search engine for each account, and what the visit fixed', () => {
+  const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
+  const pre = Object.fromEntries(m.checksPre.map((c) => [c.id, c]));
+  const post = Object.fromEntries(m.checksPost.map((c) => [c.id, c]));
+  assert.equal(pre['browser-addons'].value, 'Search Baron (Chrome, Robin), Easy PDF Converter Pro (Edge, Robin) and Coupons Today (Chrome, Mike)');
+  assert.equal(post['browser-addons'].status, 'info', 'only a turned-off add-on is left');
+  assert.equal(pre['browser-notifications'].value, '3 unfamiliar websites: news-alerts-now.example, prize-winner.example and streaming-deals.example');
+  assert.deepEqual([post['browser-notifications'].status, post['browser-notifications'].value], ['pass', 'Only familiar ones: mail.google.com']);
+  assert.deepEqual([pre['browser-search'].status, pre['browser-search'].value], ['warn', "Search Baron in Robin's Chrome"]);
+  assert.equal(post['browser-search'].status, 'pass');
+  assert.deepEqual([pre['web-redirect'].status, pre['web-redirect'].value], ['warn', 'Goes through a proxy (127.0.0.1:8877)']);
+  assert.equal(post['web-redirect'].status, 'pass');
+  const done = texts(m);
+  assert.match(done, /Removed browser add-ons: Search Baron \(Chrome, Robin\) and Easy PDF Converter Pro \(Edge, Robin\)/);
+  assert.match(done, /Turned off browser add-ons: Coupons Today \(Chrome, Mike\)/);
+  assert.match(done, /Stopped 3 websites from showing notifications/);
+  assert.match(done, /Set the search engine in Robin's Chrome back to its usual one \(it was Search Baron\)/);
+  assert.match(done, /Turned off a proxy setting that was sending web traffic through 127\.0\.0\.1:8877/);
+  const rec = m.recs.find((r) => r.id === 'browser-addons');
+  assert.deepEqual([rec.priority, rec.title], ['optional', 'Remove the browser add-on "Coupons Today" unless someone uses it']);
+  for (const id of ['browser-notifications', 'browser-search', 'web-redirect']) assert.ok(!m.recs.some((r) => r.id === id), id + ' fixed');
+  const states = Object.fromEntries(m.programs.list.filter((x) => x.kind === 'addon').map((x) => [x.name, x.state]));
+  assert.deepEqual(states, { 'Search Baron': 'removed', 'Easy PDF Converter Pro': 'removed', 'Coupons Today': 'off' });
+  // Before the visit, each problem has its own recommendation with steps for that browser.
+  const first = Engine.analyze(sample('windows10-pre.json'));
+  const r = Object.fromEntries(first.recs.map((x) => [x.id, x]));
+  assert.equal(r['browser-addons'].title, 'Remove browser add-ons that change the browser or show ads');
+  assert.match(r['browser-addons'].steps.join('\n'), /In Chrome: .*Manage Extensions[^]*In Edge: .*Manage extensions/);
+  assert.match(r['browser-notifications'].body, /news-alerts-now\.example, prize-winner\.example and streaming-deals\.example/);
+  assert.match(r['browser-search'].steps[0], /^In Chrome: three dots > Settings > Search engine/);
+  assert.match(r['web-redirect'].steps[0], /^Proxy: Settings > Network & internet > Proxy/);
+});
+
+test('browsers: which add-ons are questioned', () => {
+  const s = clone(sample('windows10-pre.json'));
+  const ext = (name, overrides, extra) => Object.assign({ browser: 'Google Chrome', user: 'Robin', profile: 'Default', id: name.toLowerCase().replace(/\W/g, ''), name, version: '1', enabled: true, overrides: overrides || [], icon: null }, extra);
+  s.software.extensions = [
+    ext('DuckDuckGo Search & Tracker Protection', ['search'], { id: 'bkdgflcldnnnapblkhphbgpggdiikppg' }),
+    ext('Google Search Helper', ['search']),
+    ext('Momentum', ['newtab']),
+    ext('Start Page Pro', ['homepage', 'startup']),
+    ext('Adobe Acrobat: PDF edit, convert, sign tools'),
+    ext('Video Downloader Plus'),
+    ext('Crypto Tab Miner'),
+    ext('Shopping Assistant Deals'),
+    ext('Google Docs Offline', [], { id: 'ghbmnnjooekpmoecnnnilnnbdlolhkhi' }),
+    ext('uBlock Origin', [], { browser: 'Mozilla Firefox' })
+  ];
+  const r = Object.fromEntries(Engine.addonReview(Engine.prepare(s)).map((x) => [x.name, x.verdict]));
+  assert.deepEqual(r, { 'Google Search Helper': 'ask', Momentum: 'ask', 'Start Page Pro': 'ask', 'Video Downloader Plus': 'ask', 'Crypto Tab Miner': 'remove', 'Shopping Assistant Deals': 'ask' });
+  const m = Engine.analyze(s);
+  assert.equal(m.programs.addons, 9, 'built-in add-ons are not counted');
+  // Only the search engines' own domains count as a usual search engine.
+  const eng = (host) => { const x = clone(sample('windows10-pre.json')); x.software.browserProfiles = [{ browser: 'Google Chrome', user: 'Robin', profile: 'Default', notifications: [], search: 'X', searchHost: host }]; return Engine.searchReview(Engine.prepare(x))[0].ok; };
+  assert.deepEqual(['www.google.com', 'www.google.co.uk', 'search.yahoo.com', 'duckduckgo.com', 'google.searchxyz.com', 'yahoo.evil.net', 'evil.example\\'].map(eng), [true, true, true, true, false, false, false]);
+  assert.equal(eng('a.'.repeat(400) + 'google.com'), false, 'over-long host names are not trusted');
+  // Old check-up files without browser details get no browser rows.
+  const old = clone(sample('windows10-pre.json'));
+  delete old.software.extensions; delete old.software.browserProfiles; delete old.network;
+  const ids = Engine.analyze(old).checksPre.map((c) => c.id);
+  for (const id of ['browser-addons', 'browser-notifications', 'browser-search', 'web-redirect']) assert.ok(!ids.includes(id), id);
+});
+
+test('browsers: hosts file entries that redirect, and ones that only block', () => {
+  const s = clone(sample('mac-2011-post.json'));
+  s.network = { proxy: { enabled: false }, hosts: { total: 3, entries: [{ ip: '0.0.0.0', host: 'ads.example' }, { ip: '127.0.0.1', host: 'tracker.example' }, { ip: '203.0.113.5', host: 'www.bank.example' }] } };
+  let m = Engine.analyze(s);
+  let c = m.checksPre.find((x) => x.id === 'web-redirect');
+  assert.deepEqual([c.status, c.value], ['warn', '1 website address redirected in the hosts file: www.bank.example']);
+  assert.match(m.recs.find((x) => x.id === 'web-redirect').steps.join('\n'), /sudo nano \/etc\/hosts and delete the lines for www\.bank\.example/);
+  s.network.hosts.entries.pop();
+  s.network.hosts.total = 2;
+  c = Engine.analyze(s).checksPre.find((x) => x.id === 'web-redirect');
+  assert.deepEqual([c.status, c.value], ['info', 'Yes (the hosts file blocks 2 websites, usually set by an ad blocker or another program)']);
+  // Names for devices on the local network (a NAS, a printer) are fine.
+  s.network.hosts = { total: 2, entries: [{ ip: '192.168.1.20', host: 'nas' }, { ip: '100.101.5.6', host: 'office-pc' }] };
+  c = Engine.analyze(s).checksPre.find((x) => x.id === 'web-redirect');
+  assert.deepEqual([c.status, c.value], ['pass', 'Yes (the hosts file names 2 devices on the local network)']);
+});
+
+// ------------------------------------------------------------- next check-up and email
+
+test('next check-up: six months, or three when important steps are left', () => {
+  assert.deepEqual(Engine.nextCheckup([{ priority: 'soon' }], '2026-12-13'), { months: 6, date: '2027-06', label: 'June 2027', soon: false });
+  assert.deepEqual(Engine.nextCheckup([{ priority: 'urgent' }], '2026-12-13'), { months: 3, date: '2027-03', label: 'March 2027', soon: true });
+  const input = Engine.reportInput(Engine.analyze(sample('mac-2011-pre.json'), sample('mac-2011-post.json')), null);
+  assert.equal(input.next.label, 'March 2027');
+  assert.equal(input.options.next, true);
+  assert.equal(Engine.reportInput(Engine.analyze(sample('mac-2011-pre.json')), { fields: { optNext: false } }).options.next, false);
+});
+
+test('email text: what was done, what to do next, and the next check-up', () => {
+  const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
+  const input = Engine.reportInput(m, { fields: { client: 'Robin Lee', nickname: "Robin's Dell laptop", tech: 'Sam', reportDate: '2026-12-13' } });
+  const e = Engine.emailText([input]);
+  assert.equal(e.subject, "Computer check-up report: Robin's Dell laptop (December 13, 2026)");
+  const lines = e.body.split('\n');
+  assert.equal(lines[0], 'Hi Robin,');
+  assert.match(e.body, /check-up of Robin's Dell laptop on December 13, 2026\. In short, it is better, but some important problems remain\. Its check-up score went from \d+ to \d+ out of 100\./);
+  assert.match(e.body, /\nWhat I did:\n- Installed Windows updates/);
+  assert.match(e.body, /- and \d+ more things, listed in the report\n/);
+  assert.match(e.body, /\nWhat to do next:\n1\. Windows 10 updates end October 12, 2027: plan a replacement\n2\. /);
+  assert.ok(!/Coupons Today/.test(e.body), 'optional steps are left out of the email');
+  assert.match(e.body, /next check-up around (March|June) 2027/);
+  assert.equal(lines[lines.length - 1], 'Sam');
+  const mac = Engine.reportInput(Engine.analyze(sample('mac-2011-pre.json'), sample('mac-2011-post.json')), { fields: { nickname: "Pat's MacBook Pro" } });
+  const both = Engine.emailText([mac, input], { client: 'Pat Jones', technician: 'Sam', reportDate: '2026-12-13' });
+  assert.equal(both.subject, 'Computer check-up report: 2 computers (December 13, 2026)');
+  assert.match(both.body, /^Hi Pat,\n\nHere is the report from the check-up of your 2 computers on December 13, 2026\. In short:\n\n- Pat's MacBook Pro: .+ Most important next step: .+\n- Robin's Dell laptop: /);
+  assert.match(both.body, /a bit sooner than usual/);
+  assert.ok(both.body.includes('Most important next step: Windows 10 updates end'), 'names keep their capital letter');
+});
+
+// ------------------------------------------------------------- network
+
+test('network: Wi-Fi security and signal, DNS set by hand, shared folders, and what the visit fixed', () => {
+  const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
+  const pre = Object.fromEntries(m.checksPre.map((c) => [c.id, c]));
+  const post = Object.fromEntries(m.checksPost.map((c) => [c.id, c]));
+  assert.deepEqual([pre['wifi-security'].area, pre['wifi-security'].status, pre['wifi-security'].value], ['network', 'pass', 'WPA2 Personal on "LeeFamily"']);
+  assert.deepEqual([pre['wifi-signal'].status, pre['wifi-signal'].value], ['warn', 'Weak: can make the internet slow or drop out (38%)']);
+  assert.deepEqual([pre.dns.status, pre.dns.value], ['warn', 'Set by hand to 45.77.10.20, which is not a well-known service']);
+  assert.deepEqual([post.dns.status, post.dns.value], ['pass', 'Automatic (from the router)']);
+  assert.deepEqual([pre.shares.status, pre.shares.value], ['warn', 'Users (C:\\Users)']);
+  assert.deepEqual([post.shares.status, post.shares.value], ['pass', 'None']);
+  assert.equal(pre['web-redirect'].area, 'network');
+  assert.match(texts(m), /Set the DNS back to automatic \(it was set by hand to 45\.77\.10\.20\)/);
+  assert.match(texts(m), /Stopped sharing 1 folder on the network: Users/);
+  assert.equal(m.recs.find((r) => r.id === 'wifi-signal').priority, 'optional');
+  const first = Object.fromEntries(Engine.analyze(sample('windows10-pre.json')).recs.map((r) => [r.id, r]));
+  assert.match(first.dns.steps[0], /DNS server assignment > Edit, and choose Automatic \(DHCP\)/);
+  assert.equal(first.shares.title, 'Stop sharing whole drives or the Users folder');
+  const mac = Engine.analyze(sample('mac-2011-pre.json')).checksPre;
+  assert.equal(mac.find((c) => c.id === 'wifi-signal').value, 'Strong (-58 dBm)');
+  assert.ok(!mac.some((c) => c.id === 'shares'), 'no shared-folder row on a Mac');
+});
+
+test('network: how Wi-Fi security, signal and DNS servers are judged', () => {
+  const s = clone(sample('windows10-post.json'));
+  const sec = (security, cipher) => {
+    s.network.wifi = { ssid: null, security, cipher: cipher || null, signal: 70 };
+    const c = Engine.analyze(s).checksPre.find((x) => x.id === 'wifi-security');
+    return c.status + ' | ' + c.value;
+  };
+  assert.equal(sec('Open', 'None'), 'fail | No password (an open network)');
+  assert.equal(sec('Shared', 'WEP'), 'fail | WEP, an old type that is easy to break');
+  assert.equal(sec('WPA-Personal', 'TKIP'), 'warn | WPA Personal with TKIP, an older, weaker type');
+  assert.equal(sec('WPA/WPA2 Personal'), 'warn | WPA/WPA2 Personal, an older, weaker type');
+  assert.equal(sec('WPA2-Personal', 'TKIP'), 'warn | WPA2 Personal with TKIP, an older, weaker type');
+  assert.equal(sec('WPA3-Personal', 'GCMP'), 'pass | WPA3 Personal');
+  assert.equal(sec('WPA2/WPA3 Personal'), 'pass | WPA2/WPA3 Personal');
+  assert.equal(sec('WPA2-Enterprise', 'CCMP'), 'pass | WPA2 Enterprise');
+  s.network.wifi = { security: 'Open', cipher: 'None', signal: 70 };
+  const r = Engine.analyze(s).recs.find((x) => x.id === 'wifi-security');
+  assert.deepEqual([r.priority, r.title], ['urgent', 'Put a password on the Wi-Fi']);
+  for (const [ip, name] of [['8.8.8.8', 'Google'], ['1.1.1.1', 'Cloudflare'], ['9.9.9.9', 'Quad9'], ['208.67.222.222', 'OpenDNS'], ['192.168.1.1', 'the local network'], ['fd00::1', 'the local network'], ['45.77.10.20', null]]) {
+    assert.equal(Engine.dnsName(ip), name, ip);
+  }
+  s.network.dns = { servers: ['1.1.1.1'], manual: ['1.1.1.1', '1.0.0.1'] };
+  assert.equal(Engine.analyze(s).checksPre.find((x) => x.id === 'dns').value, 'Set by hand to Cloudflare (1.1.1.1) and Cloudflare (1.0.0.1)');
+  // Windows hides Wi-Fi details when location is off.
+  s.network.wifi = null;
+  s.network.wifiBlocked = 'location';
+  assert.equal(Engine.analyze(s).checksPre.find((x) => x.id === 'wifi-security').status, 'unknown');
+  s.network.wifiBlocked = null;
+  s.network.active = 'Ethernet';
+  assert.equal(Engine.analyze(s).checksPre.find((x) => x.id === 'wifi-security').value, 'Not on Wi-Fi (connected by Ethernet)');
+});
+
+// ------------------------------------------------------------- several scans
+
+test('several scans: what was fixed, what is new, what is left, and what slipped since the last visit', () => {
+  const done = sample('windows10-post.json');
+  const later = clone(done);
+  later.collectedAt = '2026-12-20T15:00:00Z';
+  later.security.firewall = { profiles: { Domain: false, Private: false, Public: false }, products: [], enabled: false };
+  later.software.apps.push({ name: 'Coupon Hero', version: '2.3', publisher: 'Coupon Hero LLC' });
+  later.software.apps = later.software.apps.filter((a) => a.name !== 'Spotify');
+  const d = Engine.scanDiff(done, later);
+  assert.deepEqual(d.worse.map((r) => r.id), ['firewall', 'pups']);
+  assert.equal(d.worse[0].before, 'On');
+  assert.deepEqual(d.added, ['Coupon Hero']);
+  assert.deepEqual(d.removed, ['Spotify']);
+  assert.ok(d.left.some((r) => r.id === 'os-support'), 'problems that were already there are "left", not "worse"');
+  assert.equal(d.sameComputer, true);
+  const back = Engine.scanDiff(later, done);
+  assert.deepEqual(back.fixed.map((r) => r.id), ['firewall', 'pups']);
+  assert.deepEqual(back.worse, []);
+  // Checks an older kit did not have count as "left", not as new problems.
+  const old = clone(sample('windows10-pre.json'));
+  delete old.software.extensions; delete old.software.browserProfiles; delete old.network;
+  assert.ok(!Engine.scanDiff(old, sample('windows10-pre.json')).worse.some((r) => r.id === 'browser-addons'));
+  // The report input carries what slipped since the last visit, for the same computer only.
+  const input = Engine.reportInput(Engine.analyze(later, null), null, { previous: { snapshot: done } });
+  assert.deepEqual(input.sinceLast.worse.map((r) => r.id), ['firewall', 'pups']);
+  const other = clone(done);
+  other.device.serial = 'SOMEONE-ELSE';
+  assert.equal(Engine.reportInput(Engine.analyze(later, null), null, { previous: { snapshot: other } }).sinceLast, null);
 });

@@ -59,7 +59,10 @@
     restart: '<g' + LINE + '><path d="M12 3v8"/><path d="M6.6 6.6a7.5 7.5 0 1 0 10.8 0"/></g>',
     mail: '<g' + LINE + '><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></g>',
     bulb: '<g' + LINE + '><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></g>',
-    arrow: '<g' + LINE + '><path d="M4 12h15M14 6.5l5.5 5.5-5.5 5.5"/></g>'
+    arrow: '<g' + LINE + '><path d="M4 12h15M14 6.5l5.5 5.5-5.5 5.5"/></g>',
+    network: '<g' + LINE + '><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.5a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></g>',
+    addon: '<g' + LINE + '><path d="M9.5 5.5a2.5 2.5 0 0 1 5 0V7h4v4h-1.5a2.5 2.5 0 0 0 0 5H18.5v3.5h-13V16H7a2.5 2.5 0 0 0 0-5H5.5V7h4z"/></g>',
+    calendar: '<g' + LINE + '><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></g>'
   };
   const STATUS_ICON = {
     pass: '<circle cx="12" cy="12" r="10.5" fill="currentColor"/><path d="m7.2 12.4 3.2 3.2 6.4-6.6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -79,7 +82,7 @@
     return '<span class="st st-' + k + (cls ? ' ' + cls : '') + '">' + icon(k) + '<b>' + esc(word || STATUS_WORD[k]) + '</b></span>';
   }
 
-  const AREA_ICON = { system: 'system', security: 'security', access: 'access', software: 'software', health: 'health', backup: 'backup' };
+  const AREA_ICON = { system: 'system', security: 'security', access: 'access', network: 'network', software: 'software', health: 'health', backup: 'backup' };
   const PRIORITY = [
     ['urgent', 'Important: do these first', 'They affect safety, or could lead to lost files.'],
     ['soon', 'Recommended', 'Worth doing in the next few weeks.'],
@@ -153,6 +156,7 @@
       para(input.summary || model.summary) +
       '<div class="short-row"><div class="grades">' + grades + '</div><ul class="counts">' + counts + '</ul></div>' +
       '<p class="grade-key">Scores: A (90 or more) is excellent, B is good, C is fair, D and F need work.</p>' +
+      (input.next && (input.options || {}).next !== false ? '<p class="next">' + icon('calendar', 'mid') + '<span><b>Next check-up:</b> around ' + esc(input.next.label) + (input.next.soon ? ', a bit sooner than usual, to make sure the important steps are done' : '') + '.</span></p>' : '') +
       (meta.note ? '<blockquote><div class="q-label">A note' + (meta.technician ? ' from ' + esc(meta.technician) : '') + '</div>' + para(meta.note) + '</blockquote>' : '') +
       '</section>';
   }
@@ -253,23 +257,23 @@
     const p = model.programs;
     if (!p) return '';
     const two = !!(model.pre && model.post);
-    const intro = '<p>I looked through all ' + p.total + ' programs on this computer for ones that are unwanted, outdated, unusual or risky.</p>';
+    const intro = '<p>I looked through all ' + p.total + ' programs on this computer' + (p.addons != null ? ' and its web browser add-ons' : '') + ' for ones that are unwanted, outdated, unusual or risky.</p>';
     if (!p.list.length) return '<section>' + h2('software', 'Programs to look at') + intro + '<p class="all-good st-pass">' + icon('pass', 'mid') + '<b>None of them look unusual.</b></p></section>';
-    const order = { removed: 0, updated: 1, still: 2, new: 3, now: 2 };
+    const order = { removed: 0, updated: 1, off: 1, still: 2, new: 3, now: 2 };
     const list = p.list.slice().sort((a, b) => (order[a.state] - order[b.state]));
     const card = (x) => {
-      const kind = x.kind === 'flag' ? (x.verdict === 'remove' ? 'Questionable' : 'Unusual') : KIND[x.kind] || '';
-      const done = x.state === 'removed' || x.state === 'updated';
-      const state = done ? status('pass', x.state === 'removed' ? 'Removed' : 'Updated')
+      const kind = x.kind === 'flag' ? (x.verdict === 'remove' ? 'Questionable' : 'Unusual') : x.kind === 'addon' ? 'Add-on in ' + x.where : KIND[x.kind] || '';
+      const done = x.state === 'removed' || x.state === 'updated' || x.state === 'off';
+      const state = done ? status('pass', x.state === 'removed' ? 'Removed' : x.state === 'off' ? 'Turned off' : 'Updated')
         : x.state === 'still' ? status(x.verdict === 'ask' ? 'info' : 'warn', 'Still on the computer: ' + verdictWord(x).toLowerCase())
           : x.state === 'new' ? status('warn', 'New since the first check: ' + verdictWord(x).toLowerCase())
             : status(x.verdict === 'ask' ? 'info' : 'warn', verdictWord(x));
-      return '<div class="prog' + (done ? ' done' : '') + '">' + (img(x.icon, 'appic') || icon('app', 'appic')) +
+      return '<div class="prog' + (done ? ' done' : '') + '">' + (img(x.icon, 'appic') || icon(x.kind === 'addon' ? 'addon' : 'app', 'appic')) +
         '<div class="prog-body"><div class="prog-name">' + esc(x.name) + (x.version && x.name.indexOf(x.version) < 0 ? ' <span class="muted">' + esc(x.version) + '</span>' : '') + '</div>' +
         '<div class="prog-kind">' + esc(kind) + ': ' + esc(x.why) + '.</div>' + state + '</div></div>';
     };
-    const removed = list.filter((x) => x.state === 'removed' || x.state === 'updated').length;
-    const summary = two ? '<p>' + (removed ? removed + ' of the ' + list.length + ' I flagged ' + (removed === 1 ? 'was' : 'were') + ' removed or updated.' : 'I flagged ' + list.length + '.') + '</p>' : '';
+    const removed = list.filter((x) => x.state === 'removed' || x.state === 'updated' || x.state === 'off').length;
+    const summary = two ? '<p>' + (removed ? removed + ' of the ' + list.length + ' I flagged ' + (removed === 1 ? 'was' : 'were') + ' removed, updated or turned off.' : 'I flagged ' + list.length + '.') + '</p>' : '';
     return '<section>' + h2('software', 'Programs to look at') + intro + summary + '<div class="progs">' + list.map(card).join('') + '</div></section>';
   }
 
@@ -306,6 +310,8 @@
     const bat = d.battery;
     const accounts = d.accounts.map((a) => a.name + (a.admin ? ' (administrator)' : ' (standard)'));
     const rp = d.restorePoints;
+    const net = d.network;
+    const w = (net && net.wifi) || {};
     const notes = [];
     if (d.elevated === false && model.platform === 'windows') notes.push('Some checks were skipped because the assessment ran without administrator rights.');
     if (d.errors && d.errors.length) notes.push(d.errors.length + ' check(s) could not run on this computer.');
@@ -330,6 +336,8 @@
         (rp ? kv('Restore points', rp.count + (rp.latest ? ', latest ' + rp.latest.slice(0, 10) : '')) : '') +
       '</dl>' +
       '<dl><h3>User accounts</h3>' + kv('Accounts', accounts) + '</dl>' +
+      (net ? '<dl><h3>Network</h3>' + kv('Connected by', net.active) + kv('Wi-Fi name', w.ssid) + kv('Wi-Fi type', [w.phy, w.band, w.channel ? 'channel ' + w.channel : ''].filter(Boolean).join(', ')) +
+        kv('Wi-Fi speed', w.rateMbps ? w.rateMbps + ' Mbps' : '') + kv('DNS servers', net.dns ? net.dns.servers : []) + '</dl>' : '') +
       '</div>' + (notes.length ? '<p class="small">' + notes.map(esc).join(' ') + '</p>' : '') + '</section>';
   }
 
@@ -362,6 +370,7 @@
     return '<main class="page">' + header(model, meta, date) +
       shortVersion(model, input, t) +
       upToDate(model) +
+      (opts.since !== false ? sinceLast(input.sinceLast) : '') +
       whatIDid((input.actions || []).filter(Boolean)) +
       recommendations(input.recs || []) +
       whatIChecked(model) +
@@ -369,6 +378,23 @@
       (opts.tips ? stayingSafe(model.platform) : '') +
       (opts.appendix ? appendix(model, opts) : '') +
       footer(model, date) + '</main>';
+  }
+
+  // "Since the last check-up": what slipped between the previous visit and this one.
+  function sinceLast(d) {
+    if (!d) return '';
+    const when = d.from ? longDate(String(d.from).slice(0, 10)) : '';
+    let html = '<section>' + h2('calendar', 'Since the last check-up') +
+      '<p>The last check-up was' + (when ? ' on ' + esc(when) : ' a while ago') + '. This is what had changed by the start of this one, before I did anything.</p>';
+    if (d.worse.length) {
+      html += '<table class="grid"><thead><tr><th>Slipped since then</th><th>At the end of the last check-up</th><th>At the start of this one</th></tr></thead><tbody>' +
+        d.worse.map((r) => '<tr><td class="c1"><b>' + esc(r.title) + '</b></td><td>' + esc(r.before) + '</td><td>' + status(r.status) + '<span class="val">' + esc(r.now) + '</span></td></tr>').join('') +
+        '</tbody></table>';
+    } else html += '<p class="all-good st-pass">' + icon('pass', 'mid') + '<b>Nothing had slipped since the last check-up.</b></p>';
+    if (d.fixed.length) html += '<p>' + status('pass', 'Sorted out in between') + esc(d.fixed.map((r) => r.title).join(', ')) + '</p>';
+    if (d.added.length) html += '<p><b>Programs added since then:</b> ' + esc(d.added.slice(0, 12).join(', ') + (d.added.length > 12 ? ' and ' + (d.added.length - 12) + ' more' : '')) + '</p>';
+    if (d.removed.length) html += '<p><b>Programs removed since then:</b> ' + esc(d.removed.slice(0, 12).join(', ') + (d.removed.length > 12 ? ' and ' + (d.removed.length - 12) + ' more' : '')) + '</p>';
+    return html + '</section>';
   }
 
   function doc(title, body) {
@@ -460,7 +486,7 @@
     '.grade-label{font-size:14px;color:var(--soft-ink)}.grade-pct{font-weight:700}',
     '.grade-arrow{width:28px;height:28px}',
     '.counts{list-style:none;margin:0;padding:0}.counts li{margin:2px 0}.counts b{font-size:20px}',
-    '.grade-key{font-size:13px;color:var(--soft-ink);margin:10px 0 0}',
+    '.grade-key{font-size:13px;color:var(--soft-ink);margin:10px 0 0}.next{display:flex;align-items:center;gap:8px;margin:10px 0 0}',
     'blockquote{margin:14px 0 0;padding:12px 16px;border-left:5px solid var(--ink);background:var(--panel)}',
     '.q-label{font-weight:700;margin-bottom:4px}blockquote p:last-child{margin:0}',
     '.ud-track{display:flex;align-items:stretch;gap:6px;margin:4px 0 14px}',

@@ -341,6 +341,45 @@
       "Flash Player.plugin",
       "JavaAppletPlugin.plugin",
       "Quartz Composer.webplugin"
+    ],
+    "extensions": [
+      {
+        "browser": "Google Chrome",
+        "user": "pat",
+        "profile": "Default",
+        "id": "ghbmnnjooekpmoecnnnilnnbdlolhkhi",
+        "name": "Google Docs Offline",
+        "version": "1.40.0",
+        "enabled": true,
+        "overrides": [],
+        "icon": null
+      },
+      {
+        "browser": "Google Chrome",
+        "user": "pat",
+        "profile": "Default",
+        "id": "weatherforecastnowxxxxxxxxxxxxxx",
+        "name": "Weather Forecast Now",
+        "version": "5.1.0",
+        "enabled": true,
+        "overrides": [
+          "newtab"
+        ],
+        "icon": null
+      }
+    ],
+    "browserProfiles": [
+      {
+        "browser": "Google Chrome",
+        "user": "pat",
+        "profile": "Default",
+        "notifications": [
+          "you-won-a-prize.example",
+          "calendar.google.com"
+        ],
+        "search": null,
+        "searchHost": null
+      }
     ]
   },
   "backup": {
@@ -351,5 +390,36 @@
     },
     "iCloudSignedIn": true
   },
-  "errors": []
+  "errors": [],
+  "network": {
+    "proxy": {
+      "enabled": false,
+      "server": null,
+      "autoConfigUrl": null
+    },
+    "hosts": {
+      "total": 0,
+      "entries": []
+    },
+    "active": "Wi-Fi",
+    "wifi": {
+      "ssid": null,
+      "security": "WPA2 Personal",
+      "cipher": null,
+      "signal": null,
+      "rssi": -58,
+      "noise": -91,
+      "channel": "44",
+      "band": "5 GHz",
+      "phy": "802.11n",
+      "rateMbps": 144
+    },
+    "dns": {
+      "servers": [
+        "192.168.0.1"
+      ],
+      "manual": []
+    },
+    "shares": []
+  }
 }

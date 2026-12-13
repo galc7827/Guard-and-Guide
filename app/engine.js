@@ -45,6 +45,10 @@
     if (/^\d{4}-\d{2}$/.test(spec)) return names[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
     return names[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear();
   }
+  function fmtLongDay(d) {
+    d = toDate(d);
+    return d ? MONTHS[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear() : '';
+  }
   function fmtDay(d) {
     d = toDate(d);
     return d ? MON[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear() : '';
@@ -124,10 +128,13 @@
     s.security.firewall.products = arr(s.security.firewall.products);
     s.accounts = arr(s.accounts).filter((a) => a && typeof a === 'object' && a.name);
     s.software = obj(s.software);
-    ['apps', 'browsers', 'startup', 'launchItems', 'plugins'].forEach((k) => { s.software[k] = arr(s.software[k]); });
+    ['apps', 'browsers', 'startup', 'launchItems', 'plugins', 'extensions', 'browserProfiles'].forEach((k) => { s.software[k] = arr(s.software[k]); });
     s.software.apps = s.software.apps.filter((a) => a && a.name);
+    s.software.extensions = s.software.extensions.filter((e) => e && typeof e === 'object' && e.name);
+    s.software.browserProfiles = s.software.browserProfiles.filter((p) => p && typeof p === 'object');
     s.backup = obj(s.backup);
     s.backup.timeMachine = obj(s.backup.timeMachine);
+    s.network = s.network && typeof s.network === 'object' ? s.network : null;
     s.win11 = obj(s.win11);
     s.win11.indicators = arr(s.win11.indicators);
     s.errors = arr(s.errors);
@@ -268,7 +275,165 @@
         list.push(Object.assign({}, b, { state: kept && b.verdict === 'update' ? 'updated' : 'removed' }));
       });
     }
-    return { list, total: s.software.apps.filter((a) => !isSystemApp(a)).length };
+    // Browser add-ons worth a second look, matched by browser, account, profile and add-on id.
+    const nowA = addonReview(s);
+    const beforeA = pre && post ? addonReview(pre) : null;
+    nowA.forEach((x) => {
+      const was = beforeA && beforeA.find((b) => b.key === x.key);
+      list.push(Object.assign({}, x, { state: !beforeA ? 'now' : !was ? 'new' : x.off && !was.off ? 'off' : 'still' }));
+    });
+    if (beforeA) beforeA.forEach((b) => { if (!nowA.some((x) => x.key === b.key)) list.push(Object.assign({}, b, { state: 'removed' })); });
+    const addons = s.software.extensions.length || s.software.browserProfiles.length ? realAddons(s).length : null;
+    return { list, total: s.software.apps.filter((a) => !isSystemApp(a)).length, addons };
+  }
+
+  // ------------------------------------------------------- browser review
+
+  const BROWSER_SHORT = { 'google chrome': 'Chrome', 'microsoft edge': 'Edge', brave: 'Brave', 'brave browser': 'Brave', 'mozilla firefox': 'Firefox', firefox: 'Firefox' };
+  const browserShort = (b) => BROWSER_SHORT[lc(b)] || String(b || 'the browser');
+  // Search engines that are fine to use; anything else set as the search engine is questioned.
+  // Exact domains only: google.co.uk is fine, google.searchxyz.com is not.
+  const GOOD_ENGINE_RX = /(^|\.)((google|yahoo|yandex)\.(com|[a-z]{2}|com?\.[a-z]{2})|bing\.com|duckduckgo\.com|ecosia\.org|startpage\.com|search\.brave\.com|qwant\.com|kagi\.com|baidu\.com|naver\.com|seznam\.cz)$/i;
+  const GOOD_ENGINE = { test: (h) => { h = String(h); return h.length <= 253 && /^[a-z0-9.-]+$/i.test(h) && GOOD_ENGINE_RX.test(h); } };
+  const ENGINE_NAME = /\b(google|bing|duckduckgo|ecosia|startpage|brave|qwant|kagi)\b/i;
+  // When more than one account's browsers were checked, each finding names the account.
+  function browserUsers(s) { return uniq(s.software.extensions.concat(s.software.browserProfiles).map((x) => x.user).filter(Boolean)); }
+  function whereLabel(s, x) { return browserShort(x.browser) + (browserUsers(s).length > 1 && x.user ? ', ' + x.user : ''); }
+  // The same in a sentence: "Robin's Chrome", or just "Chrome".
+  function whereText(s, x) { return (browserUsers(s).length > 1 && x.user ? x.user + '\'s ' : '') + browserShort(x.browser); }
+  const extKey = (x) => lc([x.browser, x.user, x.profile, x.id || x.name].join('|'));
+  const realAddons = (s) => s.software.extensions.filter((e) => KB.builtinExtensions.indexOf(e.id) < 0);
+
+  // Add-ons that change the search engine or home page, or match a junk pattern. Each item:
+  // { name, version, icon, kind: 'addon', verdict: remove|ask, why, where, off, key }.
+  function addonReview(s) {
+    const trusted = new RegExp(KB.trustedAddonMakers, 'i');
+    const flags = KB.appFlags.concat(KB.addonFlags).map((d) => ({ label: d[0], rx: new RegExp(d[1], 'i'), why: d[3] }));
+    const hard = (f) => f.label === 'Toolbar or search changer' || f.label === 'Crypto miner';
+    const items = [];
+    const seen = new Set();
+    realAddons(s).forEach((e) => {
+      const name = String(e.name);
+      const ov = arr(e.overrides);
+      const f = flags.find((x) => x.rx.test(name));
+      let verdict = null;
+      let why = '';
+      const searchOk = KB.searchAddonIds.indexOf(String(e.id)) >= 0;
+      if (ov.indexOf('search') >= 0 && !searchOk && !ENGINE_NAME.test(name)) { verdict = 'remove'; why = 'changes the web browser\'s search engine, usually to one that shows more ads'; }
+      else if (ov.indexOf('search') >= 0 && !searchOk) { verdict = 'ask'; why = 'changes the web browser\'s search engine; make sure it is the real one from that search company'; }
+      else if (f && hard(f) && !trusted.test(name)) { verdict = 'remove'; why = f.why; }
+      else if (ov.indexOf('homepage') >= 0 || ov.indexOf('startup') >= 0) { verdict = 'ask'; why = 'changes the page the web browser opens with'; }
+      else if (ov.indexOf('newtab') >= 0) { verdict = 'ask'; why = 'replaces the page that opens with each new tab'; }
+      else if (f && !trusted.test(name)) { verdict = 'ask'; why = f.why; }
+      if (!verdict) return;
+      const where = whereLabel(s, e);
+      const k = lc(name + '|' + where);
+      if (seen.has(k)) return;
+      seen.add(k);
+      items.push({ name, version: e.version ? String(e.version) : '', icon: safeIcon(e.icon), kind: 'addon', verdict, why, where, off: e.enabled === false, key: extKey(e) });
+    });
+    return items;
+  }
+  // Websites allowed to show notifications: { host, where, browser, known }.
+  function notifyReview(s) {
+    const known = new RegExp(KB.notifyKnown, 'i');
+    const out = [];
+    s.software.browserProfiles.forEach((p) => arr(p.notifications).forEach((h) => {
+      if (typeof h === 'string' && h) out.push({ host: h, where: whereLabel(s, p), browser: browserShort(p.browser), known: known.test(h) });
+    }));
+    return out;
+  }
+  // The search engine of each browser profile: { where, browser, name, ok, key }.
+  function searchReview(s) {
+    return s.software.browserProfiles.map((p) => {
+      const host = lc(p.searchHost || '');
+      const name = p.search ? String(p.search) : '';
+      const ok = host ? GOOD_ENGINE.test(host) : !name || ENGINE_NAME.test(name);
+      return { where: whereText(s, p), browser: browserShort(p.browser), name, ok, key: lc([p.browser, p.user, p.profile].join('|')) };
+    });
+  }
+  // ------------------------------------------------------- network review
+
+  // Well-known DNS services; DNS set by hand to anything else (outside the local network) is questioned.
+  const KNOWN_DNS = [
+    ['Google', /^(8\.8\.8\.8|8\.8\.4\.4|2001:4860:4860::88(88|44))$/i],
+    ['Cloudflare', /^(1\.1\.1\.[123]|1\.0\.0\.[123]|2606:4700:4700::(1111|1001|1112|1002|1113|1003))$/i],
+    ['Quad9', /^(9\.9\.9\.(9|10|11)|149\.112\.112\.(112|10|11)|2620:fe::(fe|9|10|11))$/i],
+    ['OpenDNS', /^(208\.67\.(222|220)\.(222|220|123)|2620:119:(35|53)::(35|53))$/i],
+    ['AdGuard DNS', /^94\.140\.1[45]\.(1[456]|140|141)$/],
+    ['CleanBrowsing', /^185\.228\.16[89]\.\d+$/],
+    ['NextDNS', /^45\.90\.(28|30)\.\d+$/],
+    ['Control D', /^76\.76\.(2|10)\.\d+$/]
+  ];
+  const LOCAL_IP = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|127\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
+  function dnsName(ip) {
+    const k = KNOWN_DNS.find((d) => d[1].test(ip));
+    return k ? k[0] : LOCAL_IP.test(ip) ? 'the local network' : null;
+  }
+  // Wi-Fi security, signal, DNS set by hand, and shared folders. Null for files without network details.
+  function networkReview(s) {
+    const n = s.network;
+    if (!n) return null;
+    const out = { active: n.active ? String(n.active) : null, wifi: null, security: null, signal: null, dns: null, shares: null, wifiBlocked: n.wifiBlocked || null };
+    const w = n.wifi && typeof n.wifi === 'object' ? n.wifi : null;
+    out.wifi = w;
+    if (w && w.security) {
+      const raw = String(w.security).replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+      const t = lc(raw + ' ' + (w.cipher || ''));
+      let level;
+      if (/\b(open|none)\b/.test(t) && !/owe|enhanced/.test(t)) level = 'open';
+      else if (/wep|shared/.test(t)) level = 'wep';
+      else if (/tkip/.test(t) || (/\bwpa\b/.test(t) && !/wpa[23]/.test(t)) || /wpa\/wpa2/.test(t)) level = 'old';
+      else if (/wpa[23]|rsna|owe|enhanced open/.test(t)) level = 'ok';
+      else level = 'unknown';
+      const value = { open: 'No password (an open network)', wep: 'WEP, an old type that is easy to break', old: raw + (/tkip/.test(t) ? ' with TKIP' : '') + ', an older, weaker type', ok: raw, unknown: raw }[level];
+      out.security = { level, raw, value, status: { open: 'fail', wep: 'fail', old: 'warn', ok: 'pass', unknown: 'unknown' }[level] };
+    }
+    if (w) {
+      const pct = num(w.signal);
+      const rssi = num(w.rssi);
+      let level = null;
+      // A Mac reports dBm (its percentage is worked out from it); Windows reports a percentage.
+      if (rssi != null) level = rssi >= -67 ? 'strong' : rssi >= -75 ? 'fair' : 'weak';
+      else if (pct != null) level = pct >= 60 ? 'strong' : pct >= 40 ? 'fair' : 'weak';
+      if (level) {
+        const amount = pct != null ? pct + '%' : rssi + ' dBm';
+        out.signal = { level, amount, status: { strong: 'pass', fair: 'info', weak: 'warn' }[level],
+          value: { strong: 'Strong', fair: 'Fair', weak: 'Weak: can make the internet slow or drop out' }[level] + ' (' + amount + ')' };
+      }
+    }
+    if (n.dns && typeof n.dns === 'object') {
+      const manual = uniq(arr(n.dns.manual).map(String).map((x) => x.trim()).filter((x) => x && !/^(::1|127\.0\.0\.1)$/.test(x)));
+      out.dns = { servers: uniq(arr(n.dns.servers).map(String)), manual, odd: manual.filter((ip) => !dnsName(ip)), known: manual.filter((ip) => dnsName(ip)) };
+    }
+    if (!s.isMac && Array.isArray(n.shares)) {
+      const shares = n.shares.filter((x) => x && x.name).map((x) => ({ name: String(x.name), path: String(x.path || '') }));
+      // A whole drive or the Users folder exposes everyone's files.
+      const risky = shares.filter((x) => /^[a-z]:\\?$/i.test(x.path) || /^[a-z]:\\users\\?$/i.test(x.path));
+      out.shares = { list: shares, risky };
+    }
+    return out;
+  }
+
+  // Proxy and hosts-file redirection. Hosts lines pointing at this computer (127.x, 0.0.0.0) only
+  // block a site, and lines pointing at the local network name a device there (a NAS, a printer);
+  // lines pointing at an outside address send a site somewhere else.
+  const LOOPBACK = /^(127\.|0\.0\.0\.0$|::1?$|0:0:0:0:0:0:0:[01]$)/;
+  function redirectReview(s) {
+    if (!s.network) return null;
+    const px = obj(s.network.proxy);
+    const h = obj(s.network.hosts);
+    const entries = arr(h.entries).filter((e) => e && e.host);
+    const ip = (e) => String(e.ip || '').trim();
+    const redirects = entries.filter((e) => !LOOPBACK.test(ip(e)) && !LOCAL_IP.test(ip(e)));
+    const local = entries.filter((e) => !LOOPBACK.test(ip(e)) && LOCAL_IP.test(ip(e))).length;
+    const total = num(h.total) != null ? num(h.total) : entries.length;
+    const on = px.enabled === true || !!px.autoConfigUrl;
+    return {
+      proxy: on ? String(px.server || px.autoConfigUrl || 'a proxy') : null,
+      known: px.enabled != null || px.autoConfigUrl != null || h.total != null || entries.length > 0,
+      redirects, local, blocked: Math.max(0, total - redirects.length - local)
+    };
   }
 
   // ------------------------------------------------------------------ macOS
@@ -666,6 +831,7 @@
     ['system', 'System & updates'],
     ['security', 'Protection'],
     ['access', 'Accounts & remote access'],
+    ['network', 'Network & Wi-Fi'],
     ['software', 'Apps & browsers'],
     ['health', 'Hardware health'],
     ['backup', 'Backups']
@@ -896,6 +1062,49 @@
     add('unusual-apps', 'software', 'Unusual programs to ask about', unusual.length ? 'warn' : 'pass', unusual.length ? joinList(unusual.map((x) => x.name)) : 'None found');
     const old = oldSoftware(s);
     add('old-software', 'software', 'Outdated, unsafe software', old.length ? 'warn' : 'pass', old.length ? joinList(old.map((o) => o.name)) : 'None found');
+    if (s.software.extensions.length || s.software.browserProfiles.length) {
+      const addons = addonReview(s);
+      const n = realAddons(s).length;
+      add('browser-addons', 'software', 'Browser add-ons', addons.some((x) => !x.off) ? 'warn' : addons.length ? 'info' : 'pass',
+        addons.length ? joinList(addons.map((x) => x.name + ' (' + x.where + (x.off ? ', turned off' : '') + ')')) : n ? plural(n, 'add-on') + ', none look unusual' : 'None');
+    }
+    if (s.software.browserProfiles.length) {
+      const nt = notifyReview(s);
+      const odd = uniq(nt.filter((x) => !x.known).map((x) => x.host));
+      add('browser-notifications', 'software', 'Websites allowed to show notifications', odd.length ? 'warn' : 'pass',
+        odd.length ? plural(odd.length, 'unfamiliar website') + ': ' + joinList(odd, 4) : nt.length ? 'Only familiar ones: ' + joinList(nt.map((x) => x.host), 4) : 'None');
+      const se = searchReview(s);
+      const bad = se.filter((x) => !x.ok);
+      add('browser-search', 'software', 'Search engine', bad.length ? 'warn' : 'pass',
+        bad.length ? joinList(bad.map((x) => x.name + ' in ' + x.where)) : joinList(se.map((x) => (x.name || x.browser + '\'s default') + (x.name ? ' (' + x.browser + ')' : ''))));
+    }
+    const rd = redirectReview(s);
+    if (rd && rd.known) {
+      const parts = [];
+      if (rd.proxy) parts.push('Goes through a proxy (' + rd.proxy + ')');
+      if (rd.redirects.length) parts.push(plural(rd.redirects.length, 'website address', 'website addresses') + ' redirected in the hosts file: ' + joinList(rd.redirects.map((e) => e.host), 3));
+      add('web-redirect', 'network', 'Internet traffic not redirected', parts.length ? 'warn' : rd.blocked ? 'info' : 'pass',
+        parts.length ? parts.join('; ') : rd.blocked || rd.local ? 'Yes (the hosts file ' + [rd.blocked ? 'blocks ' + plural(rd.blocked, 'website') + ', usually set by an ad blocker or another program' : '', rd.local ? 'names ' + plural(rd.local, 'device') + ' on the local network' : ''].filter(Boolean).join(' and ') + ')' : 'Yes');
+    }
+    const net = networkReview(s);
+    if (net) {
+      if (net.security) add('wifi-security', 'network', 'Wi-Fi security', net.security.status, net.security.value + (net.wifi.ssid ? ' on "' + net.wifi.ssid + '"' : ''));
+      else if (net.wifiBlocked && (!net.active || /wi-?fi|wireless|wlan|airport/i.test(net.active))) add('wifi-security', 'network', 'Wi-Fi security', 'unknown', 'Not checked: Windows only shows Wi-Fi details when location is turned on');
+      else if (net.active && !net.wifi) add('wifi-security', 'network', 'Wi-Fi security', 'info', 'Not on Wi-Fi (connected by ' + net.active + ')');
+      if (net.signal) add('wifi-signal', 'network', 'Wi-Fi signal where the computer is', net.signal.status, net.signal.value);
+      if (net.dns) {
+        const name = (ip) => dnsName(ip) + ' (' + ip + ')';
+        add('dns', 'network', 'Website address lookup (DNS)', net.dns.odd.length ? 'warn' : 'pass',
+          net.dns.odd.length ? 'Set by hand to ' + joinList(net.dns.odd, 3) + ', which is not a well-known service'
+            : net.dns.known.length ? 'Set by hand to ' + joinList(net.dns.known.map(name), 3) : 'Automatic (from the router)');
+      }
+      if (net.shares) {
+        const sh = net.shares;
+        const label = (x) => x.name + (x.path ? ' (' + x.path + ')' : '');
+        add('shares', 'network', 'Folders shared on the network', sh.risky.length ? 'warn' : sh.list.length ? 'info' : 'pass',
+          sh.list.length ? joinList(sh.list.map(label), 4) : 'None');
+      }
+    }
 
     // Hardware health
     const st = s.storage.system;
@@ -1144,6 +1353,46 @@
     const postStart = new Set(post.software.startup.concat(post.software.launchItems).map(startKey));
     const goneS = preStart.filter((x) => !postStart.has(startKey(x)));
     if (goneS.length) add('startup', 'Removed ' + plural(goneS.length, 'startup item') + ': ' + joinList(goneS.map((x) => x.name || x), 6));
+
+    // Browsers: add-ons, notifications, search engine (only when the AFTER check read the browsers)
+    if (post.software.extensions.length || post.software.browserProfiles.length) {
+      const postExt = new Map(post.software.extensions.map((e) => [extKey(e), e]));
+      const label = (e) => e.name + ' (' + whereLabel(pre, e) + ')';
+      const goneE = realAddons(pre).filter((e) => !postExt.has(extKey(e)));
+      if (goneE.length) add('addons', 'Removed browser add-ons: ' + joinList(goneE.map(label), 8));
+      const offE = realAddons(pre).filter((e) => e.enabled !== false && postExt.has(extKey(e)) && postExt.get(extKey(e)).enabled === false);
+      if (offE.length) add('addons-off', 'Turned off browser add-ons: ' + joinList(offE.map(label), 8));
+      const sites = (x) => new Set([].concat(...x.software.browserProfiles.map((p) => arr(p.notifications).map((h) => lc([p.browser, p.user, p.profile, h].join('|'))))));
+      const postN = sites(post);
+      const goneN = [...sites(pre)].filter((k) => !postN.has(k));
+      if (goneN.length) add('notifications', 'Stopped ' + plural(goneN.length, 'website') + ' from showing notifications');
+      const postS = new Map(searchReview(post).map((x) => [x.key, x]));
+      searchReview(pre).filter((x) => !x.ok).forEach((x) => {
+        const y = postS.get(x.key);
+        if (y && y.ok) add('search-' + x.key, 'Set the search engine in ' + x.where + ' back to ' + (y.name || 'its usual one') + ' (it was ' + x.name + ')');
+      });
+    }
+    const rdPre = redirectReview(pre);
+    const rdPost = redirectReview(post);
+    if (rdPre && rdPost && rdPost.known) {
+      if (rdPre.proxy && !rdPost.proxy) add('proxy', 'Turned off a proxy setting that was sending web traffic through ' + rdPre.proxy);
+      const still = new Set(rdPost.redirects.map((e) => lc(e.host)));
+      const fixedH = rdPre.redirects.filter((e) => !still.has(lc(e.host)));
+      if (fixedH.length) add('hosts', 'Removed ' + plural(fixedH.length, 'redirected website address', 'redirected website addresses') + ' from the hosts file: ' + joinList(fixedH.map((e) => e.host), 4));
+    }
+    const nPre = networkReview(pre);
+    const nPost = networkReview(post);
+    if (nPre && nPost) {
+      if (nPre.security && nPost.security && nPre.security.level !== 'ok' && nPre.security.level !== 'unknown' && nPost.security.level === 'ok') {
+        add('wifi', 'Changed the Wi-Fi to ' + nPost.security.raw + ' security (it was ' + (nPre.security.level === 'open' ? 'open, with no password' : nPre.security.raw) + ')');
+      }
+      if (nPre.dns && nPost.dns && nPre.dns.odd.length && !nPost.dns.odd.length) add('dns', 'Set the DNS back to automatic (it was set by hand to ' + joinList(nPre.dns.odd, 3) + ')');
+      if (nPre.shares && nPost.shares) {
+        const still = new Set(nPost.shares.list.map((x) => lc(x.name)));
+        const gone = nPre.shares.list.filter((x) => !still.has(lc(x.name)));
+        if (gone.length) add('shares', 'Stopped sharing ' + plural(gone.length, 'folder') + ' on the network: ' + joinList(gone.map((x) => x.name), 4));
+      }
+    }
 
     // Hardware
     const sp = pre.storage.system;
@@ -1443,6 +1692,93 @@
     const old = oldSoftware(s);
     if (old.length) add({ id: 'old-software', priority: 'soon', title: 'Remove or update outdated software', body: 'These programs no longer get security fixes or have known holes:', steps: old.map((o) => o.name + (o.version ? ' ' + o.version : '') + ': ' + o.why + '.') });
 
+    // ---- Browsers
+    const HOW_ADDON = {
+      Chrome: 'In Chrome: click the three dots at the top right, then Extensions > Manage Extensions, and click Remove.',
+      Edge: 'In Edge: click the three dots at the top right, then Extensions > Manage extensions, and click Remove.',
+      Brave: 'In Brave: click the menu at the top right, then Extensions, and click Remove.',
+      Firefox: 'In Firefox: click the menu (three lines) at the top right, then Add-ons and themes. Click the three dots next to the add-on and choose Remove.'
+    };
+    const HOW_NOTIFY = {
+      Chrome: 'In Chrome: three dots > Settings > Privacy and security > Site settings > Notifications. Remove the sites under "Allowed to send notifications".',
+      Edge: 'In Edge: three dots > Settings > Cookies and site permissions > Notifications. Remove the sites under "Allow".',
+      Brave: 'In Brave: menu > Settings > Privacy and security > Site and Shields Settings > Notifications. Remove the sites under "Allowed".'
+    };
+    const HOW_SEARCH = {
+      Chrome: 'In Chrome: three dots > Settings > Search engine, and choose Google or another well-known one.',
+      Edge: 'In Edge: three dots > Settings > Privacy, search, and services > Address bar and search, and choose Bing, Google or another well-known one.',
+      Brave: 'In Brave: menu > Settings > Search engine, and choose a well-known one.'
+    };
+    const how = (map, list) => uniq(list).map((b) => map[b]).filter(Boolean);
+    const addons = addonReview(s);
+    if (addons.length) {
+      const one = addons.length === 1;
+      const ask = addons.every((x) => x.verdict === 'ask');
+      add({ id: 'browser-addons', priority: addons.every((x) => x.off) ? 'optional' : 'soon',
+        title: one ? 'Remove the browser add-on "' + addons[0].name + '"' + (ask ? ' unless someone uses it' : '') : 'Remove browser add-ons' + (ask ? ' nobody uses' : ' that change the browser or show ads'),
+        body: 'Browser add-ons can see the websites you visit. These ones change how the browser works or are of a kind often made to show ads, so remove them unless someone knows what they are and uses them.',
+        steps: addons.map((x) => x.name + ' (' + x.where + (x.off ? ', turned off' : '') + '): ' + x.why + '.').concat(how(HOW_ADDON, addons.map((x) => browserShort(x.where.split(',')[0])))) });
+    }
+    if (s.software.browserProfiles.length) {
+      const odd = notifyReview(s).filter((x) => !x.known);
+      if (odd.length) {
+        add({ id: 'browser-notifications', priority: 'soon', title: 'Stop websites from showing pop-up notifications',
+          body: 'These websites are allowed to pop up messages in the corner of the screen, even when no web page is open: ' + joinList(uniq(odd.map((x) => x.host)), 6) +
+            '. Fake virus warnings and "you have won" messages usually come this way. When a website asks to show notifications, click Block.',
+          steps: how(HOW_NOTIFY, odd.map((x) => x.browser)) });
+      }
+      const bad = searchReview(s).filter((x) => !x.ok);
+      if (bad.length) {
+        add({ id: 'browser-search', priority: 'soon', title: 'Set the search engine back to a well-known one',
+          body: 'The search engine is set to ' + joinList(bad.map((x) => x.name + ' in ' + x.where)) + '. Unfamiliar search engines are usually set by adware and show extra ads or track searches.',
+          steps: how(HOW_SEARCH, bad.map((x) => x.browser)).concat(['If it changes back by itself, an add-on is doing it: remove that add-on first.']) });
+      }
+    }
+    const rd = redirectReview(s);
+    if (rd && (rd.proxy || rd.redirects.length)) {
+      const steps = [];
+      if (rd.proxy) steps.push(mac ? 'Proxy: System Settings > Network > your connection > Details > Proxies. Turn the proxies off unless work or school set them up.'
+        : 'Proxy: Settings > Network & internet > Proxy. Turn off "Use a proxy server" and "Use setup script" unless work or school set them up.');
+      if (rd.redirects.length) steps.push((mac ? 'Hosts file: in Terminal, type sudo nano /etc/hosts' : 'Hosts file: open Notepad as administrator, then open C:\\Windows\\System32\\drivers\\etc\\hosts') +
+        ' and delete the lines for ' + joinList(rd.redirects.map((e) => e.host), 6) + ', unless you added them yourself.');
+      steps.push('Then run a full malware scan.');
+      add({ id: 'web-redirect', priority: 'soon', title: 'Find out why web traffic is being redirected',
+        body: 'Web traffic on this computer ' + (rd.proxy ? 'goes through a proxy (' + rd.proxy + ')' : '') + (rd.proxy && rd.redirects.length ? ' and ' : '') +
+          (rd.redirects.length ? 'some website addresses are sent somewhere else by the hosts file' : '') +
+          '. Unless a work or school IT department set this up, it can be a sign of adware or a scam, which can watch or change the websites you visit.',
+        steps });
+    }
+    const net = networkReview(s);
+    if (net && net.security && (net.security.level === 'open' || net.security.level === 'wep' || net.security.level === 'old')) {
+      const open = net.security.level === 'open';
+      add({ id: 'wifi-security', priority: net.security.level === 'old' ? 'soon' : 'urgent',
+        title: open ? 'Put a password on the Wi-Fi' : 'Change the Wi-Fi to WPA2 or WPA3 security',
+        body: open ? 'The Wi-Fi this computer uses' + (net.wifi.ssid ? ' ("' + net.wifi.ssid + '")' : '') + ' has no password, so anyone nearby can use it and may see what is sent over it. If it is the home Wi-Fi, set a password on the router. On public Wi-Fi (a café or hotel), avoid banking and shopping.'
+          : 'The Wi-Fi router uses ' + net.security.value.replace(/,.*$/, '') + ', an old type of security that can be broken. Newer types (WPA2 and WPA3) are much safer.',
+        steps: ['Sign in to the router: its address and password are usually on a sticker on the router. Find the Wi-Fi (wireless) security settings.',
+          'Choose WPA2 Personal or WPA3 Personal (or "WPA2/WPA3"), with a long password of at least 12 characters.',
+          'Reconnect each device with the new password. A router too old to offer WPA2 (made before about 2006) should be replaced.'] });
+    }
+    if (net && net.signal && net.signal.level === 'weak') {
+      add({ id: 'wifi-signal', priority: 'optional', title: 'Improve the Wi-Fi signal where this computer is used',
+        body: 'The Wi-Fi signal here is weak (' + net.signal.amount + '), which can make the internet slow or cut out.',
+        steps: ['Move the router somewhere central and high, out in the open, away from thick walls and the microwave.',
+          'In a larger home, a mesh Wi-Fi system or a Wi-Fi extender fills the gaps.'].concat(s.battery.present ? ['Or use the computer closer to the router.'] : []) });
+    }
+    if (net && net.dns && net.dns.odd.length) {
+      add({ id: 'dns', priority: 'soon', title: 'Set the DNS back to automatic',
+        body: 'This computer is set by hand to look up website addresses with ' + joinList(net.dns.odd, 3) + ', which is not a well-known service. Adware sometimes does this to send people to fake websites. Unless you or your internet company set it up, change it back.',
+        steps: [mac ? 'System Settings > Network > your connection > Details > DNS. Select each server listed and click the minus (-) button, then OK.'
+          : 'Settings > Network & internet > Wi-Fi or Ethernet > your connection (Hardware properties) > DNS server assignment > Edit, and choose Automatic (DHCP).',
+        'Then run a full malware scan.'] });
+    }
+    if (net && net.shares && net.shares.risky.length) {
+      add({ id: 'shares', priority: 'soon', title: 'Stop sharing whole drives or the Users folder',
+        body: 'Other computers on the network can open these: ' + joinList(net.shares.risky.map((x) => x.name + ' (' + x.path + ')'), 4) + '. That exposes everyone\'s files, and viruses on other computers can reach them.',
+        steps: ['In File Explorer, right-click the folder or drive > Properties > Sharing > Advanced Sharing, and untick "Share this folder".',
+          'If something really needs sharing, share just that one folder.'] });
+    }
+
     // ---- Hardware
     // Repairs are collected first. Usually each becomes its own recommendation, but when an older
     // computer needs several of them, or its system is running out of updates, they are offered
@@ -1587,12 +1923,18 @@
       startupCount: s.software.startup.length + s.software.launchItems.length,
       appCount: s.software.apps.filter((a) => !/^com\.apple\./.test(a.bundleId || '')).length,
       restorePoints: s.backup.restorePoints || null,
+      network: networkReview(s),
       activationLock: s.device.activationLock || '',
       elevated: s.elevated,
       errors: s.errors
     };
   }
 
+  // A title in the middle of a sentence: lower-case its first word, unless it is a name.
+  function lcFirst(t) {
+    t = String(t || '');
+    return /^[A-Z][a-z]+\b/.test(t) && !/^(Windows|Mac|Macs|Microsoft|Chrome|Firefox|Edge|Safari|Apple|Google|Time Machine|FileVault|BitLocker|OneDrive|iCloud|Office)\b/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
+  }
   function summaryText(m) {
     const name = m.meta && m.meta.deviceNickname ? m.meta.deviceNickname : 'the ' + m.device.name;
     const parts = [];
@@ -1613,8 +1955,106 @@
       parts.push('I checked ' + name + ' and found ' + plural(issues.length, 'thing') + ' that ' + (issues.length === 1 ? 'needs' : 'need') + ' attention.');
     }
     const top = m.recs.find((r) => r.priority === 'urgent');
-    if (top) parts.push('The most important next step: ' + top.title.charAt(0).toLowerCase() + top.title.slice(1) + '.');
+    if (top) parts.push('The most important next step: ' + lcFirst(top.title) + '.');
     return parts.join(' ');
+  }
+
+  // What changed between two scans of the same computer, to catch what was missed: problems fixed,
+  // problems that are new or got worse, problems still there, and programs added or removed.
+  // Checks that the older scan did not have (an older kit version) count as still there, not new.
+  function scanDiff(olderRaw, newerRaw) {
+    const a = analyze(olderRaw, null);
+    const b = analyze(newerRaw, null);
+    if (!a || !b) return null;
+    const bad = (c) => c.status === 'warn' || c.status === 'fail';
+    const was = {};
+    a.checksPre.forEach((c) => { was[c.id] = c; });
+    const now = {};
+    b.checksPre.forEach((c) => { now[c.id] = c; });
+    const row = (c, p) => ({ id: c.id, title: c.title, status: c.status, now: c.value, before: p ? p.value : '' });
+    const worse = [];
+    const left = [];
+    b.checksPre.forEach((c) => {
+      if (!bad(c)) return;
+      const p = was[c.id];
+      if (p && (!bad(p) && p.status !== 'unknown' || RANK[c.status] < RANK[p.status])) worse.push(row(c, p));
+      else left.push(row(c, p));
+    });
+    const fixed = a.checksPre.filter((p) => bad(p) && now[p.id] && !bad(now[p.id]) && now[p.id].status !== 'unknown').map((p) => row(now[p.id], p));
+    const pa = prepare(olderRaw);
+    const pb = prepare(newerRaw);
+    const ka = new Set(pa.software.apps.map((x) => lc(baseName(x.name))));
+    const kb = new Set(pb.software.apps.map((x) => lc(baseName(x.name))));
+    const added = uniq(pb.software.apps.filter((x) => !isSystemApp(x) && !ka.has(lc(baseName(x.name)))).map((x) => x.name));
+    const removed = uniq(pa.software.apps.filter((x) => !isSystemApp(x) && !kb.has(lc(baseName(x.name)))).map((x) => x.name));
+    return { from: pa.collectedAt || null, to: pb.collectedAt || null, fixed, worse, left, added, removed,
+      sameComputer: !(a.device.serial && b.device.serial && a.device.serial !== b.device.serial) };
+  }
+
+  // When to look at the computer again: in 6 months, or 3 when important steps are left.
+  function nextCheckup(recs, date) {
+    const d = toDate(date) || new Date();
+    const urgent = arr(recs).some((r) => r.priority === 'urgent');
+    const months = urgent ? 3 : 6;
+    const n = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1));
+    return { months, date: n.toISOString().slice(0, 7), label: MONTHS[n.getUTCMonth()] + ' ' + n.getUTCFullYear(), soon: urgent };
+  }
+
+  // How the computer is doing, in a few words, from the check results.
+  function condition(m) {
+    const two = !!(m.pre && m.post);
+    const now = ((two ? m.checksPost : m.checksPre || m.checksPost) || []).filter((c) => c.status === 'warn' || c.status === 'fail');
+    const overall = now.some((c) => c.status === 'fail') ? 'fail' : now.length ? 'warn' : 'pass';
+    const text = overall === 'pass' ? (two ? 'it is in good shape now' : 'it is in good shape')
+      : overall === 'warn' ? 'it is in fair shape, with a few things to look at'
+        : two ? 'it is better, but some important problems remain' : 'it has some important problems';
+    return { overall, text };
+  }
+
+  // A plain-text email to send with the report: one input (from reportInput) or several, for a
+  // person with several computers. Returns { subject, body }.
+  function emailText(inputs, meta) {
+    inputs = arr(inputs).filter(Boolean);
+    if (!inputs.length) return { subject: '', body: '' };
+    meta = obj(meta || inputs[0].meta);
+    const first = String(meta.client || '').trim().split(/\s+/)[0];
+    const date = fmtLongDay(meta.reportDate);
+    const nameOf = (x) => x.meta.deviceNickname || ('the ' + x.model.device.name);
+    const rank = { urgent: 0, soon: 1, optional: 2 };
+    const topRecs = (x, n) => x.recs.map((r, i) => [r, i]).sort((a, b) => (rank[a[0].priority] - rank[b[0].priority]) || a[1] - b[1]).map((p) => p[0]).filter((r) => r.priority !== 'optional').slice(0, n);
+    const next = nextCheckup([].concat(...inputs.map((x) => x.recs)), meta.reportDate);
+    const L = ['Hi' + (first ? ' ' + first : '') + ',', ''];
+    if (inputs.length === 1) {
+      const x = inputs[0];
+      const m = x.model;
+      const sc = m.pre && m.post && m.scorePre && m.scorePost ? ' Its check-up score went from ' + m.scorePre.pct + ' to ' + m.scorePost.pct + ' out of 100.' : '';
+      L.push('Here is the report from the check-up of ' + nameOf(x) + (date ? ' on ' + date : '') + '. In short, ' + condition(m).text + '.' + sc, '');
+      if (x.actions.length) {
+        L.push('What I did:');
+        x.actions.slice(0, 6).forEach((a) => L.push('- ' + a));
+        if (x.actions.length > 6) L.push('- and ' + plural(x.actions.length - 6, 'more thing') + ', listed in the report');
+        L.push('');
+      }
+      const recs = topRecs(x, 3);
+      if (recs.length) {
+        L.push('What to do next:');
+        recs.forEach((r, i) => L.push((i + 1) + '. ' + r.title));
+        L.push('');
+      }
+    } else {
+      L.push('Here is the report from the check-up of your ' + inputs.length + ' computers' + (date ? ' on ' + date : '') + '. In short:', '');
+      inputs.forEach((x) => {
+        const r = topRecs(x, 1)[0];
+        L.push('- ' + nameOf(x).replace(/^the /, 'The ') + ': ' + condition(x.model).text + '.' + (r ? ' Most important next step: ' + lcFirst(r.title) + '.' : ''));
+      });
+      L.push('');
+    }
+    L.push('The full report is attached. It explains everything and has step-by-step help for each recommendation.', '');
+    L.push('I suggest the next check-up around ' + next.label + (next.soon ? ', a bit sooner than usual, to make sure the important steps are done' : '') + '.', '');
+    L.push('Any questions, just ask.');
+    if (meta.technician) L.push(String(meta.technician));
+    const what = inputs.length === 1 ? nameOf(inputs[0]).replace(/^the /, '') : inputs.length + ' computers';
+    return { subject: 'Computer check-up report: ' + what + (date ? ' (' + date + ')' : ''), body: L.join('\n') };
   }
 
   // ------------------------------------------------------- password check
@@ -1717,7 +2157,12 @@
       .forEach((r) => recs.push({ id: 'custom', priority: r.priority || 'soon', title: String(r.title), body: String(r.body || ''), steps: [] }));
     const summary = summaryText(Object.assign({}, m, { meta, recs: recs.length ? recs : m.recs }));
     const opt = (k) => (f[k] == null ? true : !!f[k]);
-    return { model: m, meta, actions, recs, summary, options: { tips: opt('optTips'), appendix: opt('optAppendix'), serial: opt('optSerial') } };
+    const latest = m.post || m.pre;
+    const next = nextCheckup(recs, meta.reportDate || (latest && latest.collectedAt));
+    // The last scan of the previous visit, if the builder found one: what slipped since then.
+    const prev = opts.previous && opts.previous.snapshot ? scanDiff(opts.previous.snapshot, m.pre || m.post) : null;
+    return { model: m, meta, actions, recs, summary, next, sinceLast: prev && prev.sameComputer ? prev : null,
+      options: { tips: opt('optTips'), appendix: opt('optAppendix'), serial: opt('optSerial'), next: opt('optNext'), since: opt('optSince') } };
   }
 
   function analyze(preRaw, postRaw, opts) {
@@ -1776,6 +2221,7 @@
   return {
     analyze, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText, adminReview, passwordReview, withPassword,
     appReview, programReview, updateReview, safeIcon, reportInput,
+    addonReview, notifyReview, searchReview, redirectReview, nextCheckup, emailText, condition, networkReview, scanDiff, dnsName,
     win11Eligibility, cpuWin11, browserStatus, batteryHealth, macKey, macModel, cmpVer,
     fmtDay, fmtEnd, AREAS
   };

@@ -31,10 +31,11 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
    - **Mac:** the first time, **right-click** `Start Check-Up (Mac).command` and choose **Open**, then **Open** again. If macOS asks whether Terminal may access files on a removable volume, click **Allow**. No admin password is needed.
 2. Choose **1 = Before**, then type the owner's name and a nickname for the computer (e.g. *Pat's laptop*). It takes from a few seconds to about 6 minutes; most of that is asking for available updates. At the end it offers to open the BEFORE report, which shows what needs fixing.
 3. Do your work: updates, cleanup, settings, removing junk.
-4. Run **Start Check-Up** again. It recognizes the computer by its serial number and suggests **2 = After**, then scans everything again. The report compares the two scans by itself: updates installed, programs removed or updated, settings fixed, and what is still recommended. It asks only for work a scan can't see (cleaned the fans, ran a malware scan, showed the owner how to spot scams); this is optional, so press Return to skip. It then offers to open the before-and-after report.
+4. Run **Start Check-Up** again. It recognizes the computer by its serial number and suggests **2 = After**, then scans everything again. You can run AFTER as many times as you like: each scan is kept, and the report page shows what changed since the scan before, so you can catch anything missed before you leave. The report compares the two scans by itself: updates installed, programs removed or updated, settings fixed, and what is still recommended. It asks only for work a scan can't see (cleaned the fans, ran a malware scan, showed the owner how to spot scams); this is optional, so press Return to skip. It then offers to open the before-and-after report.
 5. In the report page: check the names, untick anything you don't want in the report, add notes and recommendations. Under **Sign-in password**, tick which criteria the password you typed meets (length, hard to guess, not reused, not written near the computer, kept private); the report then says whether it is strong enough and recommends a better one if not. Only the ticks are kept, never the password. Then:
    - **Print / Save as PDF** and choose "Save as PDF" as the printer: this is the file to email.
    - Or **Download report (.html)**, which opens in any browser.
+   - **Email text** gives a short message to paste into your email with the PDF: what you did, the next steps, and when to do the next check-up.
    - Your ticks and notes are remembered in that browser. **Save work** writes them to a file, for finishing on another computer with **Open saved work**.
 
 You can also make a report from just a BEFORE check-up, as a quick assessment with recommendations.
@@ -43,14 +44,20 @@ You can also make a report from just a BEFORE check-up, as a quick assessment wi
 
 It is written for people who aren't computer-savvy, and for black-and-white printers: every result has its own icon shape and a word (a filled circle with a tick for *Good*, a triangle for *Needs attention*, an octagon with a cross for *Problem*, a circle with an *i* for *Note*, a dashed circle for *Not checked*), so nothing depends on color. Windows reports carry the Windows logo and Mac reports the Apple logo; a Mac report also shows that Mac model's own picture, and programs and web browsers show their real icons.
 
-1. **The short version:** how the computer is doing, the score at the first check and now, and how many problems were found, fixed and left.
+1. **The short version:** how the computer is doing, the score at the first check and now, how many problems were found, fixed and left, and when to do the next check-up (in 6 months, or 3 when important steps are left).
 2. **Is it up to date?** The system at the first check, now, the newest this computer can run, and what new computers run, then two plain answers: was everything updated as far as this computer allows, and is that as up to date as a new computer? Below that, waiting updates, the last update and each web browser, before and now.
 3. **What I did**, then the **Recommendations**, numbered, most important first, with steps.
 4. **What I checked:** every check with a one-line explanation of what it means, at the first check and now, marked *Fixed* where it was fixed.
-5. **Programs to look at:** unwanted, outdated, unusual or risky programs, with their icons, why each was flagged, and whether it was removed.
+5. **Programs to look at:** unwanted, outdated, unusual or risky programs and browser add-ons, with their icons, why each was flagged, and whether it was removed.
 6. **Staying safe** tips and the **Computer details**.
 
 **Unusual programs:** besides known junk ("cleaners", driver updaters, toolbars, adware browsers), remote-control apps and outdated software, the check-up flags programs that match common junk patterns (registry cleaners, coupon add-ons, crypto miners, free VPNs, torrent programs) and programs whose maker is unknown: no publisher listed on Windows, or not signed by a known developer on a Mac. Unwanted ones are recommended for removal; unusual ones are recommended for removal unless someone uses them.
+
+**Web browsers:** in Chrome, Edge and Brave (and Firefox add-ons), the check-up lists the add-ons and questions ones that change the search engine, home page or new tab page, or match common junk (coupon, PDF converter, weather and video downloader add-ons). It also lists the websites allowed to show notifications, which is how most fake virus warnings appear, and an unfamiliar search engine. On Windows run as administrator, every account's browsers are checked and each finding names the account; on a Mac, the account running the check-up. It also checks whether web traffic is sent through a proxy or redirected by the hosts file, as adware does.
+
+**Network:** the Wi-Fi's security type (open, WEP and old WPA are flagged) and signal strength where the computer is, DNS set by hand to an unknown service (a sign of adware), and, on Windows, folders shared on the network (a whole drive or the Users folder is flagged). Wi-Fi passwords are never read. Windows 11 only shows Wi-Fi details when location is turned on; otherwise the report says it was not checked.
+
+**Several scans:** when a visit has more than one scan, the report page lets you choose which two the report compares (normally the first and the latest), and shows what changed between the last two scans: fixed, new problems, and what still needs attention. When the computer had an earlier visit, it also shows what slipped since then (settings undone, new junk, programs added), and the report includes a short **Since the last check-up** part (untick it under options to leave it out).
 
 **Administrator accounts:** the report lists each administrator account and when it was last used. One not used for about 6 months (or never signed in to) is recommended for removal or for changing to a standard account, but one administrator is always kept: the one in use, or the most recently used. Accounts added during the visit are not flagged. Windows uses the account's last sign-in and its profile's last use; a Mac uses its login records, which only go back so far (the report says "no sign-in since" that date).
 
@@ -108,7 +115,7 @@ npm test
 ## Privacy
 
 - Everything stays local. Nothing is sent anywhere, by the check-up scripts or by the report page.
-- The saved check-ups contain the computer's name, serial number, owner's name, user account names, and the list of installed programs with their icons. They never contain passwords, files, browsing history or the stored auto-login password (only whether one exists).
+- The saved check-ups contain the computer's name, serial number, owner's name, user account names, the list of installed programs and browser add-ons with their icons, the names of websites allowed to show notifications, the browsers' search engine, and the proxy and hosts-file settings. They never contain passwords, files, browsing history, cookies, bookmarks or the stored auto-login password (only whether one exists).
 - Email the PDF, not the check-up files. The stick holds every check-up you have done: keep it somewhere safe, and delete a computer's folder from `Check-Ups` when you no longer need it.
 - To leave the serial number out of the report, untick **Show the serial number**.
 
@@ -120,7 +127,7 @@ Support dates (which macOS and Windows versions still get fixes, the last browse
 
 `npm test` runs:
 
-- engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds, repair or replace, unused administrator accounts, the password checklist, unusual programs, how up to date, the report's content)
+- engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds, repair or replace, unused administrator accounts, the password checklist, unusual programs, how up to date, browser add-ons, notifications, search engine and redirection, the next check-up date and the email text, Wi-Fi, DNS and shared folders, comparing scans and visits, the report's content)
 - report checks (complete HTML, no scripts, everything escaped, icons that only accept pictures, statuses readable in black and white, the combined report)
 - the Mac script against simulated macOS tools on a simulated stick: BEFORE, AFTER, a renamed computer, a lost BEFORE file restored from the safety copy, and the saved list (needs Git Bash on Windows)
 - the Windows script for real on the current PC, BEFORE then AFTER, into a temporary folder (Windows only)
@@ -131,4 +138,5 @@ GitHub Actions runs the same tests on every pull request (Linux, so the Windows 
 
 - The Mac script has been run on a real Mac mini (M4, macOS 26.6) as well as against simulated older Macs; it is written for OS X 10.9 and later but hasn't been run on a real old Mac yet.
 - The Windows script was tested on Windows 11 with PowerShell 5.1. It is written to work back to Windows 7 (PowerShell 2.0) but hasn't been run there.
+- Browser checks cover Chrome, Edge and Brave, plus Firefox add-ons. Safari add-ons come with apps, so they show up in the program review instead; Firefox notification and search settings are not read. On a Mac, the browsers of other accounts are only checked when the check-up is run in that account.
 - The recommendations are a starting point. Read them before sending, and edit or untick anything that doesn't fit.

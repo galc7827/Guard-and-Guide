@@ -20,6 +20,7 @@
 
   const state = {
     pre: null, post: null, preName: '', postName: '', caseId: null, isSample: false,
+    scans: [], previous: null, // every scan of this visit (oldest first), and the last scan of the visit before
     model: null,
     changeSel: {}, taskSel: {}, recSel: {}, recPri: {}, custom: [],
     pw: freshPw()
@@ -58,6 +59,8 @@
       state[target + 'Name'] = file.name;
       state.caseId = null;
       state.isSample = false;
+      state.scans = [state.pre, state.post].filter(Boolean);
+      state.previous = null;
       restoreAutosave();
       afterLoad();
     } catch (e) {
@@ -102,7 +105,7 @@
       b.type = 'button';
       b.className = 'dz-clear';
       b.textContent = 'Remove';
-      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); state[slot] = null; state[slot + 'Name'] = ''; afterLoad(); });
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); state[slot] = null; state[slot + 'Name'] = ''; state.scans = [state.pre, state.post].filter(Boolean); afterLoad(); });
       el.appendChild(b);
     }
   }
@@ -115,10 +118,11 @@
     if (!state.pre && !state.post) {
       state.model = null;
       $('preview').classList.remove('ready');
-      ['btnPrint', 'btnDownload', 'btnSave'].forEach((id) => { $(id).disabled = true; });
+      ['btnPrint', 'btnDownload', 'btnEmail', 'btnSave'].forEach((id) => { $(id).disabled = true; });
       $('changes').innerHTML = '<div class="empty-note">Load both a before and an after file to list changes automatically.</div>';
       $('recs').innerHTML = '<div class="empty-note">Recommendations appear once a file is loaded.</div>';
       $('warnings').innerHTML = '';
+      $('scanBox').innerHTML = '';
       return;
     }
     // A visit with only an "after" file is reported as a single check-up.
@@ -129,7 +133,8 @@
     renderChanges();
     renderRecs();
     renderPwVerdict();
-    ['btnPrint', 'btnDownload', 'btnSave'].forEach((id) => { $(id).disabled = false; });
+    renderScans();
+    ['btnPrint', 'btnDownload', 'btnEmail', 'btnSave'].forEach((id) => { $(id).disabled = false; });
     update(true);
   }
 
@@ -195,7 +200,7 @@
 
   // The report's content from the form, the same way the combined report reads saved work.
   function collectInput() {
-    return Engine.reportInput(state.model, workData(), {});
+    return Engine.reportInput(state.model, workData(), { previous: state.previous });
   }
 
   function showHtml(html, keepScroll) {
@@ -228,6 +233,24 @@
     return ('Check-Up Report - ' + who + ' - ' + date).replace(/[\\/:*?"<>|]+/g, '-') + ext;
   }
 
+  function copyText(text, btn) {
+    const old = btn.textContent;
+    const done = () => { btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = old; }, 1500); };
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+      if (ok) done(); else alert('Select the text and copy it with Ctrl+C (Cmd+C on a Mac).');
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  }
+
   function download(name, text, type) {
     const blob = new Blob([text], { type });
     const a = document.createElement('a');
@@ -243,7 +266,7 @@
   function workData() {
     const fields = {};
     ['client', 'nickname', 'tech', 'contact', 'reportDate', 'otherWork', 'note'].forEach((id) => { fields[id] = $(id).value; });
-    ['optTips', 'optAppendix', 'optSerial'].forEach((id) => { fields[id] = $(id).checked; });
+    ['optTips', 'optAppendix', 'optSerial', 'optNext', 'optSince'].forEach((id) => { fields[id] = $(id).checked; });
     return {
       kind: 'checkup-work', version: 1, savedAt: new Date().toISOString(), caseId: state.caseId,
       pre: state.pre, post: state.post, preName: state.preName, postName: state.postName,
@@ -258,6 +281,8 @@
     state.postName = w.postName || '';
     state.caseId = w.caseId || null;
     state.isSample = false;
+    state.scans = [state.pre, state.post].filter(Boolean);
+    state.previous = null;
     applyWork(w);
     afterLoad();
     renderSaved();
@@ -275,7 +300,7 @@
     const f = w.fields || {};
     ['client', 'nickname', 'reportDate', 'otherWork', 'note'].forEach((id) => { if (f[id] != null) $(id).value = f[id]; });
     ['tech', 'contact'].forEach((id) => { if (f[id]) $(id).value = f[id]; }); // blank keeps your usual name
-    ['optTips', 'optAppendix', 'optSerial'].forEach((id) => { if (f[id] != null) $(id).checked = !!f[id]; });
+    ['optTips', 'optAppendix', 'optSerial', 'optNext', 'optSince'].forEach((id) => { if (f[id] != null) $(id).checked = !!f[id]; });
     renderTasks();
   }
 
@@ -372,6 +397,7 @@
           esc(Engine.fmtDay(v.before || v.after) || String(v.id).split('/')[1]) +
           (v.before ? ' <span class="tag ok">before</span>' : '') +
           (v.after ? ' <span class="tag ok">after</span>' : ' <span class="tag">no after yet</span>') +
+          (v.scans > 2 ? ' <span class="tag">' + esc(String(v.scans)) + ' scans</span>' : '') +
           '</span><button type="button" data-case="' + esc(v.id) + '">Open</button></div>').join('') + '</div>';
     };
     // Computers of the same owner sit together, under one "Report for all" button.
@@ -421,7 +447,8 @@
         let work = null;
         try { work = JSON.parse(localStorage.getItem('checkup.work.' + id) || 'null'); } catch (e) { work = null; }
         const latest = cs.after || cs.before;
-        const input = Engine.reportInput(model, work, { tech, contact, reportDate: String(latest.collectedAt || '').slice(0, 10) });
+        const prevSnap = c.list[1] ? await lastScanOf(c.list[1].id) : null;
+        const input = Engine.reportInput(model, work, { tech, contact, reportDate: String(latest.collectedAt || '').slice(0, 10), previous: prevSnap ? { snapshot: prevSnap } : null });
         items.push({ model: input.model, input });
       } catch (e) {
         missed.push(c.top.nickname || c.top.name || String(id).split('/')[0]);
@@ -430,9 +457,10 @@
     if (!items.length) { alert('Could not open those check-ups.'); return; }
     clearTimeout(timer);
     const owner = String(comps[0].top.owner).trim();
-    showHtml(Render.renderCombined(items, { client: owner, technician: tech, contact, reportDate: new Date().toISOString().slice(0, 10) }), false);
-    setCombined({ owner, count: items.length, missed: missed.join(', ') });
-    ['btnPrint', 'btnDownload'].forEach((id) => { $(id).disabled = false; });
+    const meta = { client: owner, technician: tech, contact, reportDate: new Date().toISOString().slice(0, 10) };
+    showHtml(Render.renderCombined(items, meta), false);
+    setCombined({ owner, count: items.length, missed: missed.join(', '), inputs: items.map((i) => i.input), meta });
+    ['btnPrint', 'btnDownload', 'btnEmail'].forEach((id) => { $(id).disabled = false; });
   }
 
   function prefillFromVisit() {
@@ -457,13 +485,104 @@
       state.post = c.after || null;
       state.preName = c.before ? 'before.json' : '';
       state.postName = c.after ? 'after.json' : '';
+      state.scans = [c.before].concat(Array.isArray(c.rechecks) ? c.rechecks : [], [c.after]).filter((x) => x && typeof x === 'object');
+      state.previous = null;
       prefillFromVisit();
       restoreAutosave();
       renderTasks();
       afterLoad();
       renderSaved();
       try { history.replaceState(null, '', '#case=' + encodeURIComponent(id)); } catch (e) { /* some browsers refuse this for files */ }
+      return loadPrevious(id).then(() => { if (state.previous && state.caseId === id) { renderScans(); update(true); } });
     }).catch((e) => { alert('Could not open that check-up. ' + e.message); });
+  }
+
+  // The last scan of this computer's visit before this one, to show what slipped in between.
+  async function loadPrevious(id) {
+    state.previous = null;
+    const keyOf = (v) => v.key || String(v.id).split('/')[0];
+    const when = (v) => String(v.after || v.before || '');
+    const me = savedIndex.find((v) => v && v.id === id);
+    if (!me) return;
+    const mine = String(me.before || me.after || '');
+    const older = savedIndex.filter((v) => v && v.id !== id && keyOf(v) === keyOf(me) && when(v) && when(v) < mine)
+      .sort((a, b) => when(b).localeCompare(when(a)))[0];
+    if (!older) return;
+    const snap = await lastScanOf(older.id);
+    if (snap && state.caseId === id) state.previous = { snapshot: snap, id: older.id };
+  }
+  async function lastScanOf(id) {
+    try {
+      window.CHECKUP_CASE = undefined;
+      await loadScript(casePath(id));
+      const c = window.CHECKUP_CASE;
+      const re = c && Array.isArray(c.rechecks) ? c.rechecks : [];
+      return (c && (c.after || re[re.length - 1] || c.before)) || null;
+    } catch (e) { return null; } // the earlier visit could not be read: the report leaves it out
+  }
+
+  // Scans of this visit: choose which two the report compares, and see what changed since the
+  // scan before the latest (to catch anything missed) and since the last check-up.
+  function scanLabel(s) {
+    const i = state.scans.indexOf(s);
+    const posts = state.scans.filter((x) => x.phase !== 'pre');
+    const d = new Date(s.collectedAt || '');
+    const when = isNaN(d.getTime()) ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const k = posts.indexOf(s);
+    const kind = s.phase === 'pre' || (k < 0 && i === 0) ? 'Before' : posts.length > 1 ? 'After ' + (k + 1) + (k === posts.length - 1 ? ' (latest)' : '') : 'After';
+    return kind + (when ? ', ' + when : '');
+  }
+  function cmpHtml(title, sub, d, worseLabel) {
+    if (!d) return '';
+    const items = (rows) => '<ul><li>' + rows.map((r) => esc(r.title) + (r.now ? ': ' + esc(r.now) : '')).join('</li><li>') + '</li></ul>';
+    let h = '<div class="cmp"><div class="cmp-h">' + esc(title) + '</div><div class="cmp-sub">' + esc(sub) + '</div>';
+    if (d.fixed.length) h += '<div class="cmp-row ok"><b>Fixed (' + d.fixed.length + '):</b> ' + esc(d.fixed.map((r) => r.title).join(', ')) + '</div>';
+    if (d.worse.length) h += '<div class="cmp-row bad"><b>' + esc(worseLabel) + ' (' + d.worse.length + '):</b>' + items(d.worse) + '</div>';
+    if (d.added.length) h += '<div class="cmp-row"><b>Programs added:</b> ' + esc(d.added.join(', ')) + '</div>';
+    if (d.removed.length) h += '<div class="cmp-row"><b>Programs removed:</b> ' + esc(d.removed.join(', ')) + '</div>';
+    return h;
+  }
+  function renderScans() {
+    const box = $('scanBox');
+    const scans = state.scans;
+    let h = '';
+    if (scans.length > 2) {
+      const opts = (sel) => scans.map((s, i) => '<option value="' + i + '"' + (s === sel ? ' selected' : '') + '>' + esc(scanLabel(s)) + '</option>').join('');
+      h += '<div class="scan-sel">This visit has ' + scans.length + ' scans. The report compares <select id="scanFrom" aria-label="First scan">' + opts(state.pre) +
+        '</select> with <select id="scanTo" aria-label="Second scan">' + opts(state.post) + '</select></div>';
+    }
+    if (scans.length > 1) {
+      const a = scans[scans.length - 2];
+      const b = scans[scans.length - 1];
+      const d = Engine.scanDiff(a, b);
+      if (d) {
+        h += cmpHtml('Latest scan compared with the one before', scanLabel(a) + ' to ' + scanLabel(b), d, 'New problems');
+        const left = d.left.concat(d.worse);
+        h += left.length ? '<div class="cmp-row left"><b>Still needs attention (' + left.length + '):</b><ul><li>' + left.map((r) => esc(r.title) + ': ' + esc(r.now)).join('</li><li>') + '</li></ul></div></div>'
+          : '<div class="cmp-row ok"><b>Nothing left that needs attention.</b></div></div>';
+      }
+    }
+    if (state.previous && scans[0]) {
+      const d = Engine.scanDiff(state.previous.snapshot, scans[0]);
+      if (d && d.sameComputer) {
+        h += cmpHtml('Since the last check-up', 'End of the visit on ' + Engine.fmtDay(d.from) + ' to the start of this one' + ($('optSince').checked ? '. Shown in the report.' : '.'), d, 'Slipped since then');
+        if (!d.worse.length) h += '<div class="cmp-row ok"><b>Nothing slipped since then.</b></div>';
+        h += '</div>';
+      }
+    }
+    box.innerHTML = h;
+    const pick = () => {
+      let i = Number($('scanFrom').value);
+      let j = Number($('scanTo').value);
+      if (i === j) return;
+      if (i > j) { const k = i; i = j; j = k; }
+      state.pre = scans[i];
+      state.post = scans[j];
+      state.preName = scanLabel(scans[i]);
+      state.postName = scanLabel(scans[j]);
+      afterLoad();
+    };
+    if ($('scanFrom')) { $('scanFrom').addEventListener('change', pick); $('scanTo').addEventListener('change', pick); }
   }
 
   function caseFromHash() {
@@ -509,6 +628,7 @@
       else if (t.dataset.pw) { state.pw.crit[t.dataset.pw] = t.checked; renderPwVerdict(); }
       else if (t.id === 'pwOn') { state.pw.checked = t.checked; renderPw(); }
       else if (t.id === 'pwChanged') { state.pw.changed = t.checked; renderPwVerdict(); }
+      else if (t.id === 'optSince') renderScans();
       autosave();
       update(false);
     });
@@ -540,6 +660,8 @@
       state.post = JSON.parse(JSON.stringify(s.post));
       state.preName = 'sample-' + a.dataset.sample + '-pre.json';
       state.postName = 'sample-' + a.dataset.sample + '-post.json';
+      state.scans = [state.pre, state.post];
+      state.previous = null;
       $('client').value = s.meta.client || '';
       $('nickname').value = s.meta.deviceNickname || '';
       $('otherWork').value = (s.meta.otherWork || []).join('\n');
@@ -563,7 +685,7 @@
     $('combinedBack').addEventListener('click', () => {
       setCombined(null);
       if (state.model) update(true);
-      else { $('preview').classList.remove('ready'); ['btnPrint', 'btnDownload'].forEach((id) => { $(id).disabled = true; }); }
+      else { $('preview').classList.remove('ready'); ['btnPrint', 'btnDownload', 'btnEmail'].forEach((id) => { $(id).disabled = true; }); }
     });
     window.addEventListener('hashchange', () => { const id = caseFromHash(); if (id && id !== state.caseId) openCase(id); });
     loadIndex().then(() => { const id = caseFromHash(); if (id) openCase(id); });
@@ -584,6 +706,24 @@
       else frame.addEventListener('load', () => setTimeout(go, 150), { once: true });
     });
     $('btnDownload').addEventListener('click', () => { if (!combined) update(true); download(reportFileName('.html'), lastHtml, 'text/html'); });
+    // A short message to send with the PDF, from the same content as the report.
+    $('btnEmail').addEventListener('click', () => {
+      const mail = combined ? Engine.emailText(combined.inputs, combined.meta) : Engine.emailText([collectInput()]);
+      $('emailSubject').value = mail.subject;
+      $('emailBody').value = mail.body;
+      $('emailBox').hidden = false;
+      $('emailBody').focus();
+      $('emailBody').setSelectionRange(0, 0);
+      $('emailBody').scrollTop = 0;
+    });
+    const closeEmail = () => { $('emailBox').hidden = true; $('btnEmail').focus(); };
+    $('emailClose').addEventListener('click', closeEmail);
+    $('emailBox').addEventListener('click', (e) => {
+      if (e.target === $('emailBox')) { closeEmail(); return; }
+      const id = e.target.getAttribute && e.target.getAttribute('data-copy');
+      if (id) copyText($(id).value, e.target);
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('emailBox').hidden) closeEmail(); });
     $('btnSave').addEventListener('click', () => {
       const who = $('client').value.trim() || (state.model && state.model.device.computerName) || 'computer';
       download(('Check-Up Work - ' + who + ' - ' + new Date().toISOString().slice(0, 10)).replace(/[\\/:*?"<>|]+/g, '-') + '.json', JSON.stringify(workData(), null, 2), 'application/json');

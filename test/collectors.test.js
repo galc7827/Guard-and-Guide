@@ -273,7 +273,7 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.equal(m.os.support.state, 'no');
     assert.equal(m.os.upgrade.target, '10.13');
     const recs = m.recs.map((x) => x.id);
-    for (const id of ['mac-unsupported', 'mac-upgrade', 'firewall', 'auto-login', 'guest', 'remote-services', 'remote-tools', 'pups', 'ssd-upgrade', 'battery', 'backup']) {
+    for (const id of ['mac-unsupported', 'mac-upgrade', 'firewall', 'auto-login', 'guest', 'remote-services', 'remote-tools', 'pups', 'repair-or-replace', 'backup']) {
       assert.ok(recs.includes(id), 'missing rec ' + id);
     }
 

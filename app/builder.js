@@ -10,7 +10,7 @@
   const PRI_LABEL = { urgent: 'Important', soon: 'Recommended', optional: 'Optional' };
 
   const state = {
-    pre: null, post: null, preName: '', postName: '',
+    pre: null, post: null, preName: '', postName: '', caseId: null, isSample: false,
     model: null,
     changeSel: {}, taskSel: {}, recSel: {}, recPri: {}, custom: []
   };
@@ -30,7 +30,7 @@
 
   function parseSnapshot(text, name) {
     let data;
-    try { data = JSON.parse(text.replace(/^﻿/, '')); } catch (e) { throw new Error(name + ' is not a valid assessment file (could not read it as JSON).'); }
+    try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { throw new Error(name + ' is not a valid assessment file (could not read it as JSON).'); }
     if (data && data.kind === 'checkup-work') return { work: data };
     if (!data || typeof data !== 'object' || !data.platform || !data.device) throw new Error(name + ' does not look like a Check-Up Kit assessment file.');
     return { snapshot: data };
@@ -46,6 +46,9 @@
       if (snap.phase === 'pre' || snap.phase === 'post') target = snap.phase;
       state[target] = snap;
       state[target + 'Name'] = file.name;
+      state.caseId = null;
+      state.isSample = false;
+      restoreAutosave();
       afterLoad();
     } catch (e) {
       alert(e.message);
@@ -108,7 +111,8 @@
       $('warnings').innerHTML = '';
       return;
     }
-    state.model = Engine.analyze(state.pre, state.post);
+    // A visit with only an "after" file is reported as a single check-up.
+    state.model = state.pre ? Engine.analyze(state.pre, state.post) : Engine.analyze(state.post, null);
     const latest = state.post || state.pre;
     if (!$('reportDate').value && latest.collectedAt) $('reportDate').value = latest.collectedAt.slice(0, 10);
     $('warnings').innerHTML = state.model.warnings.map((w) => '<div class="warn-box">' + esc(w) + '</div>').join('');
@@ -200,6 +204,7 @@
       frame.onload = () => { if (y) frame.contentWindow.scrollTo(0, y); };
       frame.srcdoc = lastHtml;
       $('preview').classList.add('ready');
+      autosave();
     };
     if (now) run(); else timer = setTimeout(run, 250);
   }
@@ -228,7 +233,7 @@
     ['client', 'nickname', 'tech', 'contact', 'reportDate', 'otherWork', 'note'].forEach((id) => { fields[id] = $(id).value; });
     ['optTips', 'optAppendix', 'optSerial'].forEach((id) => { fields[id] = $(id).checked; });
     return {
-      kind: 'checkup-work', version: 1, savedAt: new Date().toISOString(),
+      kind: 'checkup-work', version: 1, savedAt: new Date().toISOString(), caseId: state.caseId,
       pre: state.pre, post: state.post, preName: state.preName, postName: state.postName,
       fields, changeSel: state.changeSel, taskSel: state.taskSel, recSel: state.recSel, recPri: state.recPri, custom: state.custom
     };
@@ -239,16 +244,151 @@
     state.post = w.post || null;
     state.preName = w.preName || '';
     state.postName = w.postName || '';
+    state.caseId = w.caseId || null;
+    state.isSample = false;
+    applyWork(w);
+    afterLoad();
+    renderSaved();
+  }
+
+  // Ticks, priorities, your own recommendations and the text fields (not the assessment files).
+  function applyWork(w) {
     state.changeSel = w.changeSel || {};
     state.taskSel = w.taskSel || {};
     state.recSel = w.recSel || {};
     state.recPri = w.recPri || {};
     state.custom = Array.isArray(w.custom) ? w.custom : [];
     const f = w.fields || {};
-    ['client', 'nickname', 'tech', 'contact', 'reportDate', 'otherWork', 'note'].forEach((id) => { if (f[id] != null) $(id).value = f[id]; });
+    ['client', 'nickname', 'reportDate', 'otherWork', 'note'].forEach((id) => { if (f[id] != null) $(id).value = f[id]; });
+    ['tech', 'contact'].forEach((id) => { if (f[id]) $(id).value = f[id]; }); // blank keeps your usual name
     ['optTips', 'optAppendix', 'optSerial'].forEach((id) => { if (f[id] != null) $(id).checked = !!f[id]; });
     renderTasks();
-    afterLoad();
+  }
+
+  // Your edits are kept in this browser for each check-up, so closing the page loses nothing.
+  function workKey() {
+    if (state.isSample) return null;
+    if (state.caseId) return 'checkup.work.' + state.caseId;
+    const s = state.pre || state.post;
+    if (!s || !s.device) return null;
+    return 'checkup.work.' + (s.device.key || s.device.serial || s.device.computerName || '') + '|' + (s.collectedAt || '');
+  }
+
+  function autosave() {
+    const k = workKey();
+    if (!k) return;
+    const w = workData();
+    delete w.pre;
+    delete w.post;
+    try { localStorage.setItem(k, JSON.stringify(w)); } catch (e) { /* storage full or turned off */ }
+  }
+
+  function restoreAutosave() {
+    const k = workKey();
+    if (!k) return false;
+    let w = null;
+    try { w = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { w = null; }
+    if (!w) return false;
+    applyWork(w);
+    return true;
+  }
+
+  // ------------------------------------------------- saved check-ups
+
+  // Pages opened from a file can't list folders or read files directly, but they can load
+  // scripts next to them. Each run of Start Check-Up writes Check-Ups/index.js (the list)
+  // and Check-Ups/<computer>/<visit>/checkup-data.js (that visit's files).
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.charset = 'utf-8';
+      el.src = src;
+      el.onload = () => { el.parentNode.removeChild(el); resolve(); };
+      el.onerror = () => { el.parentNode.removeChild(el); reject(new Error('Could not load ' + src)); };
+      document.body.appendChild(el);
+    });
+  }
+
+  function casePath(id) { return 'Check-Ups/' + String(id).split('/').map(encodeURIComponent).join('/') + '/checkup-data.js'; }
+
+  let savedIndex = [];
+
+  function loadIndex() {
+    window.CHECKUP_INDEX = undefined;
+    return loadScript('Check-Ups/index.js')
+      .then(() => { savedIndex = Array.isArray(window.CHECKUP_INDEX) ? window.CHECKUP_INDEX : []; }, () => { savedIndex = []; })
+      .then(renderSaved);
+  }
+
+  function renderSaved() {
+    const box = $('saved');
+    const filter = $('savedFilter');
+    if (!savedIndex.length) {
+      filter.style.display = 'none';
+      box.innerHTML = '<div class="empty-note">No check-ups saved on this stick yet. Run <b>Start Check-Up</b> on a computer to add one.</div>';
+      return;
+    }
+    filter.style.display = savedIndex.length > 4 ? '' : 'none';
+    const q = filter.value.trim().toLowerCase();
+    const groups = {};
+    savedIndex.forEach((v) => {
+      if (!v || !v.id) return;
+      const k = v.key || String(v.id).split('/')[0];
+      (groups[k] = groups[k] || []).push(v);
+    });
+    const latestOf = (list) => list.reduce((m, v) => { const d = v.after || v.before || ''; return d > m ? d : m; }, '');
+    const keys = Object.keys(groups).sort((a, b) => latestOf(groups[b]).localeCompare(latestOf(groups[a])));
+    const html = keys.map((k) => {
+      const list = groups[k].slice().sort((a, b) => String(b.id).localeCompare(String(a.id)));
+      const top = list[0];
+      const title = top.nickname || top.name || String(top.id).split('/')[0];
+      if (q && [title, top.name, top.owner, top.model].join(' ').toLowerCase().indexOf(q) < 0) return '';
+      const sub = [top.owner, top.model, top.os].filter(Boolean).join(' · ');
+      return '<div class="pc"><div class="pc-name">' + esc(title) + '</div>' + (sub ? '<div class="pc-sub">' + esc(sub) + '</div>' : '') +
+        list.map((v) => '<div class="visit' + (v.id === state.caseId ? ' current' : '') + '"><span>' +
+          esc(Engine.fmtDay(v.before || v.after) || String(v.id).split('/')[1]) +
+          (v.before ? ' <span class="tag ok">before</span>' : '') +
+          (v.after ? ' <span class="tag ok">after</span>' : ' <span class="tag">no after yet</span>') +
+          '</span><button type="button" data-case="' + esc(v.id) + '">Open</button></div>').join('') + '</div>';
+    }).join('');
+    box.innerHTML = html || '<div class="empty-note">No matches.</div>';
+  }
+
+  function prefillFromVisit() {
+    const pv = (state.pre && state.pre.visit) || {};
+    const av = (state.post && state.post.visit) || {};
+    if (!$('client').value) $('client').value = av.owner || pv.owner || '';
+    if (!$('nickname').value) $('nickname').value = av.nickname || pv.nickname || '';
+    const notes = Array.isArray(av.notes) ? av.notes : [];
+    if (!$('otherWork').value && notes.length) $('otherWork').value = notes.join('\n');
+  }
+
+  function openCase(id) {
+    window.CHECKUP_CASE = undefined;
+    return loadScript(casePath(id)).then(() => {
+      const c = window.CHECKUP_CASE;
+      if (!c || (!c.before && !c.after)) throw new Error('It has no assessment files.');
+      resetSelections();
+      ['client', 'nickname', 'otherWork', 'note', 'reportDate'].forEach((fid) => { $(fid).value = ''; });
+      state.caseId = id;
+      state.isSample = false;
+      state.pre = c.before || null;
+      state.post = c.after || null;
+      state.preName = c.before ? 'before.json' : '';
+      state.postName = c.after ? 'after.json' : '';
+      prefillFromVisit();
+      restoreAutosave();
+      renderTasks();
+      afterLoad();
+      renderSaved();
+      try { history.replaceState(null, '', '#case=' + encodeURIComponent(id)); } catch (e) { /* some browsers refuse this for files */ }
+    }).catch((e) => { alert('Could not open that check-up. ' + e.message); });
+  }
+
+  function caseFromHash() {
+    const m = /(?:^#|&)case=([^&]+)/.exec(location.hash || '');
+    if (!m) return null;
+    try { return decodeURIComponent(m[1]); } catch (e) { return null; }
   }
 
   function resetSelections() {
@@ -269,10 +409,12 @@
 
     ['tech', 'contact'].forEach((id) => {
       try { $(id).value = localStorage.getItem('checkup.' + id) || ''; } catch (e) { /* storage off */ }
-      $(id).addEventListener('change', () => { try { localStorage.setItem('checkup.' + id, $(id).value); } catch (e) { /* storage off */ } });
+      $(id).addEventListener('input', () => { try { localStorage.setItem('checkup.' + id, $(id).value); } catch (e) { /* storage off */ } });
     });
 
-    document.querySelector('.panel').addEventListener('input', () => update(false));
+    // Edits are saved at once (and when the page closes), not only when the preview refreshes.
+    window.addEventListener('pagehide', autosave);
+    document.querySelector('.panel').addEventListener('input', () => { autosave(); update(false); });
     document.querySelector('.panel').addEventListener('change', (e) => {
       const t = e.target;
       if (t.dataset.change) state.changeSel[t.dataset.change] = t.checked;
@@ -280,6 +422,7 @@
       else if (t.dataset.rec) state.recSel[t.dataset.rec] = t.checked;
       else if (t.dataset.pri) state.recPri[t.dataset.pri] = t.value;
       else if (t.dataset.custom) state.custom[+t.dataset.custom].on = t.checked;
+      autosave();
       update(false);
     });
     $('customRecs').addEventListener('click', (e) => {
@@ -304,6 +447,8 @@
       const s = window.CHECKUP_SAMPLES && window.CHECKUP_SAMPLES[a.dataset.sample];
       if (!s) { alert('Sample data not found (samples.js).'); return; }
       resetSelections();
+      state.caseId = null;
+      state.isSample = true;
       state.pre = JSON.parse(JSON.stringify(s.pre));
       state.post = JSON.parse(JSON.stringify(s.post));
       state.preName = 'sample-' + a.dataset.sample + '-pre.json';
@@ -316,7 +461,16 @@
       (s.meta.tasks || []).forEach((i) => { state.taskSel[i] = true; });
       renderTasks();
       afterLoad();
+      renderSaved();
     }));
+
+    $('savedFilter').addEventListener('input', renderSaved);
+    $('saved').addEventListener('click', (e) => {
+      const id = e.target && e.target.getAttribute && e.target.getAttribute('data-case');
+      if (id) openCase(id);
+    });
+    window.addEventListener('hashchange', () => { const id = caseFromHash(); if (id && id !== state.caseId) openCase(id); });
+    loadIndex().then(() => { const id = caseFromHash(); if (id) openCase(id); });
 
     $('btnPrint').addEventListener('click', () => {
       update(true);
@@ -345,7 +499,7 @@
       try {
         const parsed = parseSnapshot(await readFile(f), f.name);
         if (parsed.work) restoreWork(parsed.work);
-        else { const snap = parsed.snapshot; const slot = snap.phase === 'post' ? 'post' : 'pre'; state[slot] = snap; state[slot + 'Name'] = f.name; afterLoad(); }
+        else { const snap = parsed.snapshot; const slot = snap.phase === 'post' ? 'post' : 'pre'; state[slot] = snap; state[slot + 'Name'] = f.name; state.caseId = null; state.isSample = false; afterLoad(); }
       } catch (err) { alert(err.message); }
     });
   }

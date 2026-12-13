@@ -4,21 +4,26 @@
 
 .DESCRIPTION
     Collects facts about this PC's condition, security settings, updates and
-    software, and saves them to a JSON file for the Report Builder
-    (app\report-builder.html). It makes NO changes to the computer.
+    software. Each PC gets its own folder in Check-Ups on the USB stick (found
+    again by serial number), with one subfolder per visit holding before.json
+    and after.json. It changes no settings; it only saves its own files.
 
     Run it twice: once BEFORE you work on the PC (phase "pre") and once AFTER
-    (phase "post"). Easiest: double-click Run-Windows-Assessment.cmd, which
-    asks for administrator rights so every check can run.
+    (phase "post"). Easiest: double-click "Start Check-Up (Windows).cmd" at the
+    top of the stick, which asks for administrator rights so every check can run.
 
     Written for Windows PowerShell 2.0 and later (Windows 7 to 11).
 
 .PARAMETER Phase
     pre = before you start work, post = after. Asked if omitted.
 
-.PARAMETER OutDir
-    Folder for the JSON file. Default: "reports" next to this script
-    (falls back to the Desktop if that folder can't be written).
+.PARAMETER DataDir
+    Where the Check-Ups folder is. Default: Check-Ups at the top of the stick
+    (falls back to Desktop\Check-Up Kit if the stick can't be written).
+
+.PARAMETER Owner
+    Owner's name. Nickname: e.g. "Pat's laptop". Notes: things you did.
+    Asked when the script is started without -Phase.
 
 .PARAMETER SkipUpdateScan
     Skip the online Windows Update scan (faster; no pending-update list).
@@ -31,13 +36,19 @@
 #>
 param(
     [string]$Phase = '',
-    [string]$OutDir = '',
+    [Alias('OutDir')][string]$DataDir = '',
+    [string]$Owner = '',
+    [string]$Nickname = '',
+    [string[]]$Notes = @(),
     [switch]$SkipUpdateScan,
-    [int]$UpdateScanTimeoutSec = 300
+    [switch]$NoOpen,
+    [int]$UpdateScanTimeoutSec = 300,
+    [string]$BackupDir = ''
 )
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '1.0.0'
+$CollectorVersion = '1.1.0'
+$Interactive = -not $Phase
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $script:Errors = New-Object System.Collections.ArrayList
 
@@ -159,41 +170,161 @@ try {
     $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 } catch {}
 
-if (-not $OutDir) { $OutDir = Join-Path $ScriptDir 'reports' }
-$canWrite = $false
-try {
-    if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force -ErrorAction Stop | Out-Null }
-    $probe = Join-Path $OutDir ('.write-test-' + [guid]::NewGuid().ToString())
-    [System.IO.File]::WriteAllText($probe, 'x')
-    Remove-Item -LiteralPath $probe -Force
-    $canWrite = $true
-} catch {}
-if (-not $canWrite) { $OutDir = [Environment]::GetFolderPath('Desktop') }
+$KitDir = Split-Path -Parent $ScriptDir
+$NowIso = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+$NowStamp = Get-Date -Format 'yyyy-MM-dd HHmm'
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
 
-$SafeName = ($env:COMPUTERNAME -replace '[^A-Za-z0-9_-]', '_')
+# File work below uses .NET calls: PowerShell's own cmdlets treat [ ] in names as wildcards.
+function Test-Writable([string]$Dir) {
+    try {
+        [void][IO.Directory]::CreateDirectory($Dir)
+        $probe = [IO.Path]::Combine($Dir, '.write-test-' + [guid]::NewGuid().ToString())
+        [IO.File]::WriteAllText($probe, 'x')
+        [IO.File]::Delete($probe)
+        return $true
+    } catch { return $false }
+}
+
+# Where check-ups are kept: the Check-Ups folder next to "Check-Up Reports.html" on the stick.
+# If the stick can't be written, use a copy of the kit's report page on the Desktop instead.
+$OnStick = $true
+if (-not $DataDir) {
+    $DataDir = [IO.Path]::Combine($KitDir, 'Check-Ups')
+    if (-not (Test-Writable $DataDir)) {
+        $OnStick = $false
+        $fallback = [IO.Path]::Combine([Environment]::GetFolderPath('Desktop'), 'Check-Up Kit')
+        try {
+            [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($fallback, 'app'))
+            [IO.File]::Copy([IO.Path]::Combine($KitDir, 'Check-Up Reports.html'), [IO.Path]::Combine($fallback, 'Check-Up Reports.html'), $true)
+            foreach ($af in [IO.Directory]::GetFiles([IO.Path]::Combine($KitDir, 'app'))) {
+                if ($af -match '\.(js|html)$') { [IO.File]::Copy($af, [IO.Path]::Combine([IO.Path]::Combine($fallback, 'app'), [IO.Path]::GetFileName($af)), $true) }
+            }
+        } catch {}
+        $DataDir = [IO.Path]::Combine($fallback, 'Check-Ups')
+    }
+}
+try { [void][IO.Directory]::CreateDirectory($DataDir) } catch {}
+$Template = [IO.Path]::Combine($KitDir, 'app\open-report.html')
+if (-not $BackupDir) { $BackupDir = [IO.Path]::Combine($env:ProgramData, 'Check-Up Kit') }
+
+# Identify this PC: firmware serial number, else hardware UUID, else its name.
+function Test-ValidId([string]$Value) {
+    $v = "$Value".ToLower()
+    if ($v.Length -lt 4) { return $false }
+    if ($v -match 'notavailable|notapplicable|serial|tobefilled|default|^none$|^0123456789$|^123456789|^03000200040005000006000700080009$') { return $false }
+    if (($v.Replace($v.Substring(0, 1), '')).Length -eq 0) { return $false }
+    return $true
+}
+$ComputerLabel = $env:COMPUTERNAME
+$biosSerial = ''
+$sysUuid = ''
+try { $cs0 = @(Get-Wmi 'Win32_ComputerSystem')[0]; if ("$($cs0.DNSHostName)".Trim()) { $ComputerLabel = "$($cs0.DNSHostName)".Trim() } } catch {}
+try { $biosSerial = "$(@(Get-Wmi 'Win32_BIOS')[0].SerialNumber)".Trim() } catch {}
+try { $sysUuid = "$(@(Get-Wmi 'Win32_ComputerSystemProduct')[0].UUID)".Trim() } catch {}
+$Key = $biosSerial -replace '[^A-Za-z0-9-]', ''
+if (-not (Test-ValidId $Key)) {
+    $Key = $sysUuid -replace '[^A-Za-z0-9]', ''
+    if (Test-ValidId $Key) { $Key = $Key.Substring(0, [Math]::Min(12, $Key.Length)) }
+    else { $Key = $env:COMPUTERNAME -replace '[^A-Za-z0-9-]', ''; if ($Key.Length -gt 24) { $Key = $Key.Substring(0, 24) } }
+}
+if (-not $Key) { $Key = 'unknown-pc' }
+
+# Folder name: "<computer name> - <id>"; found again by the id even if the PC is renamed.
+$Nice = ($ComputerLabel -replace '[\\/:*?"<>|\x00-\x1f]', '').Trim(' ', '.')
+if (-not $Nice) { $Nice = 'PC' }
+$Case = $null
+foreach ($d in [IO.Directory]::GetDirectories($DataDir)) { if ([IO.Path]::GetFileName($d).EndsWith(' - ' + $Key)) { $Case = $d } }
+if (-not $Case) { $Case = [IO.Path]::Combine($DataDir, $Nice + ' - ' + $Key) }
+
+function Get-LatestVisit {
+    $last = $null
+    if ([IO.Directory]::Exists($Case)) {
+        $dirs = @([IO.Directory]::GetDirectories($Case))
+        [Array]::Sort($dirs, [StringComparer]::Ordinal)
+        foreach ($v in $dirs) { if ([IO.File]::Exists([IO.Path]::Combine($v, 'before.json'))) { $last = $v } }
+    }
+    return $last
+}
+
+# A copy of the BEFORE file is also kept on this PC until the AFTER run, in case the
+# stick is lost or swapped. Put it back on the stick if it is missing there.
+$BackupFile = [IO.Path]::Combine($BackupDir, $Key + '-before.json')
+$BackupVisitFile = [IO.Path]::Combine($BackupDir, $Key + '-visit.txt')
+$Restored = $null
+if ([IO.File]::Exists($BackupFile) -and [IO.File]::Exists($BackupVisitFile)) {
+    $bv = ([IO.File]::ReadAllText($BackupVisitFile)).Trim()
+    if ($bv) {
+        $bvDir = [IO.Path]::Combine($Case, $bv)
+        if (-not [IO.File]::Exists([IO.Path]::Combine($bvDir, 'before.json'))) {
+            try { [void][IO.Directory]::CreateDirectory($bvDir); [IO.File]::Copy($BackupFile, [IO.Path]::Combine($bvDir, 'before.json')); $Restored = $bvDir } catch {}
+        }
+    }
+}
+$Visit = Get-LatestVisit
+
+function Read-Kv([string]$File, [string]$Name) {
+    if (-not [IO.File]::Exists($File)) { return '' }
+    foreach ($line in [IO.File]::ReadAllLines($File)) { if ($line.StartsWith($Name + '=')) { return $line.Substring($Name.Length + 1) } }
+    return ''
+}
+if (-not $Owner) { $Owner = Read-Kv ([IO.Path]::Combine($Case, 'owner.txt')) 'owner' }
+if (-not $Nickname) { $Nickname = Read-Kv ([IO.Path]::Combine($Case, 'owner.txt')) 'nickname' }
 
 Write-Host ''
-Write-Host '  Computer Check-Up Kit - Windows assessment' -ForegroundColor Cyan
-Write-Host '  This only reads information. It does not change anything.' -ForegroundColor Gray
+Write-Host '  Computer Check-Up Kit - Windows check-up' -ForegroundColor Cyan
+Write-Host '  This only reads information. It does not change any settings.' -ForegroundColor Gray
 Write-Host ''
 
 if ($Phase -ne 'pre' -and $Phase -ne 'post') {
     $default = '1'
-    if (@(Get-ChildItem -Path $OutDir -Filter ($SafeName + '-pre-*.json') -ErrorAction SilentlyContinue).Count -gt 0) { $default = '2' }
-    Write-Host '  1 = BEFORE  (you have not worked on this PC yet)'
+    if ($Visit) {
+        $vparts = ([IO.Path]::GetFileName($Visit)).Split(' ')
+        $vt = $vparts[1]
+        Write-Host ("  Found this PC's BEFORE check-up from {0} at {1}:{2}." -f $vparts[0], $vt.Substring(0, 2), $vt.Substring(2, 2))
+        if ($Restored) { Write-Host '  (It was missing from the stick, so it was restored from the copy kept on this PC.)' -ForegroundColor Gray }
+        $default = '2'
+    } else {
+        Write-Host '  This PC has no earlier check-up on this stick.'
+    }
+    Write-Host ''
+    Write-Host '  1 = BEFORE  (you have not worked on this PC yet; starts a new check-up)'
     Write-Host '  2 = AFTER   (you have finished your work)'
-    $answer = Read-Host ('  Which assessment is this? [default {0}]' -f $default)
+    $answer = Read-Host ('  Which is this? [default {0}]' -f $default)
     if ($null -eq $answer -or "$answer".Trim() -eq '') { $answer = $default }
     if ("$answer".Trim() -eq '2') { $Phase = 'post' } else { $Phase = 'pre' }
 }
 
+if ($Interactive) {
+    Write-Host ''
+    Write-Host '  Press Enter to keep what is in [brackets], or to leave it blank.' -ForegroundColor Gray
+    $a = Read-Host ("  Owner's name [{0}]" -f $Owner)
+    if ("$a".Trim()) { $Owner = "$a".Trim() }
+    $a = Read-Host ("  Nickname for this PC, e.g. Pat's laptop [{0}]" -f $Nickname)
+    if ("$a".Trim()) { $Nickname = "$a".Trim() }
+    if ($Phase -eq 'post') {
+        Write-Host '  What did you do? One item per line; press Enter on an empty line to finish.'
+        $typed = @()
+        while ($true) {
+            $line = Read-Host '    -'
+            if (-not "$line".Trim()) { break }
+            $typed += "$line".Trim()
+        }
+        $Notes = @($Notes) + $typed
+    }
+}
+$Owner = "$Owner" -replace '[\r\n]', ''
+$Nickname = "$Nickname" -replace '[\r\n]', ''
+
 if (-not $IsAdmin) {
     Write-Host ''
     Write-Host '  Not running as administrator: some checks (BitLocker, TPM, disk health,' -ForegroundColor Yellow
-    Write-Host '  restore points) will be skipped. Use Run-Windows-Assessment.cmd for all checks.' -ForegroundColor Yellow
+    Write-Host '  restore points) will be skipped. Use "Start Check-Up (Windows).cmd" for all checks.' -ForegroundColor Yellow
 }
 Write-Host ''
-Write-Host ('  Collecting ({0} assessment)...' -f $Phase.ToUpper())
+$phaseWord = 'BEFORE'
+if ($Phase -eq 'post') { $phaseWord = 'AFTER' }
+Write-Host ('  Collecting ({0} check-up)...' -f $phaseWord)
 
 $device = @{}
 $osInfo = @{}
@@ -221,6 +352,7 @@ Invoke-Section 'Computer' {
         if ($device.manufacturer -match 'lenovo' -and $ver -and $ver -notmatch '^(none|to be filled)') { $device.model = $ver + ' (' + $device.model + ')' }
     } catch {}
     $device.serial = "$($bios.SerialNumber)".Trim()
+    $device.key = $Key
     $device.cpu = ("$($cpu.Name)" -replace '\s+', ' ').Trim()
     $device.cpuCores = $cpu.NumberOfCores
     $device.cpuThreads = $cpu.NumberOfLogicalProcessors
@@ -787,7 +919,7 @@ $result = @{
     collector = @{ name = 'Assess-Windows.ps1'; version = $CollectorVersion; psVersion = "$($PSVersionTable.PSVersion)" }
     phase = $Phase
     platform = 'windows'
-    collectedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    collectedAt = $NowIso
     elevated = $IsAdmin
     device = $device
     os = $osInfo
@@ -799,16 +931,89 @@ $result = @{
     software = $software
     backup = $backup
     win11 = $win11
+    visit = @{ owner = $(if ($Owner) { $Owner } else { $null }); nickname = $(if ($Nickname) { $Nickname } else { $null }); notes = @($Notes | Where-Object { "$_".Trim() }) }
     errors = @($script:Errors)
 }
 
-$file = Join-Path $OutDir ('{0}-{1}-{2}.json' -f $SafeName, $Phase, (Get-Date -Format 'yyyyMMdd-HHmm'))
+# A new BEFORE starts a new visit folder; AFTER goes into the latest one.
+if ($Phase -eq 'pre' -or -not $Visit) {
+    $Visit = [IO.Path]::Combine($Case, $NowStamp)
+    $n = 2
+    while ([IO.Directory]::Exists($Visit)) { $Visit = [IO.Path]::Combine($Case, ('{0} ({1})' -f $NowStamp, $n)); $n++ }
+}
+$name = 'before'
+if ($Phase -eq 'post') { $name = 'after' }
+$file = [IO.Path]::Combine($Visit, $name + '.json')
 try {
-    [System.IO.File]::WriteAllText($file, (ConvertTo-CheckupJson $result), (New-Object System.Text.UTF8Encoding($false)))
+    [void][IO.Directory]::CreateDirectory($Visit)
+    if ([IO.File]::Exists($file)) { try { [IO.File]::Move($file, [IO.Path]::Combine($Visit, ('{0} (replaced {1}).json' -f $name, $NowStamp))) } catch {} }
+    [IO.File]::WriteAllText($file, (ConvertTo-CheckupJson $result), $Utf8)
 } catch {
     Write-Host ('  Could not save the file: ' + $_.Exception.Message) -ForegroundColor Red
     exit 1
 }
+try { [IO.File]::WriteAllText([IO.Path]::Combine($Case, 'owner.txt'), ("owner={0}`nnickname={1}`n" -f $Owner, $Nickname), $Utf8) } catch {}
+
+# Keep (BEFORE) or clean up (AFTER) the copy on this PC.
+$BackedUp = $false
+if ($Phase -eq 'pre') {
+    try {
+        [void][IO.Directory]::CreateDirectory($BackupDir)
+        [IO.File]::Copy($file, $BackupFile, $true)
+        [IO.File]::WriteAllText($BackupVisitFile, [IO.Path]::GetFileName($Visit), $Utf8)
+        $BackedUp = $true
+    } catch {}
+} elseif ($OnStick -and [IO.File]::Exists([IO.Path]::Combine($Visit, 'before.json'))) {
+    try {
+        if ([IO.File]::Exists($BackupFile)) { [IO.File]::Delete($BackupFile) }
+        if ([IO.File]::Exists($BackupVisitFile)) { [IO.File]::Delete($BackupVisitFile) }
+        if ([IO.Directory]::Exists($BackupDir) -and @([IO.Directory]::GetFileSystemEntries($BackupDir)).Count -eq 0) { [IO.Directory]::Delete($BackupDir) }
+    } catch {}
+}
+
+# Files the report page reads: this visit's data, a summary for the list, and the list itself.
+function ConvertTo-JsSafe([string]$Text) { $bs = [string][char]92; return $Text.Replace([string][char]0x2028, $bs + 'u2028').Replace([string][char]0x2029, $bs + 'u2029') }
+function Get-TopString([string]$File, [string]$Name) {
+    if (-not [IO.File]::Exists($File)) { return $null }
+    $m = [regex]::Match([IO.File]::ReadAllText($File), '"' + $Name + '":\s*"([^"]*)"')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return $null
+}
+function Write-VisitFiles([string]$V) {
+    $id = $V.Substring($DataDir.Length).TrimStart('\', '/').Replace('\', '/')
+    $b = [IO.Path]::Combine($V, 'before.json')
+    $a = [IO.Path]::Combine($V, 'after.json')
+    $bj = 'null'
+    if ([IO.File]::Exists($b)) { $bj = ([IO.File]::ReadAllText($b)).Trim() }
+    $aj = 'null'
+    if ([IO.File]::Exists($a)) { $aj = ([IO.File]::ReadAllText($a)).Trim() }
+    $js = 'window.CHECKUP_CASE = {"id":' + (Format-JsonString $id) + ',"before":' + $bj + ',"after":' + $aj + "};`n"
+    [IO.File]::WriteAllText([IO.Path]::Combine($V, 'checkup-data.js'), (ConvertTo-JsSafe $js), $Utf8)
+    if ([IO.File]::Exists($Template)) { try { [IO.File]::Copy($Template, [IO.Path]::Combine($V, 'Open report.html'), $true) } catch {} }
+    $maker = "$($device.manufacturer)" -replace ',?\s+(Inc\.?|Corporation|Corp\.?|Co\.,? ?Ltd\.?|Ltd\.?|LLC)$', ''
+    $summary = @{
+        id = $id; key = $Key; name = $ComputerLabel; platform = 'windows'
+        owner = $(if ($Owner) { $Owner } else { $null }); nickname = $(if ($Nickname) { $Nickname } else { $null })
+        model = ("$maker $($device.model)").Trim(); os = ("$($osInfo.name) $($osInfo.displayVersion)").Trim()
+        before = (Get-TopString $b 'collectedAt'); after = (Get-TopString $a 'collectedAt')
+    }
+    [IO.File]::WriteAllText([IO.Path]::Combine($V, 'summary.json'), (ConvertTo-JsSafe (ConvertTo-CheckupJson $summary)) + "`n", $Utf8)
+}
+function Write-Index {
+    $parts = @()
+    foreach ($c in [IO.Directory]::GetDirectories($DataDir)) {
+        foreach ($v in [IO.Directory]::GetDirectories($c)) {
+            $sf = [IO.Path]::Combine($v, 'summary.json')
+            if ([IO.File]::Exists($sf)) { $parts += ([IO.File]::ReadAllText($sf)).Trim() }
+        }
+    }
+    [IO.File]::WriteAllText([IO.Path]::Combine($DataDir, 'index.js'), ('window.CHECKUP_INDEX = [' + ($parts -join ",`n") + "];`n"), $Utf8)
+}
+try {
+    Write-VisitFiles $Visit
+    if ($Restored -and $Restored -ne $Visit) { Write-VisitFiles $Restored }
+    Write-Index
+} catch { Write-Host ('  Could not update the list of check-ups: ' + $_.Exception.Message) -ForegroundColor Yellow }
 
 # ---------------------------------------------------------------- summary --
 
@@ -834,6 +1039,25 @@ if (@($script:Errors).Count -gt 0) { Show-Line 'Skipped checks' ([string]@($scri
 Write-Host ''
 Write-Host '  Saved to:' -ForegroundColor Cyan
 Write-Host ('  ' + $file)
+if (-not $OnStick) {
+    Write-Host ''
+    Write-Host '  NOTE: the USB stick could not be written (it may be locked or full).' -ForegroundColor Yellow
+    Write-Host '  Everything was saved on this PC instead, in Desktop\Check-Up Kit.' -ForegroundColor Yellow
+    Write-Host '  Copy its Check-Ups folder onto the stick later.' -ForegroundColor Yellow
+}
+if ($BackedUp) { Write-Host '  A backup copy is kept on this PC until the AFTER check-up.' -ForegroundColor Gray }
 Write-Host ''
-Write-Host '  Next: open app\report-builder.html and load this file.' -ForegroundColor Gray
+if ($Phase -eq 'pre') { Write-Host '  Next: do your work, then run Start Check-Up again and choose AFTER.' -ForegroundColor Gray }
+else { Write-Host '  To see any saved check-up later, open "Check-Up Reports.html" on the stick.' -ForegroundColor Gray }
 Write-Host ''
+if ($Interactive -and -not $NoOpen) {
+    $q = 'Open the before-and-after report now?'
+    if ($Phase -eq 'pre') { $q = 'Open the BEFORE report now, to see what needs fixing?' }
+    $a = Read-Host ('  {0} [Y/n]' -f $q)
+    if ("$a".Trim() -notmatch '^(n|no)$') {
+        $page = [IO.Path]::Combine($Visit, 'Open report.html')
+        # explorer.exe opens it in the default browser as the signed-in user, not as administrator.
+        try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $page + '"') } catch { Write-Host ('  Open this file to see it: ' + $page) }
+    }
+    Write-Host ''
+}

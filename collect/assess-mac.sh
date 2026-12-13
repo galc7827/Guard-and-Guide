@@ -3,38 +3,54 @@
 # Computer Check-Up Kit - macOS assessment (read-only)
 #
 # Collects facts about this Mac's condition, security settings, updates and
-# software, and saves them as a JSON file for the Report Builder
-# (app/report-builder.html). It makes NO changes to the Mac.
+# software. Each Mac gets its own folder in Check-Ups on the USB stick (found
+# again by serial number), with one subfolder per visit holding before.json
+# and after.json. It changes no settings on the Mac; it only saves its own files.
 #
-# Usage:  bash assess-mac.sh [pre|post] [--out DIR] [--quick]
-#   pre | post   before or after you work on the Mac (asked if left out)
-#   --out DIR    where to save (default: "reports" next to this script)
-#   --quick      skip the online software update check
+# Usage:  bash assess-mac.sh [pre|post] [options]      (asks if left out)
+#   pre | post         before or after you work on the Mac
+#   --data DIR         where the Check-Ups folder is (default: on the stick)
+#   --owner TEXT       owner's name        --nickname TEXT   e.g. "Pat's laptop"
+#   --note TEXT        something you did (repeat for more)
+#   --quick            skip the online software update check
+#   --no-open          don't offer to open the report
 #
 # Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only.
 # No administrator password needed.
 
-CHECKUP_VERSION="1.0.0"
+CHECKUP_VERSION="1.1.0"
 
 PHASE=""
-OUTDIR=""
+DATA=""
 QUICK=0
+NO_OPEN=0
+OWNER=""
+NICKNAME=""
+NOTES=""
 while [ $# -gt 0 ]; do
   case "$1" in
     pre|post) PHASE="$1" ;;
     --phase) shift; PHASE="$1" ;;
-    --out) shift; OUTDIR="$1" ;;
+    --data|--out) shift; DATA="$1" ;;
+    --owner) shift; OWNER="$1" ;;
+    --nickname) shift; NICKNAME="$1" ;;
+    --note) shift; NOTES="$NOTES$1
+" ;;
     --quick|--skip-updates) QUICK=1 ;;
-    -h|--help) sed -n '3,15p' "$0"; exit 0 ;;
+    --no-open) NO_OPEN=1 ;;
+    -h|--help) sed -n '3,19p' "$0"; exit 0 ;;
   esac
   shift
 done
+INTERACTIVE=0
+[ -z "$PHASE" ] && INTERACTIVE=1
 
 # Test hooks (leave unset in real use).
 R="${CHECKUP_ROOT:-}"
 PLISTBUDDY="${CHECKUP_PLISTBUDDY:-/usr/libexec/PlistBuddy}"
 SOCKETFILTERFW="${CHECKUP_SOCKETFILTERFW:-/usr/libexec/ApplicationFirewall/socketfilterfw}"
 UPDATE_TIMEOUT="${CHECKUP_UPDATE_TIMEOUT:-240}"
+BACKUP_DIR="${CHECKUP_BACKUP_DIR:-/Users/Shared/Check-Up Kit}"
 
 # ----------------------------------------------------------------- helpers --
 
@@ -174,34 +190,130 @@ section() { printf '  - %s\n' "$1"; }
 # ------------------------------------------------------------------- setup --
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-[ -n "$OUTDIR" ] || OUTDIR="$SCRIPT_DIR/reports"
-mkdir -p "$OUTDIR" 2>/dev/null
-if ! ( : > "$OUTDIR/.write-test" ) 2>/dev/null; then OUTDIR="$HOME/Desktop"; fi
-rm -f "$OUTDIR/.write-test" 2>/dev/null
+KIT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+NOW_ISO=$(date -u "+%Y-%m-%dT%H:%M:%SZ")
+NOW_STAMP=$(date "+%Y-%m-%d %H%M")
 
+can_write() { mkdir -p "$1" 2>/dev/null && ( : > "$1/.write-test" ) 2>/dev/null && rm -f "$1/.write-test"; }
+
+# Where check-ups are kept: the Check-Ups folder next to "Check-Up Reports.html" on the stick.
+# If the stick can't be written (locked, or NTFS, which Macs can only read), use a copy of
+# the kit's report page on the Desktop so everything still works there.
+ON_STICK=1
+if [ -z "$DATA" ]; then
+  DATA="$KIT_DIR/Check-Ups"
+  if ! can_write "$DATA"; then
+    ON_STICK=0
+    FALLBACK="$HOME/Desktop/Check-Up Kit"
+    mkdir -p "$FALLBACK/app" 2>/dev/null
+    cp "$KIT_DIR/Check-Up Reports.html" "$FALLBACK/" 2>/dev/null
+    cp "$KIT_DIR"/app/*.js "$KIT_DIR"/app/*.html "$FALLBACK/app/" 2>/dev/null
+    DATA="$FALLBACK/Check-Ups"
+  fi
+fi
+mkdir -p "$DATA" 2>/dev/null
+TEMPLATE="$KIT_DIR/app/open-report.html"
+
+# Identify this Mac: serial number, else hardware UUID, else its name.
 COMPUTER=$(scutil --get ComputerName 2>/dev/null)
 [ -n "$COMPUTER" ] || COMPUTER=$(hostname 2>/dev/null)
-SAFE=$(printf '%s' "$COMPUTER" | tr -c 'A-Za-z0-9_-' '_')
+HW=$(system_profiler -xml SPHardwareDataType 2>/dev/null)
+SERIAL=$(pkey "$HW" serial_number)
+PUUID=$(ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F'"' '/"IOPlatformUUID"/ { print $4; exit }')
+
+valid_id() {
+  local v first
+  v=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+  [ ${#v} -ge 4 ] || return 1
+  case "$v" in *notavailable*|*notapplicable*|*serial*|*tobefilled*|*default*|none|0123456789|123456789*|03000200040005000006000700080009) return 1 ;; esac
+  first=${v%"${v#?}"}
+  [ -n "$(printf '%s' "$v" | tr -d "$first")" ] || return 1
+  return 0
+}
+KEY=$(printf '%s' "$SERIAL" | tr -cd 'A-Za-z0-9-')
+if ! valid_id "$KEY"; then
+  KEY=$(printf '%s' "$PUUID" | tr -cd 'A-Za-z0-9')
+  if valid_id "$KEY"; then KEY=$(printf '%s' "$KEY" | cut -c1-12)
+  else KEY=$(printf '%s' "$COMPUTER" | tr -cd 'A-Za-z0-9-' | cut -c1-24); fi
+fi
+[ -n "$KEY" ] || KEY="unknown-mac"
+
+# Folder name: "<computer name> - <id>"; found again by the id even if the Mac is renamed.
+NICE=$(printf '%s' "$COMPUTER" | tr -d '/\\:*?"<>|' | tr -d '\000-\037' | sed -e 's/^[ .]*//' -e 's/[ .]*$//')
+[ -n "$NICE" ] || NICE="Mac"
+CASE=""
+for d in "$DATA"/*" - $KEY"; do [ -d "$d" ] && CASE="$d"; done
+[ -n "$CASE" ] || CASE="$DATA/$NICE - $KEY"
+
+latest_visit() {
+  local v last=""
+  for v in "$CASE"/*/; do [ -f "${v}before.json" ] && last="${v%/}"; done
+  printf '%s' "$last"
+}
+
+# A copy of the BEFORE file is also kept on this Mac until the AFTER run, in case the
+# stick is lost or swapped. Put it back on the stick if it is missing there.
+BACKUP="$BACKUP_DIR/$KEY-before.json"
+BACKUP_VISIT="$BACKUP_DIR/$KEY-visit.txt"
+RESTORED=""
+if [ -f "$BACKUP" ] && [ -f "$BACKUP_VISIT" ]; then
+  BV=$(head -n 1 "$BACKUP_VISIT")
+  if [ -n "$BV" ] && [ ! -f "$CASE/$BV/before.json" ] && mkdir -p "$CASE/$BV" 2>/dev/null && cp "$BACKUP" "$CASE/$BV/before.json" 2>/dev/null; then
+    RESTORED="$CASE/$BV"
+  fi
+fi
+VISIT=$(latest_visit)
+
+read_kv() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | head -n 1; }
+[ -n "$OWNER" ] || OWNER=$(read_kv "$CASE/owner.txt" owner)
+[ -n "$NICKNAME" ] || NICKNAME=$(read_kv "$CASE/owner.txt" nickname)
 
 echo ""
-echo "  Computer Check-Up Kit - Mac assessment"
-echo "  This only reads information. It does not change anything."
+echo "  Computer Check-Up Kit - Mac check-up"
+echo "  This only reads information. It does not change any settings."
 echo ""
 
 if [ "$PHASE" != "pre" ] && [ "$PHASE" != "post" ]; then
   def=1
-  if ls "$OUTDIR/$SAFE-pre-"*.json >/dev/null 2>&1; then def=2; fi
-  echo "  1 = BEFORE  (you have not worked on this Mac yet)"
+  if [ -n "$VISIT" ]; then
+    vn=${VISIT##*/}; vt=${vn#* }; vt=${vt%% *}
+    echo "  Found this Mac's BEFORE check-up from ${vn%% *} at ${vt%??}:${vt#??}."
+    [ -n "$RESTORED" ] && echo "  (It was missing from the stick, so it was restored from the copy kept on this Mac.)"
+    def=2
+  else
+    echo "  This Mac has no earlier check-up on this stick."
+  fi
+  echo ""
+  echo "  1 = BEFORE  (you have not worked on this Mac yet; starts a new check-up)"
   echo "  2 = AFTER   (you have finished your work)"
-  printf '  Which assessment is this? [default %s]: ' "$def"
+  printf '  Which is this? [default %s]: ' "$def"
   ans=""
   read -r ans
   [ -n "$ans" ] || ans=$def
   if [ "$ans" = "2" ]; then PHASE=post; else PHASE=pre; fi
 fi
 
+if [ "$INTERACTIVE" = "1" ]; then
+  echo ""
+  echo "  Press Return to keep what is in [brackets], or to leave it blank."
+  ans=""; printf "  Owner's name [%s]: " "$OWNER"; read -r ans; [ -n "$ans" ] && OWNER=$ans
+  ans=""; printf "  Nickname for this Mac, e.g. Pat's laptop [%s]: " "$NICKNAME"; read -r ans; [ -n "$ans" ] && NICKNAME=$ans
+  if [ "$PHASE" = "post" ]; then
+    echo "  What did you do? One item per line; press Return on an empty line to finish."
+    while :; do
+      line=""; printf '    - '
+      IFS= read -r line || break
+      [ -n "$line" ] || break
+      NOTES="$NOTES$line
+"
+    done
+  fi
+fi
+OWNER=$(printf '%s' "$OWNER" | tr -d '\r\n')
+NICKNAME=$(printf '%s' "$NICKNAME" | tr -d '\r\n')
+
 echo ""
-echo "  Collecting ($PHASE assessment)..."
+echo "  Collecting ($(printf '%s' "$PHASE" | sed 's/pre/BEFORE/;s/post/AFTER/') check-up)..."
 
 OS_VER=$(sw_vers -productVersion 2>/dev/null)
 OS_MAJOR=${OS_VER%%.*}
@@ -216,13 +328,12 @@ js schema "checkup/1"
 jo collector; js name "assess-mac.sh"; js version "$CHECKUP_VERSION"; jc
 js phase "$PHASE"
 js platform "macos"
-js collectedAt "$(date -u "+%Y-%m-%dT%H:%M:%SZ")"
+js collectedAt "$NOW_ISO"
 if [ "$(id -u)" = "0" ]; then jb elevated true; else jb elevated false; fi
 
 # ---------------------------------------------------------------- hardware --
 
 section "Computer"
-HW=$(system_profiler -xml SPHardwareDataType 2>/dev/null)
 [ -n "$HW" ] || adderr "Computer: system_profiler gave no hardware details"
 MODEL_ID=$(pkey "$HW" machine_model)
 [ -n "$MODEL_ID" ] || MODEL_ID=$(sysctl -n hw.model 2>/dev/null)
@@ -236,10 +347,13 @@ RAMGB=""
 case "$MEMBYTES" in ''|*[!0-9]*) ;; *) RAMGB=$((MEMBYTES / 1073741824)) ;; esac
 FIRMWARE=$(pkey "$HW" boot_rom_version)
 MARKETING=$(defaults read com.apple.SystemProfiler "CPU Names" 2>/dev/null | awk -F' = ' 'NF > 1 { v = $2; sub(/;$/, "", v); gsub(/"/, "", v); print v; exit }')
+# Apple silicon Macs keep the full name, e.g. "Mac mini (2024)", in the device tree.
+[ -n "$MARKETING" ] || MARKETING=$(ioreg -rc IOPlatformDevice -k product-name 2>/dev/null | sed -n 's/.*"product-name" = <"\([^"]*\)">.*/\1/p' | head -n 1)
 case "$MODEL_ID" in MacBook*) CHASSIS=laptop ;; *) CHASSIS=desktop ;; esac
 
 jo device
 js computerName "$COMPUTER"
+js key "$KEY"
 js manufacturer "Apple"
 js model "$(pkey "$HW" machine_name)"
 js marketingName "$MARKETING"
@@ -387,24 +501,29 @@ fi
 IH="$R/Library/Receipts/InstallHistory.plist"
 ja recentInstalls
 if [ -f "$IH" ]; then
-  N=$("$PLISTBUDDY" -c "Print" "$IH" 2>/dev/null | grep -c '^    Dict {')
-  i=$((N - 1))
-  STOP=$((N - 60))
-  [ "$STOP" -lt 0 ] && STOP=0
-  while [ "$i" -ge "$STOP" ]; do
-    ENTRY=$("$PLISTBUDDY" -c "Print :$i" "$IH" 2>/dev/null)
-    i=$((i - 1))
-    [ -n "$ENTRY" ] || continue
-    IFS="$TAB" read -r E_NAME E_VER E_DATE E_PROC E_TYPE <<EOF
-$(printf '%s\n' "$ENTRY" | awk -v t="$TAB" '
-  /^    displayName = / { n = substr($0, index($0, "= ") + 2) }
-  /^    displayVersion = / { v = substr($0, index($0, "= ") + 2) }
-  /^    date = / { d = substr($0, index($0, "= ") + 2) }
-  /^    processName = / { p = substr($0, index($0, "= ") + 2) }
-  /^    contentType = / { c = substr($0, index($0, "= ") + 2) }
-  END { gsub(t, " ", n); gsub(t, " ", v); gsub(t, " ", d); gsub(t, " ", p); gsub(t, " ", c)
-        if (n == "") n = "-"; if (v == "") v = "-"; if (d == "") d = "-"; if (p == "") p = "-"; if (c == "") c = "-"; print n t v t d t p t c }')
-EOF
+  # Newest 60 entries, plus the newest 10 macOS, security and Safari updates even if older (other
+  # installers and XProtect push them out). One read of the file; entries are oldest first.
+  IH_LINES=$("$PLISTBUDDY" -c "Print" "$IH" 2>/dev/null | awk -v t="$TAB" '
+    function val() { s = substr($0, index($0, "= ") + 2); gsub(t, " ", s); return s }
+    function flush() { if (inent) { k++; N[k] = n; V[k] = v; D[k] = d; P[k] = p; C[k] = c }; n = v = d = p = c = ""; inent = 0 }
+    /^    Dict \{/ { flush(); inent = 1; next }
+    /^        displayName = / { n = val() }
+    /^        displayVersion = / { v = val() }
+    /^        date = / { d = val() }
+    /^        processName = / { p = val() }
+    /^        contentType = / { c = val() }
+    END {
+      flush(); os = 0
+      for (i = k; i >= 1; i--) {
+        isos = (N[i] ~ /^(macOS|Mac OS X|OS X|Security Update|Background Security|Rapid Security|Safari)/)
+        if (k - i < 60 || (isos && os < 10)) {
+          if (isos) os++
+          printf "%s%s%s%s%s%s%s%s%s\n", (N[i] == "" ? "-" : N[i]), t, (V[i] == "" ? "-" : V[i]), t, (D[i] == "" ? "-" : D[i]), t, (P[i] == "" ? "-" : P[i]), t, (C[i] == "" ? "-" : C[i])
+        }
+      }
+    }')
+  while IFS="$TAB" read -r E_NAME E_VER E_DATE E_PROC E_TYPE; do
+    [ -n "$E_NAME" ] || continue
     [ "$E_VER" = "-" ] && E_VER=""
     [ "$E_PROC" = "-" ] && E_PROC=""
     [ "$E_TYPE" = "-" ] && E_TYPE=""
@@ -417,7 +536,9 @@ EOF
     js process "$E_PROC"
     js contentType "$E_TYPE"
     jc
-  done
+  done <<EOF
+$IH_LINES
+EOF
 else
   adderr "Updates: install history not found"
 fi
@@ -489,7 +610,9 @@ if pgrep -x ARDAgent >/dev/null 2>&1; then jb remoteManagement true; else jb rem
 if listening 3031; then jb remoteAppleEvents true; else jb remoteAppleEvents false; fi
 jc
 
-if nvram fmm-mobileme-token-FMM >/dev/null 2>&1; then jb findMy true; else jb findMy ""; fi
+ALOCK=$(pkey "$HW" activation_lock_status)
+if nvram fmm-mobileme-token-FMM >/dev/null 2>&1; then jb findMy true
+else case "$ALOCK" in *enabled*) jb findMy true ;; *) jb findMy "" ;; esac; fi
 MDM=$(profiles status -type enrollment 2>/dev/null | awk -F': ' '/MDM enrollment/ { print $2; exit }')
 js mdmEnrollment "$MDM"
 jc
@@ -607,18 +730,95 @@ jc
 
 # ------------------------------------------------------------------ output --
 
+jo visit
+js owner "$OWNER"
+js nickname "$NICKNAME"
+ja notes
+while IFS= read -r e; do [ -n "$e" ] && vs "$e"; done <<EOF
+$NOTES
+EOF
+jac
+jc
+
 ja errors
 while IFS= read -r e; do [ -n "$e" ] && vs "$e"; done <<EOF
 $ERRORS
 EOF
 jac
 jc
+SNAPSHOT=$OUT
 
-FILE="$OUTDIR/$SAFE-$PHASE-$(date "+%Y%m%d-%H%M").json"
-if ! printf '%s\n' "$OUT" > "$FILE"; then
+# A new BEFORE starts a new visit folder; AFTER goes into the latest one.
+if [ "$PHASE" = "pre" ] || [ -z "$VISIT" ]; then
+  VISIT="$CASE/$NOW_STAMP"
+  n=2
+  while [ -e "$VISIT" ]; do VISIT="$CASE/$NOW_STAMP ($n)"; n=$((n + 1)); done
+fi
+NAME=before
+[ "$PHASE" = "post" ] && NAME=after
+FILE="$VISIT/$NAME.json"
+if ! mkdir -p "$VISIT" 2>/dev/null; then
+  echo "  Could not create the folder $VISIT"
+  exit 1
+fi
+[ -f "$FILE" ] && mv "$FILE" "$VISIT/$NAME (replaced $NOW_STAMP).json" 2>/dev/null
+if ! printf '%s\n' "$SNAPSHOT" > "$FILE"; then
   echo "  Could not save the file to $FILE"
   exit 1
 fi
+printf 'owner=%s\nnickname=%s\n' "$OWNER" "$NICKNAME" > "$CASE/owner.txt" 2>/dev/null
+
+# Keep (BEFORE) or clean up (AFTER) the copy on this Mac.
+BACKED_UP=""
+if [ "$PHASE" = "pre" ]; then
+  if mkdir -p "$BACKUP_DIR" 2>/dev/null && cp "$FILE" "$BACKUP" 2>/dev/null && printf '%s\n' "${VISIT##*/}" > "$BACKUP_VISIT"; then BACKED_UP=1; fi
+elif [ "$ON_STICK" = "1" ] && [ -f "$VISIT/before.json" ]; then
+  rm -f "$BACKUP" "$BACKUP_VISIT" 2>/dev/null
+  rmdir "$BACKUP_DIR" 2>/dev/null
+fi
+
+# Files the report page reads: this visit's data, a summary for the list, and the list itself.
+js_safe() { LC_ALL=C sed -e "s/$(printf '\342\200\250')/\\\\u2028/g" -e "s/$(printf '\342\200\251')/\\\\u2029/g"; }
+json_top() { sed -n "s/.*\"$2\": *\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -n 1; }
+
+write_visit_files() {
+  local v="$1" id b a
+  id="${v#"$DATA"/}"
+  _esc "$id"
+  {
+    printf 'window.CHECKUP_CASE = {"id":"%s","before":' "$ESC"
+    if [ -f "$v/before.json" ]; then cat "$v/before.json"; else printf 'null'; fi
+    printf ',"after":'
+    if [ -f "$v/after.json" ]; then cat "$v/after.json"; else printf 'null'; fi
+    printf '};\n'
+  } | js_safe > "$v/checkup-data.js"
+  [ -f "$TEMPLATE" ] && cp "$TEMPLATE" "$v/Open report.html" 2>/dev/null
+  b=""; a=""
+  [ -f "$v/before.json" ] && b=$(json_top "$v/before.json" collectedAt)
+  [ -f "$v/after.json" ] && a=$(json_top "$v/after.json" collectedAt)
+  OUT=""; SEP=""
+  jo ""; js id "$id"; js key "$KEY"; js name "$COMPUTER"; js owner "$OWNER"; js nickname "$NICKNAME"
+  js platform "macos"; js model "${MARKETING:-$MODEL_ID}"; js os "macOS $OS_VER"; js before "$b"; js after "$a"; jc
+  printf '%s\n' "$OUT" | js_safe > "$v/summary.json"
+}
+
+write_index() {
+  {
+    printf 'window.CHECKUP_INDEX = ['
+    first=1
+    for sf in "$DATA"/*/*/summary.json; do
+      [ -f "$sf" ] || continue
+      [ "$first" = "1" ] || printf ','
+      first=0
+      cat "$sf"
+    done
+    printf '];\n'
+  } > "$DATA/index.js"
+}
+
+write_visit_files "$VISIT"
+[ -n "$RESTORED" ] && [ "$RESTORED" != "$VISIT" ] && write_visit_files "$RESTORED"
+write_index
 
 echo ""
 echo "  Done. Quick look:"
@@ -631,6 +831,26 @@ fi
 echo ""
 echo "  Saved to:"
 echo "    $FILE"
+if [ "$ON_STICK" = "0" ]; then
+  echo ""
+  echo "  NOTE: the USB stick could not be written (it may be locked, or formatted NTFS,"
+  echo "  which Macs can only read). Everything was saved on this Mac instead, in"
+  echo "  Desktop > Check-Up Kit. Copy its Check-Ups folder onto the stick later."
+fi
+[ -n "$BACKED_UP" ] && echo "  A backup copy is kept on this Mac until the AFTER check-up."
 echo ""
-echo "  Next: open app/report-builder.html on your computer and load this file."
+if [ "$PHASE" = "pre" ]; then
+  echo "  Next: do your work, then run Start Check-Up again and choose AFTER."
+else
+  echo "  To see any saved check-up later, open \"Check-Up Reports.html\" on the stick."
+fi
 echo ""
+if [ "$INTERACTIVE" = "1" ] && [ "$NO_OPEN" = "0" ]; then
+  if [ "$PHASE" = "pre" ]; then q="Open the BEFORE report now, to see what needs fixing?"; else q="Open the before-and-after report now?"; fi
+  ans=""; printf '  %s [Y/n]: ' "$q"; read -r ans
+  case "$ans" in
+    n|N|no|No|NO) ;;
+    *) open "$VISIT/Open report.html" 2>/dev/null || echo "  Open this file to see it: $VISIT/Open report.html" ;;
+  esac
+  echo ""
+fi

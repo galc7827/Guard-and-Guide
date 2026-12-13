@@ -2,44 +2,77 @@
 
 Before-and-after check-ups for friends' and family's PCs and Macs, with a friendly report you can email as a PDF.
 
-- **Collectors** (`collect/`) run on the computer you are checking. They only *read* settings and save a small JSON file. Nothing is changed, installed or uploaded.
-- **Report Builder** (`app/report-builder.html`) runs on your own computer, in any browser, offline. Load the "before" and "after" files, and it lists what changed, scores both, writes plain-English recommendations, and makes the report.
+Everything lives on **one USB stick** that works on both Windows PCs and Macs:
 
-## What's in the kit
+- **Start Check-Up** runs on the computer you are checking. It only *reads* settings and saves what it finds on the stick. It changes no settings and installs or uploads nothing.
+- **Check-Up Reports.html** opens in any browser, offline. It lists every computer you have checked, and turns a before-and-after pair into a report: what changed, a score for each, plain-English recommendations, ready to email as a PDF.
+
+## What's on the stick
 
 | Path | What it is |
 |---|---|
-| `collect/Run-Windows-Assessment.cmd` | Double-click on a Windows PC (Windows 7 or newer) |
-| `collect/Run-Mac-Assessment.command` | Double-click on a Mac (OS X 10.9 or newer, Intel or Apple silicon) |
-| `collect/reports/` | Where the JSON files are saved (created on first run) |
-| `app/report-builder.html` | Open on your computer to make the report |
+| `Start Check-Up (Windows).cmd` | Double-click on a Windows PC (Windows 7 or newer) |
+| `Start Check-Up (Mac).command` | Double-click on a Mac (OS X 10.9 or newer, Intel or Apple silicon) |
+| `Check-Up Reports.html` | Open to see saved check-ups and make reports |
+| `Check-Ups/` | Saved check-ups, one folder per computer (created on first run) |
+| `app/`, `collect/` | The report page's code and the two check-up scripts |
 | `samples/` | Two worked examples (a 2011 MacBook Pro on Sierra, a Windows 10 laptop), with finished reports |
 | `tools/` | Command-line report maker and the sample generator |
 
+## Setting up the stick
+
+1. Format the stick as **exFAT**. Both Windows and macOS can read and write it. (Macs can only read NTFS sticks; if the stick can't be written, the Mac saves to *Desktop > Check-Up Kit* instead and tells you.)
+2. Copy everything in this folder onto the stick, at the top level.
+
 ## How to do a check-up
 
-1. Copy the whole kit folder to a USB stick.
-2. **Before you touch anything**, plug the stick into the friend's computer and run the assessment:
-   - **Windows:** open the stick, then `collect`, and double-click `Run-Windows-Assessment.cmd`. Click **Yes** at the admin prompt for the most complete results (it still works without admin, with fewer details). Choose **1 = Before**. It takes 1 to 6 minutes; most of that is asking Windows Update what's waiting.
-   - **Mac:** open the stick, then `collect`, then **right-click** `Run-Mac-Assessment.command` and choose **Open** (the first time, macOS asks to confirm). Choose **1 = Before**. No admin password is needed.
+1. **Before you touch anything**, plug the stick in and double-click **Start Check-Up**:
+   - **Windows:** `Start Check-Up (Windows).cmd`. Click **Yes** at the admin prompt for the most complete results (it still works without admin, with fewer details).
+   - **Mac:** the first time, **right-click** `Start Check-Up (Mac).command` and choose **Open**, then **Open** again. If macOS asks whether Terminal may access files on a removable volume, click **Allow**. No admin password is needed.
+2. Choose **1 = Before**, then type the owner's name and a nickname for the computer (e.g. *Pat's laptop*). It takes from a few seconds to about 6 minutes; most of that is asking for available updates. At the end it offers to open the BEFORE report, which shows what needs fixing.
 3. Do your work: updates, cleanup, settings, removing junk.
-4. Run the assessment again and choose **2 = After** (it suggests this automatically when a "before" file exists).
-5. Back on your own computer, open `app/report-builder.html` and drop in both files from `collect/reports/`.
-6. Fill in the names, untick anything you don't want in the report, add your own notes and recommendations, then:
+4. Run **Start Check-Up** again. It recognizes the computer by its serial number and suggests **2 = After**. List what you did, one item per line (press Return on an empty line to finish). It then offers to open the before-and-after report.
+5. In the report page: check the names, untick anything you don't want in the report, add notes and recommendations, then:
    - **Print / Save as PDF** and choose "Save as PDF" as the printer: this is the file to email.
    - Or **Download report (.html)**, which opens in any browser.
-   - **Save work** keeps everything (files, notes, ticks) so you can finish later with **Open saved work**.
+   - Your ticks and notes are remembered in that browser. **Save work** writes them to a file, for finishing on another computer with **Open saved work**.
 
-You can also make a report from just a "before" file, as a quick assessment with recommendations.
+You can also make a report from just a BEFORE check-up, as a quick assessment with recommendations.
+
+### Finding a check-up later
+
+Open **Check-Up Reports.html** on the stick (on any computer). It lists every computer and visit, newest first, with a search box. Click **Open** to load one. Each visit folder also has an **Open report.html** shortcut.
+
+Files are kept like this, so they're easy to find or copy by hand:
+
+```
+Check-Ups/
+  Pat's MacBook Pro - C02TEST0DH2/      computer name and serial number
+    2026-12-13 1405/                    one folder per visit
+      before.json   after.json          the findings
+      Open report.html
+```
+
+Renaming the computer doesn't matter: it is matched by serial number. Running BEFORE again starts a new visit; running AFTER again keeps the earlier AFTER file as "after (replaced ...)".
+
+### Safety copy
+
+The BEFORE findings are also kept on the computer itself (`/Users/Shared/Check-Up Kit` on a Mac, `C:\ProgramData\Check-Up Kit` on Windows) until the AFTER check-up. If the stick is lost or a different stick is used, the AFTER run puts the BEFORE file back. The copy is deleted after a successful AFTER check-up saved on the stick.
 
 ### If something goes wrong
 
 - **Windows says it protected your PC (SmartScreen):** click *More info*, then *Run anyway*. If the kit came from a download or a zip, right-click the zip, choose *Properties*, then tick *Unblock* before extracting.
-- **The window closes right away or the files aren't on the stick:** the stick may be read-only. The collectors then save to the **Desktop** instead.
-- **Mac says "permission denied" or nothing happens:** open Terminal, type `bash ` (with a space), drag `assess-mac.sh` from the `collect` folder into the window, and press Return.
-- **Mac update check is slow:** it gives up after 4 minutes and notes that updates were not checked. Add `--quick` to skip it.
-- **Some items say "Not checked":** normal when the collector isn't run as admin (Windows), or on Macs set to a language other than English, or when macOS privacy settings block a detail (for example Time Machine on 10.14 and newer). The report only shows what was actually found.
+- **The stick can't be written** (locked, full, or NTFS on a Mac): the check-up saves to *Desktop > Check-Up Kit* on that computer instead, with its own copy of the report page. Copy that `Check-Ups` folder onto the stick later.
+- **Mac says "permission denied" or nothing happens:** open Terminal, type `bash ` (with a space), drag `assess-mac.sh` from the stick's `collect` folder into the window, and press Return.
+- **Mac update check is slow:** it gives up after 4 minutes and notes that updates were not checked.
+- **Some items say "Not checked":** normal when the check-up isn't run as admin (Windows), or on Macs set to a language other than English, or when macOS privacy settings block a detail (for example Time Machine on 10.14 and newer). The report only shows what was actually found.
 
+### Options for the scripts (optional)
+
+Run without options, they ask everything. For scripting:
+
+- Mac: `bash collect/assess-mac.sh pre|post [--owner NAME] [--nickname TEXT] [--note TEXT ...] [--quick] [--no-open] [--data DIR]`
+- Windows: `collect\Assess-Windows.ps1 -Phase pre|post [-Owner NAME] [-Nickname TEXT] [-Notes TEXT] [-SkipUpdateScan] [-NoOpen] [-DataDir DIR] [-BackupDir DIR]`
 ## Command line (optional)
 
 Requires [Node.js](https://nodejs.org/) 18 or newer.
@@ -54,9 +87,9 @@ npm test
 
 ## Privacy
 
-- Everything stays local. Nothing is sent anywhere, by the collectors or by the Report Builder.
-- The JSON files contain the computer's name, serial number, user account names, and the list of installed programs. They never contain passwords, files, browsing history or the stored auto-login password (only whether one exists).
-- Email the PDF, not the JSON files. Delete the JSON files from the stick when you're done.
+- Everything stays local. Nothing is sent anywhere, by the check-up scripts or by the report page.
+- The saved check-ups contain the computer's name, serial number, owner's name, user account names, and the list of installed programs. They never contain passwords, files, browsing history or the stored auto-login password (only whether one exists).
+- Email the PDF, not the check-up files. The stick holds every check-up you have done: keep it somewhere safe, and delete a computer's folder from `Check-Ups` when you no longer need it.
 - To leave the serial number out of the report, untick **Show the serial number**.
 
 ## Keeping it up to date
@@ -69,11 +102,11 @@ Support dates (which macOS and Windows versions still get fixes, the last browse
 
 - engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds)
 - report checks (complete HTML, no scripts, everything escaped)
-- the Mac collector against simulated macOS tools (needs Git Bash on Windows)
-- the Windows collector for real on the current PC (Windows only)
+- the Mac script against simulated macOS tools on a simulated stick: BEFORE, AFTER, a renamed computer, a lost BEFORE file restored from the safety copy, and the saved list (needs Git Bash on Windows)
+- the Windows script for real on the current PC, BEFORE then AFTER, into a temporary folder (Windows only)
 
 ## Known limits
 
-- The Mac collector has been tested with simulated macOS tools, not yet on a real Mac. Run it once on a Mac you know and compare.
-- The Windows collector was tested on Windows 11 with PowerShell 5.1. It is written to work back to Windows 7 (PowerShell 2.0) but hasn't been run there.
+- The Mac script has been run on a real Mac mini (M4, macOS 26.6) as well as against simulated older Macs; it is written for OS X 10.9 and later but hasn't been run on a real old Mac yet.
+- The Windows script was tested on Windows 11 with PowerShell 5.1. It is written to work back to Windows 7 (PowerShell 2.0) but hasn't been run there.
 - The recommendations are a starting point. Read them before sending, and edit or untick anything that doesn't fit.

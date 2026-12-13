@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Report Builder - Computer Check-Up Kit</title>
+<title>Check-Up Reports - Computer Check-Up Kit</title>
 <style>
   :root { --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f1f5f9; --panel:#fff; --accent:#0f766e; --accent-d:#115e59; --soft:#f0fdfa; }
   * { box-sizing: border-box; }
@@ -21,6 +21,15 @@
   .layout { flex: 1; display: grid; grid-template-columns: minmax(360px, 440px) 1fr; min-height: 0; }
   aside.panel { overflow-y: auto; padding: 14px; border-right: 1px solid var(--line); background: var(--bg); }
   .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .saved-list { max-height: 300px; overflow-y: auto; margin-top: 8px; }
+  .pc { border-bottom: 1px solid #f1f5f9; padding: 8px 2px; }
+  .pc-name { font-weight: 700; }
+  .pc-sub { color: var(--muted); font-size: 12.5px; }
+  .visit { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; }
+  .visit.current { background: var(--soft); border-radius: 6px; padding: 2px 4px; }
+  .visit button { padding: 3px 10px; font-size: 12.5px; }
+  .tag { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 999px; background: #e2e8f0; color: #334155; margin-left: 4px; }
+  .tag.ok { background: #ccfbf1; color: #115e59; }
   .step h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
   .step h2 span { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
   .drops { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -65,7 +74,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand">Computer Check-Up Kit <span>Report Builder</span></div>
+  <div class="brand">Computer Check-Up Kit <span>Check-Up Reports</span></div>
   <div class="actions">
     <button id="btnPrint" class="primary" disabled title="Opens the print dialog: choose Save as PDF to make a file you can email">Print / Save as PDF</button>
     <button id="btnDownload" disabled>Download report (.html)</button>
@@ -76,6 +85,12 @@
 
 <div class="layout">
   <aside class="panel">
+    <section class="step" id="savedStep">
+      <h2>Check-ups on this stick</h2>
+      <input type="text" id="savedFilter" placeholder="Search by computer or owner" aria-label="Search saved check-ups">
+      <div id="saved" class="saved-list"><div class="empty-note">Looking for saved check-ups...</div></div>
+    </section>
+
     <section class="step">
       <h2><span>1</span> Assessment files</h2>
       <div class="drops">
@@ -85,7 +100,7 @@
           <div class="dz-title">After <span style="font-weight:400;color:#64748b">(optional)</span></div><div class="dz-body">Drop the <b>post</b> file here, or click to choose</div></label>
       </div>
       <div id="warnings"></div>
-      <p class="hint">No files yet? Try a sample: <a href="#" data-sample="mac">2011 MacBook Pro on Sierra</a> or <a href="#" data-sample="win">Windows 10 laptop</a>.</p>
+      <p class="hint">Open a check-up above, or drop files here. No files yet? Try a sample: <a href="#" data-sample="mac">2011 MacBook Pro on Sierra</a> or <a href="#" data-sample="win">Windows 10 laptop</a>.</p>
     </section>
 
     <section class="step">
@@ -142,23 +157,22 @@
     <div id="empty">
       <h1>Make a check-up report</h1>
       <ol>
-        <li>On the computer you are checking, run the <b>before</b> assessment from the kit's <code>collect</code> folder:<br>
-          Windows: double-click <code>Run-Windows-Assessment.cmd</code><br>
-          Mac: double-click <code>Run-Mac-Assessment.command</code></li>
+        <li>Plug the stick into the computer you are checking and double-click<br>
+          <code>Start Check-Up (Windows).cmd</code> or <code>Start Check-Up (Mac).command</code>.<br>Choose <b>BEFORE</b>.</li>
         <li>Do your work: updates, cleanup, settings.</li>
-        <li>Run the assessment again and choose <b>after</b>.</li>
-        <li>Load both files here (from the <code>collect/reports</code> folder), fill in the details, then use <b>Print / Save as PDF</b> to make a file to email.</li>
+        <li>Run <b>Start Check-Up</b> again: it finds the before check-up for that computer and suggests <b>AFTER</b>.</li>
+        <li>The report opens here with both loaded. Fill in the details, then use <b>Print / Save as PDF</b> to make a file to email.</li>
       </ol>
-      <p class="hint">Everything stays on this computer: nothing is uploaded.</p>
+      <p class="hint">Every check-up is kept in the <code>Check-Ups</code> folder on the stick, one folder per computer. Open any of them from the list on the left, on a Windows PC or a Mac. Nothing is uploaded.</p>
     </div>
     <iframe id="frame" title="Report preview" sandbox="allow-same-origin allow-modals"></iframe>
   </section>
 </div>
 
-<script src="kb.js"></script>
-<script src="engine.js"></script>
-<script src="render.js"></script>
-<script src="samples.js"></script>
-<script src="builder.js"></script>
+<script src="app/kb.js"></script>
+<script src="app/engine.js"></script>
+<script src="app/render.js"></script>
+<script src="app/samples.js"></script>
+<script src="app/builder.js"></script>
 </body>
 </html>

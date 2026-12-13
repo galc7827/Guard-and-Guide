@@ -1,4 +1,5 @@
-# Real check-up files contain personal details: never commit them.
+# Real check-ups contain personal details: never commit them.
+Check-Ups/
 collect/reports/
 *-pre-*.json
 *-post-*.json

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Opening check-up report...</title>
+<style>body { font: 15px -apple-system, "Segoe UI", Arial, sans-serif; margin: 40px; color: #0f172a; }</style>
+</head>
+<body>
+<p>Opening the report... If nothing happens, open <b>Check-Up Reports.html</b> at the top of the stick and choose this computer from the list.</p>
+<script>
+  // Lives in Check-Ups/<computer>/<visit>/ and opens the main page with this visit loaded.
+  var parts = location.pathname.split('/');
+  if (parts.length >= 4 && decodeURIComponent(parts[parts.length - 4]) === 'Check-Ups') {
+    var id = decodeURIComponent(parts[parts.length - 3]) + '/' + decodeURIComponent(parts[parts.length - 2]);
+    location.replace('../../../Check-Up%20Reports.html#case=' + encodeURIComponent(id));
+  }
+</script>
+</body>
+</html>

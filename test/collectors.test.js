@@ -1,16 +1,19 @@
 'use strict';
 /*
  * Collector tests.
- *  - Mac: runs collect/assess-mac.sh under bash with stub versions of the macOS tools
- *    (system_profiler, defaults, diskutil, ...) and a fake file system, then checks the JSON.
- *    On Windows this needs Git Bash. It proves the parsing and JSON output, not real macOS behavior.
- *  - Windows: runs collect/Assess-Windows.ps1 for real on this PC (Windows only, read-only, no update scan).
+ *  - Mac: copies the kit to a fake USB stick and runs collect/assess-mac.sh under bash with stub
+ *    versions of the macOS tools (system_profiler, defaults, diskutil, ...) and a fake file system:
+ *    a BEFORE run, then AFTER runs, checking the saved files, the backup copy and the saved list.
+ *    On Windows this needs Git Bash. It proves the parsing and file handling, not real macOS behavior.
+ *  - Windows: runs collect/Assess-Windows.ps1 for real on this PC, BEFORE then AFTER, into a temp
+ *    folder (Windows only; it only reads system settings; no update scan).
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 const { spawnSync } = require('child_process');
 const Engine = require('../app/engine.js');
 
@@ -37,12 +40,20 @@ const plist = (pairs) => '<?xml version="1.0" encoding="UTF-8"?>\n<plist version
 const dictPlist = (pairs) => '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n' +
   pairs.map(([k, v]) => '\t<key>' + k + '</key>\n\t' + (v === true ? '<true/>' : v === false ? '<false/>' : typeof v === 'number' ? '<integer>' + v + '</integer>' : '<string>' + v + '</string>')).join('\n') + '\n</dict>\n</plist>\n';
 
+// Oldest first, as in the real file. 69 entries: the 2018 security update is outside the newest 60
+// but must still be reported (macOS updates are kept even when other installs push them out).
+const FILLERS = Array.from({ length: 65 }, (_, i) => ({ date: 'Mon Jan 03 10:00:00 UTC 2022', displayName: 'Filler App ' + i, displayVersion: '1.' + i, processName: 'installer' }));
 const HISTORY = [
-  { date: 'Fri Mar 30 17:12:00 UTC 2018', displayName: 'Security Update 2018-002', displayVersion: '10.12.6', processName: 'softwareupdated' },
-  { date: 'Tue Aug 20 10:01:00 UTC 2019', displayName: 'XProtectPlistConfigData', displayVersion: '2103', processName: 'softwareupdated', contentType: 'config-data' },
+  { date: 'Fri Mar 30 17:12:00 UTC 2018', displayName: 'Security Update 2018-002', displayVersion: '10.12.6', processName: 'softwareupdated' }
+].concat(FILLERS, [
+  { date: 'Tue Aug 20 10:01:00 UTC 2022', displayName: 'XProtectPlistConfigData', displayVersion: '2103', processName: 'softwareupdated', contentType: 'config-data' },
   { date: 'Wed Jun 15 21:05:00 UTC 2022', displayName: 'MacKeeper', processName: 'installer' },
   { date: 'Thu Jun 16 09:00:00 UTC 2022', displayName: 'Pat\'s "Odd"\tTool \\ v2', displayVersion: '1.0', processName: 'installer' }
-];
+]);
+// Runs a data file the way the report page loads it. (Copied out so objects compare equal outside the sandbox.)
+const loadJs = (file, name) => { const ctx = { window: {} }; vm.runInNewContext(fs.readFileSync(file, 'utf8'), ctx); return JSON.parse(JSON.stringify(ctx.window[name])); };
+const dirs = (p) => fs.readdirSync(p).filter((d) => fs.statSync(path.join(p, d)).isDirectory());
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 function buildMacFixture(dir, opts) {
   const stub = path.join(dir, 'stub');
@@ -54,7 +65,8 @@ function buildMacFixture(dir, opts) {
 
   // --- canned command output
   write(path.join(stub, 'hw.xml'), plist([['boot_rom_version', 'MBP81.0047.B2C'], ['cpu_type', 'Intel Core i5'], ['machine_model', 'MacBookPro8,1'],
-    ['machine_name', 'MacBook Pro'], ['serial_number', 'C02TEST0DH2'], ['activation_lock_status', '']]));
+    ['machine_name', 'MacBook Pro'], ['serial_number', opts.serial || 'C02TEST0DH2'], ['activation_lock_status', '']]));
+  write(path.join(stub, 'name.txt'), (opts.name || 'Pat\u2019s MacBook Pro') + '\n');
   write(path.join(stub, 'power.xml'), plist([['sppower_battery_cycle_count', 812], ['sppower_battery_health', 'Replace Soon']]));
   write(path.join(stub, 'di-root.xml'), dictPlist([['FilesystemName', 'Journaled HFS+'], ['ParentWholeDisk', 'disk0'], ['SolidState', false], ['SMARTStatus', 'Verified']]));
   write(path.join(stub, 'di-disk0.xml'), dictPlist([['BusProtocol', 'SATA'], ['MediaName', 'Hitachi HTS545050B9A302'], ['SMARTStatus', 'Verified'], ['SolidState', false], ['TotalSize', 500107862016]]));
@@ -66,9 +78,9 @@ function buildMacFixture(dir, opts) {
   write(path.join(stub, 'netstat.txt'), 'Active Internet connections (including servers)\nProto Recv-Q Send-Q  Local Address          Foreign Address        (state)\n' +
     'tcp4       0      0  *.5900                 *.*                    LISTEN\ntcp4       0      0  127.0.0.1.631          *.*                    LISTEN\n' +
     'tcp4       0      0  192.168.1.20.49512     17.57.146.20.5223      ESTABLISHED\n');
-  const ihAll = 'Array {\n' + HISTORY.map(() => '    Dict {\n    }\n').join('') + '}\n';
-  write(path.join(stub, 'ih', 'all'), ihAll);
-  HISTORY.forEach((h, i) => write(path.join(stub, 'ih', String(i)), 'Dict {\n' + Object.keys(h).map((k) => '    ' + k + ' = ' + h[k] + '\n').join('') + '    packageIdentifiers = Array {\n        com.example.pkg\n    }\n}\n'));
+  // What "PlistBuddy -c Print InstallHistory.plist" prints: fields 8 spaces in, nested arrays deeper.
+  write(path.join(stub, 'ih.txt'), 'Array {\n' + HISTORY.map((h) => '    Dict {\n' + Object.keys(h).map((k) => '        ' + k + ' = ' + h[k] + '\n').join('') +
+    '        packageIdentifiers = Array {\n            com.example.pkg\n        }\n    }\n').join('') + '}\n');
 
   // --- defaults: <stub>/defaults/<domain>/<key>, or <path>.d/<key> for path domains
   const def = (domain, key, value) => write(path.join(stub, 'defaults', domain, key), value + '\n');
@@ -84,7 +96,7 @@ function buildMacFixture(dir, opts) {
   def('MobileMeAccounts', 'Accounts', '(\n        {\n        AccountID = "someone@example.com";\n        DisplayName = "Pat";\n    }\n)');
 
   // --- tool stubs
-  S('scutil', 'echo "Pat\'s MacBook Pro"');
+  S('scutil', 'cat "' + D + '/name.txt"');
   S('sw_vers', 'case "$1" in -productVersion) echo 10.12.6 ;; -productName) echo "Mac OS X" ;; -buildVersion) echo 16G1036 ;; esac');
   S('uname', 'echo x86_64');
   S('sysctl', 'case "$2" in hw.model) echo MacBookPro8,1 ;; machdep.cpu.brand_string) echo "Intel(R) Core(TM) i5-2415M CPU @ 2.30GHz" ;;\n' +
@@ -92,7 +104,7 @@ function buildMacFixture(dir, opts) {
   S('system_profiler', 'case "$2" in SPHardwareDataType) cat "' + D + '/hw.xml" ;; SPPowerDataType) cat "' + D + '/power.xml" ;; esac');
   S('diskutil', 'case "$3" in /) cat "' + D + '/di-root.xml" ;; disk0) cat "' + D + '/di-disk0.xml" ;; *) exit 1 ;; esac');
   S('df', 'cat "' + D + '/df.txt"');
-  S('ioreg', 'cat "' + D + '/ioreg.txt"');
+  S('ioreg', 'case "$*" in *IOPlatformExpertDevice*) echo \'    "IOPlatformUUID" = "ABCD1234-EF56-7890-ABCD-1234567890AB"\' ;; *AppleSmartBattery*) cat "' + D + '/ioreg.txt" ;; esac');
   S('softwareupdate', (opts.slowUpdates ? 'sleep 20\n' : '') + 'cat "' + D + '/su.txt"');
   S('netstat', 'cat "' + D + '/netstat.txt"');
   S('fdesetup', 'echo "FileVault is Off."');
@@ -111,7 +123,7 @@ function buildMacFixture(dir, opts) {
     '  *) exit 1 ;;\nesac');
   S('defaults', '[ "$1" = read ] || exit 1\ndom="$2"; key="${3:-_all}"\n' +
     'if [ -d "$dom.d" ]; then d="$dom.d"; else d="' + D + '/defaults/${dom##*/}"; fi\n[ -f "$d/$key" ] || exit 1\ncat "$d/$key"');
-  S('PlistBuddy', 'case "$2" in Print) cat "' + D + '/ih/all" ;; "Print :"*) f="' + D + '/ih/${2#Print :}"; [ -f "$f" ] || exit 1; cat "$f" ;; esac');
+  S('PlistBuddy', 'case "$2" in Print) cat "' + D + '/ih.txt" ;; *) exit 1 ;; esac');
   S('socketfilterfw', 'case "$1" in --getglobalstate) echo "Firewall is disabled. (State = 0)" ;; --getstealthmode) echo "Stealth mode disabled" ;; esac');
 
   // --- fake file system
@@ -144,137 +156,244 @@ function buildMacFixture(dir, opts) {
   return { bin, root, home, stub };
 }
 
-function runMac(opts) {
+// A fake USB stick holding the kit, plus the stub Mac. run() runs the stick's Mac script.
+function makeMac(opts) {
+  opts = opts || {};
   const bash = findBash();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-mac-'));
-  const fx = buildMacFixture(dir, opts || {});
-  const out = path.join(dir, 'out');
+  const fx = buildMacFixture(dir, opts);
+  const stick = path.join(dir, 'stick');
+  const backup = path.join(dir, 'Shared', 'Check-Up Kit');
+  write(path.join(stick, 'collect', 'assess-mac.sh'), fs.readFileSync(path.join(ROOT, 'collect', 'assess-mac.sh'), 'utf8'));
+  fs.mkdirSync(path.join(stick, 'app'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'app', 'open-report.html'), path.join(stick, 'app', 'open-report.html'));
+  fs.copyFileSync(path.join(ROOT, 'Check-Up Reports.html'), path.join(stick, 'Check-Up Reports.html'));
   const env = Object.assign({}, process.env, {
-    CK_BIN: posix(fx.bin), CK_HOME: posix(fx.home), CK_OUT: posix(out), CK_SCRIPT: posix(path.join(ROOT, 'collect', 'assess-mac.sh')),
+    CK_BIN: posix(fx.bin), CK_HOME: posix(fx.home), CK_SCRIPT: posix(path.join(stick, 'collect', 'assess-mac.sh')),
     CHECKUP_ROOT: posix(fx.root), CHECKUP_PLISTBUDDY: posix(path.join(fx.bin, 'PlistBuddy')),
-    CHECKUP_SOCKETFILTERFW: posix(path.join(fx.bin, 'socketfilterfw')), CHECKUP_UPDATE_TIMEOUT: (opts && opts.timeout) || '30',
-    TZ: 'UTC', LC_ALL: 'C'
+    CHECKUP_SOCKETFILTERFW: posix(path.join(fx.bin, 'socketfilterfw')), CHECKUP_UPDATE_TIMEOUT: opts.timeout || '30',
+    CHECKUP_BACKUP_DIR: posix(backup), TZ: 'UTC', LC_ALL: 'C'
   });
-  const r = spawnSync(bash, ['-c', 'export PATH="$CK_BIN:$PATH" HOME="$CK_HOME"; bash "$CK_SCRIPT" pre --out "$CK_OUT"'], { env, encoding: 'utf8', timeout: 120000 });
-  const files = fs.existsSync(out) ? fs.readdirSync(out).filter((f) => f.endsWith('.json')) : [];
-  const result = { r, files, json: files.length ? JSON.parse(fs.readFileSync(path.join(out, files[0]), 'utf8')) : null };
-  fs.rmSync(dir, { recursive: true, force: true });
-  return result;
+  const run = (args, input) => spawnSync(bash, ['-c', 'export PATH="$CK_BIN:$PATH" HOME="$CK_HOME"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
+    { env, encoding: 'utf8', timeout: 120000, input: input || '' });
+  return { dir, fx, stick, data: path.join(stick, 'Check-Ups'), backup, run, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 const bashPath = findBash();
 
-test('Mac collector: stubbed Sierra MacBook Pro produces correct JSON', { skip: !bashPath && 'bash not found' }, () => {
-  const { r, files, json: j } = runMac();
-  assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.equal(files.length, 1);
-  assert.match(files[0], /^Pat_s_MacBook_Pro-pre-\d{8}-\d{4}\.json$/);
-  assert.equal(j.schema, 'checkup/1');
-  assert.equal(j.platform, 'macos');
-  assert.equal(j.phase, 'pre');
-  assert.deepEqual(j.errors, []);
+test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick', { skip: !bashPath && 'bash not found' }, () => {
+  const mac = makeMac();
+  try {
+    // ---- BEFORE
+    const r = mac.run(['pre', '--owner', 'Pat Smith', '--nickname', 'Pat\'s laptop']);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const cases = dirs(mac.data);
+    assert.deepEqual(cases, ['Pat\u2019s MacBook Pro - C02TEST0DH2'], 'one folder per Mac: name plus serial number');
+    const caseDir = path.join(mac.data, cases[0]);
+    const visits = dirs(caseDir);
+    assert.equal(visits.length, 1);
+    assert.match(visits[0], /^\d{4}-\d\d-\d\d \d{4}$/);
+    const visitDir = path.join(caseDir, visits[0]);
+    assert.deepEqual(fs.readdirSync(visitDir).sort(), ['Open report.html', 'before.json', 'checkup-data.js', 'summary.json']);
+    const beforeText = fs.readFileSync(path.join(visitDir, 'before.json'), 'utf8');
+    const j = JSON.parse(beforeText);
+    assert.equal(j.schema, 'checkup/1');
+    assert.equal(j.platform, 'macos');
+    assert.equal(j.phase, 'pre');
+    assert.deepEqual(j.errors, []);
+    assert.deepEqual(j.visit, { owner: 'Pat Smith', nickname: 'Pat\'s laptop', notes: [] });
 
-  assert.equal(j.device.computerName, "Pat's MacBook Pro");
-  assert.equal(j.device.modelId, 'MacBookPro8,1');
-  assert.equal(j.device.marketingName, 'MacBook Pro (13-inch, Early 2011)');
-  assert.equal(j.device.serial, 'C02TEST0DH2');
-  assert.equal(j.device.ramGB, 4);
-  assert.equal(j.device.cpuCores, 2);
-  assert.equal(j.device.chassis, 'laptop');
+    assert.equal(j.device.computerName, 'Pat\u2019s MacBook Pro');
+    assert.equal(j.device.key, 'C02TEST0DH2');
+    assert.equal(j.device.modelId, 'MacBookPro8,1');
+    assert.equal(j.device.marketingName, 'MacBook Pro (13-inch, Early 2011)');
+    assert.equal(j.device.serial, 'C02TEST0DH2');
+    assert.equal(j.device.ramGB, 4);
+    assert.equal(j.device.cpuCores, 2);
+    assert.equal(j.device.chassis, 'laptop');
 
-  assert.equal(j.os.version, '10.12.6');
-  assert.equal(j.os.build, '16G1036');
-  assert.equal(j.os.installDate, '2011-06-04T18:22:10Z');
-  assert.equal(j.os.lastBoot, '2025-11-24T16:00:00Z');
+    assert.equal(j.os.version, '10.12.6');
+    assert.equal(j.os.build, '16G1036');
+    assert.equal(j.os.installDate, '2011-06-04T18:22:10Z');
+    assert.equal(j.os.lastBoot, '2025-11-24T16:00:00Z');
 
-  assert.deepEqual(j.storage.system, { name: 'Hitachi HTS545050B9A302', type: 'HDD', health: 'Verified', fileSystem: 'Journaled HFS+', bus: 'SATA', diskBytes: 500107862016, sizeKB: 487350920, freeKB: 12582912 });
-  assert.equal(j.battery.present, true);
-  assert.equal(j.battery.cycleCount, 812);
-  assert.equal(j.battery.condition, 'Replace Soon');
-  assert.equal(j.battery.designCapacity, 5770);
-  assert.equal(j.battery.maxCapacity, 3580);
+    assert.deepEqual(j.storage.system, { name: 'Hitachi HTS545050B9A302', type: 'HDD', health: 'Verified', fileSystem: 'Journaled HFS+', bus: 'SATA', diskBytes: 500107862016, sizeKB: 487350920, freeKB: 12582912 });
+    assert.equal(j.battery.present, true);
+    assert.equal(j.battery.cycleCount, 812);
+    assert.equal(j.battery.condition, 'Replace Soon');
+    assert.equal(j.battery.designCapacity, 5770);
+    assert.equal(j.battery.maxCapacity, 3580);
 
-  assert.equal(j.updates.scanned, true);
-  assert.deepEqual(j.updates.pending.map((p) => [p.label, p.restart]), [['SecUpd2019-005-10.12.6', true], ['Safari12.1.2SierraAuto-12.1.2', false]]);
-  assert.equal(j.updates.autoUpdate.check, '1');
-  const inst = j.updates.recentInstalls;
-  assert.equal(inst.length, HISTORY.length);
-  assert.equal(inst[0].title, HISTORY[3].displayName.replace('\t', ' '), 'newest first, special characters survive');
-  assert.equal(inst[0].version, '1.0');
-  assert.equal(inst[3].title, 'Security Update 2018-002');
-  assert.equal(inst[3].date, '2018-03-30T17:12:00Z');
-  assert.equal(inst[2].contentType, 'config-data');
+    assert.equal(j.updates.scanned, true);
+    assert.deepEqual(j.updates.pending.map((p) => [p.label, p.restart]), [['SecUpd2019-005-10.12.6', true], ['Safari12.1.2SierraAuto-12.1.2', false]]);
+    assert.equal(j.updates.autoUpdate.check, '1');
+    const inst = j.updates.recentInstalls;
+    assert.equal(inst.length, 61, 'newest 60, plus the older macOS security update');
+    assert.equal(inst[0].title, HISTORY[68].displayName.replace('\t', ' '), 'newest first, special characters survive');
+    assert.equal(inst[0].version, '1.0');
+    assert.equal(inst[1].title, 'MacKeeper');
+    assert.equal(inst[2].contentType, 'config-data');
+    assert.equal(inst[59].title, 'Filler App 8', 'entry 9 of 69 is the 60th newest');
+    assert.equal(inst[60].title, 'Security Update 2018-002');
+    assert.equal(inst[60].date, '2018-03-30T17:12:00Z');
 
-  const s = j.security;
-  assert.equal(s.encryption.enabled, false);
-  assert.equal(s.firewall.enabled, false);
-  assert.equal(s.firewall.stealth, false);
-  assert.equal(s.gatekeeper, true);
-  assert.equal(s.sip, true);
-  assert.equal(s.xprotectVersion, '2103');
-  assert.equal(s.xprotectFileDate, '2019-08-20T10:01:00Z');
-  assert.deepEqual(s.autoLogin, { enabled: true, user: 'pat', storedPassword: true });
-  assert.equal(s.guestEnabled, true);
-  assert.deepEqual(s.remoteAccess, { ssh: false, screenSharing: true, fileSharing: false, remoteManagement: false, remoteAppleEvents: false });
-  assert.equal(s.findMy, null);
-  assert.equal(s.mdmEnrollment, 'No');
+    const s = j.security;
+    assert.equal(s.encryption.enabled, false);
+    assert.equal(s.firewall.enabled, false);
+    assert.equal(s.firewall.stealth, false);
+    assert.equal(s.gatekeeper, true);
+    assert.equal(s.sip, true);
+    assert.equal(s.xprotectVersion, '2103');
+    assert.equal(s.xprotectFileDate, '2019-08-20T10:01:00Z');
+    assert.deepEqual(s.autoLogin, { enabled: true, user: 'pat', storedPassword: true });
+    assert.equal(s.guestEnabled, true);
+    assert.deepEqual(s.remoteAccess, { ssh: false, screenSharing: true, fileSharing: false, remoteManagement: false, remoteAppleEvents: false });
+    assert.equal(s.findMy, null);
+    assert.equal(s.mdmEnrollment, 'No');
 
-  assert.deepEqual(j.accounts, [{ name: 'pat', admin: true, enabled: true }, { name: 'sam', admin: false, enabled: false }]);
+    assert.deepEqual(j.accounts, [{ name: 'pat', admin: true, enabled: true }, { name: 'sam', admin: false, enabled: false }]);
 
-  const apps = Object.fromEntries(j.software.apps.map((a) => [a.name, a]));
-  assert.deepEqual(Object.keys(apps).sort(), ['Google Chrome', 'MacKeeper', 'Microsoft Word', 'Safari', 'Spotify', 'TeamViewer']);
-  assert.equal(apps['Microsoft Word'].is32bit, true);
-  assert.match(apps['Microsoft Word'].location, /Microsoft Office 2011$/);
-  assert.equal(apps.Safari.is32bit, false);
-  assert.equal(apps.Spotify.location, 'user');
-  assert.equal(apps['Google Chrome'].version, '103.0.5060.134');
-  assert.deepEqual(j.software.browsers, [{ name: 'Google Chrome', version: '103.0.5060.134' }, { name: 'Safari', version: '12.1.1' }]);
-  assert.deepEqual(j.software.launchItems.map((x) => x.scope).sort(), ['system agent', 'system daemon', 'user']);
-  assert.deepEqual(j.software.plugins, ['Flash Player.plugin', 'JavaAppletPlugin.plugin']);
+    const apps = Object.fromEntries(j.software.apps.map((a) => [a.name, a]));
+    assert.deepEqual(Object.keys(apps).sort(), ['Google Chrome', 'MacKeeper', 'Microsoft Word', 'Safari', 'Spotify', 'TeamViewer']);
+    assert.equal(apps['Microsoft Word'].is32bit, true);
+    assert.match(apps['Microsoft Word'].location, /Microsoft Office 2011$/);
+    assert.equal(apps.Safari.is32bit, false);
+    assert.equal(apps.Spotify.location, 'user');
+    assert.equal(apps['Google Chrome'].version, '103.0.5060.134');
+    assert.deepEqual(j.software.browsers, [{ name: 'Google Chrome', version: '103.0.5060.134' }, { name: 'Safari', version: '12.1.1' }]);
+    assert.deepEqual(j.software.launchItems.map((x) => x.scope).sort(), ['system agent', 'system daemon', 'user']);
+    assert.deepEqual(j.software.plugins, ['Flash Player.plugin', 'JavaAppletPlugin.plugin']);
 
-  assert.equal(j.backup.iCloudSignedIn, true);
-  assert.equal(j.backup.timeMachine.destinations, 0);
-  assert.equal(j.backup.timeMachine.latest, null);
+    assert.equal(j.backup.iCloudSignedIn, true);
+    assert.equal(j.backup.timeMachine.destinations, 0);
+    assert.equal(j.backup.timeMachine.latest, null);
 
-  // The engine understands it.
-  const m = Engine.analyze(j);
-  assert.equal(m.os.support.state, 'no');
-  assert.equal(m.os.upgrade.target, '10.13');
-  const recs = m.recs.map((x) => x.id);
-  for (const id of ['mac-unsupported', 'mac-upgrade', 'firewall', 'auto-login', 'guest', 'remote-services', 'remote-tools', 'pups', 'ssd-upgrade', 'battery', 'backup']) {
-    assert.ok(recs.includes(id), 'missing rec ' + id);
+    // The engine understands it.
+    const m = Engine.analyze(j);
+    assert.equal(m.os.support.state, 'no');
+    assert.equal(m.os.upgrade.target, '10.13');
+    const recs = m.recs.map((x) => x.id);
+    for (const id of ['mac-unsupported', 'mac-upgrade', 'firewall', 'auto-login', 'guest', 'remote-services', 'remote-tools', 'pups', 'ssd-upgrade', 'battery', 'backup']) {
+      assert.ok(recs.includes(id), 'missing rec ' + id);
+    }
+
+    // Files the report page reads, and the owner and backup copies.
+    const id = cases[0] + '/' + visits[0];
+    let kase = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
+    assert.equal(kase.id, id);
+    assert.deepEqual(kase.before, j);
+    assert.equal(kase.after, null);
+    let index = loadJs(path.join(mac.data, 'index.js'), 'CHECKUP_INDEX');
+    assert.deepEqual(index, [{ id, key: 'C02TEST0DH2', name: 'Pat\u2019s MacBook Pro', owner: 'Pat Smith', nickname: 'Pat\'s laptop', platform: 'macos',
+      model: 'MacBook Pro (13-inch, Early 2011)', os: 'macOS 10.12.6', before: j.collectedAt, after: null }]);
+    assert.deepEqual(readJson(path.join(visitDir, 'summary.json')), index[0]);
+    assert.equal(fs.readFileSync(path.join(caseDir, 'owner.txt'), 'utf8'), 'owner=Pat Smith\nnickname=Pat\'s laptop\n');
+    assert.equal(fs.readFileSync(path.join(mac.backup, 'C02TEST0DH2-before.json'), 'utf8'), beforeText, 'backup copy kept on the Mac');
+    assert.equal(fs.readFileSync(path.join(mac.backup, 'C02TEST0DH2-visit.txt'), 'utf8').trim(), visits[0]);
+
+    // ---- AFTER: the Mac was renamed and before.json went missing from the stick.
+    write(path.join(mac.fx.stub, 'name.txt'), 'Pat\'s Renamed Mac\n');
+    fs.unlinkSync(path.join(visitDir, 'before.json'));
+    const r2 = mac.run(['post', '--note', 'Removed MacKeeper', '--note', 'He said "hi" \\ ok']);
+    assert.equal(r2.status, 0, r2.stderr + r2.stdout);
+    assert.deepEqual(dirs(mac.data), cases, 'found again by serial number after the rename');
+    assert.deepEqual(dirs(caseDir), visits, 'AFTER goes into the same visit');
+    assert.equal(fs.readFileSync(path.join(visitDir, 'before.json'), 'utf8'), beforeText, 'restored from the backup copy');
+    const a = readJson(path.join(visitDir, 'after.json'));
+    assert.equal(a.phase, 'post');
+    assert.equal(a.device.computerName, 'Pat\'s Renamed Mac');
+    assert.deepEqual(a.visit, { owner: 'Pat Smith', nickname: 'Pat\'s laptop', notes: ['Removed MacKeeper', 'He said "hi" \\ ok'] }, 'owner remembered; notes saved');
+    assert.equal(fs.existsSync(mac.backup), false, 'backup copy removed after the AFTER run');
+    kase = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
+    assert.deepEqual([kase.before.phase, kase.after.phase], ['pre', 'post']);
+    index = loadJs(path.join(mac.data, 'index.js'), 'CHECKUP_INDEX');
+    assert.equal(index.length, 1);
+    assert.deepEqual([index[0].before, index[0].after, index[0].name], [j.collectedAt, a.collectedAt, 'Pat\'s Renamed Mac']);
+    const m2 = Engine.analyze(kase.before, kase.after);
+    assert.ok(m2.checksPost.length > 10);
+
+    // ---- Started with no options: AFTER is the default; a second AFTER keeps the first.
+    const r3 = mac.run([], '\n\n\nCleaned up\n\nn\n');
+    assert.equal(r3.status, 0, r3.stderr + r3.stdout);
+    assert.match(r3.stdout, /Found this Mac's BEFORE check-up from \d{4}-\d\d-\d\d at \d\d:\d\d/);
+    assert.match(r3.stdout, /\[default 2\]/);
+    assert.deepEqual(readJson(path.join(visitDir, 'after.json')).visit.notes, ['Cleaned up']);
+    assert.equal(readJson(path.join(visitDir, 'after.json')).visit.owner, 'Pat Smith');
+    assert.equal(fs.readdirSync(visitDir).filter((f) => /^after \(replaced \d{4}-\d\d-\d\d \d{4}\)\.json$/.test(f)).length, 1);
+  } finally {
+    mac.cleanup();
   }
 });
 
-test('Mac collector: a hung update check times out instead of hanging', { skip: !bashPath && 'bash not found' }, () => {
-  const { r, json: j } = runMac({ slowUpdates: true, timeout: '2' });
-  assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.equal(j.updates.scanned, false);
-  assert.match(j.updates.scanError, /Timed out/);
-  assert.deepEqual(j.updates.pending, []);
+test('Mac collector: hung update check times out; a junk serial falls back to the hardware ID', { skip: !bashPath && 'bash not found' }, () => {
+  const mac = makeMac({ slowUpdates: true, timeout: '2', serial: '0000000000' });
+  try {
+    const r = mac.run(['pre']);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const cases = dirs(mac.data);
+    assert.deepEqual(cases, ['Pat\u2019s MacBook Pro - ABCD1234EF56']);
+    const visit = dirs(path.join(mac.data, cases[0]))[0];
+    const j = readJson(path.join(mac.data, cases[0], visit, 'before.json'));
+    assert.equal(j.device.key, 'ABCD1234EF56');
+    assert.equal(j.updates.scanned, false);
+    assert.match(j.updates.scanError, /Timed out/);
+    assert.deepEqual(j.updates.pending, []);
+  } finally {
+    mac.cleanup();
+  }
 });
 
-test('Windows collector: real run on this PC', { skip: process.platform !== 'win32' && 'Windows only', timeout: 300000 }, () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-win-'));
+test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process.platform !== 'win32' && 'Windows only', timeout: 300000 }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-win-'));
+  const data = path.join(tmp, 'Check-Ups');
+  const bk = path.join(tmp, 'backup');
+  const run = (args) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'collect', 'Assess-Windows.ps1'),
+    '-DataDir', data, '-BackupDir', bk, '-SkipUpdateScan'].concat(args), { encoding: 'utf8', timeout: 140000, cwd: tmp });
   try {
-    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'collect', 'Assess-Windows.ps1'),
-      '-Phase', 'pre', '-OutDir', out, '-SkipUpdateScan'], { encoding: 'utf8', timeout: 280000 });
+    const r = run(['-Phase', 'pre', '-Owner', 'Pat Smith', '-Nickname', 'Office PC']);
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const files = fs.readdirSync(out).filter((f) => f.endsWith('.json'));
-    assert.equal(files.length, 1);
-    const raw = fs.readFileSync(path.join(out, files[0]));
+    const cases = dirs(data);
+    assert.equal(cases.length, 1);
+    const caseDir = path.join(data, cases[0]);
+    const visits = dirs(caseDir);
+    assert.equal(visits.length, 1);
+    assert.match(visits[0], /^\d{4}-\d\d-\d\d \d{4}$/);
+    const visitDir = path.join(caseDir, visits[0]);
+    const raw = fs.readFileSync(path.join(visitDir, 'before.json'));
     assert.notEqual(raw[0], 0xEF, 'no UTF-8 BOM');
     const j = JSON.parse(raw.toString('utf8'));
     assert.equal(j.schema, 'checkup/1');
     assert.equal(j.platform, 'windows');
     assert.equal(j.phase, 'pre');
+    assert.ok(j.device.key);
+    assert.ok(cases[0].endsWith(' - ' + j.device.key), 'folder is named by computer and ID');
+    assert.deepEqual(j.visit, { owner: 'Pat Smith', nickname: 'Office PC', notes: [] });
     assert.ok(j.os.build > 0);
     assert.ok(j.software.apps.length > 0);
     assert.ok(j.storage.system && j.storage.system.sizeGB > 0);
+    assert.deepEqual(fs.readdirSync(bk).sort(), [j.device.key + '-before.json', j.device.key + '-visit.txt'], 'backup copy kept on the PC');
     const m = Engine.analyze(j);
     assert.ok(m.checksPre.length > 15);
     assert.ok(typeof m.scorePre.pct === 'number');
+
+    // AFTER, with a note holding characters that break JavaScript files if not escaped.
+    const note = 'Fixed C:\\Temp\u2028then rebooted';
+    const r2 = run(['-Phase', 'post', '-Notes', note]);
+    assert.equal(r2.status, 0, r2.stderr + r2.stdout);
+    assert.deepEqual(dirs(caseDir), visits);
+    const a = readJson(path.join(visitDir, 'after.json'));
+    assert.deepEqual(a.visit, { owner: 'Pat Smith', nickname: 'Office PC', notes: [note] });
+    const jsText = fs.readFileSync(path.join(visitDir, 'checkup-data.js'), 'utf8');
+    assert.ok(!jsText.includes('\u2028') && jsText.includes('\\u2028'), 'line separator escaped');
+    const kase = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
+    assert.equal(kase.id, cases[0] + '/' + visits[0]);
+    assert.equal(kase.after.visit.notes[0], note);
+    const index = loadJs(path.join(data, 'index.js'), 'CHECKUP_INDEX');
+    assert.equal(index.length, 1);
+    assert.deepEqual([index[0].platform, index[0].owner, index[0].before, index[0].after], ['windows', 'Pat Smith', j.collectedAt, a.collectedAt]);
+    assert.ok(fs.existsSync(path.join(visitDir, 'Open report.html')));
+    assert.deepEqual(fs.readdirSync(tmp), ['Check-Ups'], 'backup removed; no stray files');
   } finally {
-    fs.rmSync(out, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

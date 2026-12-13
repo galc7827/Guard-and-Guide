@@ -666,7 +666,9 @@
       const admins = enabled.filter((a) => a.admin);
       add('accounts', 'access', 'User accounts', 'info', plural(enabled.length, 'account') + ', ' + plural(admins.length, 'administrator'));
     }
-    if (mac) add('findmy', 'access', 'Find My Mac', sec.findMy ? 'pass' : 'info', sec.findMy ? 'On' : 'Not detected');
+    // Activation Lock is only on when Find My Mac is on (T2 and Apple silicon Macs).
+    const findMy = sec.findMy || /activation_lock_enabled/i.test(s.device.activationLock || '');
+    if (mac) add('findmy', 'access', 'Find My Mac', findMy ? 'pass' : 'info', findMy ? 'On' : 'Not detected');
 
     // Apps & browsers
     const bs = browserReview(s, ref, os);

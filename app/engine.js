@@ -971,6 +971,9 @@
     const deviceName = mac ? os.upgrade.model.name : 'this PC';
     const laptop = s.device.chassis === 'laptop';
     const bs = browserReview(s, ref, os);
+    // Set when the computer's own system is out of (or nearly out of) security updates:
+    // { why, now, advised }: now = updates have already stopped; advised = buying advice was already given.
+    let retire = null;
 
     // ---- Operating system
     if (mac) {
@@ -978,6 +981,7 @@
       if (up.known) {
         const ts = up.targetSupport || { state: 'yes' };
         if (ts.state === 'no') {
+          retire = { why: 'it can no longer get security updates', now: true, advised: true };
           add({
             id: 'mac-unsupported', priority: 'urgent',
             title: 'This Mac can no longer get security updates',
@@ -991,6 +995,7 @@
             tech: 'OpenCore Legacy Patcher supports many 2008+ Macs, but 2011-and-older GPUs are non-Metal: expect no graphics acceleration in places and rough edges. Linux Mint runs well on these if an SSD is fitted.'
           });
         } else if (ts.state === 'ending' || (ts.state === 'yes' && ts.end && (ts.end - ref) / DAY < 900)) {
+          if (ts.state === 'ending') retire = { why: 'Apple is expected to stop its security updates around ' + ts.text.replace(' (expected)', ''), now: false, advised: false };
           add({
             id: 'mac-support-ending', priority: ts.state === 'ending' ? 'soon' : 'optional',
             title: 'Plan ahead: updates for this Mac end around ' + ts.text.replace(' (expected)', ''),
@@ -1025,6 +1030,7 @@
       const up = os.upgrade;
       const elig = up.elig;
       if (rel && num(s.os.build) < 10240) {
+        if (!(elig && up.possible)) retire = { why: rel.product + ' no longer gets security updates', now: true, advised: false };
         add({
           id: 'win-old', priority: 'urgent',
           title: rel.product + ' stopped getting security updates in ' + fmtEnd(rel.end),
@@ -1034,6 +1040,7 @@
             : ['Replace this PC, or', 'install a free, supported system such as ChromeOS Flex or Linux Mint to keep using the hardware safely.']
         });
       } else if (rel && rel.product === 'Windows 10') {
+        if (!(elig && up.possible)) retire = { why: 'it cannot run Windows 11, and Windows 10 updates end on ' + (os.support.esuText || 'October 12, 2027'), now: false, advised: false };
         if (rel.version !== '22H2') {
           add({ id: 'win10-version', priority: 'urgent', title: 'Update Windows 10 to version 22H2',
             body: 'Version ' + (s.os.displayVersion || rel.version) + ' stopped getting fixes in ' + fmtEnd(rel.end) + '. Version 22H2 is the final Windows 10 release and the only one covered by Extended Security Updates.',
@@ -1177,31 +1184,102 @@
     if (old.length) add({ id: 'old-software', priority: 'soon', title: 'Remove or update outdated software', body: 'These programs no longer get security fixes or have known holes:', steps: old.map((o) => o.name + (o.version ? ' ' + o.version : '') + ': ' + o.why + '.') });
 
     // ---- Hardware
-    if (c['disk-health'] && c['disk-health'].status === 'fail') add({ id: 'disk-failing', priority: 'urgent', title: 'The drive is reporting problems: back up now and replace it', body: 'The drive\'s own health check is warning of failure. Copy important files somewhere safe today, then replace the drive before it dies.' });
+    // Repairs are collected first. Usually each becomes its own recommendation, but when an older
+    // computer needs several of them, or its system is running out of updates, they are offered
+    // together as one "Repair or replace?" recommendation instead.
+    const diskFailing = !!(c['disk-health'] && c['disk-health'].status === 'fail');
     if (c['disk-space'] && c['disk-space'].status !== 'pass' && c['disk-space'].status !== 'unknown') {
       add({ id: 'disk-space', priority: c['disk-space'].status === 'fail' ? 'urgent' : 'soon', title: 'Free up disk space (' + c['disk-space'].value.replace(/ free of.*\(/, ' free, ').replace(/\)$/, '') + ')',
         body: 'Nearly full drives make the computer slow and can stop updates from installing.',
         steps: mac ? ['Empty the Trash and Downloads folder.', 'Move old photos/videos to an external drive.', cmpVer(osv, '10.12') >= 0 ? 'Apple menu > About This Mac > Storage > Manage for suggestions.' : 'Remove apps you no longer use.'] : ['Settings > System > Storage: turn on Storage Sense and run Cleanup recommendations.', 'Empty Downloads and the Recycle Bin.', 'Uninstall programs you no longer use.'] });
     }
+    const fixes = []; // { label, keep, rec }
     if (c['storage-type'] && c['storage-type'].status === 'warn') {
       const id = s.device.modelId || '';
       const easy = mac && KB.macSsdUpgrade.easy.some((pfx) => id.indexOf(pfx) === 0);
       const involved = mac && KB.macSsdUpgrade.involved.some((pfx) => id.indexOf(pfx) === 0);
-      add({ id: 'ssd-upgrade', priority: 'soon', title: 'Replace the hard drive with an SSD',
-        body: 'This computer uses a spinning hard drive, the most common cause of slowness on older machines. A solid-state drive makes it start and open apps several times faster, and is one of the cheapest, most effective upgrades.' +
-          (easy ? ' On this model it is a straightforward swap for a standard 2.5-inch SATA SSD.' : involved ? ' On this model the screen must come off to reach the drive, so it is a job for someone experienced.' : ''),
-        tech: easy ? 'Clone with Carbon Copy Cloner/SuperDuper or restore from Time Machine; a 500 GB SATA SSD is plenty.' : '' });
+      fixes.push({
+        label: 'a solid-state drive (SSD)',
+        keep: 'Replace the hard drive with an SSD, the biggest speed-up for an older computer' + (easy ? ' (a straightforward swap on this model).' : involved ? ' (on this model the screen must come off, so it is a job for someone experienced).' : '.'),
+        rec: { id: 'ssd-upgrade', priority: 'soon', title: 'Replace the hard drive with an SSD',
+          body: 'This computer uses a spinning hard drive, the most common cause of slowness on older machines. A solid-state drive makes it start and open apps several times faster, and is one of the cheapest, most effective upgrades.' +
+            (easy ? ' On this model it is a straightforward swap for a standard 2.5-inch SATA SSD.' : involved ? ' On this model the screen must come off to reach the drive, so it is a job for someone experienced.' : ''),
+          tech: easy ? 'Clone with Carbon Copy Cloner/SuperDuper or restore from Time Machine; a 500 GB SATA SSD is plenty.' : '' }
+      });
     }
     const ram = num(s.device.ramGB);
+    let ramLimit = '';
     if (ram != null && ram < 7.5) {
       const max = mac ? KB.macRamMax[s.device.modelId] : null;
       if (!mac || max) {
-        add({ id: 'ram-upgrade', priority: 'optional', title: 'Add more memory (RAM)',
-          body: 'It has ' + gb(Math.round(ram)) + ' GB. ' + (mac ? 'This ' + os.upgrade.model.name + ' takes up to ' + max + ' GB, and' : 'Many PCs can take more (check whether it has a free slot; some laptops have memory soldered in), and') + ' 8 GB or more makes a big difference with a modern web browser.' });
+        fixes.push({
+          label: 'more memory',
+          keep: mac ? 'Add memory: this model takes up to ' + max + ' GB.' : 'Add memory to reach 8 GB or more, if it has a free slot (some laptops have memory soldered in).',
+          rec: { id: 'ram-upgrade', priority: 'optional', title: 'Add more memory (RAM)',
+            body: 'It has ' + gb(Math.round(ram)) + ' GB. ' + (mac ? 'This ' + os.upgrade.model.name + ' takes up to ' + max + ' GB, and' : 'Many PCs can take more (check whether it has a free slot; some laptops have memory soldered in), and') + ' 8 GB or more makes a big difference with a modern web browser.' }
+        });
+      } else {
+        ramLimit = 'only ' + gb(Math.round(ram)) + ' GB of memory, which cannot be upgraded on this model';
       }
     }
-    if (c.battery && c.battery.status !== 'pass' && c.battery.status !== 'unknown') add({ id: 'battery', priority: c.battery.status === 'fail' ? 'soon' : 'optional', title: 'Replace the battery', body: 'The battery is worn: ' + c.battery.value + '. A replacement restores battery life and avoids sudden shutdowns' + (mac ? '; an aging battery can also swell, so watch for a lifting trackpad or case.' : '.') });
+    if (c.battery && c.battery.status !== 'pass' && c.battery.status !== 'unknown') {
+      fixes.push({
+        label: 'a new battery',
+        keep: 'Replace the battery (' + c.battery.value + ').',
+        rec: { id: 'battery', priority: c.battery.status === 'fail' ? 'soon' : 'optional', title: 'Replace the battery', body: 'The battery is worn: ' + c.battery.value + '. A replacement restores battery life and avoids sudden shutdowns' + (mac ? '; an aging battery can also swell, so watch for a lifting trackpad or case.' : '.') }
+      });
+    }
+    if (diskFailing && !fixes.some((f) => f.rec.id === 'ssd-upgrade')) fixes.unshift({ label: 'a new drive', keep: 'Replace the failing drive, ideally with a solid-state drive (SSD).', rec: null });
 
+    // About how old the computer is: the Mac model's year, or the PC's firmware date (a firmware
+    // update makes a PC look newer than it is, so this never overstates its age).
+    const year = (() => {
+      if (mac) {
+        const m = /\b(19[89]\d|20\d\d)\b/.exec(s.device.marketingName || (KB.macModels[s.device.modelId] || [])[0] || '');
+        return m ? +m[1] : null;
+      }
+      const d = toDate(s.device.firmwareDate);
+      return d ? d.getUTCFullYear() : null;
+    })();
+    const age = year != null ? new Date(ref).getUTCFullYear() - year : null;
+    const problems = fixes.length + (ramLimit ? 1 : 0);
+    const replace = retire
+      ? fixes.length > 0
+      : (problems >= 2 && (age == null || age >= 6)) || (diskFailing && age != null && age >= 7);
+
+    if (diskFailing) {
+      add({ id: 'disk-failing', priority: 'urgent', title: 'The drive is reporting problems: back up now' + (replace ? '' : ' and replace it'),
+        body: 'The drive\'s own health check is warning of failure. Copy important files somewhere safe today, then ' + (replace ? 'replace the drive or the computer (see "Repair or replace?").' : 'replace the drive before it dies.') });
+    }
+    if (!replace) {
+      fixes.forEach((f) => { if (f.rec) add(f.rec); });
+    } else {
+      const needs = joinList(fixes.map((f) => f.label));
+      const has = ramLimit ? (needs ? ', and has ' : ' has ') + ramLimit : '';
+      const buy = mac
+        ? 'any Mac with Apple silicon (M1 or newer) runs the current macOS. ' + (laptop ? 'A refurbished MacBook Air is good value.' : 'A Mac mini is the most affordable if there is already a screen, keyboard and mouse.')
+        : 'pick one that comes with Windows 11, with at least 8 GB of memory (16 GB is better) and a solid-state drive (SSD) of 256 GB or more.';
+      const steps = [];
+      if (!(retire && retire.advised)) steps.push('If you replace it: ' + buy);
+      if (fixes.length) steps.push('If you keep it: ' + fixes.map((f) => f.keep).join(' '));
+      steps.push('Moving to a new one: ' + (mac
+        ? 'Migration Assistant copies everything from the old Mac, or from its Time Machine backup, to the new one.'
+        : 'copy files with OneDrive or an external drive; the Windows Backup app can also bring settings and apps over to a new Windows 11 PC.'));
+      add({
+        id: 'repair-or-replace',
+        priority: retire || diskFailing || fixes.some((f) => f.rec && f.rec.priority === 'soon') ? 'soon' : 'optional',
+        title: retire ? 'Repair or replace? Put the money toward a new computer' : 'Repair or replace? A new computer may make more sense',
+        body: (mac ? 'This ' + os.upgrade.model.name : 'This PC') + (age != null && age >= 3 ? ', about ' + age + ' years old,' : '') +
+          (needs ? ' needs ' + needs : '') + has + '. ' +
+          (retire
+            ? 'Because ' + retire.why + ', repairs are only worth paying for if it will stay in use ' +
+              (retire.now ? 'for a while, for example with a free system such as Linux Mint, or for tasks that do not involve banking or email.' : 'after that, for example with a free, supported system such as ' + (mac ? 'Linux Mint.' : 'ChromeOS Flex or Linux Mint.')) +
+              ' Otherwise, put the money toward a replacement.'
+            : 'Each fix helps on its own, but together they add up, and the result is still an older computer, so a new or refurbished one is often the better buy. If the owner is happy with how it runs, the fixes below will keep it going.'),
+        steps,
+        tech: fixes.map((f) => f.rec && f.rec.tech).filter(Boolean).join(' ')
+      });
+    }
     // ---- Backup
     if (c.backup && c.backup.status !== 'pass') {
       const none = c.backup.status === 'fail';

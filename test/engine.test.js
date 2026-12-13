@@ -24,8 +24,16 @@ test('2011 MacBook Pro: Sierra is unsupported and High Sierra is the ceiling', (
 test('2011 MacBook Pro: recommendations cover the browser and hardware limits', () => {
   const m = Engine.analyze(sample('mac-2011-pre.json'), sample('mac-2011-post.json'));
   const r = ids(m.recs);
-  for (const id of ['mac-unsupported', 'browser-esr', 'ssd-upgrade', 'ram-upgrade', 'battery', 'encryption']) assert.ok(r.includes(id), 'missing rec ' + id);
+  for (const id of ['mac-unsupported', 'browser-esr', 'repair-or-replace', 'encryption']) assert.ok(r.includes(id), 'missing rec ' + id);
   assert.equal(m.recs[0].id, 'mac-unsupported');
+  // An unsupported Mac needing an SSD, memory and a battery gets one repair-or-replace item, not three.
+  for (const id of ['ssd-upgrade', 'ram-upgrade', 'battery']) assert.ok(!r.includes(id), 'folded into repair-or-replace: ' + id);
+  const rr = m.recs.find((x) => x.id === 'repair-or-replace');
+  assert.equal(rr.title, 'Repair or replace? Put the money toward a new computer');
+  assert.match(rr.body, /about 15 years old, needs a solid-state drive \(SSD\), more memory and a new battery\. Because it can no longer get security updates/);
+  assert.match(rr.body, /banking or email/);
+  assert.ok(!rr.steps.some((x) => /^If you replace it/.test(x)), 'buying advice is already in mac-unsupported');
+  assert.match(rr.steps.join('\n'), /If you keep it: Replace the hard drive with an SSD.*up to 16 GB.*Replace the battery/);
   const esr = m.recs.find((x) => x.id === 'browser-esr');
   assert.match(esr.body, /Firefox ESR 115/);
   assert.match(esr.body, /March 2027/);
@@ -60,6 +68,11 @@ test('Windows 10 laptop: unsupported before, on ESU after, not Windows 11 capabl
   const r = ids(m.recs);
   assert.ok(r.includes('win10-esu-plan'));
   assert.ok(!r.includes('win11-upgrade'));
+  const rr = m.recs.find((x) => x.id === 'repair-or-replace');
+  assert.ok(rr && !r.includes('ssd-upgrade') && !r.includes('battery'), 'SSD and battery are offered as repair-or-replace');
+  assert.match(rr.body, /This PC, about 8 years old, needs a solid-state drive \(SSD\) and a new battery\. Because it cannot run Windows 11, and Windows 10 updates end on October 12, 2027/);
+  assert.doesNotMatch(rr.body, /banking/, 'it still gets updates until 2027');
+  assert.match(rr.steps[0], /^If you replace it: pick one that comes with Windows 11, with at least 8 GB of memory/);
   assert.ok(!r.includes('antivirus'), 'Defender is working after the visit');
   assert.ok(!r.includes('disk-space'), '96 GB free is plenty');
 });
@@ -131,4 +144,53 @@ test('battery health uses design vs full-charge capacity', () => {
   const c = Engine.analyze(pre).checksPre.find((x) => x.id === 'battery');
   assert.equal(c.status, 'fail');
   assert.match(c.value, /57%/);
+});
+
+// A supported Windows 11 PC built from the Windows 10 sample, so only the hardware decides.
+function win11Pc(opts) {
+  const s = clone(sample('windows10-post.json'));
+  Object.assign(s.os, { name: 'Windows 11 Pro', version: '10.0.26200', build: 26200, displayVersion: '25H2', edition: 'Professional' });
+  s.device.cpu = 'Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz';
+  s.win11 = { indicators: [] };
+  s.device.firmwareDate = opts.firmware + '-06-01T00:00:00Z';
+  if (!opts.hdd) s.storage.system.type = 'SSD';
+  if (!opts.battery) s.battery.fullChargeCapacity = s.battery.designCapacity;
+  if (opts.failing) s.storage.system.predictFailure = true;
+  if (opts.ram) s.device.ramGB = opts.ram;
+  return s;
+}
+const recIds = (s) => ids(Engine.analyze(s).recs);
+
+test('repair or replace: several fixes on an older PC become one recommendation', () => {
+  const m = Engine.analyze(win11Pc({ firmware: 2018, hdd: true, battery: true }));
+  const r = ids(m.recs);
+  assert.ok(r.includes('repair-or-replace'));
+  assert.ok(!r.includes('ssd-upgrade') && !r.includes('battery'));
+  const rr = m.recs.find((x) => x.id === 'repair-or-replace');
+  assert.equal(rr.title, 'Repair or replace? A new computer may make more sense');
+  assert.match(rr.body, /^This PC, about 8 years old, needs a solid-state drive \(SSD\) and a new battery\. Each fix helps on its own/);
+  assert.equal(rr.priority, 'soon');
+  assert.match(rr.steps.join('\n'), /If you replace it:[\s\S]*If you keep it:[\s\S]*Moving to a new one:/);
+});
+
+test('repair or replace: a newer PC, or a single fix, keeps the separate repairs', () => {
+  let r = recIds(win11Pc({ firmware: 2024, hdd: true, battery: true }));
+  assert.ok(!r.includes('repair-or-replace') && r.includes('ssd-upgrade') && r.includes('battery'), 'two fixes on a 2-year-old PC');
+  r = recIds(win11Pc({ firmware: 2016, battery: true }));
+  assert.ok(!r.includes('repair-or-replace') && r.includes('battery'), 'only a battery on an old PC');
+  r = recIds(win11Pc({ firmware: 2016 }));
+  assert.ok(!r.includes('repair-or-replace'), 'nothing to fix');
+});
+
+test('repair or replace: a failing drive on an old PC; urgent backup stays separate', () => {
+  let m = Engine.analyze(win11Pc({ firmware: 2017, failing: true }));
+  let r = ids(m.recs);
+  assert.ok(r.includes('repair-or-replace') && r.includes('disk-failing'));
+  assert.equal(m.recs[0].id, 'disk-failing');
+  assert.match(m.recs[0].body, /replace the drive or the computer/);
+  assert.match(m.recs.find((x) => x.id === 'repair-or-replace').body, /needs a new drive\./);
+  m = Engine.analyze(win11Pc({ firmware: 2023, failing: true }));
+  r = ids(m.recs);
+  assert.ok(!r.includes('repair-or-replace') && r.includes('disk-failing'), 'a newer PC just needs a new drive');
+  assert.match(m.recs[0].title, /back up now and replace it/);
 });

@@ -1065,8 +1065,8 @@
     if (s.software.extensions.length || s.software.browserProfiles.length) {
       const addons = addonReview(s);
       const n = realAddons(s).length;
-      add('browser-addons', 'software', 'Browser add-ons', addons.some((x) => !x.off) ? 'warn' : addons.length ? 'info' : 'pass',
-        addons.length ? joinList(addons.map((x) => x.name + ' (' + x.where + (x.off ? ', turned off' : '') + ')')) : n ? plural(n, 'add-on') + ', none look unusual' : 'None');
+      add('browser-addons', 'software', 'Browser extensions', addons.some((x) => !x.off) ? 'warn' : addons.length ? 'info' : 'pass',
+        addons.length ? joinList(addons.map((x) => x.name + ' (' + x.where + (x.off ? ', turned off' : '') + ')')) : n ? plural(n, 'extension') + ', none look unusual' : 'None');
     }
     if (s.software.browserProfiles.length) {
       const nt = notifyReview(s);
@@ -1359,9 +1359,9 @@
       const postExt = new Map(post.software.extensions.map((e) => [extKey(e), e]));
       const label = (e) => e.name + ' (' + whereLabel(pre, e) + ')';
       const goneE = realAddons(pre).filter((e) => !postExt.has(extKey(e)));
-      if (goneE.length) add('addons', 'Removed browser add-ons: ' + joinList(goneE.map(label), 8));
+      if (goneE.length) add('addons', 'Removed browser extensions: ' + joinList(goneE.map(label), 8));
       const offE = realAddons(pre).filter((e) => e.enabled !== false && postExt.has(extKey(e)) && postExt.get(extKey(e)).enabled === false);
-      if (offE.length) add('addons-off', 'Turned off browser add-ons: ' + joinList(offE.map(label), 8));
+      if (offE.length) add('addons-off', 'Turned off browser extensions: ' + joinList(offE.map(label), 8));
       const sites = (x) => new Set([].concat(...x.software.browserProfiles.map((p) => arr(p.notifications).map((h) => lc([p.browser, p.user, p.profile, h].join('|'))))));
       const postN = sites(post);
       const goneN = [...sites(pre)].filter((k) => !postN.has(k));
@@ -1697,7 +1697,7 @@
       Chrome: 'In Chrome: click the three dots at the top right, then Extensions > Manage Extensions, and click Remove.',
       Edge: 'In Edge: click the three dots at the top right, then Extensions > Manage extensions, and click Remove.',
       Brave: 'In Brave: click the menu at the top right, then Extensions, and click Remove.',
-      Firefox: 'In Firefox: click the menu (three lines) at the top right, then Add-ons and themes. Click the three dots next to the add-on and choose Remove.'
+      Firefox: 'In Firefox: click the menu (three lines) at the top right, then Add-ons and themes. Click the three dots next to the extension and choose Remove.'
     };
     const HOW_NOTIFY = {
       Chrome: 'In Chrome: three dots > Settings > Privacy and security > Site settings > Notifications. Remove the sites under "Allowed to send notifications".',
@@ -1715,8 +1715,8 @@
       const one = addons.length === 1;
       const ask = addons.every((x) => x.verdict === 'ask');
       add({ id: 'browser-addons', priority: addons.every((x) => x.off) ? 'optional' : 'soon',
-        title: one ? 'Remove the browser add-on "' + addons[0].name + '"' + (ask ? ' unless someone uses it' : '') : 'Remove browser add-ons' + (ask ? ' nobody uses' : ' that change the browser or show ads'),
-        body: 'Browser add-ons can see the websites you visit. These ones change how the browser works or are of a kind often made to show ads, so remove them unless someone knows what they are and uses them.',
+        title: one ? 'Remove the browser extension "' + addons[0].name + '"' + (ask ? ' unless someone uses it' : '') : 'Remove browser extensions' + (ask ? ' nobody uses' : ' that change the browser or show ads'),
+        body: 'Browser extensions can see the websites you visit. These ones change how the browser works or are of a kind often made to show ads, so remove them unless someone knows what they are and uses them.',
         steps: addons.map((x) => x.name + ' (' + x.where + (x.off ? ', turned off' : '') + '): ' + x.why + '.').concat(how(HOW_ADDON, addons.map((x) => browserShort(x.where.split(',')[0])))) });
     }
     if (s.software.browserProfiles.length) {
@@ -1731,7 +1731,7 @@
       if (bad.length) {
         add({ id: 'browser-search', priority: 'soon', title: 'Set the search engine back to a well-known one',
           body: 'The search engine is set to ' + joinList(bad.map((x) => x.name + ' in ' + x.where)) + '. Unfamiliar search engines are usually set by adware and show extra ads or track searches.',
-          steps: how(HOW_SEARCH, bad.map((x) => x.browser)).concat(['If it changes back by itself, an add-on is doing it: remove that add-on first.']) });
+          steps: how(HOW_SEARCH, bad.map((x) => x.browser)).concat(['If it changes back by itself, an extension is doing it: remove that extension first.']) });
       }
     }
     const rd = redirectReview(s);
@@ -1924,6 +1924,10 @@
       appCount: s.software.apps.filter((a) => !/^com\.apple\./.test(a.bundleId || '')).length,
       restorePoints: s.backup.restorePoints || null,
       network: networkReview(s),
+      // Every browser extension (not the browsers' own), for the computer details.
+      extensions: s.software.extensions.length || s.software.browserProfiles.length
+        ? realAddons(s).map((e) => ({ where: whereLabel(s, e), name: e.name, off: e.enabled === false }))
+        : null,
       activationLock: s.device.activationLock || '',
       elevated: s.elevated,
       errors: s.errors

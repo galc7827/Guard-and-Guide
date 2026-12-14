@@ -297,7 +297,7 @@
     // Browser add-ons. Add-ons that change the search engine, home page or new tab page are
     // flagged in the engine; these name patterns (and appFlags) catch common junk add-ons.
     addonFlags: [
-      ['Free utility add-on', '\\b(pdf|file|video|audio|image) ?(converter|convert|merger|downloader)\\b|video ?download|youtube ?(download|mp3)|\\bweather\\b|manuals? ?(finder|search|online)|package ?track|track ?(my )?package|e-?mail ?(login|access|checker)|maps? (and|&) directions|easy ?(maps|recipes|pdf)|recipes? ?(search|hub|now)|streaming ?(search|plus|guide|hub)|\\b(tv|sports?|games?|movies?|news|lottery|horoscope) ?(search|hub|tab|plus|now)\\b|speed ?test', 'ask', 'a free add-on of a kind often made to show ads or collect what you do online']
+      ['Free utility add-on', '\\b(pdf|file|video|audio|image) ?(converter|convert|merger|downloader)\\b|video ?download|youtube ?(download|mp3)|\\bweather\\b|manuals? ?(finder|search|online)|package ?track|track ?(my )?package|e-?mail ?(login|access|checker)|maps? (and|&) directions|easy ?(maps|recipes|pdf)|recipes? ?(search|hub|now)|streaming ?(search|plus|guide|hub)|\\b(tv|sports?|games?|movies?|news|lottery|horoscope) ?(search|hub|tab|plus|now)\\b|speed ?test', 'ask', 'a free extension of a kind often made to show ads or collect what you do online']
     ],
     // Add-ons from these makers are not questioned by name (they still are if they take over search).
     trustedAddonMakers: '^(adobe|google|microsoft|grammarly|lastpass|1password|bitwarden|dashlane|keeper|norton|mcafee|avast|avg|bitdefender|malwarebytes|kaspersky|eset|ublock|adblock|duckduckgo|zoom|dropbox|evernote|pinterest|amazon|paypal|apple|icloud)\\b',
@@ -406,7 +406,7 @@
       memory: 'Memory (RAM) lets the computer do several things at once. Too little makes it slow.',
       battery: 'How much charge the battery holds compared with when it was new.',
       backup: 'A copy of the files kept somewhere else, in case the computer breaks or is lost.',
-      'browser-addons': 'Small extras added to the web browser. Some change the search engine or show ads.',
+      'browser-addons': 'Extensions are small extras added to the web browser. Some change the search engine or show ads.',
       'browser-notifications': 'Websites allowed to pop up messages on the screen. Scam sites use this to show fake virus warnings.',
       'browser-search': 'The search engine the browser uses. Adware often changes it to one that shows more ads.',
       'web-redirect': 'Whether web traffic goes straight to the websites you visit, or is sent somewhere else first, as adware and scams sometimes do.',

@@ -257,12 +257,12 @@
     const p = model.programs;
     if (!p) return '';
     const two = !!(model.pre && model.post);
-    const intro = '<p>I looked through all ' + p.total + ' programs on this computer' + (p.addons != null ? ' and its web browser add-ons' : '') + ' for ones that are unwanted, outdated, unusual or risky.</p>';
+    const intro = '<p>I looked through all ' + p.total + ' programs on this computer' + (p.addons != null ? ' and its web browser extensions' : '') + ' for ones that are unwanted, outdated, unusual or risky.</p>';
     if (!p.list.length) return '<section>' + h2('software', 'Programs to look at') + intro + '<p class="all-good st-pass">' + icon('pass', 'mid') + '<b>None of them look unusual.</b></p></section>';
     const order = { removed: 0, updated: 1, off: 1, still: 2, new: 3, now: 2 };
     const list = p.list.slice().sort((a, b) => (order[a.state] - order[b.state]));
     const card = (x) => {
-      const kind = x.kind === 'flag' ? (x.verdict === 'remove' ? 'Questionable' : 'Unusual') : x.kind === 'addon' ? 'Add-on in ' + x.where : KIND[x.kind] || '';
+      const kind = x.kind === 'flag' ? (x.verdict === 'remove' ? 'Questionable' : 'Unusual') : x.kind === 'addon' ? 'Extension in ' + x.where : KIND[x.kind] || '';
       const done = x.state === 'removed' || x.state === 'updated' || x.state === 'off';
       const state = done ? status('pass', x.state === 'removed' ? 'Removed' : x.state === 'off' ? 'Turned off' : 'Updated')
         : x.state === 'still' ? status(x.verdict === 'ask' ? 'info' : 'warn', 'Still on the computer: ' + verdictWord(x).toLowerCase())
@@ -312,6 +312,14 @@
     const rp = d.restorePoints;
     const net = d.network;
     const w = (net && net.wifi) || {};
+    // Every browser extension, grouped by browser (and account): "Chrome: Grammarly, Honey (turned off)".
+    const exts = d.extensions;
+    const extGroups = [];
+    (exts || []).forEach((e) => {
+      let g = extGroups.find((x) => x.where === e.where);
+      if (!g) { g = { where: e.where, names: [] }; extGroups.push(g); }
+      g.names.push(e.name + (e.off ? ' (turned off)' : ''));
+    });
     const notes = [];
     if (d.elevated === false && model.platform === 'windows') notes.push('Some checks were skipped because the assessment ran without administrator rights.');
     if (d.errors && d.errors.length) notes.push(d.errors.length + ' check(s) could not run on this computer.');
@@ -333,12 +341,14 @@
       '<dl><h3>Software</h3>' +
         kv('Programs installed', d.appCount ? String(d.appCount) : '') +
         kv('Startup items', d.startupCount ? String(d.startupCount) : '') +
+        (exts ? kv('Browser extensions', String(exts.length)) : '') +
         (rp ? kv('Restore points', rp.count + (rp.latest ? ', latest ' + rp.latest.slice(0, 10) : '')) : '') +
       '</dl>' +
       '<dl><h3>User accounts</h3>' + kv('Accounts', accounts) + '</dl>' +
       (net ? '<dl><h3>Network</h3>' + kv('Connected by', net.active) + kv('Wi-Fi name', w.ssid) + kv('Wi-Fi type', [w.phy, w.band, w.channel ? 'channel ' + w.channel : ''].filter(Boolean).join(', ')) +
         kv('Wi-Fi speed', w.rateMbps ? w.rateMbps + ' Mbps' : '') + kv('DNS servers', net.dns ? net.dns.servers : []) + '</dl>' : '') +
-      '</div>' + (notes.length ? '<p class="small">' + notes.map(esc).join(' ') + '</p>' : '') + '</section>';
+      '</div>' +
+      (extGroups.length ? '<dl class="exts"><h3>Browser extensions</h3>' + extGroups.map((g) => kv(g.where, g.names.join(', '))).join('') + '</dl>' : '') + (notes.length ? '<p class="small">' + notes.map(esc).join(' ') + '</p>' : '') + '</section>';
   }
 
   function header(model, meta, date) {
@@ -540,6 +550,7 @@
     '.appendix .cols{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px}',
     '.appendix dl{margin:0 0 12px;break-inside:avoid;page-break-inside:avoid}',
     '.appendix h3{margin:4px 0 6px}',
+    '.appendix dl.exts{break-inside:auto;page-break-inside:auto}',
     '.kv{display:grid;grid-template-columns:135px 1fr;gap:8px;font-size:14.5px;padding:3px 0;border-bottom:1px dotted var(--line)}',
     '.kv dt{color:var(--soft-ink)}.kv dd{margin:0;word-break:break-word}',
     '.small{font-size:13px;color:var(--soft-ink)}',

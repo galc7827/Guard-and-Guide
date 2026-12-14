@@ -473,20 +473,20 @@ test('browsers: add-ons, notifications and search engine for each account, and w
   assert.deepEqual([pre['web-redirect'].status, pre['web-redirect'].value], ['warn', 'Goes through a proxy (127.0.0.1:8877)']);
   assert.equal(post['web-redirect'].status, 'pass');
   const done = texts(m);
-  assert.match(done, /Removed browser add-ons: Search Baron \(Chrome, Robin\) and Easy PDF Converter Pro \(Edge, Robin\)/);
-  assert.match(done, /Turned off browser add-ons: Coupons Today \(Chrome, Mike\)/);
+  assert.match(done, /Removed browser extensions: Search Baron \(Chrome, Robin\) and Easy PDF Converter Pro \(Edge, Robin\)/);
+  assert.match(done, /Turned off browser extensions: Coupons Today \(Chrome, Mike\)/);
   assert.match(done, /Stopped 3 websites from showing notifications/);
   assert.match(done, /Set the search engine in Robin's Chrome back to its usual one \(it was Search Baron\)/);
   assert.match(done, /Turned off a proxy setting that was sending web traffic through 127\.0\.0\.1:8877/);
   const rec = m.recs.find((r) => r.id === 'browser-addons');
-  assert.deepEqual([rec.priority, rec.title], ['optional', 'Remove the browser add-on "Coupons Today" unless someone uses it']);
+  assert.deepEqual([rec.priority, rec.title], ['optional', 'Remove the browser extension "Coupons Today" unless someone uses it']);
   for (const id of ['browser-notifications', 'browser-search', 'web-redirect']) assert.ok(!m.recs.some((r) => r.id === id), id + ' fixed');
   const states = Object.fromEntries(m.programs.list.filter((x) => x.kind === 'addon').map((x) => [x.name, x.state]));
   assert.deepEqual(states, { 'Search Baron': 'removed', 'Easy PDF Converter Pro': 'removed', 'Coupons Today': 'off' });
   // Before the visit, each problem has its own recommendation with steps for that browser.
   const first = Engine.analyze(sample('windows10-pre.json'));
   const r = Object.fromEntries(first.recs.map((x) => [x.id, x]));
-  assert.equal(r['browser-addons'].title, 'Remove browser add-ons that change the browser or show ads');
+  assert.equal(r['browser-addons'].title, 'Remove browser extensions that change the browser or show ads');
   assert.match(r['browser-addons'].steps.join('\n'), /In Chrome: .*Manage Extensions[^]*In Edge: .*Manage extensions/);
   assert.match(r['browser-notifications'].body, /news-alerts-now\.example, prize-winner\.example and streaming-deals\.example/);
   assert.match(r['browser-search'].steps[0], /^In Chrome: three dots > Settings > Search engine/);

@@ -41,6 +41,9 @@
 
 .PARAMETER Preview
     For development: save a picture of one screen (PreviewScreen: choose, confirm, work or done) and stop.
+
+.PARAMETER PretendMaker
+    For tests: the PC's maker as Windows would give it (e.g. "ASUSTeK COMPUTER INC.").
 #>
 param(
     [string]$Visit = '',
@@ -54,7 +57,8 @@ param(
     [string]$Preview = '',
     [ValidateSet('choose', 'confirm', 'work', 'done')]
     [string]$PreviewScreen = 'choose',
-    [switch]$PretendWindows10
+    [switch]$PretendWindows10,
+    [string]$PretendMaker = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -67,7 +71,7 @@ $CorePath = [IO.Path]::Combine($ScriptDir, 'UpdateCore.ps1')
 if (($AppsFile -or $AppUpdatesFile) -and -not $ListOnly -and -not $Preview) { $DryRun = [switch]$true }
 Initialize-Upd @{
     ScriptDir = $ScriptDir; KitRoot = $KitRoot; Visit = $Visit; DryRun = [bool]($DryRun -or $Preview); Quiet = [bool]$ListOnly
-    AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; Windowed = $false; Winget = $null
+    AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; PretendMaker = $PretendMaker; Windowed = $false; Winget = $null
 }
 
 # For the start window (Start Check-Up): a line it reads, "@@CHECKUP@@" and a JSON object.

@@ -439,6 +439,22 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     if ($Facts.vendor) {
         $tool = $VendorTool[$Facts.vendor]
         $S.sys.vendor = Add-SystemCard 'E7F8' '#5925DC' '#F4F3FF' ($Facts.vendor + ' drivers and BIOS') ('Uses ' + $tool + ', installed if needed. Keep the PC plugged in.') $true $true '' ''
+    } else {
+        # No maker's tool for this PC: say so, and where its drivers and BIOS come from instead.
+        $wuNote = 'Most drivers come through Windows Update, with "Include driver updates" above.'
+        if ($Facts.virtual) {
+            $mTitle = 'Drivers and BIOS'; $mDesc = 'Not needed: this is a virtual machine.'; $mNote = 'Its drivers come with the virtual machine program and through Windows Update.'
+        } elseif ($Facts.maker -eq 'Microsoft') {
+            $mTitle = 'Surface drivers and firmware'; $mDesc = 'Microsoft sends these through Windows Update.'; $mNote = 'Keep "Include driver updates" above turned on.'
+        } elseif ($Facts.maker) {
+            $mTitle = $Facts.maker + ' drivers and BIOS'; $mDesc = 'Not updated here: the kit has the makers'' own update tools only for Dell, HP and Lenovo.'
+            $mNote = $wuNote + ' For a BIOS update, use ' + $Facts.maker + '''s support website or app.'
+        } else {
+            $mTitle = 'Drivers and BIOS'; $mDesc = 'Not updated here: this PC does not say who made it (it may be home-built).'
+            $mNote = $wuNote + ' For a BIOS update, use the support website of the PC''s maker (for a home-built PC, the motherboard''s maker).'
+        }
+        $S.sys.makerNote = Add-SystemCard 'E7F8' '#5925DC' '#F4F3FF' $mTitle $mDesc $false $false $mNote 'info'
+        $S.sys.makerNote.switch.Visibility = 'Collapsed'
     }
     if ($Facts.windows10) {
         if ($Facts.win11Block) {

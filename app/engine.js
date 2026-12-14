@@ -390,8 +390,9 @@
       out.security = { level, raw, value, status: { open: 'fail', wep: 'fail', old: 'warn', ok: 'pass', unknown: 'unknown' }[level] };
     }
     if (w) {
-      const pct = num(w.signal);
       const rssi = num(w.rssi);
+      let pct = num(w.signal);
+      if (pct == null && rssi != null) pct = Math.min(100, Math.max(0, 2 * (rssi + 100)));
       let level = null;
       // A Mac reports dBm (its percentage is worked out from it); Windows reports a percentage.
       if (rssi != null) level = rssi >= -67 ? 'strong' : rssi >= -75 ? 'fair' : 'weak';
@@ -1401,7 +1402,8 @@
     else if (lc(sp.type) === 'hdd' && lc(sq.type) === 'ssd') add('disk', 'Replaced the hard drive with a solid-state drive (SSD)');
     const fp = num(sp.freeGB);
     const fq = num(sq.freeGB);
-    if (fp != null && fq != null && fq - fp >= 1 && sp.name === sq.name) add('space', 'Freed up ' + gb(fq - fp) + ' GB of disk space (now ' + gb(fq) + ' GB free)');
+    const share = (f, size) => (num(size) ? ' (' + Math.round((f / num(size)) * 100) + '%)' : '');
+    if (fp != null && fq != null && fq - fp >= 1 && sp.name === sq.name) add('space', 'Freed up ' + gb(fq - fp) + ' GB of disk space: now ' + gb(fq) + ' GB free' + share(fq, sq.sizeGB) + ', up from ' + gb(fp) + ' GB' + share(fp, sp.sizeGB));
     const rp = num(pre.device.ramGB);
     const rq = num(post.device.ramGB);
     if (rp && rq && rq - rp >= 1) add('ram', 'Upgraded memory from ' + gb(Math.round(rp)) + ' GB to ' + gb(Math.round(rq)) + ' GB');

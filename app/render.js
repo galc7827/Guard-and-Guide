@@ -335,7 +335,7 @@
         kv('Support', cap(model.os.supportText)) +
       '</dl>' +
       '<dl><h3>Storage</h3>' +
-        kv('Drive', disk.name) + kv('Type', disk.type) + kv('Capacity', gb(disk.sizeGB)) + kv('Free space', gb(disk.freeGB)) + kv('Health', disk.health) +
+        kv('Drive', disk.name) + kv('Type', disk.type) + kv('Capacity', gb(disk.sizeGB)) + kv('Free space', gb(disk.freeGB) + (disk.freeGB != null && disk.sizeGB ? ' (' + Math.round((disk.freeGB / disk.sizeGB) * 100) + '%)' : '')) + kv('Health', disk.health) +
       '</dl>' +
       (bat ? '<dl><h3>Battery</h3>' + kv('Capacity', bat.pct != null ? bat.pct + '% of original' : '') + kv('Charge cycles', bat.cycles != null ? String(bat.cycles) : '') + kv('Condition', bat.condition) + '</dl>' : '') +
       '<dl><h3>Software</h3>' +
@@ -346,7 +346,7 @@
       '</dl>' +
       '<dl><h3>User accounts</h3>' + kv('Accounts', accounts) + '</dl>' +
       (net ? '<dl><h3>Network</h3>' + kv('Connected by', net.active) + kv('Wi-Fi name', w.ssid) + kv('Wi-Fi type', [w.phy, w.band, w.channel ? 'channel ' + w.channel : ''].filter(Boolean).join(', ')) +
-        kv('Wi-Fi speed', w.rateMbps ? w.rateMbps + ' Mbps' : '') + kv('DNS servers', net.dns ? net.dns.servers : []) + '</dl>' : '') +
+        kv('Wi-Fi signal', net.signal ? net.signal.amount : '') + kv('Wi-Fi speed', w.rateMbps ? w.rateMbps + ' Mbps' : '') + kv('DNS servers', net.dns ? net.dns.servers : []) + '</dl>' : '') +
       '</div>' +
       (extGroups.length ? '<dl class="exts"><h3>Browser extensions</h3>' + extGroups.map((g) => kv(g.where, g.names.join(', '))).join('') + '</dl>' : '') + (notes.length ? '<p class="small">' + notes.map(esc).join(' ') + '</p>' : '') + '</section>';
   }

@@ -20,6 +20,7 @@
 
   const state = {
     pre: null, post: null, preName: '', postName: '', caseId: null, isSample: false,
+    updates: null, // what the visit's update step did (update.json), or null
     scans: [], previous: null, // every scan of this visit (oldest first), and the last scan of the visit before
     model: null,
     changeSel: {}, taskSel: {}, recSel: {}, recPri: {}, custom: [],
@@ -59,6 +60,7 @@
       state[target + 'Name'] = file.name;
       state.caseId = null;
       state.isSample = false;
+      state.updates = null;
       state.scans = [state.pre, state.post].filter(Boolean);
       state.previous = null;
       restoreAutosave();
@@ -126,7 +128,8 @@
       return;
     }
     // A visit with only an "after" file is reported as a single check-up.
-    state.model = state.pre ? Engine.analyze(state.pre, state.post) : Engine.analyze(state.post, null);
+    const opts = { updates: state.updates };
+    state.model = state.pre ? Engine.analyze(state.pre, state.post, opts) : Engine.analyze(state.post, null, opts);
     const latest = state.post || state.pre;
     if (!$('reportDate').value && latest.collectedAt) $('reportDate').value = latest.collectedAt.slice(0, 10);
     $('warnings').innerHTML = state.model.warnings.map((w) => '<div class="warn-box">' + esc(w) + '</div>').join('');
@@ -140,11 +143,11 @@
 
   function renderChanges() {
     const ch = state.model.changes;
-    if (!state.pre || !state.post) {
-      $('changes').innerHTML = '<div class="empty-note">Load both a before and an after file to list changes automatically.</div>';
+    // Without an after file, only what the update step did is listed.
+    if (!ch.length) {
+      $('changes').innerHTML = '<div class="empty-note">' + (!state.pre || !state.post ? 'Load both a before and an after file to list changes automatically.' : 'No differences found between the two files.') + '</div>';
       return;
     }
-    if (!ch.length) { $('changes').innerHTML = '<div class="empty-note">No differences found between the two files.</div>'; return; }
     $('changes').innerHTML = ch.map((c, i) => {
       if (!(c.id in state.changeSel)) state.changeSel[c.id] = c.kind !== 'worse';
       return '<label class="' + (c.kind === 'worse' ? 'worse' : '') + '"><input type="checkbox" data-change="' + esc(c.id) + '"' + (state.changeSel[c.id] ? ' checked' : '') + '> <span>' +
@@ -269,7 +272,7 @@
     ['optTips', 'optAppendix', 'optSerial', 'optNext', 'optSince'].forEach((id) => { fields[id] = $(id).checked; });
     return {
       kind: 'checkup-work', version: 1, savedAt: new Date().toISOString(), caseId: state.caseId,
-      pre: state.pre, post: state.post, preName: state.preName, postName: state.postName,
+      pre: state.pre, post: state.post, preName: state.preName, postName: state.postName, updates: state.updates,
       fields, changeSel: state.changeSel, taskSel: state.taskSel, recSel: state.recSel, recPri: state.recPri, custom: state.custom, pw: state.pw
     };
   }
@@ -281,6 +284,7 @@
     state.postName = w.postName || '';
     state.caseId = w.caseId || null;
     state.isSample = false;
+    state.updates = w.updates && typeof w.updates === 'object' ? w.updates : null;
     state.scans = [state.pre, state.post].filter(Boolean);
     state.previous = null;
     applyWork(w);
@@ -319,6 +323,7 @@
     const w = workData();
     delete w.pre;
     delete w.post;
+    delete w.updates;
     try { localStorage.setItem(k, JSON.stringify(w)); } catch (e) { /* storage full or turned off */ }
   }
 
@@ -443,7 +448,7 @@
         await loadScript(casePath(id));
         const cs = window.CHECKUP_CASE;
         if (!cs || (!cs.before && !cs.after)) throw new Error('no assessment files');
-        const model = cs.before ? Engine.analyze(cs.before, cs.after) : Engine.analyze(cs.after, null);
+        const model = cs.before ? Engine.analyze(cs.before, cs.after, { updates: cs.updates }) : Engine.analyze(cs.after, null, { updates: cs.updates });
         let work = null;
         try { work = JSON.parse(localStorage.getItem('checkup.work.' + id) || 'null'); } catch (e) { work = null; }
         const latest = cs.after || cs.before;
@@ -483,6 +488,7 @@
       state.isSample = false;
       state.pre = c.before || null;
       state.post = c.after || null;
+      state.updates = c.updates && typeof c.updates === 'object' ? c.updates : null;
       state.preName = c.before ? 'before.json' : '';
       state.postName = c.after ? 'after.json' : '';
       state.scans = [c.before].concat(Array.isArray(c.rechecks) ? c.rechecks : [], [c.after]).filter((x) => x && typeof x === 'object');
@@ -658,6 +664,7 @@
       state.isSample = true;
       state.pre = JSON.parse(JSON.stringify(s.pre));
       state.post = JSON.parse(JSON.stringify(s.post));
+      state.updates = s.updates ? JSON.parse(JSON.stringify(s.updates)) : null;
       state.preName = 'sample-' + a.dataset.sample + '-pre.json';
       state.postName = 'sample-' + a.dataset.sample + '-post.json';
       state.scans = [state.pre, state.post];
@@ -735,7 +742,7 @@
       try {
         const parsed = parseSnapshot(await readFile(f), f.name);
         if (parsed.work) restoreWork(parsed.work);
-        else { const snap = parsed.snapshot; const slot = snap.phase === 'post' ? 'post' : 'pre'; state[slot] = snap; state[slot + 'Name'] = f.name; state.caseId = null; state.isSample = false; afterLoad(); }
+        else { const snap = parsed.snapshot; const slot = snap.phase === 'post' ? 'post' : 'pre'; state[slot] = snap; state[slot + 'Name'] = f.name; state.caseId = null; state.isSample = false; state.updates = null; afterLoad(); }
       } catch (err) { alert(err.message); }
     });
   }

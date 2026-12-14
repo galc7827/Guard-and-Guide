@@ -5,3 +5,6 @@ collect/reports/
 *-post-*.json
 !samples/*.json
 node_modules/
+# Windows 11 files copied onto the stick (only the note is kept in the repo)
+/Windows 11/*
+!/Windows 11/README.txt

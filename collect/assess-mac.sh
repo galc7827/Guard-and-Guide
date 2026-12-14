@@ -1,22 +1,24 @@
 #!/bin/bash
 #
-# Computer Check-Up Kit - macOS assessment (read-only)
+# Computer Check-Up Kit - macOS assessment (BEFORE and AFTER only read)
 #
 # Collects facts about this Mac's condition, security settings, updates and
 # software. Each Mac gets its own folder in Check-Ups on the USB stick (found
-# again by serial number), with one subfolder per visit holding before.json
-# and after.json. It changes no settings on the Mac; it only saves its own files.
+# again by serial number), with one subfolder per visit holding before.json,
+# update.json and after.json. BEFORE and AFTER change no settings on the Mac;
+# UPDATE (update-mac.sh) changes only what you choose in its window.
 #
-# Usage:  bash assess-mac.sh [pre|post] [options]      (asks if left out)
-#   pre | post         before or after you work on the Mac
+# Usage:  bash assess-mac.sh [pre|update|post] [options]      (asks if left out)
+#   pre | update | post  BEFORE, UPDATE (update and clean up) or AFTER your work
 #   --data DIR         where the Check-Ups folder is (default: on the stick)
 #   --owner TEXT       owner's name        --nickname TEXT   e.g. "Pat's laptop"
 #   --note TEXT        something you did (repeat for more)
 #   --quick            skip the online software update check
 #   --no-open          don't offer to open the report
+#   UPDATE also takes --dry-run, --plan-file FILE and --list-only (see update-mac.sh).
 #
-# Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only.
-# No administrator password needed.
+# Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only
+# (the update window needs 10.10). No administrator password needed.
 
 CHECKUP_VERSION="1.5.0"
 
@@ -27,9 +29,11 @@ NO_OPEN=0
 OWNER=""
 NICKNAME=""
 NOTES=""
+UPDATE_ARGS=""
+UPDATE_PLAN=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    pre|post) PHASE="$1" ;;
+    pre|post|update) PHASE="$1" ;;
     --phase) shift; PHASE="$1" ;;
     --data|--out) shift; DATA="$1" ;;
     --owner) shift; OWNER="$1" ;;
@@ -38,10 +42,14 @@ while [ $# -gt 0 ]; do
 " ;;
     --quick|--skip-updates) QUICK=1 ;;
     --no-open) NO_OPEN=1 ;;
-    -h|--help) sed -n '3,19p' "$0"; exit 0 ;;
+    --dry-run) UPDATE_ARGS="$UPDATE_ARGS --dry-run" ;;
+    --list-only) UPDATE_ARGS="$UPDATE_ARGS --list-only" ;;
+    --plan-file) shift; UPDATE_PLAN="$1" ;;
+    -h|--help) sed -n '3,21p' "$0"; exit 0 ;;
   esac
   shift
 done
+case "$PHASE" in pre|post|update) ;; *) PHASE="" ;; esac
 INTERACTIVE=0
 [ -z "$PHASE" ] && INTERACTIVE=1
 
@@ -51,6 +59,8 @@ PLISTBUDDY="${CHECKUP_PLISTBUDDY:-/usr/libexec/PlistBuddy}"
 SOCKETFILTERFW="${CHECKUP_SOCKETFILTERFW:-/usr/libexec/ApplicationFirewall/socketfilterfw}"
 UPDATE_TIMEOUT="${CHECKUP_UPDATE_TIMEOUT:-240}"
 BACKUP_DIR="${CHECKUP_BACKUP_DIR:-/Users/Shared/Check-Up Kit}"
+# A local copy of Homebrew's public app list instead of downloading it ("none" skips it).
+INDEX_FILE="${CHECKUP_INDEX_FILE:-}"
 
 # ----------------------------------------------------------------- helpers --
 
@@ -334,29 +344,135 @@ read_kv() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | head -n 1; }
 [ -n "$OWNER" ] || OWNER=$(read_kv "$CASE/owner.txt" owner)
 [ -n "$NICKNAME" ] || NICKNAME=$(read_kv "$CASE/owner.txt" nickname)
 
-echo ""
-echo "  Computer Check-Up Kit - Mac check-up"
-echo "  This only reads information. It does not change any settings."
-echo ""
+# Files the report page reads: this visit's data, a summary for the list, and the list itself.
+js_safe() { LC_ALL=C sed -e "s/$(printf '\342\200\250')/\\\\u2028/g" -e "s/$(printf '\342\200\251')/\\\\u2029/g"; }
+json_top() { sed -n "s/.*\"$2\": *\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -n 1; }
 
-if [ "$PHASE" != "pre" ] && [ "$PHASE" != "post" ]; then
+# scan_ok FILE: true when FILE looks like a complete JSON object (not cut off).
+scan_ok() { [ -s "$1" ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | head -c 1)" = '{' ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | tail -c 1)" = '}' ]; }
+
+# The visit's update log (update.json) for the report page: checked and written on one line
+# by the update step's helper, or null when there is none or it cannot be read. The file
+# comes from a USB stick, so it is never copied into the page's script as it is.
+update_log() {
+  local u="$1/update.json" t
+  if [ -f "$u" ] && command -v osascript >/dev/null 2>&1; then
+    t=$(osascript -l JavaScript "$SCRIPT_DIR/mac-update/helper.js" log "$u" 2>/dev/null < /dev/null)
+    case "$t" in "{"*"}") printf '%s' "$t"; return ;; esac
+  fi
+  printf 'null'
+}
+
+# write_case_js VISIT: the visit's checkup-data.js (its scans and its update log) and its
+# "Open report.html". Sets SCANS to the number of scans.
+write_case_js() {
+  local v="$1" id rc="" rcn=0 rl="" rf ra rb
+  id="${v#"$DATA"/}"
+  # Earlier AFTER scans of this visit (kept as "after (replaced ...).json"), oldest first.
+  for rf in "$v/after (replaced"*.json; do
+    [ -f "$rf" ] || continue
+    ra=$(json_top "$rf" collectedAt); [ -n "$ra" ] || ra=0
+    rl="$rl$ra$TAB$rf$NL"
+  done
+  rl=$(printf '%s' "$rl" | sort)
+  while IFS="$TAB" read -r ra rb; do
+    [ -n "$rb" ] && scan_ok "$rb" || continue
+    rc="${rc:+$rc,}$(cat "$rb")"; rcn=$((rcn + 1))
+  done <<EOF
+$rl
+EOF
+  SCANS=$rcn
+  scan_ok "$v/before.json" && SCANS=$((SCANS + 1))
+  scan_ok "$v/after.json" && SCANS=$((SCANS + 1))
+  _esc "$id"
+  {
+    printf 'window.CHECKUP_CASE = {"id":"%s","before":' "$ESC"
+    if scan_ok "$v/before.json"; then cat "$v/before.json"; else printf 'null'; fi
+    printf ',"after":'
+    if scan_ok "$v/after.json"; then cat "$v/after.json"; else printf 'null'; fi
+    printf ',"rechecks":[%s],"updates":' "$rc"
+    update_log "$v"
+    printf '};\n'
+  } | js_safe > "$v/checkup-data.js"
+  [ -f "$TEMPLATE" ] && cp "$TEMPLATE" "$v/Open report.html" 2>/dev/null
+}
+
+# (--list-only prints only the update step's JSON.)
+case "$PHASE $UPDATE_ARGS" in
+  "update "*--list-only*) ;;
+  *)
+    echo ""
+    echo "  Computer Check-Up Kit - Mac check-up"
+    echo "  BEFORE and AFTER only read information. UPDATE changes only what you choose."
+    echo ""
+    ;;
+esac
+
+if [ -z "$PHASE" ]; then
   def=1
   if [ -n "$VISIT" ]; then
     vn=${VISIT##*/}; vt=${vn#* }; vt=${vt%% *}
     echo "  Found this Mac's BEFORE check-up from ${vn%% *} at ${vt%??}:${vt#??}."
     [ -n "$RESTORED" ] && echo "  (It was missing from the stick, so it was restored from the copy kept on this Mac.)"
     def=2
+    if [ -f "$VISIT/update.json" ]; then
+      echo "  The update step has run on this visit."
+      def=3
+    elif [ -f "$VISIT/after.json" ]; then
+      def=3
+    fi
   else
     echo "  This Mac has no earlier check-up on this stick."
   fi
   echo ""
   echo "  1 = BEFORE  (you have not worked on this Mac yet; starts a new check-up)"
-  echo "  2 = AFTER   (you have finished your work; run it again after more work, earlier scans are kept and compared)"
+  echo "  2 = UPDATE  (update and clean up: pick the programs to update or remove, plus macOS updates)"
+  echo "  3 = AFTER   (you have finished your work; run it again after more work, earlier scans are kept and compared)"
   printf '  Which is this? [default %s]: ' "$def"
   ans=""
   read -r ans
   [ -n "$ans" ] || ans=$def
-  if [ "$ans" = "2" ]; then PHASE=post; else PHASE=pre; fi
+  case "$ans" in
+    2) PHASE=update ;;
+    3) PHASE=post ;;
+    *) PHASE=pre ;;
+  esac
+fi
+
+# UPDATE: the update window does the work; then the visit's report data picks up its log.
+if [ "$PHASE" = "update" ]; then
+  if [ -z "$VISIT" ]; then
+    echo ""
+    echo "  The update step uses what the BEFORE check-up found, and this Mac has none yet."
+    if [ "$INTERACTIVE" != "1" ]; then
+      echo "  Run the BEFORE check-up first (1)."
+      echo ""
+      exit 1
+    fi
+    ans=""; printf '  Run the BEFORE check-up now? [Y/n]: '; read -r ans
+    case "$ans" in n|N|no|No|NO) echo ""; exit 1 ;; esac
+    PHASE=pre
+  else
+    label="$NICKNAME"
+    [ -n "$label" ] || label="$COMPUTER"
+    if [ -n "$UPDATE_PLAN" ]; then
+      # shellcheck disable=SC2086
+      bash "$SCRIPT_DIR/update-mac.sh" --visit "$VISIT" --nickname "$label" $UPDATE_ARGS --plan-file "$UPDATE_PLAN"
+    else
+      # shellcheck disable=SC2086
+      bash "$SCRIPT_DIR/update-mac.sh" --visit "$VISIT" --nickname "$label" $UPDATE_ARGS
+    fi
+    urc=$?
+    case "$UPDATE_ARGS" in
+      *--dry-run*|*--list-only*) ;;
+      *) write_case_js "$VISIT" || echo "  Could not add the update log to the report." ;;
+    esac
+    case "$UPDATE_ARGS" in *--list-only*) exit "$urc" ;; esac
+    echo ""
+    echo "  Next: when your work is done, run Start Check-Up again and choose 3 = AFTER."
+    echo ""
+    exit "$urc"
+  fi
 fi
 
 if [ "$INTERACTIVE" = "1" ]; then
@@ -740,6 +856,8 @@ jac
 section "Installed apps"
 BROWSERS=""
 ICON_COUNT=0
+# The same apps for the program-update check (as JSON objects, without icons).
+APPS_UPD=""
 jo software
 ja apps
 for app in "$R"/Applications/*.app "$R"/Applications/*/*.app "$HOME"/Applications/*.app; do
@@ -788,6 +906,8 @@ EOF
   case "$app" in "$HOME"/*) js location "user" ;; */Applications/*/*.app) js location "${app%/*}" ;; *) js location "" ;; esac
   [ -n "$ARCH32" ] && jb is32bit "$ARCH32"
   jc
+  _esc "$NAME"; U_N=$ESC; _esc "$A_VER"; U_V=$ESC; _esc "$A_ID"; U_I=$ESC; _esc "$SIGNER"; U_S=$ESC
+  APPS_UPD="${APPS_UPD:+$APPS_UPD,}{\"name\":\"$U_N\",\"file\":\"$U_N.app\",\"version\":\"$U_V\",\"bundleId\":\"$U_I\",\"signer\":\"$U_S\"}"
   case "$A_ID" in
     com.apple.Safari) BROWSERS="${BROWSERS}Safari|$A_VER$NL" ;;
     com.google.Chrome) BROWSERS="${BROWSERS}Google Chrome|$A_VER$NL" ;;
@@ -1149,104 +1269,104 @@ if [ -s "$EXT_OUT" ]; then
 fi
 jac
 
-# Programs with newer versions, from Homebrew when it is installed. Homebrew refreshes its own
-# catalog first, as it does whenever brew is used; nothing is installed or upgraded here.
+# Programs with newer versions: Homebrew's own list for what it installed (Homebrew refreshes
+# its catalog first, as it does whenever brew is used), and for every other app, Homebrew's
+# public list of apps and their newest versions (formulae.brew.sh, only downloaded; nothing about
+# this Mac is sent). Both are read by the update step's helper (helper.js appupdates), so the
+# check-ups and the update step say the same. Nothing is installed or upgraded here.
 section "Program updates"
 BREW=""
 for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
   if [ -x "$R$b" ]; then BREW="$R$b"; break; fi
 done
-if [ -z "$BREW" ]; then
-  js appUpdates ""
-else
-  BREW_OK=""; BREW_WHY=""
-  BREW_TXT="$TMPD/brew-outdated.txt"
-  if [ "$QUICK" = "1" ]; then
-    BREW_WHY=skipped
-  elif [ "$(id -u)" = "0" ]; then
-    BREW_WHY=root
-  elif [ -n "$TMPD" ] && [ -d "$TMPD" ]; then
-    printf '  - Asking Homebrew which programs have newer versions'
-    BREW_JSON="$TMPD/brew-outdated.json"
-    BREW_JS="$TMPD/brew-read.js"
-    env HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_COLOR=1 HOMEBREW_NO_EMOJI=1 "$BREW" outdated --json=v2 > "$BREW_JSON" 2>/dev/null </dev/null &
-    BREW_PID=$!
-    n=0
-    while kill -0 "$BREW_PID" 2>/dev/null; do
-      if [ "$n" -ge 120 ]; then kill "$BREW_PID" 2>/dev/null; sleep 1; kill -9 "$BREW_PID" 2>/dev/null; BREW_WHY=timeout; break; fi
-      sleep 1
-      n=$((n + 1))
-      [ $((n % 10)) -eq 0 ] && printf '.'
-    done
-    wait "$BREW_PID" 2>/dev/null
-    echo ""
-    if [ -z "$BREW_WHY" ] && [ -s "$BREW_JSON" ]; then
-      cat > "$BREW_JS" <<'CHECKUP_BREW_END'
-// Runs under macOS JXA (osascript -l JavaScript FILE JSONFILE) and under node (tests).
-// Prints OK, then one line per outdated package: U, kind, name, installed, available (char 31 between).
-var IS_NODE = (typeof process !== 'undefined') && !!process.versions && !!process.versions.node;
-function readText(p) {
-  if (IS_NODE) {
-    try { var fs = require('fs'); if (fs.statSync(p).size > 4194304) return null; return fs.readFileSync(p, 'utf8'); } catch (e) { return null; }
-  }
-  try {
-    ObjC.import('Foundation');
-    var at = ObjC.deepUnwrap($.NSFileManager.defaultManager.attributesOfItemAtPathError($(p), $()));
-    if (!at || typeof at.NSFileSize !== 'number' || at.NSFileSize > 4194304) return null;
-    var s = ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError($(p), $.NSUTF8StringEncoding, $()));
-    return typeof s === 'string' ? s : null;
-  } catch (e) { return null; }
-}
-function clean(v) {
-  if (v === null || v === undefined) return '';
-  return String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/^\s+|\s+$/g, '').slice(0, 300);
-}
-function isArr(v) { return Object.prototype.toString.call(v) === '[object Array]'; }
-function run(argv) {
-  var d = null, US = String.fromCharCode(31), out = ['OK'], kinds, k, i, list, x, name, iv;
-  try { d = JSON.parse(readText(String(argv[0]))); } catch (e) { return 'ERR\n'; }
-  if (!d || typeof d !== 'object' || (!isArr(d.formulae) && !isArr(d.casks))) return 'ERR\n';
-  kinds = [['formula', d.formulae], ['cask', d.casks]];
-  for (k = 0; k < kinds.length; k++) {
-    list = kinds[k][1];
-    if (!isArr(list)) continue;
-    for (i = 0; i < list.length && out.length <= 200; i++) {
-      x = list[i];
-      if (!x || typeof x !== 'object') continue;
-      name = clean(x.name);
-      if (!name) continue;
-      iv = isArr(x.installed_versions) ? x.installed_versions : [];
-      out.push(['U', kinds[k][0], name, clean(iv.join(', ')), clean(x.current_version)].join(US));
-    }
-  }
-  return out.join('\n') + '\n';
-}
-if (IS_NODE) process.stdout.write(run(process.argv.slice(2)));
-CHECKUP_BREW_END
-      osascript -l JavaScript "$BREW_JS" "$BREW_JSON" > "$BREW_TXT" 2>/dev/null </dev/null
-      [ "$(head -n 1 "$BREW_TXT" 2>/dev/null)" = "OK" ] && BREW_OK=1
+AU_BREW=none      # none, skipped, root, done, timeout
+AU_INDEX=failed   # skipped, ok, failed
+BREW_JSON="-"
+IDX_JSON="-"
+if [ "$QUICK" = "1" ]; then
+  [ -n "$BREW" ] && AU_BREW=skipped
+  AU_INDEX=skipped
+elif [ -n "$TMPD" ] && [ -d "$TMPD" ]; then
+  printf '  - Looking up newer versions of the programs'
+  BREW_PID=""; IDX_PID=""
+  if [ -n "$BREW" ]; then
+    if [ "$(id -u)" = "0" ]; then AU_BREW=root
+    else
+      env HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_COLOR=1 HOMEBREW_NO_EMOJI=1 "$BREW" outdated --json=v2 > "$TMPD/brew-outdated.json" 2>/dev/null </dev/null &
+      BREW_PID=$!
     fi
-    [ -n "$BREW_OK" ] || [ -n "$BREW_WHY" ] || BREW_WHY=failed
-  else
-    BREW_WHY=failed
   fi
-  jo appUpdates
-  js tool homebrew
-  if [ -n "$BREW_OK" ]; then jb checked true; else jb checked false; fi
-  js reason "$BREW_WHY"
-  js detail ""
-  ja list
-  if [ -n "$BREW_OK" ]; then
-    while IFS="$US" read -r U_T U_KIND U_NAME U_VER U_AVAIL; do
-      [ "$U_T" = U ] || continue
-      jo ""
-      js name "$U_NAME"; js id "$U_NAME"; js version "$U_VER"; js available "$U_AVAIL"; js kind "$U_KIND"
-      jc
-    done < "$BREW_TXT"
+  if [ "$INDEX_FILE" = "none" ]; then AU_INDEX=skipped
+  elif [ -n "$INDEX_FILE" ]; then
+    cp "$INDEX_FILE" "$TMPD/cask-index.json" 2>/dev/null && AU_INDEX=ok
+  elif command -v curl >/dev/null 2>&1; then
+    curl -fsS --compressed --proto =https --max-time 45 -o "$TMPD/cask-index.json" "https://formulae.brew.sh/api/cask.json" 2>/dev/null </dev/null &
+    IDX_PID=$!
   fi
-  jac
-  jc
+  # Homebrew gets 2 minutes, the download 1 (it fails at once when offline).
+  n=0
+  while [ -n "$BREW_PID$IDX_PID" ]; do
+    if [ -n "$BREW_PID" ] && ! kill -0 "$BREW_PID" 2>/dev/null; then wait "$BREW_PID" 2>/dev/null; BREW_PID=""; AU_BREW=done; fi
+    if [ -n "$IDX_PID" ] && ! kill -0 "$IDX_PID" 2>/dev/null; then
+      if wait "$IDX_PID" 2>/dev/null; then AU_INDEX=ok; fi
+      IDX_PID=""
+    fi
+    [ -n "$BREW_PID$IDX_PID" ] || break
+    if [ -n "$BREW_PID" ] && [ "$n" -ge 120 ]; then
+      kill "$BREW_PID" 2>/dev/null; sleep 1; kill -9 "$BREW_PID" 2>/dev/null; wait "$BREW_PID" 2>/dev/null; BREW_PID=""; AU_BREW=timeout
+    fi
+    if [ -n "$IDX_PID" ] && [ "$n" -ge 60 ]; then
+      kill "$IDX_PID" 2>/dev/null; sleep 1; kill -9 "$IDX_PID" 2>/dev/null; wait "$IDX_PID" 2>/dev/null; IDX_PID=""
+    fi
+    sleep 1
+    n=$((n + 1))
+    [ $((n % 10)) -eq 0 ] && printf '.'
+  done
+  echo ""
+  [ "$AU_BREW" = "done" ] && [ -s "$TMPD/brew-outdated.json" ] && BREW_JSON="$TMPD/brew-outdated.json"
+  [ "$AU_INDEX" = "ok" ] && [ -s "$TMPD/cask-index.json" ] && IDX_JSON="$TMPD/cask-index.json"
 fi
+AU_OK=""; AU_B=0; AU_I=0
+AU_TXT="$TMPD/app-updates.txt"
+if [ "$BREW_JSON$IDX_JSON" != "--" ] && command -v osascript >/dev/null 2>&1; then
+  printf '[%s]\n' "$APPS_UPD" > "$TMPD/apps.json"
+  osascript -l JavaScript "$SCRIPT_DIR/mac-update/helper.js" -o "$AU_TXT" appupdates "$TMPD/apps.json" "$IDX_JSON" "$OS_VER" "$BREW_JSON" > /dev/null 2>&1 < /dev/null
+  [ -f "$AU_TXT" ] && IFS="$US" read -r AU_OK AU_B AU_I < "$AU_TXT"
+fi
+[ "$AU_OK" = "OK" ] || { AU_B=0; AU_I=0; }
+# Which answered: Homebrew (it names what it installed), else the public list alone.
+AU_TOOL=index
+[ "$AU_B" = "1" ] && AU_TOOL=homebrew
+AU_WHY=""; AU_DETAIL=""
+if [ "$AU_B" != "1" ] && [ "$AU_I" != "1" ]; then
+  if [ "$QUICK" = "1" ]; then AU_WHY=skipped
+  elif [ "$AU_BREW" = "timeout" ]; then AU_WHY=timeout
+  else AU_WHY=failed; fi
+else
+  case "$AU_BREW" in
+    timeout) AU_DETAIL="Homebrew did not answer in time" ;;
+    root) AU_DETAIL="Homebrew was not asked (it does not run as an administrator)" ;;
+    done) [ "$AU_B" = "1" ] || AU_DETAIL="Homebrew could not check" ;;
+  esac
+  [ "$AU_I" = "1" ] || [ "$INDEX_FILE" = "none" ] || AU_DETAIL="${AU_DETAIL:+$AU_DETAIL; }Homebrew's public app list could not be downloaded, so only Homebrew's programs were checked"
+fi
+jo appUpdates
+js tool "$AU_TOOL"
+if [ "$AU_B" = "1" ] || [ "$AU_I" = "1" ]; then jb checked true; else jb checked false; fi
+js reason "$AU_WHY"
+js detail "$AU_DETAIL"
+ja list
+if [ "$AU_B" = "1" ] || [ "$AU_I" = "1" ]; then
+  while IFS="$US" read -r U_T U_KIND U_NAME U_ID U_VER U_AVAIL; do
+    [ "$U_T" = U ] || continue
+    case "$U_KIND" in formula|cask|app) ;; *) continue ;; esac
+    jo ""
+    js name "$U_NAME"; js id "$U_ID"; js version "$U_VER"; js available "$U_AVAIL"; js kind "$U_KIND"
+    jc
+  done < "$AU_TXT"
+fi
+jac
+jc
 jc
 
 # ----------------------------------------------------------------- network --
@@ -1483,46 +1603,17 @@ elif [ "$ON_STICK" = "1" ] && [ -f "$VISIT/before.json" ]; then
   rmdir "$BACKUP_DIR" 2>/dev/null
 fi
 
-# Files the report page reads: this visit's data, a summary for the list, and the list itself.
-js_safe() { LC_ALL=C sed -e "s/$(printf '\342\200\250')/\\\\u2028/g" -e "s/$(printf '\342\200\251')/\\\\u2029/g"; }
-json_top() { sed -n "s/.*\"$2\": *\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -n 1; }
-
-# scan_ok FILE: true when FILE looks like a complete JSON object (not cut off).
-scan_ok() { [ -s "$1" ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | head -c 1)" = '{' ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | tail -c 1)" = '}' ]; }
+# The visit's report data (write_case_js, above), then its summary for the list of check-ups.
 write_visit_files() {
-  local v="$1" id b a rc="" rcn=0 rl="" rf ra rb scans
+  local v="$1" id b a
   id="${v#"$DATA"/}"
-  # Earlier AFTER scans of this visit (kept as "after (replaced ...).json"), oldest first.
-  for rf in "$v/after (replaced"*.json; do
-    [ -f "$rf" ] || continue
-    ra=$(json_top "$rf" collectedAt); [ -n "$ra" ] || ra=0
-    rl="$rl$ra$TAB$rf$NL"
-  done
-  rl=$(printf '%s' "$rl" | sort)
-  while IFS="$TAB" read -r ra rb; do
-    [ -n "$rb" ] && scan_ok "$rb" || continue
-    rc="${rc:+$rc,}$(cat "$rb")"; rcn=$((rcn + 1))
-  done <<EOF
-$rl
-EOF
-  scans=$rcn
-  scan_ok "$v/before.json" && scans=$((scans + 1))
-  scan_ok "$v/after.json" && scans=$((scans + 1))
-  _esc "$id"
-  {
-    printf 'window.CHECKUP_CASE = {"id":"%s","before":' "$ESC"
-    if scan_ok "$v/before.json"; then cat "$v/before.json"; else printf 'null'; fi
-    printf ',"after":'
-    if scan_ok "$v/after.json"; then cat "$v/after.json"; else printf 'null'; fi
-    printf ',"rechecks":[%s]};\n' "$rc"
-  } | js_safe > "$v/checkup-data.js"
-  [ -f "$TEMPLATE" ] && cp "$TEMPLATE" "$v/Open report.html" 2>/dev/null
+  write_case_js "$v"
   b=""; a=""
   [ -f "$v/before.json" ] && b=$(json_top "$v/before.json" collectedAt)
   [ -f "$v/after.json" ] && a=$(json_top "$v/after.json" collectedAt)
   OUT=""; SEP=""
   jo ""; js id "$id"; js key "$KEY"; js name "$COMPUTER"; js owner "$OWNER"; js nickname "$NICKNAME"
-  js platform "macos"; js model "${MARKETING:-$MODEL_ID}"; js os "macOS $OS_VER"; js before "$b"; js after "$a"; jn scans "$scans"; jc
+  js platform "macos"; js model "${MARKETING:-$MODEL_ID}"; js os "macOS $OS_VER"; js before "$b"; js after "$a"; jn scans "$SCANS"; jc
   printf '%s\n' "$OUT" | js_safe > "$v/summary.json"
 }
 

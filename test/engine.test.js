@@ -336,11 +336,11 @@ test('programs: check rows, recommendations and the work done', () => {
   const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
   const pre = Object.fromEntries(m.checksPre.map((c) => [c.id, c]));
   const post = Object.fromEntries(m.checksPost.map((c) => [c.id, c]));
-  assert.equal(pre.pups.value, 'Driver Booster 9, McAfee WebAdvisor and Wise Registry Cleaner');
+  assert.equal(pre.pups.value, 'Driver Booster 9, Ask Toolbar, McAfee WebAdvisor, CCleaner and Wise Registry Cleaner');
   assert.equal(pre['unusual-apps'].value, 'SysHelper Service and uTorrent');
   assert.equal(post.pups.status, 'pass');
   assert.equal(post['unusual-apps'].value, 'uTorrent');
-  assert.match(texts(m), /Removed unwanted software: Driver Booster 9, McAfee WebAdvisor and Wise Registry Cleaner/);
+  assert.match(texts(m), /Removed unwanted software: Ask Toolbar, CCleaner, Driver Booster 9, McAfee WebAdvisor and Wise Registry Cleaner/);
   assert.match(texts(m), /Removed unusual programs nobody used: SysHelper Service/);
   const rec = m.recs.find((r) => r.id === 'unusual-apps');
   assert.equal(rec.title, 'Remove "uTorrent" unless someone uses it');
@@ -668,7 +668,14 @@ test('program updates: listed from winget, what was updated, and the recommendat
   const post = m.checksPost.find((c) => c.id === 'app-updates');
   assert.deepEqual([pre.area, pre.status, pre.value], ['software', 'warn', '5 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes, Spotify, WinRAR 6.02 (64-bit) and Zoom Workplace']);
   assert.equal(post.value, '3 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes and WinRAR 7.13 (64-bit)');
-  assert.match(texts(m), /Updated 2 programs: Spotify and Zoom Workplace/);
+  // One line for programs updated, whether seen from versions or from winget's list: each named once.
+  assert.match(texts(m), /Updated 5 programs: Google Chrome .+, Spotify 1\.2\.50\.335 to 1\.2\.80\.300, Zoom Workplace 6\.2\.11 to 7\.2\.51704 and WinRAR/);
+  assert.equal((texts(m).match(/Spotify/g) || []).length, 1);
+  const wg = clone(sample('windows10-post.json'));
+  wg.software.apps.find((a) => a.name === 'Spotify').version = '1.2.50.335';
+  const t2 = texts(Engine.analyze(sample('windows10-pre.json'), wg));
+  assert.match(t2, /^Updated 5 programs: .*\bSpotify(,| and|$)/m, 'updated but the scan shows no new version: named from winget\'s list');
+  assert.equal((t2.match(/Spotify/g) || []).length, 1);
   const rec = m.recs.find((r) => r.id === 'app-updates');
   assert.deepEqual([rec.priority, rec.title], ['soon', 'Update 3 programs']);
   assert.match(rec.body, /iTunes \(12\.12\.10\.1 to 12\.13\.9\.1\)/);
@@ -683,4 +690,282 @@ test('program updates: listed from winget, what was updated, and the recommendat
   assert.ok(!Engine.analyze(s).checksPre.some((c) => c.id === 'app-updates'), 'a skipped check gets no row');
   delete s.software.appUpdates;
   assert.ok(!Engine.analyze(s).checksPre.some((c) => c.id === 'app-updates'), 'no row without winget or Homebrew');
+});
+
+test('program updates on a Mac: Homebrew\'s public app list, steps by kind, never winget', () => {
+  const pre = clone(sample('mac-2011-pre.json'));
+  const app = (name, id, version, available) => ({ name, id, version, available, kind: 'app' });
+  pre.software.appUpdates = { tool: 'index', checked: true, reason: null, detail: null, list: [
+    app('Google Chrome', 'google-chrome', '103.0.5060.134', '131.0.6778.86'), app('VLC', 'vlc', '3.0.18', '3.0.21'), app('Spotify', 'spotify', '1.1.10.546', '1.2.50.335')] };
+  let m = Engine.analyze(pre);
+  assert.equal(m.checksPre.find((c) => c.id === 'app-updates').value, '3 programs can be updated: Google Chrome, VLC and Spotify');
+  let rec = m.recs.find((r) => r.id === 'app-updates');
+  assert.deepEqual(rec.steps, [
+    'Open Google Chrome, VLC and Spotify one at a time, and in each choose Check for Updates (in the app\'s own menu next to the Apple menu, or under Help).',
+    'An app without that option is updated in the App Store (Updates), or by downloading the newest version from its maker\'s website.']);
+  // Homebrew answered too: its programs with brew upgrade, the other apps as before.
+  const both = clone(pre);
+  both.software.appUpdates.tool = 'homebrew';
+  both.software.appUpdates.list.unshift({ name: 'git', id: 'git', version: '2.40.0', available: '2.47.1', kind: 'formula' });
+  rec = Engine.analyze(both).recs.find((r) => r.id === 'app-updates');
+  assert.equal(rec.steps[0], 'Open Terminal, type brew upgrade and press Enter. It updates git (installed with Homebrew).');
+  assert.match(rec.steps[1], /^Open Google Chrome, VLC and Spotify one at a time/);
+  // Only Homebrew's: one step for everything.
+  const brewOnly = clone(both);
+  brewOnly.software.appUpdates.list = brewOnly.software.appUpdates.list.slice(0, 1);
+  assert.deepEqual(Engine.analyze(brewOnly).recs.find((r) => r.id === 'app-updates').steps, ['Open Terminal, type brew upgrade and press Enter. It updates everything installed with Homebrew.']);
+  for (const s of [pre, both, brewOnly]) {
+    const all = JSON.stringify(Engine.analyze(s).recs) + JSON.stringify(Engine.analyze(s).checksPre);
+    assert.ok(!/winget/i.test(all), 'a Mac report never mentions winget');
+  }
+  // Up to date, and offline.
+  const s = clone(pre);
+  s.software.appUpdates = { tool: 'index', checked: true, reason: null, detail: null, list: [] };
+  assert.equal(Engine.analyze(s).checksPre.find((c) => c.id === 'app-updates').value, 'All up to date (checked with Homebrew\'s public app list)');
+  s.software.appUpdates = { tool: 'index', checked: false, reason: 'failed', detail: null, list: [] };
+  const off = Engine.analyze(s).checksPre.find((c) => c.id === 'app-updates');
+  assert.deepEqual([off.status, off.value], ['unknown', 'Not checked: Homebrew\'s public app list could not be downloaded (no internet connection?)']);
+
+  // Updated during the visit: gone from the AFTER list. An app must still be installed (VLC was
+  // removed, so it was not updated); Homebrew's own tools have no app to look for.
+  const post = clone(sample('mac-2011-post.json'));
+  post.software.apps = post.software.apps.filter((a) => a.name !== 'VLC');
+  post.software.appUpdates = { tool: 'index', checked: true, reason: null, detail: null, list: [app('Spotify', 'spotify', '1.1.10.546', '1.2.50.335')] };
+  const pre2 = clone(both);
+  m = Engine.analyze(pre2, post);
+  const updated = m.changes.map((c) => c.text).find((x) => /^Updated \d+ program/.test(x)) || '';
+  assert.match(updated, /Google Chrome/);
+  assert.match(updated, /\bgit\b/);
+  assert.ok(!/VLC/.test(updated), 'a removed app is not counted as updated');
+  assert.ok(!/Spotify/.test(updated), 'still has an update');
+});
+
+test('program updates: what a partly answered check left out is shown; a Windows scan reads as before', () => {
+  const row = (s) => Engine.analyze(s).checksPre.find((c) => c.id === 'app-updates');
+  // A Mac where only Homebrew answered: "All up to date" says what was not checked.
+  const mac = clone(sample('mac-2011-pre.json'));
+  mac.software.appUpdates = { tool: 'homebrew', checked: true, reason: null,
+    detail: 'Homebrew\'s public app list could not be downloaded, so only Homebrew\'s programs were checked', list: [] };
+  assert.deepEqual([row(mac).status, row(mac).value], ['pass',
+    'All up to date (checked with Homebrew). Homebrew\'s public app list could not be downloaded, so only Homebrew\'s programs were checked.']);
+  mac.software.appUpdates = { tool: 'index', checked: true, reason: null, detail: 'Homebrew did not answer in time',
+    list: [{ name: 'VLC', id: 'vlc', version: '3.0.18', available: '3.0.21', kind: 'app' }] };
+  assert.equal(row(mac).value, '1 program can be updated: VLC. Homebrew did not answer in time.');
+  // The detail is cleaned and cut short.
+  mac.software.appUpdates.detail = 'Bad‮\u0007 ' + 'x'.repeat(500);
+  const v = row(mac).value;
+  assert.ok(!/[\u0000-\u001f‮]/.test(v));
+  assert.ok(v.length < 260, 'cut short: ' + v.length);
+  mac.software.appUpdates.detail = { toString: () => 'not text' };
+  assert.equal(row(mac).value, '1 program can be updated: VLC');
+  // Windows: no detail, so the same words as before.
+  const win = sample('windows10-pre.json');
+  assert.equal(win.software.appUpdates.detail, null);
+  assert.equal(row(win).value, '5 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes, Spotify, WinRAR 6.02 (64-bit) and Zoom Workplace');
+  const upToDate = clone(win);
+  upToDate.software.appUpdates = { tool: 'winget', checked: true, reason: null, detail: null, list: [] };
+  assert.equal(row(upToDate).value, 'All up to date (checked with winget)');
+  delete upToDate.software.appUpdates.detail;
+  assert.equal(row(upToDate).value, 'All up to date (checked with winget)');
+});
+
+// ------------------------------------------------------- update step log (update.json)
+const winLog = () => sample('windows10-update.json');
+const macLog = () => sample('mac-2011-update.json');
+const winVisit = (updates, post) => Engine.analyze(sample('windows10-pre.json'), post === undefined ? sample('windows10-post.json') : post, { updates });
+
+test('update log: each program once, later runs win, and the after scan settles what failed', () => {
+  const log = Engine.updateLogReview(winLog());
+  assert.equal(log.runs, 2);
+  assert.equal(log.date, 'December 10, 2026');
+  const p = Object.fromEntries(log.programs.map((x) => [x.name, x]));
+  assert.deepEqual(Object.keys(p), ['Ask Toolbar', 'CCleaner', 'Dell SupportAssist', 'Zoom Workplace', 'Spotify']);
+  assert.equal(p.Spotify.result, 'done', 'the second run updated Spotify after the first failed');
+  assert.equal(p.Spotify.version, '1.2.50.335');
+  assert.equal(p['Dell SupportAssist'].result, 'failed');
+  assert.deepEqual(log.steps.map((s) => s.key), ['restore-point', 'office', 'windows-updates']);
+  assert.equal(log.restartNeeded, false, 'the last run decides');
+  // The same file as the visit's "updates" or on its own.
+  assert.deepEqual(Engine.updateLogReview({ updates: winLog() }).programs.map((x) => x.name), log.programs.map((x) => x.name));
+  // A later "already up to date" keeps the earlier update.
+  const u = winLog();
+  u.runs.push({ startedAt: '2026-12-10T21:30:00Z', steps: [], programs: [{ name: 'Zoom Workplace', id: 'Zoom.Zoom', action: 'update', version: '7.2.51704', available: '', result: 'not-needed', message: 'Already up to date' }] });
+  assert.equal(Engine.updateLogReview(u).programs.find((x) => x.name === 'Zoom Workplace').result, 'done');
+});
+
+test('update log: "what I did" names each program once, with the log first and hand updates kept', () => {
+  const m = winVisit(winLog());
+  const t = texts(m);
+  assert.equal(m.changes[0].text, 'Made a restore point before changing anything');
+  assert.doesNotMatch(t, /Created a Windows restore point/, 'the restore point is said once');
+  assert.match(t, /Removed unwanted software: Ask Toolbar, CCleaner, Driver Booster 9, McAfee WebAdvisor and Wise Registry Cleaner/);
+  assert.match(t, /^Updated 4 programs: Zoom Workplace 6\.2\.11 to 7\.2\.51704, Spotify 1\.2\.50\.335 to 1\.2\.80\.300, Google Chrome .+ and WinRAR 6\.02\.0 to 7\.13\.0$/m);
+  for (const n of ['Spotify', 'Zoom Workplace', 'CCleaner', 'Ask Toolbar']) assert.equal(t.split(n).length - 1, 1, n + ' once');
+  // Office: the log's line, not its version change in the program list.
+  assert.match(t, /^Updated Microsoft Office$/m);
+  assert.doesNotMatch(t, /Microsoft Office Home and Student 2016 - en-us 16/);
+  // Windows updates: the scans' own lines are more specific than the log's.
+  assert.doesNotMatch(t, /^Installed Windows updates$/m);
+  assert.match(t, /Installed Windows updates \(build/);
+  // Dell SupportAssist did not uninstall and is still there: left to do.
+  const f = m.recs.find((r) => r.id === 'update-followup');
+  assert.deepEqual(f.steps, ['Could not remove Dell SupportAssist: Its uninstaller finished (code 1603), but it is still installed. Remove it in Settings > Apps.']);
+  assert.equal(m.updateLog.afterScan, true);
+  assert.ok(!m.recs.some((r) => r.id === 'reboot' && /finish installing/.test(r.title)));
+});
+
+test('update log: dry runs and broken files are ignored', () => {
+  const u = winLog();
+  u.runs.forEach((r) => { r.dryRun = true; });
+  assert.equal(Engine.updateLogReview(u), null);
+  for (const bad of [null, 'x', 42, [], {}, { runs: 'x' }, { runs: [null, 1, 'x', [], { steps: 'x', programs: {} }] }]) assert.equal(Engine.updateLogReview(bad), null);
+  // With nothing real, the report is as without the file.
+  assert.deepEqual(texts(winVisit(u)), texts(winVisit(null)));
+  assert.deepEqual(ids(winVisit(u).recs), ids(winVisit(null).recs));
+  // A dry run among real ones is skipped.
+  const v = winLog();
+  v.runs.push({ startedAt: '2026-12-10T22:00:00Z', dryRun: true, steps: [], programs: [{ name: 'Zoom Workplace', id: 'Zoom.Zoom', action: 'remove', result: 'dry-run', message: '' }] });
+  assert.equal(Engine.updateLogReview(v).programs.find((x) => x.name === 'Zoom Workplace').action, 'update');
+});
+
+test('update log: tampered fields are checked, cut short and capped', () => {
+  const big = 'A'.repeat(100000);
+  const html = '<script>alert(1)</script>';
+  const u = { version: 1, runs: [{ startedAt: { x: 1 }, finishedAt: big, computer: ['x'], restartNeeded: 'yes',
+    steps: [
+      { key: 'windows-updates', state: 'done', message: big },
+      { key: 'format-c', state: 'done', message: 'x' },
+      { key: 'office', state: 'exploded', message: 'x' },
+      { key: 'drivers', state: 'failed', message: { toString: 'x' } },
+      'not a step', null
+    ],
+    programs: [
+      { name: html + ' \u202e\u0007Tool\u200b', id: 7, action: 'remove', result: 'done', code: '0', message: 'Removed', extra: 'x' },
+      { name: big, action: 'update', version: big, available: 3.5, result: 'done', code: 1.5 },
+      { name: 'Bad', action: 'format', result: 'done' },
+      { name: 'Bad2', action: 'remove', result: 'dry-run' },
+      { name: '', action: 'remove', result: 'done' },
+      { name: ['x'], action: 'remove', result: 'done' },
+      { name: 'Many', action: 'remove', result: 'failed', message: big }
+    ].concat(Array.from({ length: 1000 }, (_, i) => ({ name: 'P' + i, action: 'update', result: 'done' }))) }] };
+  const log = Engine.updateLogReview(u);
+  assert.equal(log.startedAt, null);
+  assert.equal(log.finishedAt, null);
+  assert.equal(log.computer, '');
+  assert.equal(log.restartNeeded, false);
+  assert.deepEqual(log.steps.map((s) => s.key + ':' + s.state), ['windows-updates:done', 'drivers:failed']);
+  assert.equal(log.steps[0].message.length, 300);
+  assert.equal(log.steps[1].message, '');
+  assert.equal(log.programs.length, 300, 'the list is capped');
+  const [a, b] = log.programs;
+  assert.equal(a.name, html + ' Tool', 'control and direction characters are dropped (escaping is the report\'s job)');
+  assert.equal(a.id, '7');
+  assert.equal(a.code, null);
+  assert.equal(b.name.length, 200);
+  assert.equal(b.version.length, 60);
+  assert.equal(b.available, '3.5');
+  assert.equal(b.code, null);
+  assert.ok(!log.programs.some((p) => /^Bad/.test(p.name)));
+  const many = log.programs.find((p) => p.name === 'Many');
+  assert.ok(many.message.length <= 300);
+  assert.ok(log.todo.every((t) => t.text.length < 700));
+  // The whole report still builds.
+  const m = winVisit(u);
+  assert.ok(m.changes.length && m.recs.length);
+});
+
+test('update log: before the after scan, the report shows the update step\'s work and what is left', () => {
+  const u = winLog();
+  u.runs[1].restartNeeded = true;
+  const m = Engine.analyze(sample('windows10-pre.json'), null, { updates: u });
+  const t = texts(m);
+  assert.equal(m.updateLog.afterScan, false);
+  assert.equal(m.updateLog.restartPending, true);
+  assert.match(t, /^Made a restore point before changing anything$/m);
+  assert.match(t, /^Installed Windows updates$/m);
+  assert.match(t, /^Updated Microsoft Office$/m);
+  assert.match(t, /^Removed unwanted software: Ask Toolbar and CCleaner$/m);
+  assert.match(t, /^Updated 2 programs: Zoom Workplace 6\.2\.11 to 7\.2\.51704 and Spotify 1\.2\.50\.335 to 1\.2\.80\.300$/m);
+  // The recommendations start from the computer as the update step left it.
+  const pups = m.recs.find((r) => r.id === 'pups');
+  assert.doesNotMatch(pups.title, /CCleaner|Ask Toolbar/);
+  assert.ok(!m.recs.some((r) => r.id === 'updates-install'), 'Windows updates were installed');
+  const restart = m.recs.find((r) => r.id === 'reboot');
+  assert.ok(restart, 'a restart is still needed');
+  assert.ok(m.recs.find((r) => r.id === 'update-followup').steps.some((s) => /Could not remove Dell SupportAssist/.test(s)));
+  const prog = Object.fromEntries(m.programs.list.map((x) => [x.name, x.state]));
+  assert.equal(prog.CCleaner, 'removed');
+  assert.equal(prog['Ask Toolbar'], 'removed');
+  assert.equal(prog['Driver Booster 9'], 'now');
+  // With no log, the single scan is as before.
+  assert.ok(Engine.analyze(sample('windows10-pre.json'), null).recs.find((r) => r.id === 'pups').title.includes('CCleaner'));
+});
+
+test('update log: an after scan from before the update step does not count as after it', () => {
+  const post = clone(sample('windows10-post.json'));
+  post.collectedAt = '2026-12-10T16:00:00Z';
+  const log = Engine.updateLogReview(winLog(), { pre: Engine.prepare(sample('windows10-pre.json')), post: Engine.prepare(post) });
+  assert.equal(log.afterScan, false);
+});
+
+test('update log: a failed item fixed by hand before the after scan is not left to do', () => {
+  const u = winLog();
+  const post = clone(sample('windows10-post.json'));
+  post.software.apps = post.software.apps.filter((a) => a.name !== 'Dell SupportAssist');
+  const m = winVisit(u, post);
+  assert.equal(m.updateLog.programs.find((p) => p.name === 'Dell SupportAssist').resolved, true);
+  assert.ok(!m.recs.some((r) => r.id === 'update-followup'));
+  // A failed update that the after scan shows at the new version is settled too.
+  delete u.runs[1];
+  u.runs.length = 1;
+  const l2 = Engine.updateLogReview(u, { pre: Engine.prepare(sample('windows10-pre.json')), post: Engine.prepare(sample('windows10-post.json')) });
+  assert.equal(l2.programs.find((p) => p.name === 'Spotify').resolved, true);
+});
+
+test('update log: failures that a recommendation already covers are added to it; system steps', () => {
+  // Without an after scan, the failed removal of an unwanted program joins "Remove unwanted programs".
+  const u = winLog();
+  u.runs[0].programs.push({ name: 'Wise Registry Cleaner', id: 'WiseCleaner.WiseRegistryCleaner', action: 'remove', version: '11.1.5', result: 'failed', code: 1, message: 'winget could not find it. Remove it in Settings > Apps instead.' });
+  u.runs[0].steps.push({ key: 'win11', state: 'started', message: 'Windows 11 setup is open. Follow it to the end; it restarts the PC.' });
+  u.runs[0].steps[2] = { key: 'windows-updates', state: 'failed', message: 'Windows Update could not install 1 update.' };
+  const m = Engine.analyze(sample('windows10-pre.json'), null, { updates: u });
+  const pups = m.recs.find((r) => r.id === 'pups');
+  assert.ok(pups.steps.some((s) => /^I could not remove Wise Registry Cleaner automatically: winget could not find it/.test(s)));
+  assert.ok(!m.recs.find((r) => r.id === 'update-followup').steps.some((s) => /Wise/.test(s)), 'said once');
+  const t = texts(m);
+  assert.match(t, /^Started the upgrade to Windows 11$/m);
+  assert.doesNotMatch(t, /^Installed Windows updates$/m);
+  // The failed Windows updates join the recommendation to install them.
+  const wu = m.recs.find((r) => r.id === 'updates-install');
+  assert.ok(wu && wu.steps.some((s) => /Windows Update could not install 1 update/.test(s)));
+  assert.ok(m.recs.find((r) => r.id === 'update-followup').steps.some((s) => /^Let the upgrade to Windows 11 finish: Windows 11 setup is open/.test(s)));
+  assert.equal(m.updateLog.win11Started, true);
+});
+
+test('update log: Mac sample with Homebrew names and macOS updates started', () => {
+  const m = Engine.analyze(sample('mac-2011-pre.json'), sample('mac-2011-post.json'), { updates: macLog() });
+  const log = m.updateLog;
+  assert.deepEqual(log.programs.map((p) => p.name + ':' + p.result), ['Google Chrome:done', 'MacKeeper:done']);
+  assert.ok(log.programs[0].icon && log.programs[0].icon.startsWith('data:image/png;base64,'), 'icon from the scan');
+  assert.equal(log.steps[0].state, 'started');
+  assert.equal(log.steps[0].resolved, true, 'the after scan checked for updates');
+  const t = texts(m);
+  assert.equal(t.split('Google Chrome').length - 1, 1);
+  assert.match(t, /Removed unwanted software: MacKeeper/);
+  assert.ok(!m.recs.some((r) => r.id === 'update-followup'));
+  // Before the after scan: the macOS updates are still to finish.
+  const one = Engine.analyze(sample('mac-2011-pre.json'), null, { updates: macLog() });
+  assert.match(texts(one), /^Started installing macOS updates$/m);
+  assert.ok(one.recs.some((r) => r.id === 'updates-install' && r.steps.some((s) => /^Started during the visit: Software Update is open/.test(s))));
+});
+
+test('update log: a winget repair is listed in "what I did"', () => {
+  const u = winLog();
+  u.runs.unshift({ id: 'w', startedAt: '2026-12-10T19:55:00Z', finishedAt: '2026-12-10T19:58:00Z', computer: 'DESKTOP-7K2Q9LM', dryRun: false, restartNeeded: false,
+    steps: [{ key: 'winget', state: 'done', message: 'Repaired winget (Microsoft\'s app installer) so programs can be updated.' }], programs: [] });
+  assert.ok(Engine.updateLogReview(u).steps.some((s) => s.key === 'winget' && s.state === 'done'));
+  assert.match(texts(winVisit(u)), /^Repaired winget, Windows' app installer, so programs can be updated$/m);
+  // A failed repair is not something done.
+  u.runs[0].steps[0].state = 'failed';
+  assert.doesNotMatch(texts(winVisit(u)), /Repaired winget/);
 });

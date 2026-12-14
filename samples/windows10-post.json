@@ -245,7 +245,7 @@
       },
       {
         "name": "Microsoft Office Home and Student 2016 - en-us",
-        "version": "16.0.4266.1001",
+        "version": "16.0.5478.1000",
         "publisher": "Microsoft Corporation",
         "icon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABLSURBVFhH7c7BDQAQEETRpRQVKUkxmqApiQbGhYubPcqf5F8nz2ZO8mZ7pQd5s/v0JQAAAAAAAOAPAIt1yNv5UIvyBgAAAAAAAABYOW+3I62/M3sAAAAASUVORK5CYII="
       },
@@ -409,7 +409,7 @@
     "fileHistoryConfigured": false,
     "restorePoints": {
       "count": 1,
-      "latest": "2026-12-10T16:20:00Z"
+      "latest": "2026-12-10T16:13:00Z"
     }
   },
   "win11": {

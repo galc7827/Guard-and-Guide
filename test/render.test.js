@@ -161,3 +161,55 @@ test('computer details show free space and Wi-Fi signal as percentages too', () 
   assert.ok(html.includes('<dt>Wi-Fi signal</dt><dd>38%</dd>'));
   assert.ok(html.includes('now 96.4 GB free (11%), up from 41.2 GB (5%)'));
 });
+
+const withLog = (pre, post, updates) => {
+  const m = Engine.analyze(pre, post, { updates });
+  return Render.renderReport(m, { meta: { client: 'Pat Jones', reportDate: '2026-12-13' }, actions: m.changes.map((c) => c.text), recs: m.recs, options: {} });
+};
+const section = (html, title) => { const i = html.indexOf('>' + title + '<'); return i < 0 ? '' : html.slice(i, html.indexOf('</section>', i)); };
+
+test('updates and clean-up: each program and system step with its result, next to the programs', () => {
+  const html = withLog(sample('windows10-pre.json'), sample('windows10-post.json'), sample('windows10-update.json'));
+  const s = section(html, 'Updates and clean-up');
+  assert.ok(s, 'the section is there');
+  assert.ok(html.indexOf('>Updates and clean-up<') < html.indexOf('>Programs to look at<'));
+  assert.match(s, /on December 10, 2026, in 2 rounds/);
+  assert.match(s, /<b>Zoom Workplace<\/b>.*?<b>Updated<\/b><\/span><span class="val">6\.2\.11 &rarr; 7\.2\.51704</);
+  assert.match(s, /<b>CCleaner<\/b>.*?<b>Removed<\/b>/);
+  assert.match(s, /<b>Dell SupportAssist<\/b>.*?st-warn.*?<b>Could not remove<\/b><\/span><span class="val">Its uninstaller finished \(code 1603\), but it is still installed\. Remove it in Settings &gt; Apps\./);
+  assert.match(s, /<b>Restore point<\/b><span class="help">A snapshot Windows/);
+  assert.match(s, /<b>Windows updates<\/b>.*?<b>Done<\/b>/);
+  // Without the update log, or with it turned off, there is no section.
+  assert.equal(section(build(sample('windows10-pre.json'), sample('windows10-post.json')), 'Updates and clean-up'), '');
+  const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'), { updates: sample('windows10-update.json') });
+  assert.ok(!Render.renderReport(m, { meta: {}, actions: [], recs: [], options: { updateLog: false } }).includes('Updates and clean-up'));
+});
+
+test('updates and clean-up: Mac names and icons come from the scan; started steps and a pending restart', () => {
+  const html = withLog(sample('mac-2011-pre.json'), sample('mac-2011-post.json'), sample('mac-2011-update.json'));
+  const s = section(html, 'Updates and clean-up');
+  assert.match(s, /<img class="appic sm" src="data:image\/png;base64,[A-Za-z0-9+\/=]+" alt=""><b>Google Chrome<\/b>/);
+  assert.doesNotMatch(s, /google-chrome/);
+  assert.match(s, /<b>macOS updates<\/b>.*?<b>Started<\/b><\/span><span class="val">Software Update is open/);
+  const u = sample('windows10-update.json');
+  u.runs[1].restartNeeded = true;
+  const one = withLog(sample('windows10-pre.json'), null, u);
+  assert.match(section(one, 'Updates and clean-up'), /A restart is still needed/);
+  assert.ok(one.includes('>Restart to finish installing updates<'));
+});
+
+test('updates and clean-up: everything from the file is escaped', () => {
+  const u = sample('windows10-update.json');
+  u.runs[0].computer = EVIL;
+  u.runs[0].programs.push({ name: EVIL, id: EVIL, action: 'remove', version: EVIL, available: EVIL, result: 'failed', code: 1, message: EVIL });
+  u.runs[0].programs.push({ name: 'Paint"><b>x', id: null, action: 'update', version: '1<i>', available: '2</td>', result: 'done', code: 0, message: 'Updated' });
+  u.runs[0].steps.push({ key: 'drivers', state: 'attention', message: EVIL });
+  const pre = sample('windows10-pre.json');
+  pre.software.apps.push({ name: EVIL, version: '1', publisher: 'x', icon: 'data:image/png;base64,AAAA" onerror="alert(3)' });
+  const html = withLog(pre, sample('windows10-post.json'), u);
+  assert.doesNotMatch(html, /<script|<img src=x|onerror="|<i>|"><b>x/i);
+  const s = section(html, 'Updates and clean-up');
+  assert.ok(s.includes('<b>&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(2)&gt;</b>'));
+  assert.ok(s.includes('1&lt;i&gt; &rarr; 2&lt;/td&gt;'));
+  assert.match(s, /<b>Needs a second look<\/b><\/span><span class="val">&lt;script&gt;/);
+});

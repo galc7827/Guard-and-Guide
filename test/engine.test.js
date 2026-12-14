@@ -50,7 +50,7 @@ test('2011 MacBook Pro: the "what I did" list reflects the visit', () => {
   assert.match(t, /Turned on the firewall/);
   assert.match(t, /Turned off automatic sign-in/);
   assert.match(t, /Set up backups \(Time Machine/);
-  assert.match(t, /Freed up 77 GB/);
+  assert.match(t, /Freed up 77 GB of disk space: now 89 GB free \(19%\), up from 12 GB \(3%\)/);
   assert.doesNotMatch(t, /Changed: /, 'nothing got worse');
 });
 
@@ -593,7 +593,7 @@ test('network: Wi-Fi security and signal, DNS set by hand, shared folders, and w
   assert.match(first.dns.steps[0], /DNS server assignment > Edit, and choose Automatic \(DHCP\)/);
   assert.equal(first.shares.title, 'Stop sharing whole drives or the Users folder');
   const mac = Engine.analyze(sample('mac-2011-pre.json')).checksPre;
-  assert.equal(mac.find((c) => c.id === 'wifi-signal').value, 'Strong (-58 dBm)');
+  assert.equal(mac.find((c) => c.id === 'wifi-signal').value, 'Strong (84%)', 'a Mac reports dBm; it is shown as a percentage');
   assert.ok(!mac.some((c) => c.id === 'shares'), 'no shared-folder row on a Mac');
 });
 

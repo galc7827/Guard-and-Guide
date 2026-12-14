@@ -153,3 +153,11 @@ test('computer details list every browser extension, by browser and account', ()
   const o = Engine.reportInput(Engine.analyze(old, null), null, {});
   assert.ok(!Render.renderReport(o.model, o).includes('Browser extensions'));
 });
+
+test('computer details show free space and Wi-Fi signal as percentages too', () => {
+  const input = Engine.reportInput(Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json')), null, {});
+  const html = Render.renderReport(input.model, input);
+  assert.ok(html.includes('<dt>Free space</dt><dd>96.4 GB (11%)</dd>'));
+  assert.ok(html.includes('<dt>Wi-Fi signal</dt><dd>38%</dd>'));
+  assert.ok(html.includes('now 96.4 GB free (11%), up from 41.2 GB (5%)'));
+});

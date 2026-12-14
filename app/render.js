@@ -62,7 +62,8 @@
     arrow: '<g' + LINE + '><path d="M4 12h15M14 6.5l5.5 5.5-5.5 5.5"/></g>',
     network: '<g' + LINE + '><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.5a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></g>',
     addon: '<g' + LINE + '><path d="M9.5 5.5a2.5 2.5 0 0 1 5 0V7h4v4h-1.5a2.5 2.5 0 0 0 0 5H18.5v3.5h-13V16H7a2.5 2.5 0 0 0 0-5H5.5V7h4z"/></g>',
-    calendar: '<g' + LINE + '><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></g>'
+    calendar: '<g' + LINE + '><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></g>',
+    update: '<g' + LINE + '><path d="M12 3.5v11M7.5 10 12 14.5l4.5-4.5"/><path d="M4 15.5v3a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></g>'
   };
   const STATUS_ICON = {
     pass: '<circle cx="12" cy="12" r="10.5" fill="currentColor"/><path d="m7.2 12.4 3.2 3.2 6.4-6.6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -277,6 +278,57 @@
     return '<section>' + h2('software', 'Programs to look at') + intro + summary + '<div class="progs">' + list.map(card).join('') + '</div></section>';
   }
 
+  // "Updates and clean-up": what the update step did with each program (removed, updated, or
+  // why not), then each system step, from model.updateLog. Every text in it came from a file on
+  // the stick, so all of it is escaped here.
+  const STEP_ICON = { winget: 'wrench', 'restore-point': 'backup', office: 'app', 'windows-updates': 'windows', drivers: 'wrench', win11: 'windows', 'macos-updates': 'apple', 'app-store': 'app' };
+  // [status, word, detail HTML (already escaped)]
+  function programResult(p) {
+    const msg = esc(p.message || '');
+    const first = p.message ? 'The first try did not work: ' + msg : '';
+    const restart = /restart/i.test(p.message || '');
+    if (p.action === 'update') {
+      const ver = p.version && p.available ? esc(p.version) + ' &rarr; ' + esc(p.available) : p.available ? 'Version ' + esc(p.available) : '';
+      if (p.result === 'done') return ['pass', 'Updated', ver + (restart ? (ver ? ' ' : '') + '(needs a restart)' : '')];
+      if (p.result === 'not-needed') return ['pass', 'Already up to date', p.version ? 'Version ' + esc(p.version) : ''];
+      return p.resolved ? ['pass', 'Updated later', first] : ['warn', 'Could not update', msg];
+    }
+    if (p.result === 'done') return ['pass', 'Removed', restart ? 'Needs a restart to finish' : ''];
+    if (p.result === 'not-needed') return ['pass', 'Already removed', ''];
+    return p.resolved ? ['pass', 'Removed later', first] : ['warn', 'Could not remove', msg];
+  }
+  function stepResult(st) {
+    const msg = esc(String(st.message || '').replace(/^bypassed\s*[-:]\s*/i, ''));
+    if (st.state === 'done') return ['pass', st.noop ? 'Nothing needed' : 'Done', msg];
+    if (st.state === 'started') return ['info', 'Started', msg];
+    if (st.state === 'attention') return ['warn', 'Needs a second look', msg];
+    return ['fail', 'Did not work', msg];
+  }
+  function updateLog(model) {
+    const u = model.updateLog;
+    if (!u || (!u.programs.length && !u.steps.length)) return '';
+    const rank = (p) => (p.result === 'failed' && !p.resolved ? 3 : p.result === 'not-needed' ? 2 : p.action === 'remove' ? 0 : 1);
+    const progs = u.programs.map((p, i) => [p, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
+    const row = (ic, name, help, r) => '<tr><td class="c1">' + ic + '<b>' + esc(name) + '</b>' + (help ? '<span class="help">' + esc(help) + '</span>' : '') + '</td>' +
+      '<td>' + status(r[0], r[1]) + (r[2] ? '<span class="val">' + r[2] + '</span>' : '') + '</td></tr>';
+    let rows = '';
+    if (progs.length) {
+      rows += '<tr class="area"><td colspan="2">' + icon('software', 'areaic') + 'Programs</td></tr>' +
+        progs.map((p) => row(img(p.icon, 'appic sm') || icon('app', 'appic sm'), p.name, '', programResult(p))).join('');
+    }
+    if (u.steps.length) {
+      rows += '<tr class="area"><td colspan="2">' + icon('system', 'areaic') + 'System</td></tr>' +
+        u.steps.map((st) => row(icon(STEP_ICON[st.key] || 'app', 'appic sm'), st.label, st.help, stepResult(st))).join('');
+    }
+    const updated = u.programs.some((p) => p.action === 'update') || u.steps.some((st) => st.key !== 'restore-point');
+    const removed = u.programs.some((p) => p.action === 'remove');
+    const what = updated && removed ? 'I updated the computer and removed programs' : updated ? 'I updated the computer' : removed ? 'I removed programs' : 'I used the update tool';
+    const when = u.date ? ' on ' + u.date + (u.lastDate && u.lastDate !== u.date ? ' and ' + u.lastDate : '') : '';
+    const intro = '<p>' + esc(what + ' with the Check-Up Kit' + when + (u.runs > 1 ? ', in ' + u.runs + ' rounds' : '') + '. This is what happened with each one.') + '</p>';
+    const restart = u.restartPending ? '<p class="next">' + icon('restart', 'mid') + '<span><b>A restart is still needed</b> to finish installing the updates.</span></p>' : '';
+    return '<section>' + h2('update', 'Updates and clean-up') + intro + restart + '<table class="grid upd"><tbody>' + rows + '</tbody></table></section>';
+  }
+
   function recommendations(recs) {
     if (!recs.length) return '';
     let html = '<section>' + h2('list', 'Recommendations') + '<p>What to do next, most important first.</p>';
@@ -384,6 +436,7 @@
       whatIDid((input.actions || []).filter(Boolean)) +
       recommendations(input.recs || []) +
       whatIChecked(model) +
+      (opts.updateLog !== false ? updateLog(model) : '') +
       programs(model) +
       (opts.tips ? stayingSafe(model.platform) : '') +
       (opts.appendix ? appendix(model, opts) : '') +
@@ -522,6 +575,8 @@
     '.help{display:block;color:var(--soft-ink);font-size:13.5px;font-weight:400;margin-top:2px;line-height:1.4}',
     'table.checks tr.area td{background:var(--panel);font-weight:800;font-size:16px;padding-top:12px;border-bottom:2px solid var(--ink)}',
     '.areaic{width:22px;height:22px;margin-right:8px;vertical-align:-5px}',
+    'table.upd tr.area td{background:var(--panel);font-weight:800;font-size:15px;border-bottom:2px solid var(--ink)}',
+    'table.upd{margin-top:10px}table.upd td.c1{width:40%}table.upd td{padding:6px 8px}',
     '.tag{display:inline-block;margin-top:5px;font-size:13px;font-weight:800;border:1.5px solid var(--ink);border-radius:6px;padding:0 6px}',
     '.tag-fixed{background:var(--ink);color:#fff}',
     '.legend{font-size:14px;margin:0 0 10px;line-height:2}',
@@ -563,7 +618,7 @@
     '@media (max-width:720px){.page{padding:22px 16px;margin:0;border-radius:0}.ud-track{flex-direction:column}.ud-arrow{transform:rotate(90deg)}.progs,.appendix .cols{grid-template-columns:1fr}table.grid td.c1{width:auto}.hero{flex-direction:column;align-items:flex-start}}',
     '@page{margin:13mm 12mm}',
     '@media print{body{background:#fff;font-size:11pt;line-height:1.4}section{margin-top:20px}h2{margin-bottom:8px}' +
-      'table.grid td{padding:4px 6px}table.checks tr.area td{padding-top:7px}ul.done li{padding:2px 0}.short{padding:12px 16px}.rec{padding:8px 12px;margin-bottom:8px}.rec h4{margin-bottom:3px}' +
+      'table.grid td,table.upd td{padding:4px 6px}table.checks tr.area td{padding-top:7px}ul.done li{padding:2px 0}.short{padding:12px 16px}.rec{padding:8px 12px;margin-bottom:8px}.rec h4{margin-bottom:3px}' +
       '.prog{padding:7px 10px}.ud-box{padding:8px 10px}.answer{padding:7px 12px}.answers{gap:6px;margin-bottom:10px}.tips li{margin:4px 0}.hero{padding-bottom:12px;margin-bottom:14px}' +
       '.page{box-shadow:none;margin:0;padding:0;max-width:none;border-radius:0}.page+.page{break-before:page;page-break-before:always}' +
       '.st-pass,.st-warn,.st-fail,.st-info,h3.rg{color:#000!important}.st-unknown{color:#444!important}svg.appic{color:#000}' +

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /*
  * Builds the fictional sample assessments used for demos and tests:
- *   samples/mac-2011-{pre,post}.json, samples/windows10-{pre,post}.json
+ *   samples/mac-2011-{pre,post,update}.json, samples/windows10-{pre,post,update}.json
+ *   (update.json: what the UPDATE step did between BEFORE and AFTER)
  *   app/samples.js (the same data for the Report Builder's "Try a sample" links)
  * Usage: node tools/make-samples.js
  */
@@ -252,14 +253,17 @@ winPost.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDat
 winPost.security.defender = { serviceEnabled: true, antivirusEnabled: true, realtime: true, signatureAgeDays: 0, quickScanAgeDays: 0, fullScanAgeDays: 0, runningMode: 'Normal', tamperProtected: true, puaProtection: 1 };
 winPost.security.firewall = { profiles: { Domain: true, Private: true, Public: true }, products: [], enabled: true };
 winPre.software.apps = addIcons(winPre.software.apps.concat([
+  { name: 'Ask Toolbar', version: '1.15.31.0', publisher: 'APN, LLC' },
+  { name: 'CCleaner', version: '6.29.11342', publisher: 'Piriform Software Ltd' },
   { name: 'Wise Registry Cleaner', version: '11.1.5', publisher: 'WiseCleaner.com' },
   { name: 'SysHelper Service', version: '1.0.3', publisher: '' },
   { name: 'uTorrent', version: '3.6.0.46884', publisher: 'BitTorrent Inc.', scope: 'user' }
 ]).sort((a, b) => a.name.localeCompare(b.name)), ICONS.win);
 winPre.software.browsers = addIcons(winPre.software.browsers, ICONS.win);
 winPost.software.apps = winPre.software.apps
-  .filter((a) => !/AnyDesk|McAfee|Driver Booster|Wise Registry|SysHelper/.test(a.name))
+  .filter((a) => !/AnyDesk|McAfee|Driver Booster|Wise Registry|SysHelper|CCleaner|Ask Toolbar/.test(a.name))
   .map((a) => (a.name === 'Google Chrome' ? Object.assign({}, a, { version: '158.0.8127.109' })
+    : /^Microsoft Office/.test(a.name) ? Object.assign({}, a, { version: '16.0.5478.1000' })
     : /^WinRAR/.test(a.name) ? Object.assign({}, a, { name: 'WinRAR 7.13 (64-bit)', version: '7.13.0' })
     : a.name === 'Zoom Workplace' ? Object.assign({}, a, { version: '7.2.51704' })
     : a.name === 'Spotify' ? Object.assign({}, a, { version: '1.2.80.300' }) : a))
@@ -267,7 +271,7 @@ winPost.software.apps = winPre.software.apps
   .sort((a, b) => a.name.localeCompare(b.name));
 winPost.software.browsers = addIcons([{ name: 'Google Chrome', version: '158.0.8127.109', channel: null }, { name: 'Microsoft Edge', version: '158.0.3912.48', channel: null }], ICONS.win);
 winPost.software.startup = winPre.software.startup.filter((s) => !/AnyDesk|Driver Booster|McAfee/.test(s.name));
-winPost.backup = { oneDriveSignedIn: true, oneDriveFolderBackup: true, fileHistoryConfigured: false, restorePoints: { count: 1, latest: '2026-12-10T16:20:00Z' } };
+winPost.backup = { oneDriveSignedIn: true, oneDriveFolderBackup: true, fileHistoryConfigured: false, restorePoints: { count: 1, latest: '2026-12-10T16:13:00Z' } };
 
 // Browser add-ons, notification permissions, search engine and redirection (collector 1.4).
 const ext = (browser, user, id, name, version, overrides, enabled) => ({ browser, user, profile: 'Default', id, name, version, enabled: enabled !== false, overrides: overrides || [], icon: null });
@@ -317,11 +321,45 @@ macPost.software.extensions = [macPre.software.extensions[0]];
 macPost.software.browserProfiles = [{ browser: 'Google Chrome', user: 'pat', profile: 'Default', notifications: ['calendar.google.com'], search: null, searchHost: null }];
 macPost.network = macPre.network;
 
+// ------------------------------------------------- the UPDATE step (update.json)
+// What the update step did between BEFORE and AFTER; the AFTER scans above agree with it.
+// Windows: two rounds. Spotify was open the first time, so it was updated in a second round
+// after the restart. Dell SupportAssist would not uninstall and is still there.
+const prog = (name, id, action, version, available, result, code, message) => ({ name, id, action, version, available, result, code, message });
+const winUpdates = { version: 1, runs: [
+  { startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T20:50:00Z', computer: 'DESKTOP-7K2Q9LM', dryRun: false, restartNeeded: true,
+    steps: [
+      { key: 'restore-point', state: 'done', message: 'Made a restore point' },
+      { key: 'office', state: 'done', message: 'Microsoft Office Home and Student 2016 installed version changed from 16.0.4266.1001 to 16.0.5478.1000.' },
+      { key: 'windows-updates', state: 'done', message: 'Installed 4 update(s): 2026-12 Cumulative Update for Windows 10 Version 22H2, 2026-12 Cumulative Update for .NET Framework, Windows 10 Consumer ESU enrollment and 1 more. Restart, then run setup again for anything Windows offers next.' }
+    ],
+    programs: [
+      prog('Ask Toolbar', null, 'remove', '1.15.31.0', '', 'done', 0, 'Removed'),
+      prog('CCleaner', 'Piriform.CCleaner', 'remove', '6.29.11342', '', 'done', 0, 'Removed'),
+      prog('Dell SupportAssist', 'Dell.SupportAssist', 'remove', '3.10.4.18', '', 'failed', 1603, 'Its uninstaller finished (code 1603), but it is still installed. Remove it in Settings > Apps.'),
+      prog('Zoom Workplace', 'Zoom.Zoom', 'update', '6.2.11', '7.2.51704', 'done', 0, 'Updated to 7.2.51704'),
+      prog('Spotify', 'Spotify.Spotify', 'update', '1.2.50.335', '1.2.80.300', 'failed', -1978335226, 'Its installer could not start (it may have been blocked, or was still being scanned).')
+    ] },
+  { startedAt: '2026-12-10T21:05:00Z', finishedAt: '2026-12-10T21:12:00Z', computer: 'DESKTOP-7K2Q9LM', dryRun: false, restartNeeded: false,
+    steps: [],
+    programs: [prog('Spotify', 'Spotify.Spotify', 'update', '1.2.50.335', '1.2.80.300', 'done', 0, 'Updated to 1.2.80.300')] }
+] };
+// Mac: Chrome updated with Homebrew, MacKeeper removed, and Software Update opened for the
+// macOS upgrade, which finished later in the afternoon.
+const macUpdates = { version: 1, runs: [
+  { startedAt: '2026-12-13T15:35:00Z', finishedAt: '2026-12-13T15:58:00Z', computer: "Pat's MacBook Pro", dryRun: false, restartNeeded: false,
+    steps: [{ key: 'macos-updates', state: 'started', message: 'Software Update is open. Install the updates listed there; the Mac restarts on its own.' }],
+    programs: [
+      prog('google-chrome', 'google-chrome', 'update', '103.0.5060.134', '116.0.5845.187', 'done', 0, 'Updated to 116.0.5845.187'),
+      prog('MacKeeper', null, 'remove', '5.9.2', '', 'done', 0, 'Removed')
+    ] }
+] };
+
 // ------------------------------------------------------------------- write
 
 const samples = {
   mac: {
-    pre: macPre, post: macPost,
+    pre: macPre, post: macPost, updates: macUpdates,
     meta: {
       client: 'Pat Jones', deviceNickname: "Pat's MacBook Pro",
       tasks: [1, 9],
@@ -331,7 +369,7 @@ const samples = {
     }
   },
   win: {
-    pre: winPre, post: winPost,
+    pre: winPre, post: winPost, updates: winUpdates,
     meta: {
       client: 'Robin Lee', deviceNickname: "Robin's Dell laptop",
       tasks: [1, 2, 5, 9],
@@ -348,6 +386,8 @@ write('samples/mac-2011-pre.json', macPre);
 write('samples/mac-2011-post.json', macPost);
 write('samples/windows10-pre.json', winPre);
 write('samples/windows10-post.json', winPost);
+write('samples/mac-2011-update.json', macUpdates);
+write('samples/windows10-update.json', winUpdates);
 fs.writeFileSync(path.join(root, 'app/samples.js'),
   '/* Fictional sample assessments for the Report Builder. Generated by tools/make-samples.js. */\n' +
   'window.CHECKUP_SAMPLES = ' + JSON.stringify(samples) + ';\n');

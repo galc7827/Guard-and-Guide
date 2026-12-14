@@ -249,8 +249,19 @@ function buildMacFixture(dir, opts) {
   write(path.join(home, 'Library', 'LaunchAgents', 'com.mackeeper.MacKeeper.Agent.plist'), '');
   fs.mkdirSync(path.join(root, 'Library', 'Internet Plug-Ins', 'Flash Player.plugin'), { recursive: true });
   fs.mkdirSync(path.join(root, 'Library', 'Internet Plug-Ins', 'JavaAppletPlugin.plugin'), { recursive: true });
+  // Homebrew's public list of apps and their newest versions (formulae.brew.sh/api/cask.json),
+  // a few entries: Chrome and Spotify are newer there; TeamViewer came from the App Store; the
+  // newest MacKeeper needs a newer macOS; zoom is Homebrew's own (it answers for it).
+  write(path.join(stub, 'cask-index.json'), JSON.stringify([
+    { token: 'google-chrome', version: '131.0.6778.86', artifacts: [{ app: ['Google Chrome.app'] }], depends_on: { macos: { '>=': ['10.12'] } } },
+    { token: 'spotify', version: '1.2.50.335,abc123', artifacts: [{ app: ['Spotify.app'] }] },
+    { token: 'teamviewer', version: '15.60.3', artifacts: [{ pkg: ['TeamViewer.pkg'] }, { uninstall: [{ delete: ['/Applications/TeamViewer.app'] }] }] },
+    { token: 'mackeeper', version: '6.0', artifacts: [{ app: ['MacKeeper.app'] }], depends_on: { macos: { '>=': ['13'] } } },
+    { token: 'zoom', version: '7.2.0', artifacts: [{ app: ['zoom.us.app'] }] },
+    { token: 'firefox', version: '133.0', artifacts: [{ app: ['Firefox.app'] }] }
+  ]));
   // Homebrew: brew outdated --json=v2 (warnings go to stderr and must not spoil the JSON).
-  write(path.join(root, 'opt', 'homebrew', 'bin', 'brew'), '#!/bin/bash\n[ "$1 $2" = "outdated --json=v2" ] || exit 1\necho "Warning: something" >&2\n' +
+  if (!opts.noBrew) write(path.join(root, 'opt', 'homebrew', 'bin', 'brew'), '#!/bin/bash\n[ "$1 $2" = "outdated --json=v2" ] || exit 1\necho "Warning: something" >&2\n' +
     'cat <<\'EOF\'\n' + JSON.stringify({ formulae: [{ name: 'git', installed_versions: ['2.40.0'], current_version: '2.56.1', pinned: false }],
       casks: [{ name: 'zoom', installed_versions: ['5.17.0'], current_version: '7.2.0' }, { name: 'evil\u2028name\u0007', installed_versions: [], current_version: '1' }] }) + '\nEOF\n', 0o755);
   return { bin, root, home, stub };
@@ -265,6 +276,7 @@ function makeMac(opts) {
   const stick = path.join(dir, 'stick');
   const backup = path.join(dir, 'Shared', 'Check-Up Kit');
   write(path.join(stick, 'collect', 'assess-mac.sh'), fs.readFileSync(path.join(ROOT, 'collect', 'assess-mac.sh'), 'utf8'));
+  write(path.join(stick, 'collect', 'mac-update', 'helper.js'), fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'helper.js'), 'utf8'));
   fs.mkdirSync(path.join(stick, 'app'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'app', 'open-report.html'), path.join(stick, 'app', 'open-report.html'));
   fs.copyFileSync(path.join(ROOT, 'Check-Up Reports.html'), path.join(stick, 'Check-Up Reports.html'));
@@ -272,10 +284,12 @@ function makeMac(opts) {
     CK_BIN: posix(fx.bin), CK_HOME: posix(fx.home), CK_SCRIPT: posix(path.join(stick, 'collect', 'assess-mac.sh')),
     CHECKUP_ROOT: posix(fx.root), CHECKUP_PLISTBUDDY: posix(path.join(fx.bin, 'PlistBuddy')),
     CHECKUP_SOCKETFILTERFW: posix(path.join(fx.bin, 'socketfilterfw')), CHECKUP_UPDATE_TIMEOUT: opts.timeout || '30',
-    CHECKUP_BACKUP_DIR: posix(backup), CHECKUP_USER: 'pat', TZ: 'UTC', LC_ALL: 'C'
+    CHECKUP_BACKUP_DIR: posix(backup), CHECKUP_USER: 'pat', TZ: 'UTC', LC_ALL: 'C',
+    // Never downloaded in tests.
+    CHECKUP_INDEX_FILE: posix(path.join(fx.stub, 'cask-index.json'))
   });
-  const run = (args, input) => spawnSync(bash, ['-c', 'export PATH="$CK_BIN:$PATH" HOME="$CK_HOME"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
-    { env, encoding: 'utf8', timeout: 120000, input: input || '' });
+  const run = (args, input, more) => spawnSync(bash, ['-c', 'export PATH="$CK_BIN:$PATH" HOME="$CK_HOME"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
+    { env: Object.assign({}, env, more || {}), encoding: 'utf8', timeout: 120000, input: input || '' });
   return { dir, fx, stick, data: path.join(stick, 'Check-Ups'), backup, run, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -392,7 +406,10 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.deepEqual(j.software.appUpdates, { tool: 'homebrew', checked: true, reason: null, detail: null, list: [
       { name: 'git', id: 'git', version: '2.40.0', available: '2.56.1', kind: 'formula' },
       { name: 'zoom', id: 'zoom', version: '5.17.0', available: '7.2.0', kind: 'cask' },
-      { name: 'evil name', id: 'evil name', version: null, available: '1', kind: 'cask' }] });
+      { name: 'evil name', id: 'evil name', version: null, available: '1', kind: 'cask' },
+      // Apps Homebrew did not install, from its public list.
+      { name: 'Google Chrome', id: 'google-chrome', version: '103.0.5060.134', available: '131.0.6778.86', kind: 'app' },
+      { name: 'Spotify', id: 'spotify', version: '1.1.10.546', available: '1.2.50.335', kind: 'app' }] });
 
     assert.equal(j.backup.iCloudSignedIn, true);
     assert.equal(j.backup.timeMachine.destinations, 0);
@@ -443,11 +460,11 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     const m2 = Engine.analyze(kase.before, kase.after);
     assert.ok(m2.checksPost.length > 10);
 
-    // ---- Started with no options: AFTER is the default; a second AFTER keeps the first.
+    // ---- Started with no options: after an AFTER, AFTER is the default again; a second AFTER keeps the first.
     const r3 = mac.run([], '\n\n\nCleaned up\n\nn\n');
     assert.equal(r3.status, 0, r3.stderr + r3.stdout);
     assert.match(r3.stdout, /Found this Mac's BEFORE check-up from \d{4}-\d\d-\d\d at \d\d:\d\d/);
-    assert.match(r3.stdout, /\[default 2\]/);
+    assert.match(r3.stdout, /\[default 3\]/);
     assert.deepEqual(readJson(path.join(visitDir, 'after.json')).visit.notes, ['Cleaned up']);
     assert.equal(readJson(path.join(visitDir, 'after.json')).visit.owner, 'Pat Smith');
     // The first AFTER is kept as a re-check; the newest is "after"; the before, the re-check and the after make 3 scans.
@@ -478,6 +495,37 @@ test('Mac collector: hung update check times out; a junk serial falls back to th
     assert.equal(j.updates.scanned, false);
     assert.match(j.updates.scanError, /Timed out/);
     assert.deepEqual(j.updates.pending, []);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('Mac collector: without Homebrew, newer versions come from Homebrew\'s public app list; offline it says so', { skip: !bashPath && 'bash not found' }, () => {
+  const mac = makeMac({ noBrew: true });
+  try {
+    const scan = (more) => {
+      const seen = new Set(fs.existsSync(mac.data) ? dirs(mac.data).flatMap((c) => dirs(path.join(mac.data, c)).map((v) => c + '/' + v)) : []);
+      const r = mac.run(['pre'], '', more);
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      const fresh = dirs(mac.data).flatMap((c) => dirs(path.join(mac.data, c)).map((v) => c + '/' + v)).filter((v) => !seen.has(v));
+      assert.equal(fresh.length, 1);
+      return readJson(path.join(mac.data, fresh[0], 'before.json'));
+    };
+    const j = scan();
+    assert.deepEqual(j.software.appUpdates, { tool: 'index', checked: true, reason: null, detail: null, list: [
+      { name: 'Google Chrome', id: 'google-chrome', version: '103.0.5060.134', available: '131.0.6778.86', kind: 'app' },
+      { name: 'Spotify', id: 'spotify', version: '1.1.10.546', available: '1.2.50.335', kind: 'app' }] });
+    const m = Engine.analyze(j);
+    assert.equal(m.checksPre.find((c) => c.id === 'app-updates').value, '2 programs can be updated: Google Chrome and Spotify');
+    const rec = m.recs.find((r) => r.id === 'app-updates');
+    assert.match(rec.steps.join(' '), /Open Google Chrome and Spotify one at a time.*Check for Updates/);
+    assert.ok(!/winget|brew upgrade/.test(rec.steps.join(' ')), 'no winget or Homebrew steps for these apps');
+
+    // Offline: the list cannot be downloaded, and the report says the check could not be made.
+    const off = scan({ CHECKUP_INDEX_FILE: posix(path.join(mac.dir, 'no-such-file.json')) });
+    assert.deepEqual(off.software.appUpdates, { tool: 'index', checked: false, reason: 'failed', detail: null, list: [] });
+    assert.deepEqual(Engine.analyze(off).checksPre.find((c) => c.id === 'app-updates').value,
+      'Not checked: Homebrew\'s public app list could not be downloaded (no internet connection?)');
   } finally {
     mac.cleanup();
   }
@@ -562,6 +610,12 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
     if (j.accounts.some((acc) => acc.admin && acc.enabled)) assert.ok(m.checksPre.find((c) => c.id === 'admins'), 'administrator accounts row');
     assert.ok(typeof m.scorePre.pct === 'number');
 
+    // The update step's log (update.json) goes into the report data with the scans.
+    const updLog = { version: 1, runs: [{ startedAt: '2026-12-13T10:00:00Z', finishedAt: '2026-12-13T10:20:00Z', computer: 'PC', dryRun: false, restartNeeded: true,
+      steps: [{ key: 'windows-updates', state: 'done', message: 'Installed 3 updates </script>\u2028' }],
+      programs: [{ name: 'Zoom Workplace', id: 'Zoom.Zoom', action: 'update', version: '6.1', available: '7.2.5', result: 'done', code: 0, message: 'Updated to 7.2.5' }] }] };
+    fs.writeFileSync(path.join(visitDir, 'update.json'), JSON.stringify(updLog), 'utf8');
+
     // AFTER, with a note holding characters that break JavaScript files if not escaped.
     const note = 'Fixed C:\\Temp\u2028then rebooted';
     const r2 = run(['-Phase', 'post', '-Notes', note]);
@@ -574,15 +628,21 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
     const kase = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
     assert.equal(kase.id, cases[0] + '/' + visits[0]);
     assert.equal(kase.after.visit.notes[0], note);
+    assert.deepEqual(kase.updates, updLog, 'update log carried into the report data');
     const index = loadJs(path.join(data, 'index.js'), 'CHECKUP_INDEX');
     assert.equal(index.length, 1);
     assert.deepEqual([index[0].platform, index[0].owner, index[0].before, index[0].after], ['windows', 'Pat Smith', j.collectedAt, a.collectedAt]);
     assert.ok(fs.existsSync(path.join(visitDir, 'Open report.html')));
     // A second AFTER keeps the first as a re-check.
+    // A damaged or tampered update log is left out rather than written into the page's script.
+    fs.writeFileSync(path.join(visitDir, 'update.json'), '{"runs":[]};globalThis.HACKED=1;({"a":1}', 'utf8');
     const r3 = run(['-Phase', 'post', '-Notes', 'Second look']);
     assert.equal(r3.status, 0, r3.stderr + r3.stdout);
     const kase3 = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
     assert.equal(kase3.rechecks.length, 1);
+    assert.equal(kase3.updates, null, 'tampered update log left out');
+    assert.ok(!fs.readFileSync(path.join(visitDir, 'checkup-data.js'), 'utf8').includes('HACKED'));
+    fs.rmSync(path.join(visitDir, 'update.json'));
     assert.equal(kase3.rechecks[0].visit.notes[0], note);
     assert.deepEqual(kase3.after.visit.notes, ['Second look']);
     assert.equal(readJson(path.join(visitDir, 'summary.json')).scans, 3);

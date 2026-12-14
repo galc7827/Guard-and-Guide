@@ -370,6 +370,18 @@
       'Checked the battery, charger and cables',
       'Showed the owner how to spot scam pop-ups and calls'
     ],
+    // The system steps of the UPDATE step (run between BEFORE and AFTER), with a plain-language
+    // explanation shown under each in the report's "Updates and clean-up" part.
+    updateSteps: {
+      winget: { label: 'winget repair', help: 'Windows\' app installer, which updates the programs; it was missing or not working.' },
+      'restore-point': { label: 'Restore point', help: 'A snapshot Windows can go back to if a change causes trouble.' },
+      office: { label: 'Microsoft Office updates', help: 'Fixes for Word, Excel, Outlook and the other Office apps.' },
+      'windows-updates': { label: 'Windows updates', help: 'Security fixes and improvements from Microsoft.' },
+      drivers: { label: 'Drivers and firmware', help: 'The small programs that run the computer\'s parts, and the built-in software (BIOS) that starts it, from its maker.' },
+      win11: { label: 'Upgrade to Windows 11', help: 'The free move from Windows 10, whose security updates are ending.' },
+      'macos-updates': { label: 'macOS updates', help: 'Security fixes and improvements from Apple.' },
+      'app-store': { label: 'App Store updates', help: 'New versions of the apps that came from the App Store.' }
+    },
     // Plain-language explanation of each check, shown under its name in the report.
     checkHelp: {
       'os-support': 'The maker still sends fixes for security holes. Without them, the computer gets less safe every month.',

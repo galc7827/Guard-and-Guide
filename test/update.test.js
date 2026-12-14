@@ -1,0 +1,220 @@
+'use strict';
+// The Windows update step (collect/Update-Windows.ps1, UpdateCore.ps1, UpdateWindow.ps1) and the
+// program rules it shares with the report (collect/rules.json from app/kb.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const UPDATE = path.join(ROOT, 'collect', 'Update-Windows.ps1');
+const onWindows = process.platform === 'win32';
+
+test('collect/rules.json matches app/kb.js (run node tools/make-rules.js after changing the lists)', () => {
+  const { text } = require('../tools/make-rules.js');
+  assert.equal(fs.readFileSync(path.join(ROOT, 'collect', 'rules.json'), 'utf8').replace(/\r\n/g, '\n'), text());
+});
+
+test('update scripts are plain ASCII (Windows PowerShell reads files without a BOM as ANSI)', () => {
+  for (const f of ['Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1']) {
+    const b = fs.readFileSync(path.join(ROOT, 'collect', f));
+    assert.ok(!b.some((x) => x > 127), f + ' has non-ASCII bytes');
+  }
+});
+
+test('the PC Care scripts are only the five copied ones, each with its source noted', () => {
+  const dir = path.join(ROOT, 'collect', 'update');
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['lenovo_client_update.ps1', 'office_update.ps1', 'repair_winget.ps1', 'vendor_driver_update.ps1', 'windows_update.ps1']);
+  for (const f of fs.readdirSync(dir)) {
+    const t = fs.readFileSync(path.join(dir, f), 'utf8');
+    assert.match(t, /^﻿?# Copied from WTS PC Care/);
+    assert.ok(!/WTS Onsite Toolkit|WTSOnsiteToolkit|WTSDell|WTSLenovo/.test(t), f + ' still names the old product folders');
+  }
+});
+
+function fixtures() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-upd-'));
+  const winget = path.join(tmp, 'winget.txt');
+  fs.writeFileSync(winget, 'Name                                   Id                    Version  Available\r\n' + '-'.repeat(80) + '\r\n' +
+    'Git                                    Git.Git               2.55.0.3 2.56.1.2\r\n' +
+    'CCleaner                               Piriform.CCleaner     6.10     6.40\r\n' +
+    'Zoom Workplace                         Zoom.Zoom             6.1      7.2.5\r\n' +
+    'Microsoft Teams                        Microsoft.Teams       24.1     25.1\r\n' +
+    '4 upgrades available.\r\n', 'utf8');
+  const apps = path.join(tmp, 'apps.json');
+  // Each program's own uninstall entry, as the registry has it: Inno Setup, NSIS-style and
+  // Chromium-style uninstallers, a quiet uninstall command, a Windows Installer (MSI) product,
+  // one with no uninstaller, and one installed for another account that is not signed in.
+  fs.writeFileSync(apps, JSON.stringify([
+    { name: 'Git', version: '2.55.0.3', publisher: 'The Git Development Community', scope: 'machine', uninstall: '"C:\\Program Files\\Git\\unins000.exe"' },
+    { name: 'CCleaner', version: '6.10', publisher: 'Piriform', scope: 'machine', uninstall: '"C:\\Program Files\\CCleaner\\uninst.exe"' },
+    { name: 'Zoom Workplace (64-bit)', version: '6.1', publisher: 'Zoom', scope: 'user', quiet: '"C:\\Users\\Pat\\AppData\\Roaming\\Zoom\\uninstall\\Installer.exe" /uninstall /silent' },
+    { name: 'TeamViewer', version: '15.1', publisher: 'TeamViewer', scope: 'machine', uninstall: 'C:\\Program Files\\TeamViewer\\uninstall.exe', quiet: 'C:\\Program Files\\TeamViewer\\uninstall.exe /S' },
+    { name: 'Wave Browser', version: '1.5', publisher: 'Wavesor', scope: 'user', uninstall: '"C:\\Users\\Pat\\AppData\\Local\\WaveBrowser\\Application\\1.5\\Installer\\setup.exe" --uninstall --channel=stable' },
+    { name: 'Mystery Tool', version: '1.0', publisher: '', scope: 'machine', msi: '{12345678-1234-1234-1234-123456789ABC}', uninstall: 'MsiExec.exe /I{12345678-1234-1234-1234-123456789ABC}' },
+    { name: 'Notepad++', version: '8.6', publisher: 'Notepad++ Team', scope: 'machine', uninstall: '"C:\\Program Files\\Notepad++\\uninstall.exe"' },
+    { name: 'Old Viewer', version: '2.0', publisher: 'Viewer Co', scope: 'machine' },
+    { name: 'Greenshot', version: '1.3', publisher: 'Greenshot', scope: 'machine', uninstall: '"C:\\Program Files\\Greenshot\\unins000.exe"', quiet: '"C:\\Program Files\\Greenshot\\unins000.exe" /SILENT' },
+    { name: 'Microsoft Edge', version: '131.0', publisher: 'Microsoft Corporation', scope: 'machine', uninstall: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\131.0\\Installer\\setup.exe" --uninstall --system-level' },
+    { name: 'Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.40', version: '14.40', publisher: 'Microsoft Corporation', scope: 'machine', uninstall: '"C:\\ProgramData\\Package Cache\\{x}\\VC_redist.x64.exe" /uninstall' },
+    { name: 'Coupon Helper', version: '3.0', publisher: 'Deals Inc', scope: 'user', account: 'Sam', uninstall: '"C:\\Users\\Sam\\AppData\\Local\\Coupon Helper\\uninstall.exe"' },
+    // winget's "Microsoft Teams" is not this add-in, whose name merely starts the same way.
+    { name: 'Microsoft Teams Meeting Add-in for Microsoft Office', version: '1.0.24', publisher: 'Microsoft', scope: 'machine', msi: '{AAAAAAAA-1234-1234-1234-123456789ABC}' },
+    // Edge under another language's name: known by its uninstall entry's name.
+    { name: 'Navigateur Microsoft Edge', version: '131.0', publisher: 'Microsoft Corporation', scope: 'machine', keyName: 'Microsoft Edge', uninstall: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\131.0\\Installer\\setup.exe" --uninstall --system-level' }
+  ]), 'utf8');
+  fs.mkdirSync(path.join(tmp, 'kit', 'Windows 11'), { recursive: true });
+  return { tmp, winget, apps, kit: path.join(tmp, 'kit') };
+}
+const ps = (args) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', UPDATE].concat(args), { encoding: 'utf8', timeout: 120000 });
+
+test('update step: the choices offered, with the report\'s rules and winget\'s updates', { skip: !onWindows && 'Windows only', timeout: 150000 }, () => {
+  const f = fixtures();
+  try {
+    const r = ps(['-ListOnly', '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-PretendWindows10']);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const j = JSON.parse(r.stdout);
+    const all = Object.fromEntries(j.programs.map((p) => [p.name, p]));
+    const by = Object.fromEntries(j.programs.filter((p) => p.suggested).map((p) => [p.name, p]));
+    assert.deepEqual(Object.keys(by).sort(), ['CCleaner', 'Coupon Helper', 'Git', 'Microsoft Teams', 'Mystery Tool', 'TeamViewer', 'Wave Browser', 'Zoom Workplace (64-bit)']);
+    // Every installed program is listed (All programs), whatever it is, plus winget's Teams.
+    assert.equal(j.programs.length, 15);
+    // A winget id is only given to the program it is for: it is also used to remove it.
+    const addin = all['Microsoft Teams Meeting Add-in for Microsoft Office'];
+    assert.deepEqual([addin.id, addin.canUpdate, addin.canRemove], [null, false, true]);
+    assert.deepEqual([by['Microsoft Teams'].id, by['Microsoft Teams'].canUpdate, by['Microsoft Teams'].canRemove], ['Microsoft.Teams', true, false]);
+    assert.deepEqual([all['Navigateur Microsoft Edge'].canRemove, all['Navigateur Microsoft Edge'].lock], [false, 'Windows and other programs need it.']);
+    assert.deepEqual([all['Old Viewer'].canRemove, all['Old Viewer'].action, all['Old Viewer'].lock], [false, 'keep', 'It has no uninstaller.'], 'no uninstaller: nothing to choose');
+    assert.deepEqual([all['Microsoft Edge'].canRemove, all['Microsoft Edge'].action], [false, 'keep'], 'Windows needs Edge');
+    const vc = all['Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.40'];
+    assert.deepEqual([vc.canRemove, vc.kind, vc.action], [true, 'needed', 'keep'], 'runtimes can be removed, with a warning');
+    const other = by['Coupon Helper'];
+    assert.deepEqual([other.canRemove, other.action], [false, 'keep'], 'another account\'s program is not changed from this one');
+    assert.match(other.lock, /^Installed for Sam only: sign in as Sam/);
+    assert.deepEqual([by.CCleaner.action, by.CCleaner.kind, by.CCleaner.id, by.CCleaner.canUpdate], ['remove', 'flag', 'Piriform.CCleaner', true]);
+    assert.deepEqual([by['Wave Browser'].action, by['Wave Browser'].kind, by['Wave Browser'].canUpdate], ['remove', 'pup', false]);
+    assert.deepEqual([by.TeamViewer.action, by.TeamViewer.kind], ['keep', 'remote']);
+    assert.deepEqual([by['Mystery Tool'].action, by['Mystery Tool'].kind], ['keep', 'unknown']);
+    assert.deepEqual([by.Git.action, by.Git.available], ['update', '2.56.1.2']);
+    assert.deepEqual([by['Zoom Workplace (64-bit)'].action, by['Zoom Workplace (64-bit)'].id, by['Zoom Workplace (64-bit)'].scope], ['update', 'Zoom.Zoom', 'user']);
+    assert.equal(j.facts.windows10, true);
+    assert.match(j.facts.win11Block || '', /Windows 11|30 GB|processor/, 'no Windows 11 files on the stick, so the upgrade is not offered');
+  } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
+});
+
+test('update step: a dry run of a plan says what it would run and saves nothing', { skip: !onWindows && 'Windows only', timeout: 150000 }, () => {
+  const f = fixtures();
+  try {
+    const visit = path.join(f.tmp, 'visit');
+    fs.mkdirSync(visit);
+    const plan = path.join(f.tmp, 'plan.json');
+    // "false" as text turns nothing on.
+    fs.writeFileSync(plan, JSON.stringify({ restorePoint: true, windowsUpdates: true, includeDrivers: 'false', office: false, vendor: false, win11: false,
+      // What runs comes from this PC's own entries: ids and commands in a plan are ignored.
+      programs: [{ name: 'CCleaner', id: 'Evil" & calc', action: 'remove', scope: 'machine' },
+        { name: 'Wave Browser', action: 'remove', uninstall: 'calc.exe' },
+        { name: 'Mystery Tool', action: 'remove' },
+        { name: 'TeamViewer', action: 'remove' },
+        { name: 'Notepad++', action: 'remove' },
+        { name: 'Greenshot', action: 'remove' },
+        { name: 'Coupon Helper', action: 'remove' },
+        { name: 'Not On This PC', action: 'remove' },
+        { name: 'Microsoft Edge', action: 'remove' },
+        { name: 'Git', id: 'Git.Git', action: 'update', scope: 'machine', version: '2.55.0.3', available: '2.56.1.2' }] }), 'utf8');
+    const r = ps(['-DryRun', '-PlanFile', plan, '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Visit', visit]);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const out = r.stdout;
+    const order = ['Make a restore point', 'Remove CCleaner', 'Remove Wave Browser', 'Update Git', 'Install Windows updates'].map((s) => out.indexOf('  ' + s));
+    assert.ok(order.every((i) => i > 0) && order.join() === order.slice().sort((a, b) => a - b).join(), 'tasks run in a safe order:\n' + out);
+    assert.match(out, /winget uninstall --id "Piriform\.CCleaner" --exact --silent --disable-interactivity/, 'winget knows CCleaner (it lists an update)');
+    assert.ok(!/Evil|calc/.test(out), 'nothing from the plan is run');
+    assert.match(out, /would run setup\.exe --uninstall --channel=stable --force-uninstall/, 'Chromium-style uninstaller, silently');
+    assert.match(out, /would run msiexec\.exe \/x \{12345678-1234-1234-1234-123456789ABC\} \/qn \/norestart/, 'Windows Installer product, silently');
+    assert.match(out, /would run uninstall\.exe \/S/, 'its own quiet uninstall command');
+    assert.match(out, /Remove Greenshot\s+Dry run: would run unins000\.exe \/VERYSILENT \/SUPPRESSMSGBOXES \/NORESTART\n/, 'Inno Setup: fully silent, not its own /SILENT');
+    assert.match(out, /would open its uninstaller on screen \(uninstall\.exe\)/, 'an uninstaller with no known silent switch opens on screen');
+    assert.match(out, /Remove Coupon Helper\s+It cannot be changed here\. Installed for Sam only: sign in as Sam to change it\./);
+    assert.match(out, /Remove Not On This PC\s+It is not installed on this PC\./);
+    assert.match(out, /Remove Microsoft Edge\s+It cannot be changed here\. Windows and other programs need it\./);
+    assert.match(out, /winget upgrade --id "Git\.Git" --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity/);
+    assert.match(out, /would run windows_update\.ps1 -Mode Install -BypassWsus(?! -IncludeDrivers)/);
+    assert.match(out, /Dry run: nothing was changed/);
+    assert.deepEqual(fs.readdirSync(visit), [], 'a dry run saves no update.json');
+  } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
+});
+
+test('update window: every screen builds and renders', { skip: !onWindows && 'Windows only', timeout: 300000 }, () => {
+  const f = fixtures();
+  try {
+    fs.writeFileSync(path.join(f.kit, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
+    for (const screen of ['choose', 'confirm', 'work', 'done']) {
+      const png = path.join(f.tmp, screen + '.png');
+      const r = ps(['-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Nickname', 'Pat\'s laptop', '-PretendWindows10', '-Preview', png, '-PreviewScreen', screen]);
+      assert.equal(r.status, 0, screen + ': ' + r.stderr + r.stdout);
+      assert.equal(r.stderr.trim(), '', screen + ' printed errors: ' + r.stderr);
+      const b = fs.readFileSync(png);
+      assert.equal(b.subarray(1, 4).toString(), 'PNG', screen);
+      assert.ok(b.length > 20000, screen + ' picture is not blank');
+    }
+  } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
+});
+
+const CORE = path.join(ROOT, 'collect', 'UpdateCore.ps1');
+const psFile = (body, timeout) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-ps-'));
+  const file = path.join(dir, 'run.ps1');
+  fs.writeFileSync(file, body, 'utf8');
+  try { return spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', timeout: timeout || 120000 }); }
+  finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+const coreInit = (visit, scriptDir) => ". '" + CORE + "'\r\nInitialize-Upd @{ ScriptDir = '" + (scriptDir || path.join(ROOT, 'collect')) + "'; KitRoot = '" + visit + "'; Visit = '" + visit + "'; DryRun = $false; Quiet = $true; Windowed = $false; Winget = $null }\r\n$U = $global:CheckupUpd\r\n";
+
+test('update.json: saved after each task, each run added, a damaged file kept aside', { skip: !onWindows && 'Windows only', timeout: 60000 }, () => {
+  const visit = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-log-'));
+  try {
+    fs.writeFileSync(path.join(visit, 'update.json'), '{"version":1,"runs":[{"startedAt":"2026-01-01T00:00:00Z"', 'utf8');
+    const r = psFile(coreInit(visit) + [
+      "$U.Run = @{ id = 'a'; startedAt = '2026-12-10T20:00:00Z'; finishedAt = ''; computer = 'PC'; steps = @(); programs = @(@{ name = 'One'; result = 'done' }); restartNeeded = $false; dryRun = $false }",
+      'Save-Progress',
+      "$U.Run.programs += @{ name = 'Two'; result = 'done' }",
+      'Save-Progress',
+      "$U.Run = @{ id = 'b'; startedAt = '2026-12-10T21:00:00Z'; finishedAt = ''; computer = 'PC'; steps = @(); programs = @(); restartNeeded = $false; dryRun = $false }",
+      'Save-Progress'].join('\r\n'));
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const names = fs.readdirSync(visit).sort();
+    assert.equal(names.length, 2, names.join());
+    assert.match(names[0], /^update \(unreadable \d{4}-\d\d-\d\d \d{6}\)\.json$/, 'the damaged file is kept');
+    const j = JSON.parse(fs.readFileSync(path.join(visit, 'update.json'), 'utf8').replace(/^\uFEFF/, ''));
+    assert.deepEqual(j.runs.map((x) => x.id), ['a', 'b'], 'one entry per run');
+    assert.deepEqual(j.runs[0].programs.map((x) => x.name), ['One', 'Two'], 'the run is saved as it goes');
+    assert.ok(j.runs.every((x) => x.finishedAt));
+  } finally { fs.rmSync(visit, { recursive: true, force: true }); }
+});
+
+test('update step: a copied script that runs too long is stopped, with what it started', { skip: !onWindows && 'Windows only', timeout: 90000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-care-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'update'));
+    const pidFile = path.join(dir, 'child.txt');
+    fs.writeFileSync(path.join(dir, 'update', 'slow.ps1'), [
+      "$c = Start-Process powershell.exe -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru",
+      "Set-Content -Path '" + pidFile + "' -Value $c.Id",
+      "Write-Output ('@@WTS_STEP@@' + '{\"state\":\"running\",\"message\":\"Working\"}')",
+      'Start-Sleep -Seconds 120'].join('\r\n'), 'utf8');
+    const t0 = Date.now();
+    const r = psFile(coreInit(dir, dir) + [
+      "$U.Run = @{ steps = @(); programs = @() }",
+      "$task = @{ kind = 'office'; title = 'Slow'; state = 'running'; detail = '' }",
+      "Invoke-CareScript $task 'office' 'slow.ps1' '' 8",
+      "'STATE=' + $U.Run.steps[0].state + '|' + $U.Run.steps[0].message",
+      'Start-Sleep -Seconds 2',
+      "$id = [int](Get-Content '" + pidFile + "')",
+      "'CHILD=' + [bool](Get-Process -Id $id -ErrorAction SilentlyContinue)"].join('\r\n'));
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(Date.now() - t0 < 60000, 'it did not wait for the script');
+    assert.match(r.stdout, /STATE=attention\|It did not finish within 8 seconds and was stopped/);
+    assert.match(r.stdout, /CHILD=False/, 'what the script started is stopped too');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

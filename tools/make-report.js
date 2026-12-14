@@ -2,12 +2,13 @@
 /*
  * Command-line report maker (the Report Builder app is the normal way; this is for quick runs and tests).
  *
- *   node tools/make-report.js --pre before.json [--post after.json] [--client "Pat Jones"]
+ *   node tools/make-report.js --pre before.json [--post after.json] [--updates update.json] [--client "Pat Jones"]
  *        [--nickname "Pat's laptop"] [--tech "Your name"] [--contact "phone or email"] [--note "text"]
  *        [--task 1 --task 3] [--work "Replaced the charger"] [--no-serial] [--out report.html] [--pdf]
  *   node tools/make-report.js --sample mac|win|all [--pdf]
  *
- * Includes every detected change and recommendation. --pdf also prints a PDF with Edge or Chrome (headless).
+ * Includes every detected change and recommendation. --updates adds what the update step did (the visit's
+ * update.json); the samples use theirs. --pdf also prints a PDF with Edge or Chrome (headless).
  * --sample all makes one report for both sample computers, as for a person with several computers.
  */
 'use strict';
@@ -80,10 +81,10 @@ function main() {
   };
   // The same input the Report Builder makes: every change and recommendation, plus the
   // ticked tasks, extra work and (samples only) the sign-in password checklist.
-  const inputFor = (pre, post, meta) => {
+  const inputFor = (pre, post, meta, updates) => {
     const taskSel = {};
     (meta.tasks || []).concat(o.task.map(Number)).forEach((i) => { if (KB.commonTasks[i]) taskSel[i] = true; });
-    return Engine.reportInput(Engine.analyze(pre, post), {
+    return Engine.reportInput(Engine.analyze(pre, post, { updates }), {
       pw: meta.password, taskSel,
       fields: {
         client: o.client || meta.client || '', nickname: o.nickname || meta.deviceNickname || '',
@@ -95,11 +96,12 @@ function main() {
     });
   };
   const stems = { mac: 'mac-2011', win: 'windows10' };
+  const sampleUpdates = (stem) => { const f = path.join(dir, stem + '-update.json'); return fs.existsSync(f) ? readJson(f) : null; };
   let html;
   let warnings = [];
   if (o.sample === 'all') {
     const items = Object.keys(stems).map((k) => {
-      const input = inputFor(readJson(path.join(dir, stems[k] + '-pre.json')), readJson(path.join(dir, stems[k] + '-post.json')), Object.assign({}, sampleMeta(k), { client: 'Pat Jones' }));
+      const input = inputFor(readJson(path.join(dir, stems[k] + '-pre.json')), readJson(path.join(dir, stems[k] + '-post.json')), Object.assign({}, sampleMeta(k), { client: 'Pat Jones' }), sampleUpdates(stems[k]));
       return { model: input.model, input };
     });
     html = Render.renderCombined(items, { client: 'Pat Jones', technician: o.tech || '', contact: o.contact || '', reportDate: today });
@@ -107,6 +109,7 @@ function main() {
   } else {
     let pre;
     let post;
+    let updates = o.updates ? readJson(o.updates) : null;
     let meta = {};
     if (o.sample) {
       const stem = stems[o.sample];
@@ -114,13 +117,14 @@ function main() {
       pre = readJson(path.join(dir, stem + '-pre.json'));
       post = readJson(path.join(dir, stem + '-post.json'));
       meta = sampleMeta(o.sample);
+      if (!updates) updates = sampleUpdates(stem);
       o.out = o.out || path.join(dir, stem + '-report.html');
     } else {
       // A lone file is reported as a single check-up.
       pre = readJson(o.pre);
       post = o.post ? readJson(o.post) : null;
     }
-    const input = inputFor(pre, post, meta);
+    const input = inputFor(pre, post, meta, updates);
     html = Render.renderReport(input.model, input);
     warnings = input.model.warnings;
   }

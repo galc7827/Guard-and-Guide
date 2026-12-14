@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Update and clean up</title>
+<!--
+  Computer Check-Up Kit: the update window on a Mac. window.js shows this page in a WebKit
+  view and gives it the choices from update-mac.sh (CK.load), or CK_DATA at once for pictures.
+  Opened in a browser on its own, it shows sample data (add ?screen=checking, confirm, work or
+  done to see the other screens). Every name shown comes from the Mac and is set as text,
+  never as HTML.
+-->
+<style>
+  :root {
+    --page: #F4F5F7; --card: #FFFFFF; --line: #E4E7EC; --line2: #EAECF0;
+    --text: #101828; --text2: #344054; --text3: #475467; --muted: #667085; --faint: #98A2B3;
+    --accent: #2563EB; --accent-d: #1D4ED8; --accent-bg: #EFF4FF;
+    --remove: #E31B54; --remove-d: #C01048;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex; flex-direction: column; overflow: hidden;
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+    color: var(--text); background: var(--page);
+    -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; cursor: default;
+  }
+  [hidden] { display: none !important; }
+  h1, h2, h3, p { margin: 0; }
+  button { font: inherit; color: inherit; cursor: default; }
+  button:focus { outline: none; }
+  button:focus-visible, input:focus-visible { outline: 3px solid rgba(37, 99, 235, .35); outline-offset: 1px; }
+  .muted { color: var(--muted); }
+
+  /* A window frame for previews in a browser (the real window has its own). */
+  .frame-bar { display: none; }
+  body.framed .frame-bar { display: flex; flex: none; height: 28px; align-items: center; padding-left: 13px; background: #fff; }
+  .frame-bar i { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; background: #FF5F57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.12); }
+  .frame-bar i + i { background: #FEBC2E; } .frame-bar i + i + i { background: #28C840; }
+  body.framed ::-webkit-scrollbar { width: 11px; }
+  body.framed ::-webkit-scrollbar-thumb { background: #C9CED6; border-radius: 6px; border: 3px solid transparent; background-clip: content-box; }
+
+  /* ---------------------------------------------------------------- header */
+  .top { flex: none; display: flex; align-items: center; padding: 2px 28px 18px; background: #fff; border-bottom: 1px solid var(--line); }
+  .app-tile {
+    flex: none; width: 42px; height: 42px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(160deg, #3B82F6 0%, #2563EB 55%, #1D4ED8 100%);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .12), inset 0 1px 0 rgba(255, 255, 255, .18);
+  }
+  .titles { flex: 1; min-width: 0; margin-left: 14px; }
+  .titles h1 { font-size: 19px; font-weight: 600; letter-spacing: -.01em; }
+  .titles .sub { color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip-dry { flex: none; margin-right: 22px; padding: 3px 10px 4px; border-radius: 12px; background: #FEF0C7; color: #93370D; font-size: 12px; font-weight: 600; }
+  .stepper { flex: none; display: flex; align-items: center; list-style: none; margin: 0; padding: 0; }
+  .stepper li { display: flex; align-items: center; color: var(--muted); }
+  .stepper .dot { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; box-shadow: inset 0 0 0 1.5px #D0D5DD; }
+  .stepper .lbl { margin-left: 8px; }
+  .stepper .link { width: 28px; height: 2px; border-radius: 1px; background: #D0D5DD; margin: 0 10px; }
+  .stepper li.on { color: var(--text); }
+  .stepper li.now .lbl { font-weight: 600; }
+  .stepper li.on .dot { background: var(--accent); color: #fff; box-shadow: none; }
+  .stepper .link.on { background: var(--accent); }
+
+  /* ---------------------------------------------------------------- cards */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+  h2 { font-size: 15px; font-weight: 600; }
+
+  /* -------------------------------------------------------- checking screen */
+  .checking { flex: 1; min-height: 0; overflow-y: auto; display: flex; align-items: center; justify-content: center; padding: 28px; }
+  .ccard { width: 520px; max-width: 100%; padding: 26px 28px 12px; }
+  .chead { display: flex; align-items: center; margin-bottom: 14px; }
+  .chead .ct { margin-left: 14px; }
+  .chead h2 { font-size: 19px; letter-spacing: -.01em; }
+  .chead p { margin-top: 2px; }
+  .crow { display: flex; align-items: center; padding: 12px 0; border-top: 1px solid var(--line2); }
+  .crow .cl { flex: 1; min-width: 0; margin-left: 12px; font-weight: 600; font-size: 13.5px; }
+  .crow .cs { flex: none; color: var(--muted); font-size: 12.5px; }
+  .crow.warn .cs { color: #B54708; }
+
+  /* ---------------------------------------------------------- choose screen */
+  .choose { flex: 1; min-height: 0; display: flex; padding: 22px 28px 20px; }
+  .side { flex: none; width: 330px; margin-right: 18px; display: flex; flex-direction: column; min-height: 0; }
+  .side > p { margin-top: 2px; }
+  .sys-list { margin-top: 14px; overflow-y: auto; padding-bottom: 4px; }
+  .sys { display: flex; align-items: flex-start; padding: 14px; margin-bottom: 10px; }
+  .sys .tile { flex: none; width: 36px; height: 36px; border-radius: 9px; display: flex; align-items: center; justify-content: center; }
+  .sys .txt { flex: 1; min-width: 0; margin: 0 12px; }
+  .sys .ttl { font-size: 13.5px; font-weight: 600; }
+  .sys .dsc { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .sys .note { margin-top: 10px; padding: 7px 10px; border-radius: 8px; background: #F2F4F7; color: var(--text3); font-size: 12px; }
+  .sys .note.ok { background: #ECFDF3; color: #067647; }
+  .sys .note + .note { margin-top: 6px; }
+  .sys.off .tile { opacity: .55; }
+  .switch { position: relative; flex: none; width: 36px; height: 20px; margin-top: 8px; border: 0; padding: 0; border-radius: 10px; background: #D0D5DD; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .25); transition: transform .15s; }
+  .switch:hover { background: #C2C8D0; }
+  .switch[aria-checked="true"] { background: var(--accent); }
+  .switch[aria-checked="true"]:hover { background: var(--accent-d); }
+  .switch[aria-checked="true"]::after { -webkit-transform: translateX(16px); transform: translateX(16px); }
+  .reassure { display: flex; align-items: flex-start; margin-top: 4px; padding: 0 4px; color: var(--muted); font-size: 12px; }
+  .reassure svg { flex: none; margin: 1px 8px 0 0; }
+
+  .programs { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .phead { flex: none; display: flex; align-items: flex-start; padding: 18px 20px 0; }
+  .phead .ptitles { flex: 1; min-width: 0; margin-right: 16px; }
+  .phead .ptitles p { margin-top: 2px; }
+  .search { flex: none; display: flex; align-items: center; width: 240px; height: 34px; padding: 0 10px; border: 1px solid #D0D5DD; border-radius: 8px; background: #fff; }
+  .search.focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .15); }
+  .search input { flex: 1; min-width: 0; margin-left: 8px; border: 0; outline: 0; padding: 0; background: transparent; font: inherit; color: var(--text); -webkit-user-select: text; user-select: text; }
+  .search input::placeholder { color: var(--faint); }
+  .tabs { flex: none; display: flex; padding: 14px 20px 12px; border-bottom: 1px solid var(--line2); }
+  .tab { display: flex; align-items: center; height: 30px; padding: 0 12px; margin-right: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--text3); font-weight: 600; }
+  .tab:hover { background: #F2F4F7; }
+  .tab[aria-selected="true"] { background: var(--accent-bg); color: var(--accent-d); }
+  .tab .count { margin-left: 7px; padding: 0 7px 1px; border-radius: 9px; background: #F2F4F7; color: var(--text3); font-size: 11.5px; }
+  .tab[aria-selected="true"] .count { background: #D1E0FF; color: var(--accent-d); }
+  .pnote { flex: none; padding: 9px 20px; background: #FFFAEB; border-bottom: 1px solid #FEDF89; color: #93370D; font-size: 12.5px; }
+  .plist { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px 8px; }
+
+  .row { position: relative; display: flex; align-items: center; padding: 10px 14px 10px 18px; border-radius: 8px; }
+  .row:hover { background: #F9FAFB; }
+  .row .bar { position: absolute; left: 4px; top: 12px; bottom: 12px; width: 4px; border-radius: 2px; background: transparent; transition: background .15s; }
+  .row.act-update .bar { background: var(--accent); }
+  .row.act-remove .bar { background: var(--remove); }
+  .icon { flex: none; width: 32px; height: 32px; }
+  .icon img { width: 32px; height: 32px; display: block; }
+  .letter { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; }
+  .row .info { flex: 1; min-width: 0; margin: 0 14px; }
+  .row .name { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .line { display: flex; align-items: center; margin-top: 3px; min-width: 0; }
+  .badge { flex: none; margin-right: 8px; padding: 1px 8px 2px; border-radius: 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .b-red { background: #FEF3F2; color: #B42318; }
+  .b-amber { background: #FFFAEB; color: #B54708; }
+  .b-gray { background: #F2F4F7; color: var(--text2); }
+  .b-blue { background: var(--accent-bg); color: #175CD3; }
+  .meta { flex: 1; min-width: 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seg { flex: none; display: flex; padding: 3px; border-radius: 8px; background: #F2F4F7; }
+  .seg button { min-width: 72px; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+  .seg button:hover { color: var(--text2); }
+  .seg button[aria-checked="true"] { background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .1), 0 0 0 .5px rgba(16, 24, 40, .08); }
+  .seg button.s-update[aria-checked="true"] { color: var(--accent-d); }
+  .seg button.s-remove[aria-checked="true"] { color: var(--remove-d); }
+  .seg button.s-keep[aria-checked="true"] { color: var(--text); }
+  .by-hand { flex: none; color: var(--faint); font-size: 12px; font-weight: 600; padding-right: 6px; }
+
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+  .empty .ring { width: 44px; height: 44px; border-radius: 50%; background: #ECFDF3; display: flex; align-items: center; justify-content: center; }
+  .empty h3 { font-size: 15px; font-weight: 600; margin-top: 12px; }
+  .empty p { color: var(--muted); margin-top: 4px; max-width: 360px; }
+
+  /* ------------------------------------------------------------ work screen */
+  .work { flex: 1; min-height: 0; overflow-y: auto; }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 30px 28px 28px; }
+  .whead { display: flex; align-items: center; }
+  .whead .wt { margin-left: 16px; min-width: 0; }
+  .whead h2 { font-size: 23px; font-weight: 600; letter-spacing: -.015em; }
+  .whead p { color: var(--muted); margin-top: 3px; font-size: 13.5px; }
+  .progress { height: 8px; margin-top: 22px; border-radius: 4px; background: var(--line2); overflow: hidden; }
+  .progress .fill { height: 100%; width: 0; border-radius: 4px; background: var(--accent); transition: width .4s ease; }
+  .progress.busy .fill {
+    background-image: linear-gradient(45deg, rgba(255,255,255,.18) 25%, transparent 25%, transparent 50%, rgba(255,255,255,.18) 50%, rgba(255,255,255,.18) 75%, transparent 75%, transparent);
+    background-size: 16px 16px; -webkit-animation: stripes 1s linear infinite; animation: stripes 1s linear infinite;
+  }
+  @-webkit-keyframes stripes { from { background-position: 0 0; } to { background-position: 16px 0; } }
+  @keyframes stripes { from { background-position: 0 0; } to { background-position: 16px 0; } }
+  .overall { margin-top: 8px; color: var(--muted); font-size: 12.5px; }
+  .tasks { margin-top: 18px; overflow: hidden; }
+  .task { display: flex; align-items: flex-start; padding: 13px 18px; border-bottom: 1px solid var(--line2); transition: background .2s; }
+  .task:last-child { border-bottom: 0; }
+  .task.running { background: #F5F8FF; }
+  .task .st { flex: none; width: 24px; height: 24px; margin-top: 1px; }
+  .task .tt { flex: 1; min-width: 0; margin-left: 14px; }
+  .task .tn { font-size: 13.5px; font-weight: 600; }
+  .task.skipped .tn { color: var(--muted); }
+  .task .td { color: var(--muted); font-size: 12.5px; margin-top: 2px; -webkit-user-select: text; user-select: text; word-wrap: break-word; }
+  .task.failed .td { color: #B42318; }
+  .task.attention .td { color: #B54708; }
+  .next { display: flex; align-items: flex-start; margin-top: 16px; padding: 14px 18px; border-radius: 12px; background: var(--accent-bg); border: 1px solid #D1E0FF; }
+  .next svg { flex: none; margin: 1px 12px 0 0; }
+  .next b { color: var(--accent-d); font-weight: 600; }
+  .next p { color: #1E3A8A; margin-top: 2px; }
+  .spin { -webkit-animation: spin .9s linear infinite; animation: spin .9s linear infinite; -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%; }
+  @-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ----------------------------------------------------------------- footer */
+  .foot { flex: none; display: flex; align-items: center; padding: 14px 28px; background: #fff; border-top: 1px solid var(--line); }
+  .summary { flex: 1; min-width: 0; margin-right: 16px; color: var(--text3); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .summary.err { color: #B42318; }
+  .btn { height: 36px; min-width: 96px; padding: 0 18px; border-radius: 8px; border: 1px solid #D0D5DD; background: #fff; color: var(--text2); font-size: 13.5px; font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
+  .btn:hover { background: #F9FAFB; }
+  .btn:active { background: #F2F4F7; }
+  .btn:disabled { color: var(--faint); background: #fff; }
+  .btn + .btn { margin-left: 10px; }
+  .btn.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-d); border-color: var(--accent-d); }
+  .btn.primary:active { background: #1E40AF; }
+  .btn.primary:disabled { background: #B2CCFF; border-color: #B2CCFF; color: #fff; }
+
+  /* ----------------------------------------------------------------- dialog */
+  .overlay { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; background: rgba(16, 24, 40, .38); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); z-index: 10; }
+  .dlg { width: 480px; max-width: calc(100% - 48px); max-height: calc(100% - 48px); overflow-y: auto; padding: 24px; border-radius: 14px; background: #fff; box-shadow: 0 24px 48px -12px rgba(16, 24, 40, .28); }
+  .dlg h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+  .dlg .body { margin-top: 14px; }
+  .dlg .cl { display: flex; align-items: flex-start; margin-bottom: 10px; color: var(--text2); }
+  .dlg .cl i { flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 6px 10px 0 0; }
+  .dlg .cl b { color: var(--text); font-weight: 600; }
+  .dlg .para { color: var(--text3); margin-top: 6px; }
+  .dlg .btns { display: flex; justify-content: flex-end; margin-top: 22px; }
+</style>
+</head>
+<body>
+<div class="frame-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+<header class="top">
+  <div class="app-tile" id="appTile"></div>
+  <div class="titles">
+    <h1>Update and clean up</h1>
+    <div class="sub" id="sub"></div>
+  </div>
+  <div class="chip-dry" id="dryChip" hidden>Dry run</div>
+  <ol class="stepper" id="stepper"></ol>
+</header>
+
+<main class="checking" id="checking" hidden>
+  <div class="card ccard">
+    <div class="chead">
+      <span id="cIcon"></span>
+      <div class="ct"><h2>Looking for updates</h2><p class="muted">This takes a minute at most. Nothing is changed yet.</p></div>
+    </div>
+    <div id="clist"></div>
+  </div>
+</main>
+
+<main class="choose" id="choose" hidden>
+  <section class="side">
+    <h2>macOS and the App Store</h2>
+    <p class="muted">Turn on what should be updated.</p>
+    <div class="sys-list" id="sysList"></div>
+  </section>
+  <section class="card programs">
+    <div class="phead">
+      <div class="ptitles">
+        <h2>Programs</h2>
+        <p class="muted">Choose to update, remove or keep each one.</p>
+      </div>
+      <label class="search" id="searchBox"><span id="searchIcon"></span><input id="q" type="text" placeholder="Search programs" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="pnote" id="pnote" hidden></div>
+    <div class="plist" id="plist"></div>
+    <div class="empty" id="empty" hidden>
+      <div class="ring" id="emptyIcon"></div>
+      <h3 id="emptyTitle"></h3>
+      <p id="emptyText"></p>
+    </div>
+  </section>
+</main>
+
+<main class="work" id="work" hidden>
+  <div class="wrap">
+    <div class="whead">
+      <div id="bigIcon"></div>
+      <div class="wt"><h2 id="wTitle"></h2><p id="wSub"></p></div>
+    </div>
+    <div class="progress" id="progress"><div class="fill" id="fill"></div></div>
+    <div class="overall" id="overall"></div>
+    <div class="card tasks" id="tasks"></div>
+    <div class="next" id="next" hidden><span id="nextIcon"></span><div><b>Next step</b><p id="nextText"></p></div></div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="summary" id="summary"></div>
+  <button class="btn" id="b2" type="button">Cancel</button>
+  <button class="btn primary" id="b1" type="button">Start</button>
+</footer>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dTitle">
+    <h3 id="dTitle"></h3>
+    <div class="body" id="dBody"></div>
+    <div class="btns"><button class="btn" id="dNo" type="button">Go back</button><button class="btn primary" id="dYes" type="button">Start</button></div>
+  </div>
+</div>
+
+<script>
+// Older Macs (Safari 8 and 9 era WebKit): no CSS variables, and flexbox only with -webkit-.
+(function () {
+  var st = document.documentElement.style;
+  var needFlex = !('flex' in st) && ('webkitFlex' in st);
+  var needVars = !(window.CSS && CSS.supports && CSS.supports('color', 'var(--a)'));
+  if (!needFlex && !needVars) return;
+  var tag = document.getElementsByTagName('style')[0], css = tag.textContent, vars = {};
+  if (needVars) {
+    css.replace(/--([a-z0-9-]+):\s*([^;}]+)/gi, function (m, k, v) { vars[k] = v.replace(/^\s+|\s+$/g, ''); return m; });
+    css = css.replace(/var\(--([a-z0-9-]+)\)/gi, function (m, k) { return vars[k] || m; });
+  }
+  if (needFlex) {
+    css = css.replace(/display:\s*flex/g, 'display: -webkit-flex')
+      .replace(/([;{\s])(flex|flex-direction|flex-wrap|align-items|align-self|justify-content)\s*:/g, '$1-webkit-$2:');
+  }
+  tag.textContent = css;
+}());
+
+(function () {
+  'use strict';
+
+  // Sample data for previews in a browser; the real window always gets the Mac's own.
+  var SAMPLE = {
+    version: 1, label: 'Pat’s MacBook Air', os: 'macOS 26.6', model: 'MacBook Air (M2, 2022)', dryRun: true, user: 'pat',
+    brew: { found: true, checked: true, why: null }, mau: { found: true, checked: true, why: null, self: false }, index: { checked: true, why: null },
+    macos: { version: '26.6', where: 'settings', checked: true, source: 'now', pending: [
+      { title: 'macOS Tahoe 26.7.3', version: '26.7.3', restart: true, major: false },
+      { title: 'Safari', version: '27.2', restart: false, major: false },
+      { title: 'macOS 27.2.1', version: '27.2.1', restart: true, major: true }] },
+    appStore: { apps: 4, separate: true },
+    programs: [
+      { name: 'MacKeeper', version: '5.9.2', kind: 'pup', verdict: 'remove', why: 'Slows the computer down, shows ads or pushes paid upgrades.', source: 'app', path: '/Applications/MacKeeper.app', bundleId: 'com.mackeeper.MacKeeper', canRemove: true, action: 'remove', suggested: true },
+      { name: 'Advanced Mac Cleaner', version: '1.4', kind: 'pup', verdict: 'remove', why: 'Slows the computer down, shows ads or pushes paid upgrades.', source: 'app', path: '/Applications/Advanced Mac Cleaner.app', canRemove: true, action: 'remove', suggested: true },
+      { name: 'TeamViewer', version: '15.2.2756', available: '15.84.8', newer: true, kind: 'remote', verdict: 'ask', why: 'Lets someone control the computer from far away. Scammers use these.', how: 'It updates itself: open it and choose Check for Updates.', source: 'app', path: '/Applications/TeamViewer.app', canRemove: true, action: 'keep', suggested: true },
+      { name: 'CleanMyMac', version: '4.15', kind: 'flag', verdict: 'ask', why: 'Not needed: macOS keeps itself tidy.', source: 'app', path: '/Applications/CleanMyMac.app', canRemove: true, action: 'keep', suggested: true },
+      { name: 'Free Video Converter', version: '2.1', kind: 'unknown', verdict: 'ask', why: 'Not signed by a known developer, so the Mac cannot check who made it.', source: 'app', path: '/Applications/Free Video Converter.app', canRemove: true, action: 'keep', suggested: true },
+      { name: 'Google Chrome', version: '158.0.8127.108', available: '159.0.8154.59', source: 'app', path: '/Applications/Google Chrome.app', updater: 'brew', brewId: 'google-chrome', brewKind: 'cask', caskId: 'google-chrome', newer: true, canUpdate: true, canRemove: true, action: 'update', suggested: true },
+      { name: 'Microsoft Word', version: '16.104', available: '16.115.26110837', source: 'app', path: '/Applications/Microsoft Word.app', updater: 'msupdate', mauId: 'MSWD2019', newer: true, canUpdate: true, canRemove: true, action: 'update', suggested: true },
+      { name: 'git', version: '2.40.0', available: '2.56.1', why: 'A command-line tool from Homebrew.', source: 'formula', updater: 'brew', brewId: 'git', brewKind: 'formula', newer: true, canUpdate: true, canRemove: false, action: 'update', suggested: true },
+      { name: 'Zoom', version: '6.5.2', available: '7.2.5.90525', newer: true, how: 'It updates itself: open it and choose Check for Updates.', source: 'app', path: '/Applications/zoom.us.app', canRemove: true, action: 'keep' },
+      { name: 'Firefox', version: '146.0', available: '162.0', newer: true, how: 'It updates itself: open it and choose Check for Updates.', source: 'app', path: '/Applications/Firefox.app', canRemove: true, action: 'keep' },
+      { name: 'Slack', version: '4.47.69', how: 'Updates from the App Store.', store: true, source: 'app', path: '/Applications/Slack.app', canRemove: true, action: 'keep' },
+      { name: 'Spotify', version: '1.2.74', source: 'app', path: '/Users/pat/Applications/Spotify.app', canRemove: true, action: 'keep' },
+      { name: 'VLC', version: '3.0.24', source: 'app', path: '/Applications/VLC.app', canRemove: true, action: 'keep' },
+      { name: 'WhatsApp', version: '25.30.71', how: 'Updates from the App Store.', store: true, source: 'app', path: '/Applications/WhatsApp.app', canRemove: true, action: 'keep' }
+    ]
+  };
+
+  var HOST = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.checkup);
+  var D = null;
+  var S = { filter: 'suggested', q: '', rows: [], sys: {}, tasks: [], plan: null, started: false, ended: false, end: null, dialog: null, seq: 0, stopping: false, checks: {}, demo: !HOST };
+
+  function byId(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    return e;
+  }
+  function str(v) { return v === null || v === undefined ? '' : String(v); }
+  function lc(v) { return str(v).toLowerCase(); }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function joinWords(a) {
+    a = a.filter(Boolean);
+    if (a.length <= 1) return a.join('');
+    return a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  }
+  function joinNames(a, max) {
+    if (a.length > max) return a.slice(0, max).join(', ') + ' and ' + (a.length - max) + ' more';
+    return joinWords(a);
+  }
+
+  // ------------------------------------------------------------------ icons
+  // Fixed drawings only; nothing from the Mac goes into this markup.
+  var ICON = {
+    sync: '<path d="M20.5 11.5a8.5 8.5 0 0 0-15-4.9L3.5 8.5"/><path d="M3.5 3.5v5h5"/><path d="M3.5 12.5a8.5 8.5 0 0 0 15 4.9l2-1.9"/><path d="M20.5 20.5v-5h-5"/>',
+    monitor: '<rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4"/><path d="M12 6.8v6M9.4 10.4 12 13l2.6-2.6"/>',
+    store: '<path d="M9.6 6.2 15.8 17"/><path d="M14.4 6.2 8.2 17"/><path d="M5.5 13.6h13"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/>',
+    check: '<path d="M20 6.5 9.5 17 4.5 12"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.2"/>',
+    arrow: '<path d="M4.5 12h15M13.5 6l6 6-6 6"/>'
+  };
+  function svg(name, size, color, width) {
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="' + color + '" stroke-width="' + (width || 2) +
+      '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[name] + '</svg>';
+  }
+  function setIcon(node, name, size, color, width) { node.innerHTML = svg(name, size, color, width); return node; }
+  // A status circle: pending, running, done, attention, failed, started, skipped.
+  function statusSvg(state, size) {
+    var s = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" aria-hidden="true">';
+    if (state === 'pending') return s + '<circle cx="12" cy="12" r="10.5" fill="none" stroke="#D0D5DD" stroke-width="2"/></svg>';
+    if (state === 'running') {
+      return s + '<circle cx="12" cy="12" r="10" fill="none" stroke="#DCE6FB" stroke-width="2.6"/>' +
+        '<g class="spin"><path d="M12 2a10 10 0 0 1 10 10" fill="none" stroke="#2563EB" stroke-width="2.6" stroke-linecap="round"/></g></svg>';
+    }
+    var fill = { done: '#12B76A', attention: '#F79009', failed: '#F04438', started: '#2563EB', skipped: '#98A2B3' }[state] || '#12B76A';
+    var mark = {
+      done: '<path d="M7.2 12.4 10.4 15.6 16.8 8.8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+      attention: '<path d="M12 6.8v6.4" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/><circle cx="12" cy="17" r="1.45" fill="#fff"/>',
+      failed: '<path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>',
+      started: '<path d="M8.6 15.4 15.4 8.6M10 8.4h5.6V14" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>',
+      skipped: '<path d="M8 12h8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>'
+    }[state] || '';
+    return s + '<circle cx="12" cy="12" r="11" fill="' + fill + '"/>' + mark + '</svg>';
+  }
+
+  var TILE = [['#EFF4FF', '#3538CD'], ['#ECFDF3', '#067647'], ['#FEF6EE', '#B93815'], ['#F4F3FF', '#5925DC'], ['#FDF2FA', '#C11574'], ['#F0F9FF', '#026AA2'], ['#FEFBE8', '#A15C07']];
+  var ICON_RX = /^data:image\/png;base64,[A-Za-z0-9+\/]+={0,2}$/;
+  function appIcon(r) {
+    var box = el('span', 'icon');
+    if (typeof r.icon === 'string' && r.icon.length < 40000 && ICON_RX.test(r.icon)) {
+      var img = el('img');
+      img.alt = '';
+      img.src = r.icon;
+      box.appendChild(img);
+      return box;
+    }
+    var name = str(r.name), h = 0, i;
+    for (i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 9973;
+    var pair = TILE[h % TILE.length];
+    var letter = name.replace(/[^A-Za-z0-9]/g, '').charAt(0).toUpperCase() || '?';
+    if (r.source === 'formula') letter = '>_';
+    var t = el('span', 'letter', letter);
+    t.style.background = pair[0];
+    t.style.color = pair[1];
+    if (r.source === 'formula') t.style.fontSize = '11.5px';
+    box.appendChild(t);
+    return box;
+  }
+
+  // ------------------------------------------------------------------ host
+  // Messages to window.js: ready, start (with the plan), cancel, stop, close.
+  function send(msg) {
+    msg.seq = ++S.seq;
+    var ok = false;
+    try { window.webkit.messageHandlers.checkup.postMessage(msg); ok = true; } catch (e) {}
+    // Also in the page title, which window.js reads if script messages do not arrive.
+    try { document.title = 'CKMSG ' + JSON.stringify(msg); } catch (e) {}
+    return ok;
+  }
+
+  // ---------------------------------------------------------------- header
+  function setStepper(active) {
+    var ol = byId('stepper'), names = ['Choose', 'Update', 'Done'], i, li, dot;
+    ol.textContent = '';
+    for (i = 1; i <= 3; i++) {
+      if (i > 1) ol.appendChild(el('li', 'link' + (i <= active ? ' on' : '')));
+      li = el('li', (i <= active ? 'on' : '') + (i === active ? ' now' : ''));
+      dot = el('span', 'dot');
+      if (i < active || (i === 3 && active === 3)) setIcon(dot, 'check', 13, '#fff', 3);
+      else dot.textContent = String(i);
+      li.appendChild(dot);
+      li.appendChild(el('span', 'lbl', names[i - 1]));
+      ol.appendChild(li);
+    }
+  }
+  function setHeader() {
+    byId('sub').textContent = D ? [D.label, D.os, D.model].filter(Boolean).join(' · ') : 'Getting ready…';
+    byId('dryChip').hidden = !(D && D.dryRun);
+  }
+  function showScreen(id) {
+    ['checking', 'choose', 'work'].forEach(function (k) { byId(k).hidden = k !== id; });
+  }
+
+  // -------------------------------------------------------- checking screen
+  var CHECKS = [['brew', 'Homebrew'], ['mau', 'Microsoft AutoUpdate'], ['index', 'Newest versions of apps (online)'], ['macos', 'macOS updates']];
+  var CHECK_TEXT = {
+    pending: ['pending', 'Waiting'], running: ['running', 'Checking…'], ok: ['done', 'Done'], done: ['done', 'Done'],
+    none: ['skipped', 'Not on this Mac'], skipped: ['skipped', 'Not needed'], timeout: ['attention', 'Did not answer in time'],
+    failed: ['attention', 'Did not answer'], offline: ['attention', 'No internet connection'], root: ['attention', 'No one is signed in']
+  };
+  function showChecking() {
+    showScreen('checking');
+    setStepper(1);
+    byId('cIcon').innerHTML = statusSvg('running', 40);
+    renderChecks();
+    byId('summary').className = 'summary';
+    byId('summary').textContent = 'Looking for updates…';
+    byId('b1').disabled = true;
+  }
+  function renderChecks() {
+    var box = byId('clist');
+    box.textContent = '';
+    CHECKS.forEach(function (c) {
+      var t = CHECK_TEXT[S.checks[c[0]] || 'pending'] || CHECK_TEXT.pending;
+      var row = el('div', 'crow' + (t[0] === 'attention' ? ' warn' : '')), icon = el('span');
+      icon.innerHTML = statusSvg(t[0], 22);
+      row.appendChild(icon);
+      row.appendChild(el('div', 'cl', c[1]));
+      row.appendChild(el('div', 'cs', t[1]));
+      box.appendChild(row);
+    });
+  }
+
+  // -------------------------------------------------------- macOS and the App Store
+  function addSysCard(key, icon, tint, tintBg, title, desc, on, notes) {
+    var card = el('div', 'card sys'), tile = el('span', 'tile'), txt = el('div', 'txt'), sw = el('button', 'switch');
+    tile.style.background = tintBg;
+    setIcon(tile, icon, 18, tint, 1.9);
+    card.appendChild(tile);
+    txt.appendChild(el('div', 'ttl', title));
+    txt.appendChild(el('div', 'dsc', desc));
+    notes.forEach(function (n) { if (n && n[0]) txt.appendChild(el('div', 'note' + (n[1] ? ' ' + n[1] : ''), n[0])); });
+    card.appendChild(txt);
+    sw.type = 'button';
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-label', title);
+    card.appendChild(sw);
+    var item = { card: card, sw: sw, on: !!on };
+    function show() { sw.setAttribute('aria-checked', item.on ? 'true' : 'false'); card.className = 'card sys' + (item.on ? '' : ' off'); }
+    sw.addEventListener('click', function () { item.on = !item.on; show(); updateSummary(); });
+    show();
+    S.sys[key] = item;
+    byId('sysList').appendChild(card);
+  }
+  function buildSystem() {
+    var m = D.macos || {}, all = (m.pending || []).filter(function (p) { return p && p.title; });
+    var now = all.filter(function (p) { return !p.major; }), major = all.filter(function (p) { return p.major; });
+    var where = m.where || 'settings', desc, notes = [], on = true;
+    if (where === 'settings') desc = 'Opens Software Update in System Settings, to install them there. It may ask for the Mac’s password.';
+    else if (where === 'preferences') desc = 'Opens Software Update in System Preferences, to install them there. It may ask for the Mac’s password.';
+    else desc = 'Opens the App Store’s Updates page, where this Mac gets macOS and App Store updates.';
+    function names(list) { return joinNames(list.map(function (p) { return str(p.title) + (p.restart ? ' (restarts the Mac)' : ''); }), 3); }
+    if (m.checked && now.length) notes.push([(m.source === 'before' ? 'At the BEFORE check-up, waiting: ' : 'Waiting: ') + names(now) + '.']);
+    else if (m.checked) { notes.push(['No macOS updates are waiting.', 'ok']); on = false; }
+    else notes.push(['Apple could not be asked just now. Software Update shows what is waiting.']);
+    if (major.length) notes.push([joinWords(major.map(function (p) { return str(p.title); })) + (major.length === 1 ? ' is a new version of macOS' : ' are new versions of macOS') + ': optional, only if the owner wants it.']);
+    addSysCard('macos', 'monitor', '#1D4ED8', '#EFF4FF', 'macOS updates', desc, on, notes);
+    if (!D.appStore || D.appStore.separate !== false) {
+      var n = (D.appStore && D.appStore.apps) || 0;
+      addSysCard('store', 'store', '#026AA2', '#F0F9FF', 'App Store apps', 'Opens the App Store’s Updates page. Click Update All there.', n > 0,
+        [[n > 0 ? plural(n, 'app', 'apps') + ' on this Mac came from the App Store.' : 'No apps from the App Store were found.']]);
+    }
+    var r = el('div', 'reassure');
+    r.innerHTML = svg('info', 14, '#98A2B3', 2);
+    r.appendChild(el('span', '', 'Nothing restarts by itself and no password is typed for you. Open apps are never closed: you are asked to quit them. Removed apps go to the Trash.'));
+    byId('sysList').appendChild(r);
+  }
+
+  // --------------------------------------------------------------- programs
+  function badgeFor(r) {
+    switch (r.kind) {
+      case 'pup': return ['Unwanted', 'b-red'];
+      case 'remote': return ['Remote access', 'b-amber'];
+      case 'old': return ['Outdated', 'b-amber'];
+      case 'unknown': return ['Unknown maker', 'b-gray'];
+      case 'flag': return r.verdict === 'remove' ? ['Not needed', 'b-red'] : ['Ask the owner', 'b-amber'];
+    }
+    return r.canUpdate || r.newer ? ['Update available', 'b-blue'] : null;
+  }
+  function metaText(r) {
+    var parts = [];
+    if (r.available && (r.canUpdate || r.newer)) parts.push((str(r.version) ? str(r.version) + ' → ' : 'Version ') + str(r.available));
+    else if (r.version) parts.push(str(r.version));
+    if (r.why) parts.push(str(r.why));
+    if (r.canUpdate) parts.push(r.updater === 'msupdate' ? 'With Microsoft AutoUpdate' : 'With Homebrew');
+    else if (r.how) parts.push(str(r.how));
+    return parts.join(' · ');
+  }
+  function makeRow(r) {
+    var row = el('div', 'row'), info = el('div', 'info'), line = el('div', 'line'), b = badgeFor(r), entry, text = metaText(r);
+    row.appendChild(el('span', 'bar'));
+    row.appendChild(appIcon(r));
+    var name = el('div', 'name', r.name);
+    name.title = str(r.name);
+    info.appendChild(name);
+    if (b) line.appendChild(el('span', 'badge ' + b[1], b[0]));
+    var meta = el('span', 'meta', text);
+    meta.title = text;
+    line.appendChild(meta);
+    info.appendChild(line);
+    row.appendChild(info);
+    entry = { el: row, r: r, buttons: [], search: lc(r.name) };
+    var opts = [];
+    if (r.canUpdate) opts.push(['update', 'Update']);
+    if (r.canRemove) opts.push(['remove', 'Remove']);
+    if (opts.length) {
+      opts.push(['keep', 'Keep']);
+      var seg = el('div', 'seg');
+      seg.setAttribute('role', 'radiogroup');
+      seg.setAttribute('aria-label', 'What to do with ' + str(r.name));
+      opts.forEach(function (o) {
+        var btn = el('button', 's-' + o[0], o[1]);
+        btn.type = 'button';
+        btn.setAttribute('role', 'radio');
+        btn.addEventListener('click', function () { r.action = o[0]; showRow(entry); updateSummary(); });
+        entry.buttons.push([o[0], btn]);
+        seg.appendChild(btn);
+      });
+      row.appendChild(seg);
+    } else {
+      row.appendChild(el('span', 'by-hand', 'By hand'));
+    }
+    showRow(entry);
+    return entry;
+  }
+  function showRow(e) {
+    var a = e.r.action;
+    e.el.className = 'row' + (a === 'update' ? ' act-update' : a === 'remove' ? ' act-remove' : '');
+    e.buttons.forEach(function (p) { p[1].setAttribute('aria-checked', p[0] === a ? 'true' : 'false'); });
+  }
+  function hasUpdate(r) { return !!(r.canUpdate || r.newer); }
+  function buildPrograms() {
+    var list = byId('plist');
+    D.programs.forEach(function (r) {
+      if (r.action !== 'update' && r.action !== 'remove') r.action = 'keep';
+      if (r.action === 'update' && !r.canUpdate) r.action = 'keep';
+      if (r.action === 'remove' && !r.canRemove) r.action = 'keep';
+      var e = makeRow(r);
+      S.rows.push(e);
+      list.appendChild(e.el);
+    });
+    var nSug = D.programs.filter(function (r) { return r.suggested; }).length;
+    var nUpd = D.programs.filter(hasUpdate).length;
+    var tabs = byId('tabs');
+    [['suggested', 'Suggested', nSug], ['updates', 'Updates', nUpd], ['all', 'All programs', D.programs.length]].forEach(function (t) {
+      var b = el('button', 'tab');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.appendChild(el('span', '', t[1]));
+      b.appendChild(el('span', 'count', t[2]));
+      b.addEventListener('click', function () { S.filter = t[0]; showTabs(); applyFilter(); });
+      b.setAttribute('data-f', t[0]);
+      tabs.appendChild(b);
+    });
+    showTabs();
+    var notes = [], brew = D.brew || {}, mau = D.mau || {}, idx = D.index || {};
+    if (brew.found && !brew.checked) {
+      notes.push(brew.why === 'timeout' ? 'Homebrew did not answer in time.' : brew.why === 'root' ? 'Homebrew cannot be asked while no one is signed in.' : 'Homebrew could not be asked for updates.');
+    }
+    if (mau.found && !mau.checked) notes.push('Microsoft AutoUpdate did not answer, so Microsoft apps are not updated here; open any Office app once, then run UPDATE again.');
+    if (idx.why === 'offline') notes.push('This Mac seems to be offline, so newer versions could not be looked up.');
+    if (notes.length) { byId('pnote').textContent = notes.join(' '); byId('pnote').hidden = false; }
+    var box = byId('searchBox'), q = byId('q');
+    setIcon(byId('searchIcon'), 'search', 15, '#98A2B3', 2.2);
+    q.addEventListener('input', function () { S.q = lc(q.value).replace(/^\s+|\s+$/g, ''); applyFilter(); });
+    q.addEventListener('focus', function () { box.className = 'search focus'; });
+    q.addEventListener('blur', function () { box.className = 'search'; });
+    applyFilter();
+  }
+  function showTabs() {
+    var bs = byId('tabs').children, i;
+    for (i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', bs[i].getAttribute('data-f') === S.filter ? 'true' : 'false');
+  }
+  function applyFilter() {
+    var shown = 0;
+    S.rows.forEach(function (e) {
+      var ok = S.filter === 'suggested' ? (e.r.suggested || e.r.action !== 'keep') : S.filter === 'updates' ? hasUpdate(e.r) : true;
+      if (ok && S.q) ok = e.search.indexOf(S.q) >= 0;
+      e.el.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    var empty = byId('empty');
+    if (shown) { empty.hidden = true; byId('plist').hidden = false; }
+    else {
+      byId('plist').hidden = true;
+      empty.hidden = false;
+      var t = 'Nothing to suggest', x = 'Every program is up to date and nothing looks out of place.';
+      if (S.q) { t = 'No programs match'; x = 'Try another name, or look under All programs.'; }
+      else if (S.filter === 'updates') {
+        t = 'Everything is up to date';
+        x = (D.index && D.index.checked) || (D.brew && D.brew.checked) ? 'No newer versions were found for the programs on this Mac.' : 'Newer versions could not be looked up just now.';
+      } else if (S.filter === 'all') { t = 'No programs'; x = 'The BEFORE check-up found no programs besides Apple’s own.'; }
+      byId('emptyTitle').textContent = t;
+      byId('emptyText').textContent = x;
+      setIcon(byId('emptyIcon'), 'check', 20, '#067647', 2.6);
+    }
+    byId('plist').scrollTop = 0;
+  }
+
+  // ---------------------------------------------------------------- choices
+  function selection() {
+    var sel = { updates: [], removals: [], system: [] };
+    D.programs.forEach(function (r) {
+      if (r.action === 'update' && r.canUpdate) sel.updates.push(r);
+      else if (r.action === 'remove' && r.canRemove) sel.removals.push(r);
+    });
+    if (S.sys.store && S.sys.store.on) sel.system.push('App Store apps');
+    if (S.sys.macos && S.sys.macos.on) sel.system.push('macOS updates');
+    return sel;
+  }
+  function updateSummary() {
+    if (S.started || !D) return;
+    var sel = selection(), parts = [];
+    if (sel.updates.length) parts.push(plural(sel.updates.length, 'program to update', 'programs to update'));
+    if (sel.removals.length) parts.push(plural(sel.removals.length, 'program to remove', 'programs to remove'));
+    parts = parts.concat(sel.system);
+    byId('summary').className = 'summary';
+    byId('summary').textContent = parts.length ? joinWords(parts) + '.' : 'Nothing chosen yet.';
+    byId('b1').disabled = !parts.length;
+  }
+  function buildPlan() {
+    var progs = [];
+    D.programs.forEach(function (r) {
+      if (r.action === 'remove' && r.canRemove) {
+        if (r.caskId) progs.push({ name: r.name, id: r.caskId, action: 'remove', kind: 'cask', path: r.path || '' });
+        else progs.push({ name: r.name, id: r.bundleId || '', action: 'remove', kind: 'app', path: r.path || '' });
+      }
+    });
+    D.programs.forEach(function (r) {
+      if (r.action !== 'update' || !r.canUpdate) return;
+      if (r.updater === 'msupdate') progs.push({ name: r.name, id: r.mauId, action: 'update', kind: 'msupdate', path: r.path || '' });
+      else progs.push({ name: r.name, id: r.brewId, action: 'update', kind: r.brewKind, path: r.path || '' });
+    });
+    return { programs: progs, macosUpdates: !!(S.sys.macos && S.sys.macos.on), appStore: !!(S.sys.store && S.sys.store.on) };
+  }
+  function softwareUpdateName() {
+    var w = (D.macos && D.macos.where) || 'settings';
+    return w === 'settings' ? 'Open Software Update in System Settings' : w === 'preferences' ? 'Open Software Update in System Preferences' : 'Open the App Store’s updates (for macOS)';
+  }
+  // The same tasks, in the same order, as update-mac.sh makes from the plan (it sends the
+  // real list as soon as it starts).
+  function planTasks(plan) {
+    var t = [];
+    plan.programs.forEach(function (p) { if (p.action === 'remove') t.push({ title: 'Remove ' + p.name, kind: 'program', p: p }); });
+    plan.programs.forEach(function (p) { if (p.action === 'update' && p.kind !== 'msupdate') t.push({ title: 'Update ' + p.name, kind: 'program', p: p }); });
+    plan.programs.forEach(function (p) { if (p.action === 'update' && p.kind === 'msupdate') t.push({ title: 'Update ' + p.name, kind: 'program', p: p }); });
+    if (plan.appStore) t.push({ title: 'Open the App Store’s updates', kind: 'step', key: 'app-store' });
+    if (plan.macosUpdates) t.push({ title: softwareUpdateName(), kind: 'step', key: 'macos-updates' });
+    t.forEach(function (x) { x.state = 'pending'; x.detail = ''; });
+    return t;
+  }
+
+  // ----------------------------------------------------------------- dialog
+  function confirmLine(color, lead, rest) {
+    var d = el('div', 'cl'), dot = el('i'), t = el('div');
+    dot.style.background = color;
+    d.appendChild(dot);
+    t.appendChild(el('b', '', lead));
+    if (rest) t.appendChild(document.createTextNode(' ' + rest));
+    d.appendChild(t);
+    return d;
+  }
+  function showDialog(title, nodes, yes, no, mode) {
+    byId('dTitle').textContent = title;
+    var body = byId('dBody');
+    body.textContent = '';
+    nodes.forEach(function (n) { body.appendChild(typeof n === 'string' ? el('p', 'para', n) : n); });
+    byId('dYes').textContent = yes;
+    byId('dNo').hidden = !no;
+    if (no) byId('dNo').textContent = no;
+    S.dialog = mode;
+    byId('overlay').hidden = false;
+    byId('dYes').focus();
+  }
+  function hideDialog() { byId('overlay').hidden = true; S.dialog = null; }
+  function openConfirm() {
+    var sel = selection(), lines = [], w = (D.macos && D.macos.where) || 'settings';
+    // Every program is named (the box scrolls when the list is long).
+    if (sel.removals.length) lines.push(confirmLine('#E31B54', 'Remove ' + plural(sel.removals.length, 'program:', 'programs:'), joinWords(sel.removals.map(function (r) { return r.name; })) + '.'));
+    if (sel.updates.length) lines.push(confirmLine('#2563EB', 'Update ' + plural(sel.updates.length, 'program:', 'programs:'), joinWords(sel.updates.map(function (r) { return r.name; })) + '.'));
+    if (S.sys.store && S.sys.store.on) lines.push(confirmLine('#0BA5EC', 'Open the App Store’s updates.', 'Click Update All there.'));
+    if (S.sys.macos && S.sys.macos.on) {
+      lines.push(confirmLine('#1D4ED8', w === 'appstore' ? 'Then open the App Store’s updates for macOS.' : 'Then open Software Update.',
+        'Install the macOS updates there; it may ask for the Mac’s password, and the Mac may restart.'));
+    }
+    if (D.dryRun) lines.unshift(el('p', 'para', 'This is a dry run: each step is shown, but nothing is changed or saved.'));
+    lines.push('This can take a while. Quit the programs being updated or removed first: an open one waits for you to quit it. Nothing restarts by itself, and no password is typed for you.');
+    showDialog('Ready to start?', lines, 'Start', 'Go back', 'start');
+  }
+  function showBusy() {
+    if (S.started && !S.ended) showDialog('Updates are still running', ['Please wait until they finish, or choose Stop after this one. Closing now could leave a program half-updated.'], 'OK', null, 'info');
+  }
+
+  // ------------------------------------------------------------ work screen
+  function startWork() {
+    var plan = buildPlan();
+    S.plan = plan;
+    S.started = true;
+    var sent = send({ type: 'start', plan: plan });
+    showWork(planTasks(plan));
+    if (!sent && S.demo) demoRun();
+  }
+  function showWork(tasks) {
+    S.tasks = tasks;
+    showScreen('work');
+    setStepper(2);
+    byId('wTitle').textContent = 'Updating ' + D.label;
+    byId('wSub').textContent = 'Keep the Mac plugged in and awake. You can leave it to run; this window shows each step as it goes.';
+    byId('summary').className = 'summary';
+    byId('summary').textContent = 'Working… please leave this window open.';
+    byId('b1').hidden = true;
+    byId('b2').hidden = false;
+    byId('b2').disabled = S.stopping;
+    byId('b2').textContent = S.stopping ? 'Stopping…' : 'Stop after this one';
+    renderTasks();
+  }
+  function renderTasks() {
+    var box = byId('tasks'), done = 0, current = 0;
+    box.textContent = '';
+    S.tasks.forEach(function (t, i) {
+      var st = t.state || 'pending';
+      var row = el('div', 'task ' + st), icon = el('span', 'st'), tt = el('div', 'tt');
+      icon.innerHTML = statusSvg(st, 24);
+      row.appendChild(icon);
+      tt.appendChild(el('div', 'tn', t.title));
+      tt.appendChild(el('div', 'td', st === 'pending' ? 'Waiting' : (t.detail || (st === 'running' ? 'Working…' : ''))));
+      row.appendChild(tt);
+      box.appendChild(row);
+      if (st === 'running' && !current) current = i + 1;
+      if (st !== 'pending' && st !== 'running') done++;
+    });
+    var n = Math.max(1, S.tasks.length);
+    byId('fill').style.width = Math.round(100 * Math.min(1, (done + (current ? 0.35 : 0)) / n)) + '%';
+    byId('progress').className = 'progress' + (S.ended ? '' : ' busy');
+    if (!S.ended) {
+      byId('bigIcon').innerHTML = statusSvg('running', 54);
+      byId('overall').textContent = current ? 'Step ' + current + ' of ' + S.tasks.length : (S.tasks.length ? 'Starting…' : '');
+    }
+  }
+  function showDone(end) {
+    S.ended = true;
+    S.end = end || {};
+    S.tasks.forEach(function (t) {
+      if (t.state === 'running' || t.state === 'pending') { t.state = S.end.lost ? 'failed' : 'skipped'; t.detail = t.detail || 'Did not run'; }
+    });
+    renderTasks();
+    setStepper(3);
+    var bad = S.tasks.filter(function (t) { return t.state === 'failed' || t.state === 'attention'; }).length;
+    var skipped = S.tasks.filter(function (t) { return t.state === 'skipped'; }).length;
+    if (S.end.lost) {
+      byId('bigIcon').innerHTML = statusSvg('failed', 54);
+      byId('wTitle').textContent = 'The update step stopped';
+      byId('wSub').textContent = 'Terminal was closed before it finished. What was done so far was saved. Run Start Check-Up again and choose UPDATE to finish.';
+    } else if (skipped) {
+      byId('bigIcon').innerHTML = statusSvg('attention', 54);
+      byId('wTitle').textContent = 'Stopped' + (bad ? ', with ' + plural(bad, 'thing', 'things') + ' to check' : '');
+      byId('wSub').textContent = plural(skipped, 'item was', 'items were') + ' skipped. Run UPDATE again to do ' + (skipped === 1 ? 'it' : 'them') + '.';
+    } else if (bad) {
+      byId('bigIcon').innerHTML = statusSvg('attention', 54);
+      byId('wTitle').textContent = 'Done, with ' + plural(bad, 'thing', 'things') + ' to check';
+      byId('wSub').textContent = 'Everything else finished. The items marked below need a look; the report lists them too.';
+    } else {
+      byId('bigIcon').innerHTML = statusSvg('done', 54);
+      byId('wTitle').textContent = 'All done';
+      byId('wSub').textContent = 'Everything you chose has finished.';
+    }
+    var now = new Date(), h = now.getHours(), m = now.getMinutes();
+    byId('overall').textContent = 'Finished ' + ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' AM' : ' PM');
+    var opened = function (key) { return S.tasks.some(function (t) { return t.key === key && (t.state === 'started' || t.state === 'done'); }); };
+    var after = 'Then open Start Check-Up again and choose AFTER to check the Mac and finish the report.';
+    var text = 'Open Start Check-Up again and choose AFTER. It checks the Mac again and adds what changed to the report.';
+    if (opened('macos-updates')) text = 'Finish the macOS updates in Software Update; the Mac may restart. ' + after;
+    else if (opened('app-store')) text = 'Finish the App Store updates: click Update All there. ' + after;
+    if (!S.end.lost) {
+      byId('nextText').textContent = text;
+      setIcon(byId('nextIcon'), 'arrow', 18, '#1D4ED8', 2.2);
+      byId('next').hidden = false;
+    }
+    var sum = byId('summary');
+    sum.className = 'summary';
+    if (S.end.error) { sum.className = 'summary err'; sum.textContent = str(S.end.error); }
+    else if (S.end.dryRun || D.dryRun) sum.textContent = 'Dry run: nothing was changed.';
+    else if (S.end.saved) sum.textContent = 'Saved with this check-up.';
+    else sum.textContent = '';
+    byId('b2').hidden = true;
+    byId('b1').textContent = 'Close';
+    byId('b1').hidden = false;
+    byId('b1').disabled = false;
+    byId('b1').focus();
+  }
+  // Lines from update-mac.sh (through window.js): check, tasks, task, end.
+  function onLine(text) {
+    var m = null;
+    try { m = JSON.parse(text); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'check' && typeof m.key === 'string' && CHECK_TEXT[m.state]) {
+      S.checks[m.key] = m.state;
+      if (!D) renderChecks();
+    } else if (m.t === 'tasks' && m.tasks && m.tasks.length !== undefined && D) {
+      var old = S.tasks;
+      S.tasks = [];
+      for (var i = 0; i < m.tasks.length; i++) {
+        var t = m.tasks[i] || {};
+        S.tasks.push({ title: str(t.title), kind: str(t.kind), key: old[i] ? old[i].key : undefined, state: 'pending', detail: '' });
+      }
+      if (!S.started) { S.started = true; showWork(S.tasks); } else renderTasks();
+    } else if (m.t === 'task' && S.tasks[m.i]) {
+      S.tasks[m.i].state = /^(running|done|attention|failed|started|skipped)$/.test(m.state) ? m.state : 'done';
+      S.tasks[m.i].detail = str(m.detail);
+      renderTasks();
+    } else if (m.t === 'end' && D) {
+      showDone({ saved: m.saved === true, dryRun: m.dryRun === true, error: str(m.error), lost: m.lost === true });
+    }
+  }
+
+  // --------------------------------------------------------- buttons, keys
+  function mainButton() {
+    if (S.ended) { if (!send({ type: 'close' }) && S.demo) location.reload(); return; }
+    if (!S.started && D) openConfirm();
+  }
+  function secondButton() {
+    if (!S.started) { send({ type: 'cancel' }); return; }
+    if (!S.ended && !S.stopping) {
+      S.stopping = true;
+      byId('b2').disabled = true;
+      byId('b2').textContent = 'Stopping…';
+      byId('summary').textContent = 'Stopping after the current item…';
+      send({ type: 'stop' });
+    }
+  }
+  function bindKeys() {
+    byId('b1').addEventListener('click', mainButton);
+    byId('b2').addEventListener('click', secondButton);
+    byId('dNo').addEventListener('click', hideDialog);
+    byId('dYes').addEventListener('click', function () { var mode = S.dialog; hideDialog(); if (mode === 'start') startWork(); });
+    document.addEventListener('keydown', function (e) {
+      if (S.dialog) {
+        if (e.keyCode === 27) { hideDialog(); e.preventDefault(); }
+        else if (e.keyCode === 13) { byId('dYes').click(); e.preventDefault(); }
+        return;
+      }
+      if (!D || S.started) return;
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'f' || e.keyCode === 70)) { byId('q').focus(); byId('q').select(); e.preventDefault(); }
+      else if (e.keyCode === 27 && document.activeElement === byId('q') && byId('q').value) { byId('q').value = ''; S.q = ''; applyFilter(); }
+    });
+  }
+
+  // ------------------------------------------------- previews and the demo
+  function availableFor(id) { return (D.programs.filter(function (r) { return r.brewId === id || r.mauId === id; })[0] || {}).available || ''; }
+  function demoDetail(t) {
+    if (t.key === 'app-store') return 'Opened the App Store’s Updates page. Click Update All there.';
+    if (t.key) return 'Opened Software Update in System Settings. Install the updates there; it may ask for the Mac’s password, and the Mac may restart.';
+    if (t.p && t.p.action === 'update') return 'Updated to ' + (availableFor(t.p.id) || 'the newest version');
+    return t.p && t.p.kind === 'cask' ? 'Removed with Homebrew' : 'Moved to the Trash';
+  }
+  function demoState(t) { return t.key ? 'started' : 'done'; }
+  function demoRun() {
+    var i = 0;
+    function step() {
+      if (i > 0) { S.tasks[i - 1].state = demoState(S.tasks[i - 1]); S.tasks[i - 1].detail = demoDetail(S.tasks[i - 1]); }
+      if (S.stopping) S.tasks.forEach(function (t, k) { if (k >= i && t.state === 'pending') { t.state = 'skipped'; t.detail = 'Skipped: stopped by you'; } });
+      if (i >= S.tasks.length || S.stopping) { renderTasks(); showDone({ dryRun: true }); return; }
+      S.tasks[i].state = 'running';
+      S.tasks[i].detail = S.tasks[i].p && S.tasks[i].p.action === 'update' ? 'Downloading and installing…' : 'Working…';
+      renderTasks();
+      i++;
+      setTimeout(step, 900);
+    }
+    step();
+  }
+  // For pictures of each screen: checking, choose, confirm, work or done (states are made up).
+  function preview(screen) {
+    if (screen === 'checking') {
+      S.checks = { brew: 'ok', mau: 'running', index: 'ok', macos: 'running' };
+      byId('sub').textContent = D ? [D.label, D.os, D.model].filter(Boolean).join(' · ') : '';
+      byId('dryChip').hidden = !(D && D.dryRun);
+      var keep = D;
+      D = null;
+      showChecking();
+      D = keep;
+      return;
+    }
+    if (!D) return;
+    if (screen === 'confirm') { openConfirm(); return; }
+    if (screen !== 'work' && screen !== 'done') return;
+    S.started = true;
+    S.plan = buildPlan();
+    var tasks = planTasks(S.plan), half = Math.floor(tasks.length / 2);
+    tasks.forEach(function (t, i) {
+      if (screen === 'done' || i < half) { t.state = demoState(t); t.detail = demoDetail(t); }
+      else if (i === half) {
+        t.state = 'running';
+        t.detail = !t.p ? 'Opening it…' : t.p.action === 'update' ? 'Downloading and installing version ' + availableFor(t.p.id) + '…' : 'Moving it to the Trash…';
+      }
+    });
+    if (screen === 'done') {
+      var last = null;
+      tasks.forEach(function (t) { if (t.p && t.p.action === 'update' && t.p.kind === 'cask') last = t; });
+      if (last) { last.state = 'attention'; last.detail = 'It was open, so it was skipped. Quit it, then run UPDATE again.'; }
+    }
+    showWork(tasks);
+    if (screen === 'done') showDone({ dryRun: true });
+  }
+
+  // ------------------------------------------------------------------ start
+  // The choices, from window.js (or CK_DATA at once). Built only once.
+  function load(data) {
+    if (D || !data || typeof data !== 'object') return;
+    D = data;
+    if (!D.programs || D.programs.length === undefined) D.programs = [];
+    setHeader();
+    showScreen('choose');
+    setStepper(1);
+    buildSystem();
+    buildPrograms();
+    updateSummary();
+  }
+  function init() {
+    if (!HOST) document.body.className = 'framed';
+    // No Reload menu (it would lose the choices) and no files dropped onto the page.
+    document.addEventListener('contextmenu', function (e) { if (!e.target || e.target.tagName !== 'INPUT') e.preventDefault(); });
+    document.addEventListener('dragover', function (e) { e.preventDefault(); });
+    document.addEventListener('drop', function (e) { e.preventDefault(); });
+    setIcon(byId('appTile'), 'sync', 22, '#fff', 2.1);
+    bindKeys();
+    var m = /[?&]screen=(\w+)/.exec(location.search || '');
+    if (window.CK_DATA && typeof window.CK_DATA === 'object') load(window.CK_DATA);
+    else if (!HOST && !window.CK_WAIT) load(SAMPLE);
+    else { setHeader(); showChecking(); }
+    send({ type: 'ready' });
+    if (m) preview(m[1]);
+  }
+
+  window.CK = { onLine: onLine, load: load, busy: showBusy, preview: preview };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+}());
+</script>
+</body>
+</html>

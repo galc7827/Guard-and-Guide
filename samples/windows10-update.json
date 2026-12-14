@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "runs": [
+    {
+      "startedAt": "2026-12-10T16:12:00Z",
+      "finishedAt": "2026-12-10T20:50:00Z",
+      "computer": "DESKTOP-7K2Q9LM",
+      "dryRun": false,
+      "restartNeeded": true,
+      "steps": [
+        {
+          "key": "restore-point",
+          "state": "done",
+          "message": "Made a restore point"
+        },
+        {
+          "key": "office",
+          "state": "done",
+          "message": "Microsoft Office Home and Student 2016 installed version changed from 16.0.4266.1001 to 16.0.5478.1000."
+        },
+        {
+          "key": "windows-updates",
+          "state": "done",
+          "message": "Installed 4 update(s): 2026-12 Cumulative Update for Windows 10 Version 22H2, 2026-12 Cumulative Update for .NET Framework, Windows 10 Consumer ESU enrollment and 1 more. Restart, then run setup again for anything Windows offers next."
+        }
+      ],
+      "programs": [
+        {
+          "name": "Ask Toolbar",
+          "id": null,
+          "action": "remove",
+          "version": "1.15.31.0",
+          "available": "",
+          "result": "done",
+          "code": 0,
+          "message": "Removed"
+        },
+        {
+          "name": "CCleaner",
+          "id": "Piriform.CCleaner",
+          "action": "remove",
+          "version": "6.29.11342",
+          "available": "",
+          "result": "done",
+          "code": 0,
+          "message": "Removed"
+        },
+        {
+          "name": "Dell SupportAssist",
+          "id": "Dell.SupportAssist",
+          "action": "remove",
+          "version": "3.10.4.18",
+          "available": "",
+          "result": "failed",
+          "code": 1603,
+          "message": "Its uninstaller finished (code 1603), but it is still installed. Remove it in Settings > Apps."
+        },
+        {
+          "name": "Zoom Workplace",
+          "id": "Zoom.Zoom",
+          "action": "update",
+          "version": "6.2.11",
+          "available": "7.2.51704",
+          "result": "done",
+          "code": 0,
+          "message": "Updated to 7.2.51704"
+        },
+        {
+          "name": "Spotify",
+          "id": "Spotify.Spotify",
+          "action": "update",
+          "version": "1.2.50.335",
+          "available": "1.2.80.300",
+          "result": "failed",
+          "code": -1978335226,
+          "message": "Its installer could not start (it may have been blocked, or was still being scanned)."
+        }
+      ]
+    },
+    {
+      "startedAt": "2026-12-10T21:05:00Z",
+      "finishedAt": "2026-12-10T21:12:00Z",
+      "computer": "DESKTOP-7K2Q9LM",
+      "dryRun": false,
+      "restartNeeded": false,
+      "steps": [],
+      "programs": [
+        {
+          "name": "Spotify",
+          "id": "Spotify.Spotify",
+          "action": "update",
+          "version": "1.2.50.335",
+          "available": "1.2.80.300",
+          "result": "done",
+          "code": 0,
+          "message": "Updated to 1.2.80.300"
+        }
+      ]
+    }
+  ]
+}

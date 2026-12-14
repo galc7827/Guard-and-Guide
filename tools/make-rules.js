@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// Writes collect/rules.json: the program patterns from app/kb.js that the update step on the
+// computer needs (junk, remote-control, outdated and questionable programs), so the PowerShell
+// and Mac scripts suggest the same programs as the report. Run it after changing those lists;
+// a test fails while the file is out of date.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const KB = require('../app/kb.js');
+
+function rules() {
+  return {
+    note: 'Generated from app/kb.js by tools/make-rules.js. Do not edit by hand.',
+    pups: KB.pups.map((d) => ({ name: d[0], re: d[1] })),
+    remoteTools: KB.remoteTools.map((d) => ({ name: d[0], re: d[1] })),
+    oldSoftware: KB.oldSoftware.map((d) => ({ name: d.name, re: d.re, platform: d.platform || null, minVersion: d.minVersion || null, update: !!d.update, why: d.why })),
+    appFlags: KB.appFlags.map((d) => ({ label: d[0], re: d[1], verdict: d[2], why: d[3] }))
+  };
+}
+const text = () => JSON.stringify(rules(), null, 1) + '\n';
+
+if (require.main === module) {
+  fs.writeFileSync(path.join(__dirname, '..', 'collect', 'rules.json'), text());
+  console.log('Wrote collect/rules.json');
+}
+module.exports = { rules, text };

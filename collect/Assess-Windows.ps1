@@ -1,21 +1,24 @@
 <#
 .SYNOPSIS
-    Computer Check-Up Kit - Windows assessment (read-only).
+    Computer Check-Up Kit - Windows assessment, and the start of the update step.
 
 .DESCRIPTION
     Collects facts about this PC's condition, security settings, updates and
     software. Each PC gets its own folder in Check-Ups on the USB stick (found
     again by serial number), with one subfolder per visit holding before.json
-    and after.json. It changes no settings; it only saves its own files.
+    and after.json. The BEFORE and AFTER check-ups change no settings; they only
+    save their own files.
 
-    Run it twice: once BEFORE you work on the PC (phase "pre") and once AFTER
-    (phase "post"). Easiest: double-click "Start Check-Up (Windows).cmd" at the
+    Run it BEFORE you work on the PC (phase "pre"), then optionally UPDATE (phase
+    "update": opens the update window, Update-Windows.ps1, which updates and removes
+    the programs you choose and installs Windows, Office and driver updates), then
+    AFTER (phase "post"). Easiest: double-click "Start Check-Up (Windows).cmd" at the
     top of the stick, which asks for administrator rights so every check can run.
 
     Written for Windows PowerShell 2.0 and later (Windows 7 to 11).
 
 .PARAMETER Phase
-    pre = before you start work, post = after. Asked if omitted.
+    pre = before you start work, update = update and clean up, post = after. Asked if omitted.
 
 .PARAMETER DataDir
     Where the Check-Ups folder is. Default: Check-Ups at the top of the stick
@@ -114,7 +117,8 @@ function Get-UserHives {
     $list = @()
     try {
         foreach ($k in @(Get-ChildItem -Path 'Registry::HKEY_USERS' -ErrorAction Stop)) {
-            if ($k.PSChildName -match '^S-1-5-21-[\d-]+$') { $list += ('Registry::HKEY_USERS\' + $k.PSChildName) }
+            # Local and Microsoft accounts (S-1-5-21-...) and work or school accounts (S-1-12-1-...).
+            if ($k.PSChildName -match '^S-1-(5-21|12-1)-[\d-]+$') { $list += ('Registry::HKEY_USERS\' + $k.PSChildName) }
         }
     } catch {}
     return $list
@@ -182,6 +186,72 @@ $KitDir = Split-Path -Parent $ScriptDir
 $NowIso = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 $NowStamp = Get-Date -Format 'yyyy-MM-dd HHmm'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
+
+$script:JsonParser = $null
+function Initialize-JsonParser {
+    try {
+        Add-Type -AssemblyName System.Web.Extensions -ErrorAction Stop
+        $s = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $s.MaxJsonLength = [int]::MaxValue
+        $s.RecursionLimit = 1000
+        $script:JsonParser = $s
+        return $true
+    } catch { return $false }
+}
+
+function ConvertTo-JsSafe([string]$Text) { $bs = [string][char]92; return $Text.Replace([string][char]0x2028, $bs + 'u2028').Replace([string][char]0x2029, $bs + 'u2029') }
+function Get-TopString([string]$File, [string]$Name) {
+    if (-not [IO.File]::Exists($File)) { return $null }
+    $m = [regex]::Match([IO.File]::ReadAllText($File), '"' + $Name + '":\s*"([^"]*)"')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return $null
+}
+# A scan file's text, or $null when it is not a complete JSON object (cut off or damaged).
+# Strict: only text the JSON reader accepts as one object (the update log always needs this).
+function Read-ScanText([string]$Path, [switch]$Strict) {
+    try {
+        if ($null -eq $script:JsonParser) { [void](Initialize-JsonParser) }
+        $t = ([IO.File]::ReadAllText($Path)).Trim()
+        if ($t.Length -gt 0 -and [int][char]$t[0] -eq 65279) { $t = $t.Substring(1) }
+        if ($t.StartsWith('{') -and $t.EndsWith('}') -and $null -ne $script:JsonParser -and ($script:JsonParser.DeserializeObject($t) -is [System.Collections.IDictionary])) { return $t }
+        if ($t.StartsWith('{') -and $t.EndsWith('}') -and $null -eq $script:JsonParser -and -not $Strict) { return $t }
+    } catch {}
+    return $null
+}
+# Writes a visit's checkup-data.js (its scans and its update log) and returns the number of scans.
+function Write-CaseData([string]$V) {
+    $id = $V.Substring($DataDir.Length).TrimStart('\', '/').Replace('\', '/')
+    $b = [IO.Path]::Combine($V, 'before.json')
+    $a = [IO.Path]::Combine($V, 'after.json')
+    $u = [IO.Path]::Combine($V, 'update.json')
+    $bj = 'null'
+    if ([IO.File]::Exists($b)) { $bt = Read-ScanText $b; if ($bt) { $bj = $bt } }
+    $aj = 'null'
+    if ([IO.File]::Exists($a)) { $at = Read-ScanText $a; if ($at) { $aj = $at } }
+    $uj = 'null'
+    # The update log is written out again from what the reader understood, so nothing from the
+    # file itself reaches the report page's script.
+    if ([IO.File]::Exists($u)) {
+        $ut = Read-ScanText $u -Strict
+        if ($ut) {
+            try { $uj = $script:JsonParser.Serialize($script:JsonParser.DeserializeObject($ut)).Replace([string][char]0x2028, '\u2028').Replace([string][char]0x2029, '\u2029') } catch { $uj = 'null' }
+        }
+    }
+    # Earlier AFTER scans of this visit (kept as "after (replaced ...).json"), oldest first.
+    $rc = @()
+    foreach ($rf in @([IO.Directory]::GetFiles($V, 'after (replaced*.json'))) {
+        $rt = Read-ScanText $rf
+        if ($rt) { $rc += @{ at = "$(Get-TopString $rf 'collectedAt')"; json = $rt } }
+    }
+    $rc = @($rc | Sort-Object { $_.at })
+    $rj = (@($rc | ForEach-Object { $_.json })) -join ','
+    $scans = $rc.Count
+    if ([IO.File]::Exists($b)) { $scans++ }
+    if ([IO.File]::Exists($a)) { $scans++ }
+    $js = 'window.CHECKUP_CASE = {"id":' + (Format-JsonString $id) + ',"before":' + $bj + ',"after":' + $aj + ',"rechecks":[' + $rj + '],"updates":' + $uj + "};`n"
+    [IO.File]::WriteAllText([IO.Path]::Combine($V, 'checkup-data.js'), (ConvertTo-JsSafe $js), $Utf8)
+    return $scans
+}
 
 # File work below uses .NET calls: PowerShell's own cmdlets treat [ ] in names as wildcards.
 function Test-Writable([string]$Dir) {
@@ -281,10 +351,10 @@ if (-not $Nickname) { $Nickname = Read-Kv ([IO.Path]::Combine($Case, 'owner.txt'
 
 Write-Host ''
 Write-Host '  Computer Check-Up Kit - Windows check-up' -ForegroundColor Cyan
-Write-Host '  This only reads information. It does not change any settings.' -ForegroundColor Gray
+Write-Host '  BEFORE and AFTER only read information. UPDATE changes only what you choose.' -ForegroundColor Gray
 Write-Host ''
 
-if ($Phase -ne 'pre' -and $Phase -ne 'post') {
+if ($Phase -ne 'pre' -and $Phase -ne 'post' -and $Phase -ne 'update') {
     $default = '1'
     if ($Visit) {
         $vparts = ([IO.Path]::GetFileName($Visit)).Split(' ')
@@ -292,15 +362,57 @@ if ($Phase -ne 'pre' -and $Phase -ne 'post') {
         Write-Host ("  Found this PC's BEFORE check-up from {0} at {1}:{2}." -f $vparts[0], $vt.Substring(0, 2), $vt.Substring(2, 2))
         if ($Restored) { Write-Host '  (It was missing from the stick, so it was restored from the copy kept on this PC.)' -ForegroundColor Gray }
         $default = '2'
+        if ([IO.File]::Exists([IO.Path]::Combine($Visit, 'update.json'))) {
+            Write-Host '  The update step has run on this visit.'
+            $default = '3'
+        } elseif ([IO.File]::Exists([IO.Path]::Combine($Visit, 'after.json'))) {
+            $default = '3'
+        }
     } else {
         Write-Host '  This PC has no earlier check-up on this stick.'
     }
     Write-Host ''
     Write-Host '  1 = BEFORE  (you have not worked on this PC yet; starts a new check-up)'
-    Write-Host '  2 = AFTER   (you have finished your work; run it again after more work, earlier scans are kept and compared)'
+    Write-Host '  2 = UPDATE  (update and clean up: pick the programs to update or remove, plus Windows updates)'
+    Write-Host '  3 = AFTER   (you have finished your work; run it again after more work, earlier scans are kept and compared)'
     $answer = Read-Host ('  Which is this? [default {0}]' -f $default)
     if ($null -eq $answer -or "$answer".Trim() -eq '') { $answer = $default }
-    if ("$answer".Trim() -eq '2') { $Phase = 'post' } else { $Phase = 'pre' }
+    switch ("$answer".Trim()) {
+        '2' { $Phase = 'update' }
+        '3' { $Phase = 'post' }
+        default { $Phase = 'pre' }
+    }
+}
+
+# UPDATE: the update window does the work; then the visit's report data picks up its log.
+if ($Phase -eq 'update') {
+    if (-not $Visit) {
+        Write-Host ''
+        Write-Host '  Run the BEFORE check-up first (1): the update step uses what it found.' -ForegroundColor Yellow
+        Write-Host ''
+        exit 1
+    }
+    if ($PSVersionTable.PSVersion.Major -lt 5) {
+        Write-Host ''
+        Write-Host '  The update step needs Windows 10 or 11 (PowerShell 5). Update this PC by hand, then run AFTER.' -ForegroundColor Yellow
+        Write-Host ''
+        exit 1
+    }
+    $label = $Nickname
+    if (-not $label) { $label = $ComputerLabel }
+    $global:CheckupRestartByCaller = $true
+    $global:CheckupRestartRequested = $false
+    & ([IO.Path]::Combine($ScriptDir, 'Update-Windows.ps1')) -Visit $Visit -Nickname $label -KitRoot $KitDir
+    try { [void](Write-CaseData $Visit) } catch { Write-Host ('  Could not add the update log to the report: ' + $_.Exception.Message) -ForegroundColor Yellow }
+    Write-Host ''
+    Write-Host '  Next: when your work is done, run Start Check-Up again and choose 3 = AFTER.' -ForegroundColor Gray
+    Write-Host ''
+    if ($global:CheckupRestartRequested) {
+        # As the Start menu restarts: a program with unsaved work can stop it and ask.
+        Write-Host '  Restarting... (a program with unsaved work may ask first)'
+        & ([IO.Path]::Combine($env:SystemRoot, 'System32\shutdown.exe')) /r /t 0
+    }
+    exit 0
 }
 
 if ($Interactive) {
@@ -995,17 +1107,7 @@ Invoke-Section 'Startup programs' {
 # Preferences / Secure Preferences, Firefox's extensions.json, the proxy settings and
 # the hosts file. Never history, cookies, passwords, autofill, bookmarks or sessions.
 
-$script:JsonParser = $null
-function Initialize-JsonParser {
-    try {
-        Add-Type -AssemblyName System.Web.Extensions -ErrorAction Stop
-        $s = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-        $s.MaxJsonLength = [int]::MaxValue
-        $s.RecursionLimit = 1000
-        $script:JsonParser = $s
-        return $true
-    } catch { return $false }
-}
+# (Initialize-JsonParser is defined near the top: the update step uses it too.)
 
 # Parsed JSON (dictionaries, object[] and scalars), or $null on any problem.
 # Files larger than MaxBytes are skipped, so a huge or hostile file cannot stall the check-up.
@@ -1380,6 +1482,21 @@ function Find-Winget {
     } catch {}
     $p = [IO.Path]::Combine("$env:LOCALAPPDATA", 'Microsoft\WindowsApps\winget.exe')
     if ("$env:LOCALAPPDATA" -ne '' -and [IO.File]::Exists($p)) { return $p }
+    # An administrator account that has never signed in here has no winget shortcut; use the
+    # App Installer's own folder (the newest one, signed by Microsoft) instead.
+    try {
+        $root = [IO.Path]::Combine("$env:ProgramFiles", 'WindowsApps')
+        $dirs = @([IO.Directory]::GetDirectories($root, 'Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe'))
+        [Array]::Sort($dirs, [StringComparer]::OrdinalIgnoreCase)
+        [Array]::Reverse($dirs)
+        foreach ($d in $dirs) {
+            $exe = [IO.Path]::Combine($d, 'winget.exe')
+            if ([IO.File]::Exists($exe)) {
+                $sig = Get-AuthenticodeSignature -FilePath $exe -ErrorAction Stop
+                if ($sig.Status -eq 'Valid' -and "$($sig.SignerCertificate.Subject)" -match 'O=Microsoft Corporation') { return $exe }
+            }
+        }
+    } catch {}
     return $null
 }
 
@@ -1387,6 +1504,11 @@ function Find-Winget {
 # listed). Read from the right, because names have spaces and ids, versions never do.
 function Read-WingetTable([string]$Text) {
     $list = New-Object System.Collections.ArrayList
+    # Older winget versions cut long names, ids and versions short with an ellipsis; those
+    # rows are kept.
+    $cut = [string][char]0x2026
+    $idRe = '^[A-Za-z0-9][A-Za-z0-9_.+\-]*(\.[A-Za-z0-9_.+\-]+|' + $cut + ')$'
+    $verRe = '^[A-Za-z0-9_.+\-]*\d[A-Za-z0-9_.+\-]*' + $cut + '?$'
     $inTable = $false
     foreach ($raw in ($Text -split "`n")) {
         $line = $raw.TrimEnd("`r")
@@ -1404,7 +1526,7 @@ function Read-WingetTable([string]$Text) {
         if ($i -ge 1 -and ($t[$i] -eq '<' -or $t[$i] -eq '>')) { $ver = $t[$i] + ' ' + $ver; $i-- }
         if ($i -lt 1) { continue }
         $id = $t[$i]; $i--
-        if ($id -notmatch '^[A-Za-z0-9][A-Za-z0-9_.+\-]*\.[A-Za-z0-9_.+\-]+$' -or $avail -notmatch '^[A-Za-z0-9_.+\-]*\d[A-Za-z0-9_.+\-]*$') { continue }
+        if ($id -notmatch $idRe -or $avail -notmatch $verRe) { continue }
         $name = Format-CleanText (($t[0..$i]) -join ' ')
         if ($name -eq '') { continue }
         [void]$list.Add(@{ name = $name; id = (Format-CleanText $id); version = (Format-CleanText $ver); available = (Format-CleanText $avail) })
@@ -1698,43 +1820,12 @@ if ($Phase -eq 'pre') {
 }
 
 # Files the report page reads: this visit's data, a summary for the list, and the list itself.
-function ConvertTo-JsSafe([string]$Text) { $bs = [string][char]92; return $Text.Replace([string][char]0x2028, $bs + 'u2028').Replace([string][char]0x2029, $bs + 'u2029') }
-function Get-TopString([string]$File, [string]$Name) {
-    if (-not [IO.File]::Exists($File)) { return $null }
-    $m = [regex]::Match([IO.File]::ReadAllText($File), '"' + $Name + '":\s*"([^"]*)"')
-    if ($m.Success) { return $m.Groups[1].Value }
-    return $null
-}
-# A scan file's text, or $null when it is not a complete JSON object (cut off or damaged).
-function Read-ScanText([string]$Path) {
-    try {
-        $t = ([IO.File]::ReadAllText($Path)).Trim()
-        if ($t.StartsWith('{') -and $t.EndsWith('}') -and $null -ne $script:JsonParser -and ($script:JsonParser.DeserializeObject($t) -is [System.Collections.IDictionary])) { return $t }
-        if ($t.StartsWith('{') -and $t.EndsWith('}') -and $null -eq $script:JsonParser) { return $t }
-    } catch {}
-    return $null
-}
+# (Write-CaseData, which writes checkup-data.js, is near the top: the update step uses it too.)
 function Write-VisitFiles([string]$V) {
     $id = $V.Substring($DataDir.Length).TrimStart('\', '/').Replace('\', '/')
     $b = [IO.Path]::Combine($V, 'before.json')
     $a = [IO.Path]::Combine($V, 'after.json')
-    $bj = 'null'
-    if ([IO.File]::Exists($b)) { $bt = Read-ScanText $b; if ($bt) { $bj = $bt } }
-    $aj = 'null'
-    if ([IO.File]::Exists($a)) { $at = Read-ScanText $a; if ($at) { $aj = $at } }
-    # Earlier AFTER scans of this visit (kept as "after (replaced ...).json"), oldest first.
-    $rc = @()
-    foreach ($rf in @([IO.Directory]::GetFiles($V, 'after (replaced*.json'))) {
-        $rt = Read-ScanText $rf
-        if ($rt) { $rc += @{ at = "$(Get-TopString $rf 'collectedAt')"; json = $rt } }
-    }
-    $rc = @($rc | Sort-Object { $_.at })
-    $rj = (@($rc | ForEach-Object { $_.json })) -join ','
-    $scans = $rc.Count
-    if ([IO.File]::Exists($b)) { $scans++ }
-    if ([IO.File]::Exists($a)) { $scans++ }
-    $js = 'window.CHECKUP_CASE = {"id":' + (Format-JsonString $id) + ',"before":' + $bj + ',"after":' + $aj + ',"rechecks":[' + $rj + "]};`n"
-    [IO.File]::WriteAllText([IO.Path]::Combine($V, 'checkup-data.js'), (ConvertTo-JsSafe $js), $Utf8)
+    $scans = Write-CaseData $V
     if ([IO.File]::Exists($Template)) { try { [IO.File]::Copy($Template, [IO.Path]::Combine($V, 'Open report.html'), $true) } catch {} }
     $maker = "$($device.manufacturer)" -replace ',?\s+(Inc\.?|Corporation|Corp\.?|Co\.,? ?Ltd\.?|Ltd\.?|LLC)$', ''
     $summary = @{

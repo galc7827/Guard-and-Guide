@@ -4,7 +4,7 @@ Before-and-after check-ups for friends' and family's PCs and Macs, with a friend
 
 Everything lives on **one USB stick** that works on both Windows PCs and Macs:
 
-- **Start Check-Up** runs on the computer you are checking. It only *reads* settings and saves what it finds on the stick. It changes no settings and installs or uploads nothing.
+- **Start Check-Up** runs on the computer you are checking. Its BEFORE and AFTER check-ups only *read* settings and save what they find on the stick; they change no settings and install or upload nothing. Its optional **UPDATE** step, in between, updates and removes the programs you pick and installs system updates, then records what it did for the report.
 - **Check-Up Reports.html** opens in any browser, offline. It lists every computer you have checked, and turns a before-and-after pair into a report: what changed, a score for each, plain-English recommendations, ready to email as a PDF.
 
 ## What's on the stick
@@ -15,7 +15,8 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
 | `Start Check-Up (Mac).command` | Double-click on a Mac (OS X 10.9 or newer, Intel or Apple silicon) |
 | `Check-Up Reports.html` | Open to see saved check-ups and make reports |
 | `Check-Ups/` | Saved check-ups, one folder per computer (created on first run) |
-| `app/`, `collect/` | The report page's code and the two check-up scripts |
+| `Windows 11/` | Optional: the Windows 11 ISO, or its files unzipped, for upgrading Windows 10 PCs (see the note inside) |
+| `app/`, `collect/` | The report page's code, the check-up scripts and the update step |
 | `samples/` | Two worked examples (a 2011 MacBook Pro on Sierra, a Windows 10 laptop), with finished reports, and a combined report for both |
 | `tools/` | Command-line report maker and the sample generator |
 
@@ -30,8 +31,8 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
    - **Windows:** `Start Check-Up (Windows).cmd`. Click **Yes** at the admin prompt for the most complete results (it still works without admin, with fewer details).
    - **Mac:** the first time, **right-click** `Start Check-Up (Mac).command` and choose **Open**, then **Open** again. If macOS asks whether Terminal may access files on a removable volume, click **Allow**. No admin password is needed.
 2. Choose **1 = Before**, then type the owner's name and a nickname for the computer (e.g. *Pat's laptop*). It takes from a few seconds to about 6 minutes; most of that is asking for available updates. At the end it offers to open the BEFORE report, which shows what needs fixing.
-3. Do your work: updates, cleanup, settings, removing junk.
-4. Run **Start Check-Up** again. It recognizes the computer by its serial number and suggests **2 = After**, then scans everything again. You can run AFTER as many times as you like: each scan is kept, and the report page shows what changed since the scan before, so you can catch anything missed before you leave. The report compares the two scans by itself: updates installed, programs removed or updated, settings fixed, and what is still recommended. It asks only for work a scan can't see (cleaned the fans, ran a malware scan, showed the owner how to spot scams); this is optional, so press Return to skip. It then offers to open the before-and-after report.
+3. Do your work: updates, cleanup, settings, removing junk. For updates and removals, run **Start Check-Up** again and choose **2 = Update** (see [The update step](#the-update-step)).
+4. Run **Start Check-Up** again. It recognizes the computer by its serial number and suggests **3 = After**, then scans everything again. You can run AFTER as many times as you like: each scan is kept, and the report page shows what changed since the scan before, so you can catch anything missed before you leave. The report compares the two scans by itself: updates installed, programs removed or updated, settings fixed, and what is still recommended. It asks only for work a scan can't see (cleaned the fans, ran a malware scan, showed the owner how to spot scams); this is optional, so press Return to skip. It then offers to open the before-and-after report.
 5. In the report page: check the names, untick anything you don't want in the report, add notes and recommendations. Under **Sign-in password**, tick which criteria the password you typed meets (length, hard to guess, not reused, not written near the computer, kept private); the report then says whether it is strong enough and recommends a better one if not. Only the ticks are kept, never the password. Then:
    - **Print / Save as PDF** and choose "Save as PDF" as the printer: this is the file to email.
    - Or **Download report (.html)**, which opens in any browser.
@@ -39,6 +40,17 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
    - Your ticks and notes are remembered in that browser. **Save work** writes them to a file, for finishing on another computer with **Open saved work**.
 
 You can also make a report from just a BEFORE check-up, as a quick assessment with recommendations.
+
+### The update step
+
+Choose **2 = Update** after the BEFORE check-up. One window walks through it: **Choose**, **Update**, **Done**.
+
+- **Programs:** every program with a newer version, and every program the report would question (unwanted, not needed, outdated, remote-control apps, unknown makers), each with **Update**, **Remove** or **Keep**. It starts with the report's advice: *Remove* for unwanted and unneeded programs, *Update* where there is a newer version, *Keep* for the rest, which you decide on with the owner. **All programs** lists everything installed, for the PC and for each signed-in account, so you can remove anything else; **Search** finds one by name. Drivers and runtimes (Visual C++, .NET and the like) are marked *System*; Microsoft Edge and WebView2 cannot be removed here, and a program installed only for an account that is not signed in says to sign in as that account. A *Ready to start?* box lists every removal and update by name before anything happens.
+- **Windows:** program updates use winget (`winget upgrade`, silently), the way WTS PC Care does: it refreshes winget's catalog first, waits while another installer is running, never closes an open program (it waits up to 2 minutes for you to close it, then tries anyway), tries once more after the others when a failure can clear (another installer, no connection, the program open), and checks afterwards that the new version is really installed. Removals work for any program, with or without winget: winget when it knows the program, otherwise the program's own uninstaller: silently for Windows Installer (MSI) programs, Inno Setup (always fully silent, so no message box can hold it up), a quiet uninstall command the program lists, and NSIS and Chromium-style uninstallers; any other uninstaller opens on screen for you to click through. A removal only counts once the program is gone from the installed list. Programs installed for one account are updated and removed as that account, without administrator rights, and only while that account is signed in. If winget is missing or broken, it asks before repairing it with WTS PC Care's repair (which installs Microsoft's App Installer), and the repair is listed in the report. Windows, Office and driver updates are stopped after 2 hours if they have not finished. What was done is saved after each item, so it is kept even if the PC loses power part-way. A restore point is made first. Windows updates, Microsoft Office updates and Dell, HP or Lenovo drivers, BIOS and firmware use WTS PC Care's own update scripts (in `collect/update`): the maker's tool is installed if it is missing, and BIOS and firmware wait while BitLocker is on or a restart is pending. On Windows 10 it can also start the **upgrade to Windows 11**: put the Windows 11 ISO, or its files unzipped, in the stick's `Windows 11` folder; it runs `setup.exe /product server` last, after everything else, and you click through setup, which restarts the PC. (This skips Windows 11's hardware check; a PC that does not meet the requirements may not get every future update, and the window says so.) The upgrade needs a 64-bit Windows 10, a processor with SSE4.2 and about 30 GB free.
+- **Mac:** program updates use Homebrew (`brew upgrade`, for programs Homebrew installed) and Microsoft AutoUpdate (Office, Teams, Edge and other Microsoft apps), the way WTS Mac Care does: it never closes an open app (it waits up to 2 minutes for you to quit it, then skips it) and checks afterwards that the new version is really there. Every other app is listed too, with its newer version if there is one (from Homebrew's public list of apps) and how it updates: from inside the app, the App Store, Adobe Creative Cloud or Microsoft AutoUpdate. Removed apps go to the Trash through Finder (Homebrew's own are uninstalled by Homebrew); Apple's own apps cannot be removed. macOS and App Store updates are left to Software Update and the App Store, which the step opens for you to install there. It never types a password and never restarts the Mac: if Finder or Software Update asks for the Mac's password, you type it. Needs OS X 10.10 or later.
+- Nothing restarts without asking: when updates need a restart, the Done screen offers **Restart now** or **Restart later**. Restart now restarts as the Start menu does, so a program with unsaved work can still stop it.
+- What happened is saved in the visit folder as `update.json` and shows in the report: programs updated and removed, system updates installed, and anything that could not be done (with the reason). Run the step again any time; each run is added. A damaged `update.json` is kept beside it as `update (unreadable <date>).json`, never overwritten.
+- Then run **3 = After** as usual.
 
 ### What the report shows
 
@@ -55,7 +67,7 @@ It is written for people who aren't computer-savvy, and for black-and-white prin
 
 **Web browsers:** in Chrome, Edge, Brave and Firefox, the check-up lists every browser extension (the full list is in **Computer details**, by browser) and questions ones that change the search engine, home page or new tab page, or match common junk (coupon, PDF converter, weather and video downloader extensions). It also lists the websites allowed to show notifications, which is how most fake virus warnings appear, and an unfamiliar search engine. On Windows run as administrator, every account's browsers are checked and each finding names the account; on a Mac, the account running the check-up. It also checks whether web traffic is sent through a proxy or redirected by the hosts file, as adware does.
 
-**Program updates:** on Windows 10 and 11 the check-up asks winget (Microsoft's app installer, built into Windows) which programs have newer versions; on a Mac with Homebrew installed, it asks Homebrew. The report lists them and recommends updating. Only winget's own catalog is used (no Microsoft Store terms are accepted), and Homebrew refreshes its catalog as it does whenever it is used; nothing is installed or changed. Macs without Homebrew get no program-update row. `-SkipUpdateScan` (Windows) and `--quick` (Mac) skip this along with the system update check.
+**Program updates:** on Windows 10 and 11 the check-up asks winget (Microsoft's app installer, built into Windows) which programs have newer versions. On a Mac it asks Homebrew about the programs Homebrew installed, when it is there, and compares every other app (except Apple's own and App Store apps) with Homebrew's public list of apps and their newest versions, downloaded from formulae.brew.sh (nothing about the Mac is sent), so Macs without Homebrew are checked too. The report lists them and recommends updating: Homebrew's with `brew upgrade`, other apps from inside the app, the App Store or the maker's website. Only winget's own catalog is used (no Microsoft Store terms are accepted), and Homebrew refreshes its catalog as it does whenever it is used; nothing is installed or changed. Without an internet connection the report says the check could not be made. `-SkipUpdateScan` (Windows) and `--quick` (Mac) skip this along with the system update check.
 
 **Network:** the Wi-Fi's security type (open, WEP and old WPA are flagged) and signal strength where the computer is, DNS set by hand to an unknown service (a sign of adware), and, on Windows, folders shared on the network (a whole drive or the Users folder is flagged). Wi-Fi passwords are never read. Windows 11 only shows Wi-Fi details when location is turned on; otherwise the report says it was not checked.
 
@@ -99,8 +111,8 @@ The BEFORE findings are also kept on the computer itself (`/Users/Shared/Check-U
 
 Run without options, they ask everything. For scripting:
 
-- Mac: `bash collect/assess-mac.sh pre|post [--owner NAME] [--nickname TEXT] [--note TEXT ...] [--quick] [--no-open] [--data DIR]`
-- Windows: `collect\Assess-Windows.ps1 -Phase pre|post [-Owner NAME] [-Nickname TEXT] [-Notes TEXT] [-SkipUpdateScan] [-NoOpen] [-DataDir DIR] [-BackupDir DIR]`
+- Mac: `bash collect/assess-mac.sh pre|update|post [--owner NAME] [--nickname TEXT] [--note TEXT ...] [--quick] [--no-open] [--data DIR]`; UPDATE also takes `--dry-run`, `--plan-file FILE` and `--list-only` (`bash collect/update-mac.sh --help`)
+- Windows: `collect\Assess-Windows.ps1 -Phase pre|update|post [-Owner NAME] [-Nickname TEXT] [-Notes TEXT] [-SkipUpdateScan] [-NoOpen] [-DataDir DIR] [-BackupDir DIR]`
 ## Command line (optional)
 
 Requires [Node.js](https://nodejs.org/) 18 or newer.
@@ -116,7 +128,7 @@ npm test
 
 ## Privacy
 
-- Everything stays local. Nothing is sent anywhere, by the check-up scripts or by the report page.
+- Everything stays local. Nothing about the computer or its owner is sent anywhere, by the check-up scripts, the update step or the report page. The update step downloads updates the way updating by hand does: from Microsoft, the program makers (through winget or Homebrew) and Dell, HP or Lenovo.
 - The saved check-ups contain the computer's name, serial number, owner's name, user account names, the list of installed programs and browser extensions with their icons, the names of websites allowed to show notifications, the browsers' search engine, and the proxy and hosts-file settings. They never contain passwords, files, browsing history, cookies, bookmarks or the stored auto-login password (only whether one exists).
 - Email the PDF, not the check-up files. The stick holds every check-up you have done: keep it somewhere safe, and delete a computer's folder from `Check-Ups` when you no longer need it.
 - To leave the serial number out of the report, untick **Show the serial number**.
@@ -131,8 +143,10 @@ Support dates (which macOS and Windows versions still get fixes, the last browse
 
 - engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds, repair or replace, unused administrator accounts, the password checklist, unusual programs, how up to date, browser extensions, notifications, search engine and redirection, the next check-up date and the email text, program updates, Wi-Fi, DNS and shared folders, comparing scans and visits, the report's content)
 - report checks (complete HTML, no scripts, everything escaped, icons that only accept pictures, statuses readable in black and white, the combined report)
-- the Mac script against simulated macOS tools on a simulated stick: BEFORE, AFTER, a renamed computer, a lost BEFORE file restored from the safety copy, and the saved list (needs Git Bash on Windows)
-- the Windows script for real on the current PC, BEFORE then AFTER, into a temporary folder (Windows only)
+- the Mac script against simulated macOS tools on a simulated stick: BEFORE, AFTER, a renamed computer, a lost BEFORE file restored from the safety copy, the saved list, and program updates from Homebrew and from Homebrew's public app list, with and without Homebrew and offline (needs Git Bash on Windows)
+- the Mac update step against a simulated Mac (fake Homebrew, Microsoft AutoUpdate and Finder): the choices and their parity with the report, the commands a plan runs, refused paths and names, open apps, dry runs and the saved `update.json`
+- the Windows script for real on the current PC, BEFORE then AFTER, into a temporary folder, with an update log carried into the report data and a tampered one left out (Windows only)
+- the Windows update step (Windows only): the choices offered from simulated winget output and installed programs, a dry run of a plan (what winget would run, in a safe order, saving nothing), and pictures of every screen of the update window; plus, on any system, that `collect/rules.json` matches `app/kb.js` (run `node tools/make-rules.js` after changing the program lists)
 
 GitHub Actions runs the same tests on every pull request (Linux, so the Windows script test is skipped there; run `npm test` on a Windows PC before pushing).
 
@@ -141,4 +155,6 @@ GitHub Actions runs the same tests on every pull request (Linux, so the Windows 
 - The Mac script has been run on a real Mac mini (M4, macOS 26.6) as well as against simulated older Macs; it is written for OS X 10.9 and later but hasn't been run on a real old Mac yet.
 - The Windows script was tested on Windows 11 with PowerShell 5.1. It is written to work back to Windows 7 (PowerShell 2.0) but hasn't been run there.
 - Browser checks cover Chrome, Edge and Brave, plus Firefox extensions. Safari extensions come with apps, so they show up in the program review instead; Firefox notification and search settings are not read. On a Mac, the browsers of other accounts are only checked when the check-up is run in that account.
+- The Windows update step has been run for real on Windows 11: a winget update and removal of a per-account program, and removals without winget of a Windows Installer program (PuTTY), an NSIS one (Notepad++) and a per-account Inno Setup one (Greenshot). Running a program as another signed-in account (through a one-off scheduled task, without administrator rights) was checked on its own, not with a real uninstaller. Windows Update, Office and the driver tools are WTS PC Care's scripts, used as they are, and the Windows 11 upgrade has not been run from the kit.
+- On a Mac, updates and removals were run against simulated Homebrew, Microsoft AutoUpdate and Finder, and in a dry run on a real Mac; no real app was updated or removed there.
 - The recommendations are a starting point. Read them before sending, and edit or untick anything that doesn't fit.

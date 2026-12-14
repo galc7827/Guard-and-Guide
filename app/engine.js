@@ -302,17 +302,46 @@
   function whereLabel(s, x) { return browserShort(x.browser) + (browserUsers(s).length > 1 && x.user ? ', ' + x.user : ''); }
   // The same in a sentence: "Robin's Chrome", or just "Chrome".
   function whereText(s, x) { return (browserUsers(s).length > 1 && x.user ? x.user + '\'s ' : '') + browserShort(x.browser); }
-  // Programs with newer versions, from winget (Windows) or Homebrew (Mac), when the check-up
-  // could ask: { tool, checked, reason, list: [{ name, id, version, available }] }, or null.
+  // Programs with newer versions, when the check-up could ask: from winget (Windows), or on a Mac
+  // from Homebrew (tool homebrew) and Homebrew's public list of apps and their newest versions
+  // (tool index when Homebrew did not answer). { tool, mac, checked, reason, list: [{ name, id,
+  // version, available, kind }] } with kind formula or cask (Homebrew installed it), app (found
+  // in the public list; it updates itself, from the App Store or from its maker), or null.
+  const APP_UPD_TOOLS = { homebrew: 'Homebrew', index: 'Homebrew\'s public app list', winget: 'winget' };
   function appUpdateReview(s) {
     const u = s.software.appUpdates;
     if (!u) return null;
+    const mac = !!s.isMac || u.tool === 'homebrew' || u.tool === 'index';
     const list = arr(u.list).filter((x) => x && typeof x === 'object' && x.name).map((x) => ({
-      name: String(x.name).replace(/\u2026$/, '...'), id: String(x.id || x.name), version: String(x.version || ''), available: String(x.available || '')
+      name: String(x.name).replace(/\u2026$/, '...'), id: String(x.id || x.name), version: String(x.version || ''), available: String(x.available || ''),
+      kind: ['formula', 'cask', 'app'].indexOf(x.kind) >= 0 ? x.kind : (mac && u.tool === 'homebrew' ? 'cask' : null)
     }));
-    return { tool: u.tool === 'homebrew' ? 'Homebrew' : 'winget', checked: u.checked === true, reason: u.reason ? String(u.reason) : null, list };
+    const tool = APP_UPD_TOOLS[u.tool] || (mac ? APP_UPD_TOOLS.homebrew : APP_UPD_TOOLS.winget);
+    // What was left out of a check that did answer (a Mac where only one of its two sources
+    // answered), cleaned and cut short.
+    const detail = updText(u.detail, 200);
+    return { tool, mac, checked: u.checked === true, reason: u.reason ? String(u.reason) : null, detail, list };
   }
+  // A row's text with the check's detail after it, as a sentence.
+  const withDetail = (text, detail) => (detail ? text + '. ' + detail.charAt(0).toUpperCase() + detail.slice(1) + (/[.!?]$/.test(detail) ? '' : '.') : text);
   const appUpdLabel = (x) => x.name + (x.version && x.available ? ' (' + x.version + ' to ' + x.available + ')' : '');
+  // How to update a Mac's programs: Homebrew's with brew upgrade; every other app from inside the
+  // app, the App Store or its maker.
+  function macUpdateSteps(list) {
+    const brew = list.filter((x) => x.kind !== 'app');
+    const apps = list.filter((x) => x.kind === 'app');
+    const steps = [];
+    if (brew.length) {
+      steps.push('Open Terminal, type brew upgrade and press Enter. It updates ' +
+        (apps.length ? joinList(brew.map((x) => x.name), 6) + ' (installed with Homebrew).' : 'everything installed with Homebrew.'));
+    }
+    if (apps.length) {
+      steps.push((apps.length === 1 ? 'Open ' + apps[0].name + ' and choose' : 'Open ' + joinList(apps.map((x) => x.name), 6) + ' one at a time, and in each choose') +
+        ' Check for Updates (in the app\'s own menu next to the Apple menu, or under Help).');
+      steps.push('An app without that option is updated in the App Store (Updates), or by downloading the newest version from its maker\'s website.');
+    }
+    return steps;
+  }
 
   const extKey = (x) => lc([x.browser, x.user, x.profile, x.id || x.name].join('|'));
   const realAddons = (s) => s.software.extensions.filter((e) => KB.builtinExtensions.indexOf(e.id) < 0);
@@ -1079,9 +1108,11 @@
     const au = appUpdateReview(s);
     if (au && au.checked) {
       add('app-updates', 'software', 'Program updates', au.list.length ? 'warn' : 'pass',
-        au.list.length ? plural(au.list.length, 'program') + ' can be updated: ' + joinList(au.list.map((x) => x.name), 6) : 'All up to date (checked with ' + au.tool + ')');
+        withDetail(au.list.length ? plural(au.list.length, 'program') + ' can be updated: ' + joinList(au.list.map((x) => x.name), 6) : 'All up to date (checked with ' + au.tool + ')', au.detail));
     } else if (au && (au.reason === 'timeout' || au.reason === 'failed')) {
-      add('app-updates', 'software', 'Program updates', 'unknown', au.reason === 'timeout' ? 'Not checked: ' + au.tool + ' did not answer in time' : 'Not checked: ' + au.tool + ' could not check (no internet connection?)');
+      add('app-updates', 'software', 'Program updates', 'unknown', au.reason === 'timeout' ? 'Not checked: ' + au.tool + ' did not answer in time'
+        : au.tool === APP_UPD_TOOLS.index ? 'Not checked: ' + au.tool + ' could not be downloaded (no internet connection?)'
+          : 'Not checked: ' + au.tool + ' could not check (no internet connection?)');
     }
     if (s.software.extensions.length || s.software.browserProfiles.length) {
       const addons = addonReview(s);
@@ -1261,7 +1292,95 @@
     return v.replace(/,?\s+(inc\.?|corporation|corp\.?|co\.,? ?ltd\.?|ltd\.?|llc)$/i, '').trim();
   }
 
-  function diff(pre, post, cPre, cPost) {
+  // Programs removed, installed and updated, from comparing the two scans and from the update
+  // step's log (log: from updateLogReview, or null). The log is authoritative and also counts
+  // when there is no AFTER scan yet (post null). Each program is named once: what the log removed
+  // is sorted under the same headings as what the scans show was removed, and one "Updated" line
+  // lists the log's updates, then version changes between the scans (updated by hand), then
+  // programs winget or Homebrew no longer offered an update for.
+  function programChanges(pre, post, log, add) {
+    const logged = (action) => (log ? log.programs.filter((p) => p.action === action && p.result === 'done') : []);
+    const preApps = new Map(pre.software.apps.map((a) => [appKey(a), a]));
+    const postApps = new Map(post ? post.software.apps.map((a) => [appKey(a), a]) : []);
+    const removed = [];
+    const added = [];
+    const updated = [];
+    if (post) {
+      preApps.forEach((a, k) => { if (!postApps.has(k)) removed.push(a); });
+      postApps.forEach((a, k) => {
+        const b = preApps.get(k);
+        if (!b) added.push(a);
+        else if (a.version && b.version && a.version !== b.version) updated.push({ name: a.name, from: b.version, to: a.version });
+      });
+      // Second pass: same program under a new versioned name counts as an update, not a removal plus an install.
+      added.slice().forEach((a) => {
+        const key = lc(baseName(a.name));
+        const i = key ? removed.findIndex((b) => lc(baseName(b.name)) === key) : -1;
+        if (i < 0) return;
+        const b = removed.splice(i, 1)[0];
+        added.splice(added.indexOf(a), 1);
+        if (a.version !== b.version) updated.push({ name: baseName(a.name), from: b.version || '?', to: a.version || '?' });
+      });
+    }
+    logged('remove').forEach((p) => {
+      if (removed.some((a) => sameProgram(a, p))) return;
+      removed.push(pre.software.apps.find((a) => sameProgram(a, p)) || { name: p.name });
+    });
+    const isApple = (a) => /^com\.apple\./.test(a.bundleId || '');
+    const rx = (defs) => defs.map((d) => new RegExp(d[1], 'i'));
+    const pupRx = rx(KB.pups);
+    const toolRx = rx(KB.remoteTools);
+    const oldRx = KB.oldSoftware.map((d) => new RegExp(d.re, 'i'));
+    const pick = (list, rxs) => list.filter((a) => rxs.some((r) => r.test(a.name)));
+    const preReview = appReview(pre);
+    const flagged = (test) => new Set(preReview.filter((x) => x.kind === 'flag' || x.kind === 'unknown').filter(test).map((x) => lc(x.name)));
+    const flagRemove = flagged(isUnwanted);
+    const flagAsk = flagged(isUnusual);
+    const rPup = removed.filter((a) => pupRx.some((r) => r.test(a.name)) || flagRemove.has(lc(a.name)));
+    const rTool = pick(removed, toolRx).filter((a) => rPup.indexOf(a) < 0);
+    const rOld = pick(removed, oldRx).filter((a) => rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0);
+    const rOdd = removed.filter((a) => flagAsk.has(lc(a.name)) && rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0 && rOld.indexOf(a) < 0);
+    const rOther = removed.filter((a) => rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0 && rOld.indexOf(a) < 0 && rOdd.indexOf(a) < 0 && !isApple(a));
+    if (rPup.length) add('removed-pups', 'Removed unwanted software: ' + joinList(rPup.map((a) => a.name), 8));
+    if (rTool.length) add('removed-tools', 'Removed remote-control software: ' + joinList(rTool.map((a) => a.name), 8));
+    if (rOld.length) add('removed-old', 'Removed outdated, unsafe software: ' + joinList(rOld.map((a) => a.name), 8));
+    if (rOdd.length) add('removed-unusual', 'Removed unusual programs nobody used: ' + joinList(rOdd.map((a) => a.name), 8));
+    if (rOther.length) add('removed', 'Uninstalled other programs: ' + joinList(rOther.map((a) => a.name), 8));
+    const newApps = added.filter((a) => !isApple(a));
+    if (newApps.length) add('added', 'Installed: ' + joinList(newApps.map(withVer), 8));
+
+    // When the update step updated Office, its version change is not listed again.
+    const officeDone = !!log && log.steps.some((s) => s.key === 'office' && s.state === 'done');
+    const ups = logged('update').map((p) => ({ name: p.name, id: p.id, from: p.version, to: p.available }));
+    const listed = (x) => ups.some((u) => (u.id && x.id && lc(u.id) === lc(x.id)) || sameProgram(u, x));
+    updated.forEach((u) => { if (!listed(u) && !(officeDone && /^microsoft (office|365)\b/i.test(u.name))) ups.push(u); });
+    // Programs updated: had a newer version at the first check, not any more, and still installed.
+    const auPre = appUpdateReview(pre);
+    const auPost = post ? appUpdateReview(post) : null;
+    if (auPre && auPre.checked && auPost && auPost.checked && auPre.list.length) {
+      const still = new Set(auPost.list.map((x) => lc(x.id)));
+      const installed = post.software.apps.map((a) => lc(a.name));
+      // Homebrew's own packages (command-line tools have no app) count as installed; an app
+      // must still be there.
+      const has = (x) => (auPost.mac && (x.kind === 'formula' || x.kind === 'cask')) || installed.some((n) => n.indexOf(lc(x.name).replace(/\.\.\.$/, '')) === 0);
+      auPre.list.filter((x) => !still.has(lc(x.id)) && has(x)).forEach((x) => { if (!listed(x)) ups.push({ name: x.name, id: x.id }); });
+    }
+    if (ups.length) add('updated', 'Updated ' + plural(ups.length, 'program') + ': ' + joinList(ups.map((u) => u.name + (u.from && u.to ? ' ' + u.from + ' to ' + u.to : '')), 6));
+
+    // Browsers not listed as apps (Windows per-user installs)
+    if (post && !post.isMac) {
+      const appNames = [...preApps.keys(), ...postApps.keys()];
+      post.software.browsers.forEach((b) => {
+        const was = pre.software.browsers.find((x) => browserName(x.name) === browserName(b.name));
+        const inList = appNames.some((n) => n.indexOf(lc(shortBrowser(browserName(b.name)))) >= 0);
+        if (inList || listed({ name: b.name })) return;
+        if (was && was.version !== b.version) add('browser-' + b.name, 'Updated ' + b.name + ' from ' + was.version + ' to ' + b.version);
+        else if (!was) add('browser-' + b.name, 'Installed ' + b.name + ' ' + b.version);
+      });
+    }
+  }
+
+  function diff(pre, post, cPre, cPost, log) {
     const out = [];
     const add = (id, text, kind) => out.push({ id, text, kind: kind || 'improved' });
 
@@ -1308,61 +1427,7 @@
     });
 
     // Software
-    const preApps = new Map(pre.software.apps.map((a) => [appKey(a), a]));
-    const postApps = new Map(post.software.apps.map((a) => [appKey(a), a]));
-    const removed = [];
-    const added = [];
-    const updated = [];
-    preApps.forEach((a, k) => { if (!postApps.has(k)) removed.push(a); });
-    postApps.forEach((a, k) => {
-      const b = preApps.get(k);
-      if (!b) added.push(a);
-      else if (a.version && b.version && a.version !== b.version) updated.push({ name: a.name, from: b.version, to: a.version });
-    });
-    // Second pass: same program under a new versioned name counts as an update, not a removal plus an install.
-    added.slice().forEach((a) => {
-      const key = lc(baseName(a.name));
-      const i = key ? removed.findIndex((b) => lc(baseName(b.name)) === key) : -1;
-      if (i < 0) return;
-      const b = removed.splice(i, 1)[0];
-      added.splice(added.indexOf(a), 1);
-      if (a.version !== b.version) updated.push({ name: baseName(a.name), from: b.version || '?', to: a.version || '?' });
-    });
-    const isApple = (a) => /^com\.apple\./.test(a.bundleId || '');
-    const rx = (defs) => defs.map((d) => new RegExp(d[1], 'i'));
-    const pupRx = rx(KB.pups);
-    const toolRx = rx(KB.remoteTools);
-    const oldRx = KB.oldSoftware.map((d) => new RegExp(d.re, 'i'));
-    const pick = (list, rxs) => list.filter((a) => rxs.some((r) => r.test(a.name)));
-    const preReview = appReview(pre);
-    const flagged = (test) => new Set(preReview.filter((x) => x.kind === 'flag' || x.kind === 'unknown').filter(test).map((x) => lc(x.name)));
-    const flagRemove = flagged(isUnwanted);
-    const flagAsk = flagged(isUnusual);
-    const rPup = removed.filter((a) => pupRx.some((r) => r.test(a.name)) || flagRemove.has(lc(a.name)));
-    const rTool = pick(removed, toolRx).filter((a) => rPup.indexOf(a) < 0);
-    const rOld = pick(removed, oldRx).filter((a) => rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0);
-    const rOdd = removed.filter((a) => flagAsk.has(lc(a.name)) && rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0 && rOld.indexOf(a) < 0);
-    const rOther = removed.filter((a) => rPup.indexOf(a) < 0 && rTool.indexOf(a) < 0 && rOld.indexOf(a) < 0 && rOdd.indexOf(a) < 0 && !isApple(a));
-    if (rPup.length) add('removed-pups', 'Removed unwanted software: ' + joinList(rPup.map((a) => a.name), 8));
-    if (rTool.length) add('removed-tools', 'Removed remote-control software: ' + joinList(rTool.map((a) => a.name), 8));
-    if (rOld.length) add('removed-old', 'Removed outdated, unsafe software: ' + joinList(rOld.map((a) => a.name), 8));
-    if (rOdd.length) add('removed-unusual', 'Removed unusual programs nobody used: ' + joinList(rOdd.map((a) => a.name), 8));
-    if (rOther.length) add('removed', 'Uninstalled other programs: ' + joinList(rOther.map((a) => a.name), 8));
-    const newApps = added.filter((a) => !isApple(a));
-    if (newApps.length) add('added', 'Installed: ' + joinList(newApps.map(withVer), 8));
-    if (updated.length) add('updated', 'Updated ' + plural(updated.length, 'program') + ': ' + joinList(updated.map((u) => u.name + ' ' + u.from + ' to ' + u.to), 6));
-
-    // Browsers not listed as apps (Windows per-user installs)
-    if (!post.isMac) {
-      const appNames = [...preApps.keys(), ...postApps.keys()];
-      post.software.browsers.forEach((b) => {
-        const was = pre.software.browsers.find((x) => browserName(x.name) === browserName(b.name));
-        const listed = appNames.some((n) => n.indexOf(lc(shortBrowser(browserName(b.name)))) >= 0);
-        if (listed) return;
-        if (was && was.version !== b.version) add('browser-' + b.name, 'Updated ' + b.name + ' from ' + was.version + ' to ' + b.version);
-        else if (!was) add('browser-' + b.name, 'Installed ' + b.name + ' ' + b.version);
-      });
-    }
+    programChanges(pre, post, log, add);
 
     const prePlug = pre.software.plugins.map(String);
     const postPlug = new Set(post.software.plugins.map(String));
@@ -1374,17 +1439,6 @@
     const postStart = new Set(post.software.startup.concat(post.software.launchItems).map(startKey));
     const goneS = preStart.filter((x) => !postStart.has(startKey(x)));
     if (goneS.length) add('startup', 'Removed ' + plural(goneS.length, 'startup item') + ': ' + joinList(goneS.map((x) => x.name || x), 6));
-
-    // Programs updated: had a newer version at the first check, not any more, and still installed.
-    const auPre = appUpdateReview(pre);
-    const auPost = appUpdateReview(post);
-    if (auPre && auPre.checked && auPost && auPost.checked && auPre.list.length) {
-      const still = new Set(auPost.list.map((x) => lc(x.id)));
-      const installed = post.software.apps.map((a) => lc(a.name));
-      const has = (x) => auPost.tool === 'Homebrew' || installed.some((n) => n.indexOf(lc(x.name).replace(/\.\.\.$/, '')) === 0);
-      const upd = auPre.list.filter((x) => !still.has(lc(x.id)) && has(x));
-      if (upd.length) add('app-updates', 'Updated ' + plural(upd.length, 'program') + ': ' + joinList(upd.map((x) => x.name), 8));
-    }
 
     // Browsers: add-ons, notifications, search engine (only when the AFTER check read the browsers)
     if (post.software.extensions.length || post.software.browserProfiles.length) {
@@ -1459,6 +1513,278 @@
     if (rpPost && since && rpPost >= since) add('restore', 'Created a Windows restore point to undo changes if needed');
 
     return out;
+  }
+
+  // ------------------------------------------------------- update step log
+
+  // The UPDATE step runs between BEFORE and AFTER: it updates and removes the programs the
+  // technician picks and installs system updates, and saves what happened in update.json, which
+  // reaches the report page as the visit's "updates". The file comes from a USB stick, so every
+  // field is checked: unknown keys, states and results are dropped, text is cleaned and cut to a
+  // sane length, and the lists are capped. Dry runs are ignored.
+  const UPD_STEPS = ['winget', 'restore-point', 'office', 'windows-updates', 'drivers', 'win11', 'macos-updates', 'app-store'];
+  const UPD_STEP_STATES = ['done', 'attention', 'failed', 'started'];
+  const UPD_RESULTS = ['done', 'not-needed', 'failed'];
+  function updText(v, max) {
+    max = max || 300;
+    if (typeof v !== 'string' && !(typeof v === 'number' && Number.isFinite(v))) return '';
+    // Control characters, invisible and direction-changing characters become spaces.
+    return String(v).slice(0, max * 4).replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ')
+      .replace(/\s+/g, ' ').trim().slice(0, max).trim();
+  }
+  function updDate(v) {
+    if (typeof v !== 'string' || v.length > 40) return null;
+    const d = toDate(v);
+    return d ? d.toISOString() : null;
+  }
+  const alnum = (s) => lc(s).replace(/[^a-z0-9]+/g, '');
+  // Whether two programs are the same: an installed one, one from the update log (with its winget
+  // or Homebrew id), or one from winget's list. Names are compared without "(64-bit)" and version
+  // numbers, and a Homebrew name such as google-chrome matches Google Chrome.
+  function sameProgram(a, p) {
+    if (!a || !p || !a.name || !p.name) return false;
+    const k = appKey(a);
+    if (k && k === appKey(p)) return true;
+    const b = lc(baseName(a.name));
+    if (b.length >= 3 && b === lc(baseName(p.name))) return true;
+    const n = alnum(a.name);
+    if (n.length >= 3 && (n === alnum(p.name) || (p.id && n === alnum(p.id)))) return true;
+    return !!(a.id && p.id && lc(a.id) === lc(p.id));
+  }
+  // A step that found nothing to do ("Bypassed - ...", "already up to date").
+  const updNoop = (st) => st.state === 'done' && /^bypassed\b|already (up to date|there|on the newest)|no (office )?change was needed|found no updates|nothing to (do|install|download)/i.test(st.message);
+  const sentence = (m) => (!m || /[.!?]$/.test(m) ? m : m + '.');
+
+  // What the update step did, from the visit's updates (or the whole visit, { updates }), for the
+  // report: each program's final outcome over all runs (a later run wins, but a later "already up
+  // to date" keeps an earlier update), each system step, whether a restart is still needed, and
+  // what is left to do. ctx: { pre, post } prepared scans, to match programs to their icons and
+  // to tell whether a later scan shows a failed item was sorted out afterwards.
+  // Returns null when there is nothing real (no file, only dry runs, nothing valid).
+  function updateLogReview(raw, ctx) {
+    ctx = obj(ctx);
+    let u = obj(raw);
+    if (!('runs' in u) && 'updates' in u) u = obj(u.updates);
+    const runs = [];
+    arr(u.runs).slice(-50).forEach((r) => {
+      if (!r || typeof r !== 'object' || Array.isArray(r) || r.dryRun === true) return;
+      const run = { startedAt: updDate(r.startedAt), finishedAt: updDate(r.finishedAt), computer: updText(r.computer, 100), restartNeeded: r.restartNeeded === true, steps: [], programs: [] };
+      arr(r.steps).slice(0, 50).forEach((x) => {
+        if (!x || typeof x !== 'object' || UPD_STEPS.indexOf(x.key) < 0 || UPD_STEP_STATES.indexOf(x.state) < 0) return;
+        run.steps.push({ key: x.key, state: x.state, message: updText(x.message) });
+      });
+      arr(r.programs).slice(0, 500).forEach((x) => {
+        if (!x || typeof x !== 'object' || (x.action !== 'update' && x.action !== 'remove') || UPD_RESULTS.indexOf(x.result) < 0) return;
+        const name = updText(x.name, 200);
+        if (!name) return;
+        run.programs.push({ name, id: updText(x.id, 200), action: x.action, version: updText(x.version, 60), available: updText(x.available, 60),
+          result: x.result, code: Number.isSafeInteger(x.code) ? x.code : null, message: updText(x.message) });
+      });
+      if (run.steps.length || run.programs.length) runs.push(run);
+    });
+    if (!runs.length) return null;
+
+    // Across runs, a program is the same when its id matches (or, without ids, its name).
+    const programs = [];
+    const same = (q, p) => (q.id && p.id ? lc(q.id) === lc(p.id) : appKey(q) === appKey(p));
+    runs.forEach((run, ri) => run.programs.forEach((p) => {
+      const i = programs.findIndex((q) => q.run < ri && same(q, p));
+      let next = Object.assign({}, p, { run: ri });
+      if (i >= 0) {
+        const prev = programs[i];
+        if (p.result === 'not-needed' && prev.result === 'done' && prev.action === p.action) next = prev;
+        else if (p.result === 'done' && prev.result === 'done' && p.action === 'update' && prev.action === 'update') next.version = prev.version || p.version;
+        programs[i] = next;
+      } else if (programs.length < 300) programs.push(next);
+    }));
+    const steps = [];
+    runs.forEach((run) => run.steps.forEach((st) => {
+      const i = steps.findIndex((x) => x.key === st.key);
+      if (i < 0) steps.push(Object.assign({}, st));
+      else if (!(updNoop(st) && steps[i].state === 'done' && !updNoop(steps[i]))) steps[i] = Object.assign({}, st);
+    }));
+    steps.sort((a, b) => UPD_STEPS.indexOf(a.key) - UPD_STEPS.indexOf(b.key));
+
+    // A scan made after the last run shows what the update step left.
+    const last = runs[runs.length - 1];
+    const end = toDate(last.finishedAt) || toDate(last.startedAt);
+    const latest = ctx.post || ctx.pre || null;
+    const latestAt = latest ? toDate(latest.collectedAt) : null;
+    const after = latest && (end && latestAt ? latestAt >= end : !!ctx.post) ? latest : null;
+    const before = ctx.pre && ctx.pre !== after ? ctx.pre : null;
+    const findIn = (s, p) => (s ? s.software.apps.find((a) => sameProgram(a, p)) || null : null);
+    const auAfter = after ? appUpdateReview(after) : null;
+    programs.forEach((p) => {
+      delete p.run;
+      const app = findIn(ctx.pre, p) || findIn(ctx.post, p);
+      p.icon = app ? safeIcon(app.icon) : null;
+      // A Homebrew or winget name (google-chrome) reads better as the program's own name.
+      if (app && /^[a-z0-9][a-z0-9.+@_-]*$/.test(p.name)) p.name = updText(app.name, 200) || p.name;
+      p.resolved = false;
+      if (p.result !== 'failed' || !after) return;
+      const now = findIn(after, p);
+      const had = before && findIn(before, p);
+      if (p.action === 'remove') p.resolved = !!had && !now;
+      else if (!now) p.resolved = !!had;
+      else p.resolved = !!((p.available && now.version && cmpVer(now.version, p.available) >= 0) ||
+        (auAfter && auAfter.checked && !auAfter.list.some((x) => (p.id && lc(x.id) === lc(p.id)) || sameProgram(x, p))));
+    });
+    const mk = vendor(obj(obj(latest).device).manufacturer);
+    steps.forEach((st) => {
+      const kb = obj(KB.updateSteps)[st.key] || {};
+      st.label = st.key === 'drivers' && mk ? mk + ' drivers and firmware' : kb.label || st.key;
+      st.help = kb.help || '';
+      st.noop = updNoop(st);
+      st.resolved = false;
+      if (!after) return;
+      if (st.key === 'windows-updates' || st.key === 'macos-updates') st.resolved = after.updates.scanned === true;
+      else if (st.key === 'app-store') st.resolved = true;
+      else if (st.key === 'win11') st.resolved = !after.isMac && num(after.os.build) >= 22000;
+    });
+
+    // What is left: failed programs and steps that a later scan does not show as sorted out.
+    const todo = [];
+    programs.forEach((p) => {
+      if (p.result !== 'failed' || p.resolved) return;
+      const verb = p.action === 'remove' ? 'remove' : 'update';
+      const msg = sentence(p.message.replace(/^could not (remove|update|uninstall) it\b\s*(\([^)]*\))?\s*[.:;,]?\s*/i, '').trim());
+      todo.push({ program: p, text: 'Could not ' + verb + ' ' + p.name + (msg ? ': ' + msg : ''), note: 'I could not ' + verb + ' ' + p.name + ' automatically' + (msg ? ': ' + msg : '.') });
+    });
+    steps.forEach((st) => {
+      if (st.resolved || st.state === 'done' || st.key === 'restore-point') return;
+      const msg = sentence(st.message);
+      let text = st.label;
+      if (st.state === 'started') {
+        if (st.key === 'win11') text = after ? 'The upgrade to Windows 11 was started but has not finished' : 'Let the upgrade to Windows 11 finish';
+        else if (st.key === 'macos-updates') text = 'Finish installing the macOS updates';
+        else if (st.key === 'app-store') text = 'Finish the App Store updates';
+      }
+      text += msg ? ': ' + msg : st.state === 'failed' ? ': did not work.' : st.state === 'attention' ? ': needs a second look.' : '';
+      // System updates that a recommendation already asks for get the message added there.
+      const sys = st.key === 'windows-updates' || st.key === 'macos-updates';
+      todo.push({ text, rec: st.key === 'win11' ? 'win11-upgrade' : sys ? 'updates-install' : null, urgent: sys && st.state !== 'started',
+        note: st.key === 'win11' ? 'The upgrade was started during the visit' + (after ? ' but has not finished' : '') + (msg ? ': ' + msg : '.')
+          : sys ? (st.state === 'started' ? 'Started during the visit' : 'Tried during the visit') + (msg ? ': ' + msg : '.') : '' });
+    });
+    return {
+      runs: runs.length,
+      startedAt: runs[0].startedAt, finishedAt: last.finishedAt || last.startedAt,
+      date: fmtLongDay(runs[0].startedAt), lastDate: fmtLongDay(last.finishedAt || last.startedAt),
+      computer: last.computer,
+      restartNeeded: last.restartNeeded,
+      restartPending: last.restartNeeded && !after,
+      afterScan: !!after,
+      win11Started: steps.some((st) => st.key === 'win11' && (st.state === 'started' || st.state === 'done')),
+      programs, steps, todo
+    };
+  }
+
+  // "What I did" lines for the update step's system steps, merged with the lines from comparing
+  // the scans so nothing is said twice: the scans' own lines about Windows and macOS updates are
+  // more specific, and the log's restore point replaces the one the scans found.
+  function updateStepLines(log, list, s) {
+    if (!log) return list;
+    const restoreDone = log.steps.some((x) => x.key === 'restore-point' && x.state === 'done');
+    const out = list.filter((c) => !(restoreDone && c.id === 'restore'));
+    const has = (...ids) => out.some((c) => ids.indexOf(c.id) >= 0);
+    const lines = [];
+    let restore = null;
+    log.steps.forEach((st) => {
+      const done = st.state === 'done';
+      let text = '';
+      if (st.key === 'restore-point') {
+        if (done) restore = { id: 'restore', kind: 'improved', text: st.noop ? 'Checked that there was a recent restore point before changing anything' : 'Made a restore point before changing anything' };
+      } else if (st.key === 'windows-updates') {
+        if (!has('os', 'updates', 'updates-pending')) {
+          if (done) text = st.noop ? 'Checked Windows Update: no updates were waiting' : 'Installed Windows updates';
+          else if (st.state === 'attention' && /^installed [1-9]/i.test(st.message)) text = 'Installed Windows updates';
+        }
+      } else if (st.key === 'office') {
+        if (done && !(st.noop && /not installed/i.test(st.message))) text = st.noop ? 'Checked Microsoft Office: it was already up to date' : 'Updated Microsoft Office';
+      } else if (st.key === 'drivers') {
+        const mk = vendor(s.device.manufacturer);
+        if (done) text = st.noop ? 'Checked for ' + (mk ? mk + ' ' : '') + 'driver and firmware updates: none were needed' : 'Updated ' + (mk ? mk + ' ' : 'the ') + 'drivers and firmware';
+      } else if (st.key === 'win11') {
+        if ((done || st.state === 'started') && !out.some((c) => c.id === 'os' && /^Upgraded Windows/.test(c.text))) text = 'Started the upgrade to Windows 11';
+      } else if (st.key === 'macos-updates') {
+        if (!has('os', 'updates', 'updates-pending')) {
+          if (done) text = st.noop ? 'Checked for macOS updates: none were waiting' : 'Installed macOS updates';
+          else if (st.state === 'started') text = 'Started installing macOS updates';
+        }
+      } else if (st.key === 'winget') {
+        if (done) text = 'Repaired winget, Windows\' app installer, so programs can be updated';
+      } else if (st.key === 'app-store') {
+        if (done) text = st.noop ? 'Checked the App Store: no app updates were waiting' : 'Updated apps from the App Store';
+        else if (st.state === 'started') text = 'Started the App Store updates';
+      }
+      if (text) lines.push({ id: 'upd-' + st.key, text, kind: 'improved' });
+    });
+    let at = 0;
+    while (at < out.length && (out[at].id === 'os' || out[at].id === 'updates')) at++;
+    out.splice(at, 0, ...lines);
+    if (restore) out.unshift(restore);
+    return out;
+  }
+
+  // The computer as the update step left it, for the recommendations when no scan was made after
+  // it: programs it removed are gone, programs it updated have their new version, and system
+  // updates it installed are no longer waiting. Nothing else is assumed.
+  function afterUpdateStep(s, log) {
+    const p = JSON.parse(JSON.stringify(s));
+    const done = (action) => log.programs.filter((x) => x.action === action && x.result === 'done');
+    const gone = done('remove');
+    const upd = done('update');
+    // Startup items of a removed program go with it ("Driver Booster", "com.mackeeper.Helper").
+    const startOf = (x) => gone.some((g) => sameProgram({ name: x.name || String(x) }, g) || (alnum(baseName(g.name)).length >= 5 && alnum(x.name || x).indexOf(alnum(baseName(g.name))) >= 0));
+    p.software.apps = p.software.apps.filter((a) => !gone.some((g) => sameProgram(a, g))).map((a) => {
+      const x = upd.find((y) => sameProgram(a, y));
+      return x && x.available ? Object.assign({}, a, { version: x.available }) : a;
+    });
+    p.software.startup = p.software.startup.filter((x) => !startOf(x));
+    p.software.launchItems = p.software.launchItems.filter((x) => !startOf(x));
+    if (p.software.appUpdates && Array.isArray(p.software.appUpdates.list)) {
+      p.software.appUpdates.list = p.software.appUpdates.list.filter((x) => !(x && typeof x === 'object') ||
+        !gone.concat(upd).some((y) => (y.id && lc(x.id) === lc(y.id)) || sameProgram({ name: String(x.name || '') }, y)));
+    }
+    const sys = log.steps.find((x) => x.key === (p.isMac ? 'macos-updates' : 'windows-updates') && x.state === 'done');
+    if (sys) p.updates.pending = [];
+    return p;
+  }
+
+  // Recommendations for what the update step left: one for the failed or unfinished items, and a
+  // restart when one is needed and no scan was made after it. A program a recommendation already
+  // names (unwanted, outdated, to update) gets the reason added to that one instead.
+  function updateRecs(recs, log, s) {
+    if (!log) return recs;
+    const out = recs.slice();
+    const review = appReview(s);
+    const au = appUpdateReview(s);
+    const recFor = (x) => (isUnwanted(x) ? 'pups' : isUnusual(x) ? 'unusual-apps' : x.kind === 'old' ? 'old-software' : x.kind === 'remote' ? 'remote-tools' : null);
+    const steps = [];
+    let urgent = false;
+    log.todo.forEach((t) => {
+      let target = t.rec || null;
+      const p = t.program;
+      if (p && p.action === 'remove') { const f = review.find((x) => sameProgram(x, p)); target = f ? recFor(f) : null; }
+      else if (p && au && au.checked && au.list.some((x) => (p.id && lc(x.id) === lc(p.id)) || sameProgram(x, p))) target = 'app-updates';
+      const i = target ? out.findIndex((r) => r.id === target) : -1;
+      if (i >= 0) {
+        out[i] = Object.assign({}, out[i], { steps: arr(out[i].steps).concat([t.note || t.text]) });
+        return;
+      }
+      steps.push(t.text);
+      if (t.urgent) urgent = true;
+    });
+    if (steps.length) {
+      out.push({ id: 'update-followup', priority: urgent ? 'urgent' : 'soon', title: 'Finish the updates and clean-up', tech: '', steps,
+        body: (steps.length === 1 ? 'One thing' : 'A few things') + ' did not finish when I updated the computer and removed programs. ' + (steps.length === 1 ? 'It is' : 'They are') + ' worth sorting out:' });
+    }
+    if (log.restartPending && !out.some((r) => r.id === 'reboot')) {
+      out.push({ id: 'reboot', priority: 'soon', title: 'Restart to finish installing updates', tech: '', steps: [],
+        body: 'Some of the updates installed during the visit only take effect after a restart. Save any open work, then restart the computer.' });
+    }
+    const order = { urgent: 0, soon: 1, optional: 2 };
+    return out.map((r, i) => [r, i]).sort((a, b) => (order[a[0].priority] - order[b[0].priority]) || a[1] - b[1]).map((x) => x[0]);
   }
 
   // ------------------------------------------------------- recommendations
@@ -1749,8 +2075,7 @@
       add({ id: 'app-updates', priority: 'soon',
         title: one ? 'Update ' + au.list[0].name : 'Update ' + plural(au.list.length, 'program'),
         body: 'Newer versions are available for: ' + joinList(au.list.map(appUpdLabel), 12) + '. Updates often fix security holes, so install them unless a program is no longer used (then remove it instead).',
-        steps: au.tool === 'Homebrew'
-          ? ['Open Terminal, type brew upgrade and press Enter. It updates everything installed with Homebrew.']
+        steps: au.mac ? macUpdateSteps(au.list)
           : ['Open each program and use its own update option (often under Help or Settings), or', 'Right-click the Start button, choose Terminal, type winget upgrade --all and press Enter. It updates them all; some may ask for permission.'] });
     }
     const addons = addonReview(s);
@@ -2229,6 +2554,14 @@
       else if (pre.device.serial && post.device.serial && pre.device.serial !== post.device.serial) warnings.push('The before and after files have different serial numbers, so they may be from different computers.');
       if (toDate(pre.collectedAt) && toDate(post.collectedAt) && toDate(pre.collectedAt) > toDate(post.collectedAt)) warnings.push('The "before" file is newer than the "after" file. Are they swapped?');
     }
+    // What the update step did (opts.updates: the visit's update log), merged into the changes
+    // and recommendations. With no scan after it, the recommendations start from the computer
+    // as the update step left it, so they do not ask for what it already did.
+    const log = updateLogReview(opts.updates, { pre, post });
+    let changes = pre && post ? diff(pre, post, checksPre, checksPost, log) : [];
+    if (log && !(pre && post)) programChanges(latest, null, log, (id, text, kind) => changes.push({ id, text, kind: kind || 'improved' }));
+    changes = updateStepLines(log, changes, latest);
+    const recBase = log && !log.afterScan ? afterUpdateStep(latest, log) : latest;
     const rows = [];
     const seen = new Set();
     const byId = (list) => { const o = {}; (list || []).forEach((c) => { o[c.id] = c; }); return o; };
@@ -2249,8 +2582,8 @@
       areas: AREAS.map(([id, label]) => ({ id, label })),
       scorePre: score(checksPre),
       scorePost: score(checksPost),
-      changes: pre && post ? diff(pre, post, checksPre, checksPost) : [],
-      recs: recommend(latest, ref),
+      changes,
+      recs: updateRecs(recommend(recBase, ref), log, recBase),
       os: osInfo(latest, ref),
       osPre: pre ? osInfo(pre, refPre) : null,
       device: deviceSummary(latest, ref),
@@ -2261,6 +2594,17 @@
     if (model.osPre) model.osPre.supportText = supportText(model.osPre);
     model.updates = updateReview(model);
     model.programs = programReview(pre, post);
+    model.updateLog = log;
+    // With no scan after the update step, what it removed or updated is marked so in "Programs to look at".
+    if (log && !log.afterScan) {
+      model.programs.list = model.programs.list.map((x) => {
+        if (x.kind === 'addon' || ['now', 'still', 'new'].indexOf(x.state) < 0) return x;
+        const p = log.programs.find((q) => q.result === 'done' && sameProgram(x, q));
+        if (p && p.action === 'remove') return Object.assign({}, x, { state: 'removed' });
+        if (p && x.verdict === 'update') return Object.assign({}, x, { state: 'updated' });
+        return x;
+      });
+    }
     model.summary = summaryText(model);
     return model;
   }
@@ -2268,7 +2612,7 @@
   return {
     analyze,
     appUpdateReview, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText, adminReview, passwordReview, withPassword,
-    appReview, programReview, updateReview, safeIcon, reportInput,
+    appReview, programReview, updateReview, updateLogReview, safeIcon, reportInput,
     addonReview, notifyReview, searchReview, redirectReview, nextCheckup, emailText, condition, networkReview, scanDiff, dnsName,
     win11Eligibility, cpuWin11, browserStatus, batteryHealth, macKey, macModel, cmpVer,
     fmtDay, fmtEnd, AREAS

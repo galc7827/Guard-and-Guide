@@ -1,0 +1,485 @@
+{
+ "note": "Generated from app/kb.js by tools/make-rules.js. Do not edit by hand.",
+ "pups": [
+  {
+   "name": "MacKeeper",
+   "re": "mackeeper"
+  },
+  {
+   "name": "Advanced Mac Cleaner",
+   "re": "advanced mac cleaner"
+  },
+  {
+   "name": "Mac Auto Fixer",
+   "re": "mac auto fixer"
+  },
+  {
+   "name": "Mac Cleanup Pro",
+   "re": "mac cleanup pro"
+  },
+  {
+   "name": "Smart Mac Booster",
+   "re": "smart mac booster"
+  },
+  {
+   "name": "MacBooster",
+   "re": "macbooster"
+  },
+  {
+   "name": "Mac Mechanic",
+   "re": "mac mechanic"
+  },
+  {
+   "name": "Advanced Mac Tuneup",
+   "re": "mac tuneup"
+  },
+  {
+   "name": "Mac Tonic",
+   "re": "mac tonic"
+  },
+  {
+   "name": "Mac Speedup Pro",
+   "re": "mac speedup"
+  },
+  {
+   "name": "Genieo",
+   "re": "genieo"
+  },
+  {
+   "name": "Reimage",
+   "re": "reimage"
+  },
+  {
+   "name": "Restoro",
+   "re": "restoro"
+  },
+  {
+   "name": "PC Optimizer",
+   "re": "pc optimizer"
+  },
+  {
+   "name": "Driver Booster",
+   "re": "driver booster"
+  },
+  {
+   "name": "Advanced SystemCare",
+   "re": "advanced systemcare"
+  },
+  {
+   "name": "Driver Support",
+   "re": "^driver support"
+  },
+  {
+   "name": "DriverFix",
+   "re": "driverfix"
+  },
+  {
+   "name": "Driver updater",
+   "re": "driver ?updater|driver tonic|driver easy|drivermax"
+  },
+  {
+   "name": "Segurazo / SAntivirus",
+   "re": "segurazo|santivirus"
+  },
+  {
+   "name": "Wave Browser",
+   "re": "wave browser"
+  },
+  {
+   "name": "WebNavigator",
+   "re": "webnavigator"
+  },
+  {
+   "name": "OneLaunch",
+   "re": "onelaunch"
+  },
+  {
+   "name": "Shift Browser",
+   "re": "shift browser"
+  },
+  {
+   "name": "Search Protect",
+   "re": "search protect"
+  },
+  {
+   "name": "Ask Toolbar",
+   "re": "ask toolbar"
+  },
+  {
+   "name": "Babylon",
+   "re": "babylon"
+  },
+  {
+   "name": "ByteFence",
+   "re": "bytefence"
+  },
+  {
+   "name": "Total PC Cleaner",
+   "re": "total pc cleaner"
+  },
+  {
+   "name": "PC Accelerate",
+   "re": "pc accelerate"
+  },
+  {
+   "name": "MyPC Backup",
+   "re": "mypc backup"
+  },
+  {
+   "name": "SlimCleaner",
+   "re": "slimcleaner"
+  },
+  {
+   "name": "PC Cleaner Pro",
+   "re": "pc cleaner pro"
+  },
+  {
+   "name": "Bonzi",
+   "re": "bonzi"
+  },
+  {
+   "name": "McAfee WebAdvisor",
+   "re": "webadvisor"
+  },
+  {
+   "name": "Hola VPN",
+   "re": "^hola"
+  },
+  {
+   "name": "PC App Store",
+   "re": "pc app store"
+  },
+  {
+   "name": "Iobit Uninstaller",
+   "re": "iobit"
+  },
+  {
+   "name": "Fortect",
+   "re": "fortect"
+  },
+  {
+   "name": "Outbyte",
+   "re": "outbyte"
+  },
+  {
+   "name": "SpyHunter",
+   "re": "spyhunter"
+  },
+  {
+   "name": "PC Protect",
+   "re": "pc ?protect"
+  },
+  {
+   "name": "OneStart",
+   "re": "onestart"
+  },
+  {
+   "name": "PDF Spark / PDF Hub",
+   "re": "pdf ?(spark|hub)"
+  },
+  {
+   "name": "Manual Finder",
+   "re": "manual finder"
+  },
+  {
+   "name": "Conduit / Mindspark toolbars",
+   "re": "conduit|mindspark|mywebsearch"
+  }
+ ],
+ "remoteTools": [
+  {
+   "name": "TeamViewer",
+   "re": "teamviewer"
+  },
+  {
+   "name": "AnyDesk",
+   "re": "anydesk"
+  },
+  {
+   "name": "LogMeIn",
+   "re": "logmein"
+  },
+  {
+   "name": "GoTo Resolve / GoToAssist",
+   "re": "goto ?resolve|gotoassist|goto ?opener"
+  },
+  {
+   "name": "UltraViewer",
+   "re": "ultraviewer"
+  },
+  {
+   "name": "ScreenConnect",
+   "re": "screenconnect|connectwise control"
+  },
+  {
+   "name": "Splashtop",
+   "re": "splashtop"
+  },
+  {
+   "name": "RustDesk",
+   "re": "rustdesk"
+  },
+  {
+   "name": "Supremo",
+   "re": "^supremo"
+  },
+  {
+   "name": "Ammyy Admin",
+   "re": "ammyy"
+  },
+  {
+   "name": "RemotePC",
+   "re": "remotepc"
+  },
+  {
+   "name": "Zoho Assist",
+   "re": "zoho assist"
+  },
+  {
+   "name": "Chrome Remote Desktop",
+   "re": "chrome remote desktop"
+  },
+  {
+   "name": "VNC",
+   "re": "realvnc|tightvnc|ultravnc|tigervnc|vnc (server|viewer|connect)"
+  },
+  {
+   "name": "AeroAdmin",
+   "re": "aeroadmin"
+  },
+  {
+   "name": "DWService",
+   "re": "dwagent|dwservice"
+  },
+  {
+   "name": "HopToDesk",
+   "re": "hoptodesk"
+  },
+  {
+   "name": "Iperius Remote",
+   "re": "iperius remote"
+  },
+  {
+   "name": "BeyondTrust / Bomgar",
+   "re": "bomgar|beyondtrust remote"
+  },
+  {
+   "name": "Atera",
+   "re": "^atera"
+  },
+  {
+   "name": "NinjaOne",
+   "re": "ninjarmm|ninjaone"
+  },
+  {
+   "name": "Action1",
+   "re": "action1"
+  },
+  {
+   "name": "Getscreen.me",
+   "re": "getscreen"
+  },
+  {
+   "name": "Remote Utilities",
+   "re": "remote utilities"
+  },
+  {
+   "name": "Microsoft Quick Assist",
+   "re": "quick assist"
+  }
+ ],
+ "oldSoftware": [
+  {
+   "name": "Adobe Flash Player",
+   "re": "flash player",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "discontinued in 2020 and no longer safe"
+  },
+  {
+   "name": "QuickTime for Windows",
+   "re": "^quicktime",
+   "platform": "windows",
+   "minVersion": null,
+   "update": false,
+   "why": "abandoned by Apple in 2016 with unfixed security holes"
+  },
+  {
+   "name": "Microsoft Silverlight",
+   "re": "silverlight",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2021"
+  },
+  {
+   "name": "Adobe Shockwave Player",
+   "re": "shockwave",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "discontinued in 2019"
+  },
+  {
+   "name": "Old Java runtime",
+   "re": "^java(\\(tm\\))? ?(6|7)\\b|^j2se",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "Java 6 and 7 stopped getting fixes years ago"
+  },
+  {
+   "name": "Python 2",
+   "re": "^python 2\\.",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in January 2020"
+  },
+  {
+   "name": "Skype (classic)",
+   "re": "^skype( version| \\d|$)",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "Microsoft shut Skype down in May 2025"
+  },
+  {
+   "name": "Microsoft Office 2007",
+   "re": "office.*2007",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2017"
+  },
+  {
+   "name": "Microsoft Office 2010",
+   "re": "office.*2010",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2020"
+  },
+  {
+   "name": "Microsoft Office 2013",
+   "re": "office.*2013",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in April 2023"
+  },
+  {
+   "name": "Microsoft Office 2016",
+   "re": "office.*2016",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2025"
+  },
+  {
+   "name": "Microsoft Office 2019",
+   "re": "office.*2019",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2025"
+  },
+  {
+   "name": "Microsoft Office 2021",
+   "re": "office.*2021",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2026"
+  },
+  {
+   "name": "Microsoft Office 2011 for Mac",
+   "re": "^microsoft (word|excel|powerpoint|outlook)$",
+   "platform": "macos",
+   "minVersion": "15",
+   "update": false,
+   "why": "support ended in 2017"
+  },
+  {
+   "name": "Adobe Reader (old)",
+   "re": "^adobe (acrobat )?reader (9|x|xi)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "no longer supported; replace with the current Acrobat Reader"
+  },
+  {
+   "name": "WinRAR (old version)",
+   "re": "^winrar",
+   "platform": null,
+   "minVersion": "7.13",
+   "update": true,
+   "why": "older versions have security holes that are actively exploited"
+  },
+  {
+   "name": "7-Zip (old version)",
+   "re": "^7-zip",
+   "platform": null,
+   "minVersion": "25.01",
+   "update": true,
+   "why": "older versions have known security holes"
+  }
+ ],
+ "appFlags": [
+  {
+   "label": "Cleaner or speed-up program",
+   "re": "ccleaner|\\b(cleaner|clean ?up|optimi[sz]er|booster|speed ?up|tune ?up|fixer|registry|pc repair)\\b",
+   "verdict": "remove",
+   "why": "a \"cleaner\" or \"speed-up\" program. The computer does not need one, and most show scary warnings to sell upgrades"
+  },
+  {
+   "label": "Driver updater",
+   "re": "driver ?(updater|booster|fix|support|easy|genius|reviver|tonic|max|talent|hub)",
+   "verdict": "remove",
+   "why": "a driver updater. Windows Update already does this, and these often install the wrong drivers"
+  },
+  {
+   "label": "Toolbar or search changer",
+   "re": "toolbar|search ?(protect|manager|assistant|bar|helper)|new ?tab",
+   "verdict": "remove",
+   "why": "changes the web browser's search or home page to show ads"
+  },
+  {
+   "label": "Shopping add-on",
+   "re": "coupon|shopping ?(assistant|helper)|price ?(comparison|checker|alert)|deals? ?finder",
+   "verdict": "remove",
+   "why": "shows ads and tracks shopping"
+  },
+  {
+   "label": "Crypto miner",
+   "re": "\\bminer\\b|nicehash|xmrig|crypto ?tab",
+   "verdict": "remove",
+   "why": "uses the computer to make cryptocurrency, which slows it down and wears it out"
+  },
+  {
+   "label": "Free VPN",
+   "re": "free ?vpn|betternet|urban ?vpn|touch ?vpn|hotspot shield",
+   "verdict": "ask",
+   "why": "free VPN services often sell what you do online"
+  },
+  {
+   "label": "File-sharing (torrent) program",
+   "re": "torrent|vuze|frostwire|limewire|bitcomet",
+   "verdict": "ask",
+   "why": "file-sharing programs often come with adware, and files from them can carry viruses"
+  },
+  {
+   "label": "Mac cleaner",
+   "re": "cleanmymac|^onyx$",
+   "verdict": "ask",
+   "why": "not needed: macOS keeps itself tidy"
+  },
+  {
+   "label": "Extra that came with the computer",
+   "re": "wildtangent|booking\\.com|amazon assistant|dropbox (promotion|offer)",
+   "verdict": "ask",
+   "why": "a trial or extra that came with the computer and is not needed"
+  }
+ ]
+}

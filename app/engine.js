@@ -25,10 +25,23 @@
   const MON = MONTHS.map((m) => m.slice(0, 3));
   const DAY = 86400000;
 
+  // Dates are shown as they were on the computer's own clock: the clock of the browser showing
+  // the report, which is the computer itself or the technician's next to it. Scans save times in
+  // UTC, so a check-up at 9 PM must not be dated the next day. A date alone ("2026-08-12") is
+  // that day wherever it is read.
   function toDate(s) {
     if (!s) return null;
-    const d = s instanceof Date ? s : new Date(s);
+    let d = s;
+    if (!(s instanceof Date)) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s));
+      d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(s);
+    }
     return isNaN(d.getTime()) ? null : d;
+  }
+  // The day, as YYYY-MM-DD, on the computer's clock.
+  function localDay(s) {
+    const d = toDate(s);
+    return d ? d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') : '';
   }
   function endOf(spec) {
     if (!spec) return null;
@@ -47,16 +60,19 @@
   }
   function fmtLongDay(d) {
     d = toDate(d);
-    return d ? MONTHS[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear() : '';
+    return d ? MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() : '';
   }
   function fmtDay(d) {
     d = toDate(d);
-    return d ? MON[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear() : '';
+    return d ? MON[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() : '';
   }
+  // Counted in days on the calendar, not in 24 hours: a restart last night was "yesterday".
   function ago(d, ref) {
     d = toDate(d);
+    ref = toDate(ref) || new Date();
     if (!d) return '';
-    const n = Math.floor((ref - d) / DAY);
+    const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const n = Math.round((day(ref) - day(d)) / DAY);
     if (n < 1) return 'today';
     if (n < 2) return 'yesterday';
     if (n < 45) return n + ' days ago';
@@ -147,6 +163,21 @@
     if (num(st.diskSizeGB) == null && num(st.diskBytes) != null) st.diskSizeGB = num(st.diskBytes) / 1e9;
 
     s.updates.pending = s.updates.pending.map((p) => (typeof p === 'string' ? { title: p } : Object.assign({}, p, { title: p.title || p.label || '' })));
+    if (s.isMac) {
+      // Older kits kept Apple's whole line: "NAME, Version: 1.2, Size: 123KiB, Recommended: YES".
+      s.updates.pending = s.updates.pending.map((p) => {
+        const m = /^(?:Title: )?(.+?), Version: ([^,]+)/.exec(p.title);
+        return m ? Object.assign({}, p, { title: m[1], version: p.version || m[2].trim() }) : p;
+      });
+      // A newer major macOS offered in Software Update is the upgrade, which has its own
+      // recommendation: it is not counted again as a waiting update.
+      const cur = macKey(s.os.version);
+      s.updates.pending = s.updates.pending.filter((p) => {
+        const v = p.version || (/(\d+(?:\.\d+)+)\s*$/.exec(p.title) || [])[1] || '';
+        const k = /^macOS\b/i.test(p.title) && v ? macKey(v) : null;
+        return !(k && cur && cmpVer(k, cur) > 0);
+      });
+    }
 
     if (s.isMac) {
       const installs = s.updates.recentInstalls.filter((x) => x && x.title);
@@ -331,8 +362,8 @@
     const apps = list.filter((x) => x.kind === 'app');
     const steps = [];
     if (brew.length) {
-      steps.push('Open Terminal, type brew upgrade and press Enter. It updates ' +
-        (apps.length ? joinList(brew.map((x) => x.name), 6) + ' (installed with Homebrew).' : 'everything installed with Homebrew.'));
+      steps.push((apps.length ? joinList(brew.map((x) => x.name), 6) + (brew.length === 1 ? ' was' : ' were') : 'These programs were') +
+        ' installed with Homebrew, a tool for installing programs. I can update ' + (brew.length === 1 && apps.length ? 'it' : 'them') + ' for you, or: open Terminal, type brew upgrade and press Enter.');
     }
     if (apps.length) {
       steps.push((apps.length === 1 ? 'Open ' + apps[0].name + ' and choose' : 'Open ' + joinList(apps.map((x) => x.name), 6) + ' one at a time, and in each choose') +
@@ -1129,11 +1160,14 @@
     const au = appUpdateReview(s);
     if (au && au.checked) {
       add('app-updates', 'software', 'Program updates', au.list.length ? 'warn' : 'pass',
-        withDetail(au.list.length ? plural(au.list.length, 'program') + ' can be updated: ' + joinList(au.list.map((x) => x.name), 6) : 'All up to date (checked with ' + au.tool + ')', au.detail));
+        withDetail(au.list.length ? plural(au.list.length, 'program') + ' can be updated: ' + joinList(au.list.map((x) => x.name), 6)
+          : au.tool === APP_UPD_TOOLS.winget ? 'All up to date' : 'All up to date (checked with ' + au.tool + ')', au.detail));
     } else if (au && (au.reason === 'timeout' || au.reason === 'failed')) {
-      add('app-updates', 'software', 'Program updates', 'unknown', au.reason === 'timeout' ? 'Not checked: ' + au.tool + ' did not answer in time'
+      const winget = au.tool === APP_UPD_TOOLS.winget;
+      add('app-updates', 'software', 'Program updates', 'unknown', au.reason === 'timeout' ? (winget ? 'Not checked: looking for newer versions took too long' : 'Not checked: ' + au.tool + ' did not answer in time')
         : au.tool === APP_UPD_TOOLS.index ? 'Not checked: ' + au.tool + ' could not be downloaded (no internet connection?)'
-          : 'Not checked: ' + au.tool + ' could not check (no internet connection?)');
+          : winget ? 'Not checked: could not look for newer versions (no internet connection?)'
+            : 'Not checked: ' + au.tool + ' could not check (no internet connection?)');
     }
     if (s.software.extensions.length || s.software.browserProfiles.length) {
       const addons = addonReview(s);
@@ -1157,7 +1191,7 @@
       if (rd.proxy) parts.push('Sent through another program first (a proxy at ' + rd.proxy + ')');
       if (rd.redirects.length) parts.push(plural(rd.redirects.length, 'website address', 'website addresses') + ' redirected in the hosts file: ' + joinList(rd.redirects.map((e) => e.host), 3));
       add('web-redirect', 'network', 'Internet traffic not redirected', parts.length ? 'warn' : rd.blocked ? 'info' : 'pass',
-        parts.length ? parts.join('; ') : rd.blocked || rd.local ? 'Yes (the hosts file ' + [rd.blocked ? 'blocks ' + plural(rd.blocked, 'website') + ', usually set by an ad blocker or another program' : '', rd.local ? 'names ' + plural(rd.local, 'device') + ' on the local network' : ''].filter(Boolean).join(' and ') + ')' : 'Yes');
+        parts.length ? parts.join('; ') : rd.blocked || rd.local ? 'Yes (the hosts file ' + [rd.blocked ? 'blocks ' + plural(rd.blocked, 'website') : '', rd.local ? 'names ' + plural(rd.local, 'device') + ' on the local network' : ''].filter(Boolean).join(' and ') + ')' : 'Yes');
     }
     const net = networkReview(s);
     if (net) {
@@ -1169,7 +1203,7 @@
         const name = (ip) => dnsName(ip) + ' (' + ip + ')';
         add('dns', 'network', 'Website address lookup (DNS)', net.dns.odd.length ? 'warn' : 'pass',
           net.dns.odd.length ? 'Set by hand to ' + joinList(net.dns.odd, 3) + ', which is not a well-known service'
-            : net.dns.known.length ? 'Set by hand to ' + joinList(net.dns.known.map(name), 3) : 'Automatic (from the router)');
+            : net.dns.known.length ? 'Set by hand to ' + joinList(net.dns.known.map(name), 3) : 'Automatic');
       }
       if (net.shares) {
         const sh = net.shares;
@@ -1366,7 +1400,7 @@
     if (rTool.length) add('removed-tools', 'Removed remote-control software: ' + joinList(rTool.map((a) => a.name), 8));
     if (rOld.length) add('removed-old', 'Removed outdated, unsafe software: ' + joinList(rOld.map((a) => a.name), 8));
     if (rOdd.length) add('removed-unusual', 'Removed unusual programs nobody used: ' + joinList(rOdd.map((a) => a.name), 8));
-    if (rOther.length) add('removed', 'Uninstalled other programs: ' + joinList(rOther.map((a) => a.name), 8));
+    if (rOther.length) add('removed', (rOther.length < removed.length ? 'Uninstalled other programs: ' : 'Uninstalled ' + (rOther.length > 1 ? 'programs: ' : 'a program: ')) + joinList(rOther.map((a) => a.name), 8));
     const newApps = added.filter((a) => !isApple(a));
     if (newApps.length) add('added', 'Installed: ' + joinList(newApps.map(withVer), 8));
 
@@ -1469,7 +1503,12 @@
     };
     const preStart = pre.software.startup.concat(pre.software.launchItems);
     const postStart = new Set(post.software.startup.concat(post.software.launchItems).map(startKey));
-    const goneS = preStart.filter((x) => !postStart.has(startKey(x)));
+    // On Windows a program's uninstaller takes its startup item with it, so that is not listed again
+    // as separate work. (On a Mac, removing an app leaves its startup items: removing them is work.)
+    const word1 = (s) => lc(String(s || '')).split(/[^a-z0-9+]+/).filter(Boolean)[0] || '';
+    const postApps = new Set(post.software.apps.map((a) => lc(a.name)));
+    const goneApps = new Set(pre.isMac ? [] : pre.software.apps.filter((a) => !postApps.has(lc(a.name))).map((a) => word1(a.name)).filter((w) => w.length >= 4));
+    const goneS = preStart.filter((x) => !postStart.has(startKey(x)) && !goneApps.has(word1(startName(x))));
     if (goneS.length) {
       const names = [];
       goneS.forEach((x) => { const s = startName(x); if (names.indexOf(s) < 0) names.push(s); });
@@ -1602,7 +1641,11 @@
   // kit's own update step.
   function plainMsg(s) {
     return String(s || '')
-      .replace(/\s*\((?:code|exit code|error code|error|Windows servicing error)\s+(?:0x[0-9a-f]+|-?\d+)\)/gi, '')
+      .replace(/\s*\((?:code|exit code|exit|error code|error|Windows servicing error)\s+(?:0x[0-9a-f]+|-?\d+)\)/gi, '')
+      .replace(/\s*\(0x[0-9a-f]{8}\)/gi, '')
+      .replace(/\(check the network, proxy or WSUS\)/gi, '(check the internet connection)')
+      .replace(/\s*\((?:Homebrew|brew[^()]*) stopped with code -?\d+[^()]*\)/gi, '')
+      .replace(/\s*Homebrew said:.*$/i, '')
       .replace(/\b(\d+) ((?:[A-Za-z-]+ )?[A-Za-z-]+)\(s\)/g, (m, n, w) => n + ' ' + (n === '1' ? w : w + 's'))
       .replace(/([A-Za-z])\(s\)/g, '$1s')
       .replace(/\brun setup again\b/gi, 'run the update step again')
@@ -1851,6 +1894,8 @@
     // { why, now, advised }: now = updates have already stopped; advised = buying advice was already given.
     let retire = null;
 
+    // macOS 13 and later call it System Settings, laid out differently.
+    const settings13 = mac && cmpVer(macKey(s.os.version) || '0', '13') >= 0;
     // ---- Operating system
     if (mac) {
       const up = os.upgrade;
@@ -1881,18 +1926,25 @@
         }
         if (!up.atNewest) {
           const curSupported = os.support.state === 'yes' || os.support.state === 'ending';
+          const ver = macKey(s.os.version) || '0';
           const steps = [
             'Back up first (Time Machine to an external drive).',
-            'Get the installer from Apple\'s "How to download and install macOS" page (support.apple.com/102662).',
+            cmpVer(ver, '13') >= 0 ? 'Apple menu > System Settings > General > Software Update, and choose ' + up.targetName + '. If it is not offered there, get it from Apple\'s "How to download and install macOS" page (support.apple.com/102662).'
+              : cmpVer(ver, '10.14') >= 0 ? 'Apple menu > System Preferences > Software Update, and choose ' + up.targetName + '. If it is not offered there, get it from Apple\'s "How to download and install macOS" page (support.apple.com/102662).'
+                : 'Get the installer from Apple\'s "How to download and install macOS" page (support.apple.com/102662).',
             'Allow an hour or two; the Mac restarts several times.'
           ];
           const apps32 = s.software.apps.filter((a) => a.is32bit === true).map((a) => a.name);
           if (apps32.length && cmpVer(up.target, '10.15') >= 0) steps.push('These older 32-bit apps will stop working after the upgrade: ' + joinList(apps32, 8) + '.');
           add({
-            id: 'mac-upgrade', priority: ts.state === 'no' && !curSupported ? 'soon' : 'urgent',
+            // Urgent only when the system it is on no longer gets security fixes.
+            id: 'mac-upgrade', priority: curSupported ? (os.support.state === 'ending' ? 'soon' : 'optional') : ts.state === 'no' ? 'soon' : 'urgent',
             title: 'Upgrade to ' + up.targetName,
             body: 'This Mac is on ' + os.short + ' but can run ' + up.targetName + ', which is free from Apple. ' +
-              (ts.state === 'no' ? 'It is also past Apple\'s support, but it is newer, safer, and works with more apps and websites.' : 'It gets security fixes that ' + os.short + ' no longer does.'),
+              (ts.state === 'no' ? 'It is also past Apple\'s support, but it is newer, safer, and works with more apps and websites.'
+                : os.support.state === 'yes' ? os.short + ' still gets security fixes, so there is no rush; the upgrade brings new features and keeps the Mac current for longer.'
+                  : os.support.state === 'ending' ? os.short + ' gets security fixes for now, but not for much longer.'
+                    : 'It gets security fixes that ' + os.short + ' no longer does.'),
             steps
           });
         }
@@ -1961,9 +2013,9 @@
     // ---- Updates
     if (c['updates-pending'] && c['updates-pending'].status === 'warn') {
       const titles = s.updates.pending.map((p) => p.title).filter(Boolean);
-      add({ id: 'updates-install', priority: 'urgent', title: 'Install the ' + plural(titles.length, 'waiting update'),
+      add({ id: 'updates-install', priority: 'urgent', title: titles.length === 1 ? 'Install the waiting update' : 'Install the ' + plural(titles.length, 'waiting update'),
         body: 'Updates fix security holes. These were waiting: ' + joinList(titles, 5) + '.',
-        steps: [mac ? 'Apple menu > ' + (cmpVer(macKey(s.os.version), '10.14') >= 0 ? 'System Preferences/Settings > Software Update' : 'App Store > Updates') + '.' : 'Settings > Windows Update > Install all.'] });
+        steps: [mac ? 'Apple menu > ' + (settings13 ? 'System Settings > General > Software Update' : cmpVer(macKey(s.os.version), '10.14') >= 0 ? 'System Preferences > Software Update' : 'App Store > Updates') + '.' : 'Settings > Windows Update > Install all.'] });
     }
     if (c['updates-auto'] && c['updates-auto'].status !== 'pass') {
       add({ id: 'updates-auto', priority: 'soon', title: 'Turn automatic updates back on',
@@ -1989,12 +2041,12 @@
     if (c.firewall && (c.firewall.status === 'fail' || c.firewall.status === 'warn')) {
       add({ id: 'firewall', priority: mac ? 'soon' : 'urgent', title: 'Turn on the firewall',
         body: 'The firewall blocks unwanted incoming connections, which matters most on public Wi-Fi.',
-        steps: [mac ? 'System Preferences > Security & Privacy > Firewall > Turn On Firewall.' : 'Windows Security > Firewall & network protection: turn it on for all networks.'] });
+        steps: [mac ? (settings13 ? 'System Settings > Network > Firewall: turn it on.' : 'System Preferences > Security & Privacy > Firewall > Turn On Firewall.') : 'Windows Security > Firewall & network protection: turn it on for all networks.'] });
     }
     if (c.encryption && c.encryption.status === 'warn' && /off|suspend/i.test(c.encryption.value) || (c.encryption && c.encryption.status === 'info' && /^off$/i.test(c.encryption.value))) {
       add({ id: 'encryption', priority: laptop ? 'soon' : 'optional', title: 'Turn on disk encryption (' + (mac ? 'FileVault' : 'BitLocker / Device encryption') + ')',
         body: 'Encryption keeps your files private if the computer is lost or stolen. Write down the recovery key and keep it somewhere safe, or save it to your ' + (mac ? 'Apple' : 'Microsoft') + ' account: without it, files cannot be recovered if the password is forgotten.',
-        steps: [mac ? 'System Preferences > Security & Privacy > FileVault > Turn On FileVault.' : 'Settings > Privacy & security > Device encryption (or Control Panel > BitLocker Drive Encryption).'] });
+        steps: [mac ? (settings13 ? 'System Settings > Privacy & Security > FileVault > Turn On.' : 'System Preferences > Security & Privacy > FileVault > Turn On FileVault.') : 'Settings > Privacy & security > Device encryption (or Control Panel > BitLocker Drive Encryption).'] });
     }
     if (c['secure-boot'] && c['secure-boot'].status === 'warn') add({ id: 'secure-boot', priority: 'optional', title: 'Turn on Secure Boot', body: 'Secure Boot stops some of the nastiest malware from loading before Windows starts. It is a firmware (BIOS) setting.', tech: c['secure-boot'].value.indexOf('legacy') >= 0 ? 'Needs GPT disk (mbr2gpt) and UEFI mode first.' : '' });
     if (c.uac && c.uac.status !== 'pass') add({ id: 'uac', priority: 'urgent', title: 'Turn User Account Control back on', body: 'It asks before programs make system changes, which blocks a lot of malware.' });
@@ -2006,7 +2058,7 @@
     if (c['auto-login'] && c['auto-login'].status !== 'pass') {
       add({ id: 'auto-login', priority: c['auto-login'].status === 'fail' ? 'urgent' : 'soon', title: 'Require a password to sign in',
         body: 'The computer signs in by itself, so anyone who opens it gets straight to your email and files.' + (c['auto-login'].status === 'fail' ? ' The password is also stored in plain text where any program can read it.' : ''),
-        steps: [mac ? 'System Preferences > Users & Groups > Login Options > Automatic login: Off.' : 'Run netplwiz and tick "Users must enter a user name and password" (or remove the auto-logon settings).'] });
+        steps: [mac ? (settings13 ? 'System Settings > Users & Groups > Automatically log in as: Off.' : 'System Preferences > Users & Groups > Login Options > Automatic login: Off.') : 'Run netplwiz and tick "Users must enter a user name and password" (or remove the auto-logon settings).'] });
     }
     if (c.guest && c.guest.status === 'warn') add({ id: 'guest', priority: 'optional', title: 'Turn off the guest account', body: 'A guest account lets anyone use the computer without a password.' });
     const adm = adminReview(s, ref);
@@ -2024,7 +2076,7 @@
         steps: mac ? [
           'Check with the owner that nobody still needs ' + (one ? 'it' : 'them') + '.',
           cmpVer(macKey(s.os.version), '13') >= 0 ? (one ? 'To remove it' : 'To remove one') + ': System Settings > Users & Groups > click (i) next to the account > Delete User. If unsure, choose to save the home folder as a disk image.'
-            : (one ? 'To remove it' : 'To remove one') + ': System Preferences > Users & Groups > click the lock > select the account > click the minus (-) button. If unsure, choose to save the home folder in a disk image.',
+            : (one ? 'To remove it' : 'To remove one') + (settings13 ? ': System Settings > Users & Groups > click (i) next to the account > Delete User. If unsure, choose to save the home folder in a disk image.' : ': System Preferences > Users & Groups > click the lock > select the account > click the minus (-) button. If unsure, choose to save the home folder in a disk image.'),
           (one ? 'To keep it' : 'To keep one') + ' without administrator rights instead: turn off "Allow user to administer this computer" for it.'
         ] : [
           'Check with the owner that nobody still needs ' + (one ? 'it' : 'them') + ', and copy anything wanted from the account\'s folder in C:\\Users.',
@@ -2035,7 +2087,7 @@
     if (c['remote-services'] && c['remote-services'].status === 'warn') {
       add({ id: 'remote-services', priority: 'soon', title: 'Turn off remote access you do not use',
         body: c['remote-services'].value.replace(/ \(File Sharing is on\)$/, '') + '. This lets others connect to the computer over the network. Turn it off unless you use it.',
-        steps: [mac ? 'System Preferences > Sharing: untick the services you do not use.' : 'Settings > System > Remote Desktop: Off.'] });
+        steps: [mac ? (settings13 ? 'System Settings > General > Sharing: turn off the services you do not use.' : 'System Preferences > Sharing: untick the services you do not use.') : 'Settings > System > Remote Desktop: Off.'] });
     }
     const tools = remoteTools(s);
     if (tools.length) {
@@ -2250,9 +2302,9 @@
         return m ? +m[1] : null;
       }
       const d = toDate(s.device.firmwareDate);
-      return d ? d.getUTCFullYear() : null;
+      return d ? d.getFullYear() : null;
     })();
-    const age = year != null ? new Date(ref).getUTCFullYear() - year : null;
+    const age = year != null ? new Date(ref).getFullYear() - year : null;
     const problems = fixes.length + (ramLimit ? 1 : 0);
     const replace = retire
       ? fixes.length > 0
@@ -2296,11 +2348,11 @@
       const none = c.backup.status === 'fail';
       add({ id: 'backup', priority: none ? 'urgent' : 'soon', title: none ? 'Set up automatic backups' : 'Make backups complete and current',
         body: (none ? 'No backup was found. ' : c.backup.value + '. ') + 'If the drive fails or the computer is lost, files and photos could be gone for good.',
-        steps: mac ? ['Plug in an external drive and turn on Time Machine (System Preferences > Time Machine), then leave it connected or plug it in weekly.', 'For extra safety, keep important documents in iCloud Drive or another cloud service too.'] : ['Turn on Windows Backup / OneDrive folder backup for Desktop, Documents and Pictures, or', 'use File History with an external drive (Control Panel > File History).'] });
+        steps: mac ? ['Plug in an external drive and turn on Time Machine (' + (settings13 ? 'System Settings > General > Time Machine' : 'System Preferences > Time Machine') + '), then leave it connected or plug it in weekly.', 'For extra safety, keep important documents in iCloud Drive or another cloud service too.'] : ['Turn on Windows Backup / OneDrive folder backup for Desktop, Documents and Pictures, or', 'use File History with an external drive (Control Panel > File History).'] });
     }
 
     if (!mac && s.os.activated === false) add({ id: 'activation', priority: 'optional', title: 'Activate Windows', body: 'Windows is not activated. Some personalization settings are locked and reminders will keep appearing.' });
-    if (mac && c.findmy && c.findmy.status === 'info' && os.support.state !== 'no') add({ id: 'findmy', priority: 'optional', title: 'Turn on Find My Mac', body: 'It can locate, lock or erase the Mac if it is lost or stolen.', steps: ['System Preferences > Apple ID (or iCloud) > Find My Mac.'] });
+    if (mac && c.findmy && c.findmy.status === 'info' && os.support.state !== 'no') add({ id: 'findmy', priority: 'optional', title: 'Turn on Find My Mac', body: 'It can locate, lock or erase the Mac if it is lost or stolen.', steps: [settings13 ? 'System Settings > your name > iCloud > Find My Mac.' : 'System Preferences > Apple ID (or iCloud) > Find My Mac.'] });
 
     const order = { urgent: 0, soon: 1, optional: 2 };
     recs.forEach((r, i) => { r.order = i; });
@@ -2337,7 +2389,7 @@
       remoteTools: remoteTools(s),
       startupCount: s.software.startup.length + s.software.launchItems.length,
       appCount: s.software.apps.filter((a) => !/^com\.apple\./.test(a.bundleId || '')).length,
-      restorePoints: s.backup.restorePoints || null,
+      restorePoints: s.backup.restorePoints ? Object.assign({}, s.backup.restorePoints, { latestDay: fmtDay(s.backup.restorePoints.latest) }) : null,
       network: networkReview(s),
       // Every browser extension (not the browsers' own), for the computer details.
       extensions: s.software.extensions.length || s.software.browserProfiles.length
@@ -2422,7 +2474,7 @@
     const d = toDate(date) || new Date();
     const urgent = arr(recs).some((r) => r.priority === 'urgent');
     const months = urgent ? 3 : 6;
-    const n = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1));
+    const n = new Date(Date.UTC(d.getFullYear(), d.getMonth() + months, 1));
     return { months, date: n.toISOString().slice(0, 7), label: MONTHS[n.getUTCMonth()] + ' ' + n.getUTCFullYear(), soon: urgent };
   }
 
@@ -2431,9 +2483,13 @@
     const two = !!(m.pre && m.post);
     const now = ((two ? m.checksPost : m.checksPre || m.checksPost) || []).filter((c) => c.status === 'warn' || c.status === 'fail');
     const overall = now.some((c) => c.status === 'fail') ? 'fail' : now.length ? 'warn' : 'pass';
+    // "Better" only when something that needed attention was fixed (as the report counts it).
+    const post = {};
+    (m.checksPost || []).forEach((c) => { post[c.id] = c; });
+    const fixed = two && (m.checksPre || []).some((c) => (c.status === 'warn' || c.status === 'fail') && post[c.id] && (post[c.id].status === 'pass' || post[c.id].status === 'info'));
     const text = overall === 'pass' ? (two ? 'it is in good shape now' : 'it is in good shape')
       : overall === 'warn' ? 'it is in fair shape, with a few things to look at'
-        : two ? 'it is better, but some important problems remain' : 'it has some important problems';
+        : two ? (fixed ? 'it is better, but some important problems remain' : 'some important problems remain') : 'it has some important problems';
     return { overall, text };
   }
 
@@ -2453,7 +2509,13 @@
     if (inputs.length === 1) {
       const x = inputs[0];
       const m = x.model;
-      const sc = m.pre && m.post && m.scorePre && m.scorePost ? ' Its check-up score went from ' + m.scorePre.pct + ' to ' + m.scorePost.pct + ' out of 100.' : '';
+      let sc = '';
+      if (m.pre && m.post && m.scorePre && m.scorePost) {
+        const a = m.scorePre.pct;
+        const b = m.scorePost.pct;
+        sc = b > a ? ' Its check-up score went from ' + a + ' to ' + b + ' out of 100.'
+          : b === a ? ' Its check-up score is still ' + a + ' out of 100.' : ' Its check-up score is now ' + b + ' out of 100 (it was ' + a + ').';
+      }
       L.push('Here is the report from the check-up of ' + nameOf(x) + (date ? ' on ' + date : '') + '. In short, ' + condition(m).text + '.' + sc, '');
       if (x.actions.length) {
         L.push('What I did:');
@@ -2669,6 +2731,6 @@
     appReview, programReview, updateReview, updateLogReview, safeIcon, reportInput,
     addonReview, notifyReview, searchReview, redirectReview, nextCheckup, emailText, condition, networkReview, scanDiff, dnsName,
     win11Eligibility, cpuWin11, browserStatus, batteryHealth, macKey, macModel, cmpVer,
-    fmtDay, fmtEnd, AREAS
+    fmtDay, fmtEnd, localDay, AREAS
   };
 }));

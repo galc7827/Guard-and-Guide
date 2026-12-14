@@ -86,11 +86,12 @@ function buildChromeFixture(userData) {
   // Not profiles, and not extensions: must be ignored.
   json(path.join(userData, 'Guest Profile', 'Preferences'), { profile: { content_settings: { exceptions: { notifications: { 'https://guest.example:443,*': { setting: 1 } } } } } });
 }
-function buildFirefoxFixture(profilesDir) {
+// extra: more add-ons for one collector's test only.
+function buildFirefoxFixture(profilesDir, extra) {
   const mk = (id, location, active, name) => ({ id, type: 'extension', location, active, version: '1.2', defaultLocale: { name } });
   write(path.join(profilesDir, 'abc123.default-release', 'extensions.json'), JSON.stringify({ schemaVersion: 35, addons: [
     mk('helper@example.org', 'app-profile', true, 'Firefox Helper'), mk('builtin@mozilla.org', 'app-builtin', true, 'Built In'), mk('theme@example.org', 'app-profile', true, 'x')
-  ].map((a, i) => (i === 2 ? Object.assign(a, { type: 'theme' }) : a)) }));
+  ].map((a, i) => (i === 2 ? Object.assign(a, { type: 'theme' }) : a)).concat(extra || []) }));
 }
 const EXPECT_EXTENSIONS = [
   { browser: 'Google Chrome', user: 'pat', profile: 'Default', id: EXT_MSG, name: 'Tab Helper', version: '2.0', enabled: null, overrides: [], icon: null },
@@ -127,7 +128,8 @@ function buildMacFixture(dir, opts) {
   write(path.join(stub, 'df.txt'), 'Filesystem    1024-blocks      Used Available Capacity  Mounted on\n/dev/disk0s2    487350920 474768008  12582912    98%    /\n');
   write(path.join(stub, 'ioreg.txt'), '+-o AppleSmartBattery  <class AppleSmartBattery, id 0x100000254, registered, matched, active, busy 0 (0 ms), retain 7>\n    {\n' +
     '      "BatteryInstalled" = Yes\n      "AppleRawMaxCapacity" = 3601\n      "MaxCapacity" = 3580\n      "CycleCount" = 812\n      "DesignCapacity" = 5770\n      "DesignCycleCount9C" = 1000\n    }\n');
-  write(path.join(stub, 'su.txt'), 'Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n' +
+  // What softwareupdate -l says: this is how OS X 10.14 and earlier write it (see SU_NEW for later).
+  write(path.join(stub, 'su.txt'), opts.suText || 'Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n' +
     '   * SecUpd2019-005-10.12.6\n\tSecurity Update 2019-005 (1.0), 1882214K [recommended] [restart]\n   * Safari12.1.2SierraAuto-12.1.2\n\tSafari (12.1.2), 67221K [recommended]\n');
   write(path.join(stub, 'netstat.txt'), 'Active Internet connections (including servers)\nProto Recv-Q Send-Q  Local Address          Foreign Address        (state)\n' +
     'tcp4       0      0  *.5900                 *.*                    LISTEN\ntcp4       0      0  127.0.0.1.631          *.*                    LISTEN\n' +
@@ -216,7 +218,9 @@ function buildMacFixture(dir, opts) {
   write(path.join(root, 'etc', 'hosts'), '##\n# Host Database\n##\n127.0.0.1\tlocalhost\n255.255.255.255\tbroadcasthost\n::1             localhost\nfe80::1%lo0\tlocalhost\n\n0.0.0.0 ads.example\n203.0.113.5 www.bank.example # bank?\n');
   const appSupport = path.join(home, 'Library', 'Application Support');
   buildChromeFixture(path.join(appSupport, 'Google', 'Chrome'));
-  buildFirefoxFixture(path.join(appSupport, 'Firefox', 'Profiles'));
+  // Firefox's own New Tab, kept in the profile as a hidden add-on (as Firefox 163 does).
+  buildFirefoxFixture(path.join(appSupport, 'Firefox', 'Profiles'), [{ id: 'newtab@mozilla.org', type: 'extension', location: 'app-profile', active: true,
+    hidden: true, signedState: 3, version: '163.0.20261126.170749', defaultLocale: { name: 'New Tab' } }]);
   write(path.join(root, 'Library', 'Receipts', 'InstallHistory.plist'), '<plist/>');
   const xp = path.join(root, 'System', 'Library', 'CoreServices', 'CoreTypes.bundle', 'Contents', 'Resources', 'XProtect.meta');
   write(xp + '.plist', '<plist/>');
@@ -339,7 +343,11 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.equal(j.battery.maxCapacity, 3580);
 
     assert.equal(j.updates.scanned, true);
-    assert.deepEqual(j.updates.pending.map((p) => [p.label, p.restart]), [['SecUpd2019-005-10.12.6', true], ['Safari12.1.2SierraAuto-12.1.2', false]]);
+    assert.deepEqual(j.updates.pending, [
+      { label: 'SecUpd2019-005-10.12.6', title: 'Security Update 2019-005', version: '1.0', restart: true },
+      { label: 'Safari12.1.2SierraAuto-12.1.2', title: 'Safari', version: '12.1.2', restart: false }]);
+    // The summary in Terminal says On or Off, not the tools' own sentences.
+    assert.match(r.stdout, /FileVault: +Off\n +Firewall: +Off\n/);
     assert.equal(j.updates.autoUpdate.check, '1');
     const inst = j.updates.recentInstalls;
     assert.equal(inst.length, 61, 'newest 60, plus the older macOS security update');
@@ -477,6 +485,29 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.equal(readJson(path.join(visitDir, 'summary.json')).scans, 3);
     assert.equal(loadJs(path.join(mac.data, 'index.js'), 'CHECKUP_INDEX')[0].scans, 3);
     assert.equal(fs.readdirSync(visitDir).filter((f) => /^after \(replaced \d{4}-\d\d-\d\d \d{4}\)\.json$/.test(f)).length, 1);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+// softwareupdate -l on macOS 10.15 and later (as on a real Mac running macOS 26).
+const SU_NEW = 'Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n' +
+  '* Label: macOS Tahoe 26.7.3-25G342\n\tTitle: macOS Tahoe 26.7.3, Version: 26.7.3, Size: 3107325KiB, Recommended: YES, Action: restart, \n' +
+  '* Label: Command Line Tools for Xcode-16.4\n\tTitle: Command Line Tools for Xcode, Version: 16.4, Size: 912345KiB, Recommended: YES, \n';
+
+test('Mac collector: waiting updates from macOS 10.15 and later are named plainly in the report', { skip: !bashPath && 'bash not found' }, () => {
+  const mac = makeMac({ suText: SU_NEW });
+  try {
+    const r = mac.run(['pre']);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const c = dirs(mac.data)[0];
+    const j = readJson(path.join(mac.data, c, dirs(path.join(mac.data, c))[0], 'before.json'));
+    assert.deepEqual(j.updates.pending, [
+      { label: 'macOS Tahoe 26.7.3-25G342', title: 'macOS Tahoe 26.7.3', version: '26.7.3', restart: true },
+      { label: 'Command Line Tools for Xcode-16.4', title: 'Command Line Tools for Xcode', version: '16.4', restart: false }]);
+    const rec = Engine.analyze(j).recs.find((x) => x.id === 'updates-install');
+    // This fake Mac is on Sierra, so macOS Tahoe is the upgrade (its own recommendation), not a waiting update.
+    assert.equal(rec.body, 'Updates fix security holes. These were waiting: Command Line Tools for Xcode.');
   } finally {
     mac.cleanup();
   }

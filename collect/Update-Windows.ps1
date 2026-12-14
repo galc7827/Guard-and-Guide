@@ -147,7 +147,7 @@ if ($PlanFile) {
     $run = Invoke-Plan $tasks $facts $null
     $bad = @($tasks | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'attention' }).Count
     Say ''
-    if ($bad -gt 0) { Say ('  Finished, with {0} item(s) to look at above.' -f $bad) 'Yellow' } else { Say '  Finished.' 'Green' }
+    if ($bad -eq 1) { Say '  Finished, with 1 item to look at above.' 'Yellow' } elseif ($bad -gt 1) { Say ('  Finished, with {0} items to look at above.' -f $bad) 'Yellow' } else { Say '  Finished.' 'Green' }
     if ($DryRun) { Say '  Dry run: nothing was changed.' }
     exit 0
 }

@@ -705,13 +705,20 @@ if ($SkipUpdateScan) {
     Write-Host ('  - Checking Windows Update for waiting updates (up to {0} min)' -f [math]::Ceiling($UpdateScanTimeoutSec / 60)) -NoNewline
     try {
         $job = Start-Job -ScriptBlock {
-            $session = New-Object -ComObject Microsoft.Update.Session
-            $session.ClientApplicationID = 'Computer Check-Up Kit'
-            $result = $session.CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
-            foreach ($u in $result.Updates) {
-                $cats = @(); foreach ($c in $u.Categories) { $cats += $c.Name }
-                $kbs = @(); foreach ($k in $u.KBArticleIDs) { $kbs += ('KB' + $k) }
-                '{0}|{1}|{2}|{3}|{4}' -f ("$($u.Title)" -replace '\|', '/'), ($cats -join ', '), $u.MsrcSeverity, ($kbs -join ','), $u.Type
+            # A failed search (no internet, for one) is reported as such, not as "nothing waiting".
+            try {
+                $session = New-Object -ComObject Microsoft.Update.Session
+                $session.ClientApplicationID = 'Computer Check-Up Kit'
+                $result = $session.CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
+                foreach ($u in $result.Updates) {
+                    $cats = @(); foreach ($c in $u.Categories) { $cats += $c.Name }
+                    $kbs = @(); foreach ($k in $u.KBArticleIDs) { $kbs += ('KB' + $k) }
+                    '{0}|{1}|{2}|{3}|{4}' -f ("$($u.Title)" -replace '\|', '/'), ($cats -join ', '), $u.MsrcSeverity, ($kbs -join ','), $u.Type
+                }
+            } catch {
+                $hr = ''
+                try { $hr = '0x{0:X8}' -f $_.Exception.HResult } catch {}
+                'FAILED|' + $hr + '|' + ("$($_.Exception.Message)" -replace '[\r\n|]+', ' ')
             }
         }
         $deadline = (Get-Date).AddSeconds($UpdateScanTimeoutSec)
@@ -719,19 +726,32 @@ if ($SkipUpdateScan) {
         Write-Host ''
         if ($job.State -eq 'Completed') {
             $pending = @()
-            foreach ($line in @(Receive-Job $job)) {
+            $failed = $null
+            foreach ($line in @(Receive-Job $job -ErrorAction SilentlyContinue)) {
                 $f = "$line".Split('|')
+                if ($f[0] -eq 'FAILED') { $failed = $f; continue }
                 if ($f.Count -lt 5) { continue }
                 $pending += @{ title = $f[0]; categories = $f[1]; severity = $f[2]; kb = $f[3]; driver = ($f[4] -eq '2') }
             }
-            $updates.pending = $pending
-            $updates.scanned = $true
+            if ($failed) {
+                # The report shows the reason in plain words; the code is kept for the technician.
+                $code = "$($failed[1])"
+                if (-not $code -and ($failed -join ' ') -match '0x([0-9A-Fa-f]{8})') { $code = '0x' + $Matches[1].ToUpper() }
+                $updates.scanDetail = (("$code " + ($failed[2..($failed.Count - 1)] -join ' ')).Trim())
+                if ($code -match '^0x(8024402C|80072EE7|80072EFD|80072EFE|80072F8F|8024401C|8024402F|80244022|8024401B|80244007)$') { $updates.scanError = 'Windows Update could not be reached; is the internet connected?' }
+                elseif ($code -match '^0x(80070422|8024A000)$') { $updates.scanError = 'The Windows Update service is turned off' }
+                else { $updates.scanError = 'Windows Update gave an error' }
+            } else {
+                $updates.pending = $pending
+                $updates.scanned = $true
+            }
         } elseif ($job.State -eq 'Running') {
             Stop-Job $job
-            $updates.scanError = 'Windows Update scan timed out'
+            $updates.scanError = 'Windows Update took too long to answer'
         } else {
             $reason = $job.ChildJobs[0].JobStateInfo.Reason
-            $updates.scanError = 'Windows Update scan failed: ' + "$reason"
+            $updates.scanDetail = "$reason"
+            $updates.scanError = 'Windows Update gave an error'
         }
         Remove-Job $job -Force -ErrorAction SilentlyContinue
     } catch {

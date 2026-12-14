@@ -1148,9 +1148,12 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
         $psi.Arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f $path, $Arguments).Trim()
         $psi.UseShellExecute = $false
         $psi.RedirectStandardOutput = $true
+        # Its error text (PowerShell's own messages) is not shown: its result line says what happened.
+        $psi.RedirectStandardError = $true
         $psi.CreateNoWindow = $true
         $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
         $p = [System.Diagnostics.Process]::Start($psi)
+        [void]$p.StandardError.ReadToEndAsync()
         Set-TaskProgress $Task 'Starting...' $null
         # Lines are read until the script's output ends, or 10 seconds after the script itself
         # has ended (a program it started may hold the output open).
@@ -1197,7 +1200,7 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
             $step.state = $state
             $step.message = Format-CleanText $last.message
         } else {
-            $step.message = ('Ended without a result (exit {0})' -f $p.ExitCode)
+            $step.message = ('It ended without saying whether it worked (exit code {0}). Run the update step again, or update by hand.' -f $p.ExitCode)
         }
     } catch {
         $step.message = 'Could not run: ' + $_.Exception.Message

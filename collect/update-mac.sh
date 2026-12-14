@@ -584,21 +584,30 @@ set_task() {
 dry_pause() { [ -n "$UI_PID" ] && sleep 1; }
 stop_asked() { [ -n "$STOP_REQ" ] || [ -f "$STATE/stop" ]; }
 
-# finish_program I RESULT CODE MESSAGE [STATE]: records a program (update.json) and shows the
-# result; STATE is how the window shows it (done, attention or failed).
+# finish_program I RESULT CODE MESSAGE [STATE] [DETAIL]: records a program (update.json) and shows
+# the result; STATE is how the window shows it (done, attention or failed). MESSAGE is in plain
+# words, as the report shows it; DETAIL (a command to run, what a tool said) is shown in the
+# window and Terminal only.
 finish_program() {
-  local i="$1" result="$2" code="$3" msg="$4" state="${5:-}"
+  local i="$1" result="$2" code="$3" msg="$4" state="${5:-}" detail="${6:-}" saved
   if [ -z "$state" ]; then state=done; [ "$result" = "failed" ] && state=failed; fi
   [ "$state" != "done" ] && BAD=$((BAD + 1))
   OUT=""; SEP=""
   jo ""
   js name "${T_NAME[$i]}"; js id "${T_ID[$i]}"; js action "${T_ACTION[$i]}"
   js version "${T_VER[$i]}"; js available "${T_AVAIL[$i]}"
-  js result "$result"; jn code "$code"; js message "$msg"
+  # The report already says "Could not remove" or "Could not update": the saved message
+  # leaves out the same words at its start.
+  saved="$msg"
+  case "$saved" in "Not removed: "*|"Not updated: "*) saved="${saved#Not removed: }"; saved="${saved#Not updated: }"
+    saved="$(printf '%s' "${saved:0:1}" | tr '[:lower:]' '[:upper:]')${saved:1}" ;; esac
+  js result "$result"; jn code "$code"; js message "$saved"
   jc
   [ "$result" != "dry-run" ] && PROGS="${PROGS:+$PROGS,}$OUT"
-  set_task "$i" "$state" "$msg"
+  set_task "$i" "$state" "$msg${detail:+ $detail}"
   say "    $msg"
+  [ -n "$detail" ] && say "    $detail"
+  return 0
 }
 
 finish_step() {
@@ -630,22 +639,26 @@ wait_closed() {
   return 0
 }
 
-# A plain message for a Homebrew command that did not work (Mac Care apply.py PLAIN_FAILURES).
+# A Homebrew command that did not work (Mac Care apply.py PLAIN_FAILURES): FAIL_MSG in plain
+# words for the report, FAIL_DETAIL for the window (what to run, what Homebrew said).
 brew_failure() {
   local f="$1" verb="$2" args="$3" rc="$4" e
-  if grep -q 'App Management' "$f" 2>/dev/null; then echo "$BLOCKED"; return; fi
+  FAIL_DETAIL=""
+  if grep -q 'App Management' "$f" 2>/dev/null; then FAIL_MSG="$BLOCKED"; return; fi
   if grep -qiE 'sudo|password|a terminal is required' "$f" 2>/dev/null; then
-    echo "Needs an administrator password, which this step never types. In Terminal, run: brew $args"
+    FAIL_MSG="It needs the Mac's administrator password, which this step never types."
+    FAIL_DETAIL="To do it yourself, run this in Terminal: brew $args"
     return
   fi
-  if grep -qiE 'not enough (free )?(disk )?space|no space left' "$f" 2>/dev/null; then echo "Not enough storage space. Free up some space, then try again."; return; fi
+  if grep -qiE 'not enough (free )?(disk )?space|no space left' "$f" 2>/dev/null; then FAIL_MSG="Not enough storage space. Free up some space, then try again."; return; fi
   if grep -qiE 'curl: \([0-9]+\)|failed to download|download failed|could not resolve host' "$f" 2>/dev/null; then
-    echo "Could not download it. Check the internet connection, then try again."
+    FAIL_MSG="Could not download it. Check the internet connection, then try again."
     return
   fi
-  if grep -qiE 'sha256 mismatch|checksum' "$f" 2>/dev/null; then echo "The download was not what Homebrew expected, so it was not installed. Try again later."; return; fi
+  if grep -qiE 'sha256 mismatch|checksum' "$f" 2>/dev/null; then FAIL_MSG="The download was not what Homebrew expected, so it was not installed. Try again later."; return; fi
   e=$(error_line "$f")
-  echo "Could not $verb it (Homebrew stopped with code $rc).${e:+ Homebrew said: $e}"
+  FAIL_MSG="Homebrew could not $verb it. Try again later."
+  FAIL_DETAIL="(brew $args stopped with code $rc.${e:+ It said: $e})"
 }
 
 # The app a task names, when it is a plain app path that is there (for the open-app check and
@@ -677,7 +690,7 @@ wait_all() {
   for p in "$@"; do wait_closed "$i" "$p" "${T_NAME[$i]}" || return 1; done
   return 0
 }
-NO_APP="its app was not found, so it could not be checked that it is closed. Quit it, then"
+NO_APP="its app was not found, so it could not be checked that it is closed."
 
 # The app's version after an update, checked the way Mac Care apply.py check_result does: the
 # updater finishing is not proof that the app changed.
@@ -696,7 +709,7 @@ do_update_brew() {
   if ! token_ok "$id"; then finish_program "$i" failed "" "Not updated: Homebrew does not know it by that name."; return; fi
   waits=$(task_waits "$i")
   # A cask is updated only when its app can be checked to be closed.
-  if [ "$kind" = "cask" ] && [ -z "$waits" ]; then finish_program "$i" failed "" "Not updated: $NO_APP run brew $args in Terminal."; return; fi
+  if [ "$kind" = "cask" ] && [ -z "$waits" ]; then finish_program "$i" failed "" "Not updated: $NO_APP" "" "To update it anyway, quit it, then run this in Terminal: brew $args"; return; fi
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would run brew $args"; return; fi
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   real=$(task_app "$i")
@@ -723,7 +736,7 @@ do_update_brew() {
     esac
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing."
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as."
-  else finish_program "$i" failed "$rc" "$(brew_failure "$out" update "$args" "$rc")"; fi
+  else brew_failure "$out" update "$args" "$rc"; finish_program "$i" failed "$rc" "$FAIL_MSG" "" "$FAIL_DETAIL"; fi
 }
 
 # Microsoft AutoUpdate, told to install only what it listed, with AutoUpdate itself first when
@@ -749,7 +762,7 @@ do_update_mau() {
   if grep -q 'Timeout while waiting' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "Microsoft AutoUpdate did not answer. Open any Office app once, then try again."
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing."
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Microsoft AutoUpdate as."
-  elif [ "$rc" != "0" ]; then finish_program "$i" failed "$rc" "Microsoft AutoUpdate stopped with code $rc. Open the app and choose Help > Check for Updates."
+  elif [ "$rc" != "0" ]; then finish_program "$i" failed "$rc" "Microsoft AutoUpdate could not update it. Open the app and choose Help > Check for Updates." "" "(msupdate stopped with code $rc.)"
   else
     v=$(version_problem "$real" "$was")
     case "$v" in
@@ -764,7 +777,7 @@ do_remove_cask() {
   local i="$1" id="${T_ID[$1]}" rc out waits
   if ! token_ok "$id"; then finish_program "$i" failed "" "Not removed: Homebrew does not know it by that name."; return; fi
   waits=$(task_waits "$i")
-  if [ -z "$waits" ]; then finish_program "$i" failed "" "Not removed: $NO_APP run brew uninstall --cask $id in Terminal."; return; fi
+  if [ -z "$waits" ]; then finish_program "$i" failed "" "Not removed: $NO_APP" "" "To remove it anyway, quit it, then run this in Terminal: brew uninstall --cask $id"; return; fi
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would run brew uninstall --cask $id"; return; fi
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   # Homebrew would quit the app itself; it is left to you instead.
@@ -777,7 +790,7 @@ do_remove_cask() {
   elif grep -qi 'is not installed' "$out" 2>/dev/null; then finish_program "$i" not-needed "$rc" "Already removed"
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after 15 minutes without finishing."
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as."
-  else finish_program "$i" failed "$rc" "$(brew_failure "$out" remove "uninstall --cask $id" "$rc")"; fi
+  else brew_failure "$out" remove "uninstall --cask $id" "$rc"; finish_program "$i" failed "$rc" "$FAIL_MSG" "" "$FAIL_DETAIL"; fi
 }
 
 # Moves an app to the Trash: through Finder, so it can be put back; if Finder may not be
@@ -807,7 +820,9 @@ do_remove_app() {
   # An app installed by an installer package belongs to the system: Finder then asks for the
   # Mac's password itself. That is for you (or the owner) to type; this step never does.
   owner=$(stat -f %Su "$real" 2>/dev/null)
-  if [ -n "$CUSER" ] && [ "$owner" = "$CUSER" ]; then set_task "$i" running "Moving it to the Trash..."
+  # The first time, macOS asks whether Terminal may control Finder; without an answer Finder
+  # waits two minutes, then the app is moved to the Trash folder directly.
+  if [ -n "$CUSER" ] && [ "$owner" = "$CUSER" ]; then set_task "$i" running "Moving it to the Trash... If macOS asks to let Terminal control Finder, click OK."
   else set_task "$i" running "Moving it to the Trash. Finder may ask for the Mac's password; type it yourself if it should go."; fi
   run_limited 300 "$TMPD/trash-$i.txt" + in_session osascript \
     -e 'on run argv' -e 'set f to (POSIX file (item 1 of argv)) as alias' -e 'tell application "Finder" to delete f' -e 'end run' "$real"
@@ -917,6 +932,7 @@ if [ "$DRY_RUN" = "0" ] && { [ -n "$PROGS" ] || [ -n "$STEPS" ]; }; then
     rm -f "$TMPD/update.json"
     if [ "$OLD" != "-" ] && helper "$TMPD/old-log.json" log "$OLD" && [ "$(head -c 4 "$TMPD/old-log.json" 2>/dev/null)" = "null" ] &&
       mv "$UJ" "$VISIT/update (unreadable $(date "+%Y-%m-%d %H%M%S")).json" 2>/dev/null; then
+      say "  The earlier update.json could not be read. It was kept as \"update (unreadable ...).json\" and a new one started."
       helper "$TMPD/update.json" merge - "$TMPD/run.json"
     fi
   fi

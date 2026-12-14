@@ -301,7 +301,9 @@ function indexMatches(apps, index, osVersion) {
 // Homebrew's answer and the index could be read (1 or 0), then one line per program:
 //   U US kind US name US id US version US available
 // kind formula or cask (from Homebrew, which wins for what it installed) or app (from the index,
-// id = its cask name). Apple's own apps and App Store apps are left to Apple's updates.
+// id = its cask name). Apple's own apps and App Store apps are left to Apple's updates. A cask
+// is named by its app (Google Chrome, not google-chrome) with the app's own version, and left
+// out when the app has already updated itself (as the update step does).
 function appUpdates(argv) {
   var apps = arr(parseJson(readText(opt(argv[0]), 16777216)));
   var index = parseJson(readText(opt(argv[1]), 134217728));
@@ -309,7 +311,15 @@ function appUpdates(argv) {
   var outdated = parseJson(readText(opt(argv[3]), 8388608));
   var brewOk = isObj(outdated) && (isArr(outdated.formulae) || isArr(outdated.casks));
   var indexOk = isArr(index) && index.length > 0;
-  var lines = [], brewCasks = {}, brewFiles = {}, n = 0;
+  var lines = [], brewCasks = {}, brewFiles = {}, n = 0, byToken = {};
+  if (indexOk) index.forEach(function (c) { if (isObj(c) && typeof c.token === 'string') byToken['$' + c.token] = c; });
+  // The scanned app a cask installed: by the cask's app files, else by its name.
+  function caskApp(token) {
+    var c = byToken['$' + token], files = c ? caskAppFiles(c).map(function (x) { return lc(x); }) : [];
+    return find(apps, function (a) {
+      return isObj(a) && a.name && (files.length ? files.indexOf(lc(str(a.file) || a.name + '.app')) >= 0 : slug(a.name) === token);
+    }) || null;
+  }
   function line(kind, name, id, version, available) {
     lines.push(['U', kind, clean(name, 200), clean(id, 200), clean(version, 60), clean(available, 60)].join(US));
   }
@@ -317,11 +327,20 @@ function appUpdates(argv) {
     [['formula', outdated.formulae], ['cask', outdated.casks]].forEach(function (pair) {
       arr(pair[1]).forEach(function (x) {
         if (!isObj(x) || n >= 200) return;
-        var name = clean(x.name, 200);
-        if (!name) return;
-        if (pair[0] === 'cask') brewCasks[name] = true;
+        var token = clean(x.name, 200), name = token, version = arr(x.installed_versions).join(', '), app, c;
+        if (!token) return;
+        if (pair[0] === 'cask') {
+          brewCasks[token] = true;
+          app = caskApp(token);
+          c = byToken['$' + token];
+          if (app && app.version) {
+            if (!newerThanInstalled(String(x.current_version || '').split(',')[0], str(app.version))) return;
+            version = str(app.version);
+          }
+          name = app ? str(app.name) : (c && typeof arr(c.name)[0] === 'string' ? arr(c.name)[0] : token);
+        }
         n++;
-        line(pair[0], name, name, arr(x.installed_versions).join(', '), x.current_version);
+        line(pair[0], name, token, version, x.current_version);
       });
     });
   }
@@ -691,7 +710,7 @@ function tasks(argv) {
       else {
         row = find(rows, function (r) { return r.canUpdate && r.updater === 'brew' && r.brewId === id && r.brewKind === kind; });
         if (!row) {
-          why = find(rows, function (r) { return r.brewId === id && r.brewKind === kind && r.newer; }) ? 'Not updated: its app was not found, so it could not be checked that it is closed. Quit it, then update it with Homebrew in Terminal.'
+          why = find(rows, function (r) { return r.brewId === id && r.brewKind === kind && r.newer; }) ? 'Not updated: its app was not found, so it could not be checked that it is closed.'
             : 'Not updated: Homebrew does not list an update for it.';
         }
       }
@@ -701,7 +720,7 @@ function tasks(argv) {
         else {
           row = find(rows, function (r) { return r.canRemove && r.caskId === id; });
           if (!row) {
-            why = find(rows, function (r) { return r.caskId === id; }) ? 'Not removed: its app was not found, so it could not be checked that it is closed. Quit it, then remove it with Homebrew in Terminal.'
+            why = find(rows, function (r) { return r.caskId === id; }) ? 'Not removed: its app was not found, so it could not be checked that it is closed.'
               : 'Not removed: it is not one of the Homebrew apps on this Mac.';
           }
         }

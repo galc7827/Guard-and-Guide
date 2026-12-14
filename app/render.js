@@ -395,7 +395,7 @@
         kv('Programs installed', d.appCount ? String(d.appCount) : '') +
         kv('Startup items', d.startupCount ? String(d.startupCount) : '') +
         (exts ? kv('Browser extensions', String(exts.length)) : '') +
-        (rp ? kv('Restore points', rp.count + (rp.latest ? ', latest ' + rp.latest.slice(0, 10) : '')) : '') +
+        (rp ? kv('Restore points', rp.count + (rp.latest ? ', latest ' + (rp.latestDay || String(rp.latest).slice(0, 10)) : '')) : '') +
       '</dl>' +
       '<dl><h3>User accounts</h3>' + kv('Accounts', accounts) + '</dl>' +
       (net ? '<dl><h3>Network</h3>' + kv('Connected by', net.active) + kv('Wi-Fi name', w.ssid) + kv('Wi-Fi type', [w.phy, w.band, w.channel ? 'channel ' + w.channel : ''].filter(Boolean).join(', ')) +

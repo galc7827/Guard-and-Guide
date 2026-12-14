@@ -131,7 +131,7 @@
     const opts = { updates: state.updates };
     state.model = state.pre ? Engine.analyze(state.pre, state.post, opts) : Engine.analyze(state.post, null, opts);
     const latest = state.post || state.pre;
-    if (!$('reportDate').value && latest.collectedAt) $('reportDate').value = latest.collectedAt.slice(0, 10);
+    if (!$('reportDate').value && latest.collectedAt) $('reportDate').value = Engine.localDay(latest.collectedAt);
     $('warnings').innerHTML = state.model.warnings.map((w) => '<div class="warn-box">' + esc(w) + '</div>').join('');
     renderChanges();
     renderRecs();
@@ -229,8 +229,8 @@
   }
 
   function reportFileName(ext) {
-    const date = $('reportDate').value || new Date().toISOString().slice(0, 10);
-    if (combined) return ('Check-Up Report - ' + combined.owner + ' - all computers - ' + new Date().toISOString().slice(0, 10)).replace(/[\\/:*?"<>|]+/g, '-') + ext;
+    const date = $('reportDate').value || Engine.localDay(new Date());
+    if (combined) return ('Check-Up Report - ' + combined.owner + ' - all computers - ' + Engine.localDay(new Date())).replace(/[\\/:*?"<>|]+/g, '-') + ext;
     const input = collectInput();
     const who = input.meta.client || input.meta.deviceNickname || state.model.device.name;
     return ('Check-Up Report - ' + who + ' - ' + date).replace(/[\\/:*?"<>|]+/g, '-') + ext;
@@ -453,7 +453,7 @@
         try { work = JSON.parse(localStorage.getItem('checkup.work.' + id) || 'null'); } catch (e) { work = null; }
         const latest = cs.after || cs.before;
         const prevSnap = c.list[1] ? await lastScanOf(c.list[1].id) : null;
-        const input = Engine.reportInput(model, work, { tech, contact, reportDate: String(latest.collectedAt || '').slice(0, 10), previous: prevSnap ? { snapshot: prevSnap } : null });
+        const input = Engine.reportInput(model, work, { tech, contact, reportDate: Engine.localDay(latest.collectedAt), previous: prevSnap ? { snapshot: prevSnap } : null });
         items.push({ model: input.model, input });
       } catch (e) {
         missed.push(c.top.nickname || c.top.name || String(id).split('/')[0]);
@@ -462,7 +462,7 @@
     if (!items.length) { alert('Could not open those check-ups.'); return; }
     clearTimeout(timer);
     const owner = String(comps[0].top.owner).trim();
-    const meta = { client: owner, technician: tech, contact, reportDate: new Date().toISOString().slice(0, 10) };
+    const meta = { client: owner, technician: tech, contact, reportDate: Engine.localDay(new Date()) };
     showHtml(Render.renderCombined(items, meta), false);
     setCombined({ owner, count: items.length, missed: missed.join(', '), inputs: items.map((i) => i.input), meta });
     ['btnPrint', 'btnDownload', 'btnEmail'].forEach((id) => { $(id).disabled = false; });
@@ -733,7 +733,7 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('emailBox').hidden) closeEmail(); });
     $('btnSave').addEventListener('click', () => {
       const who = $('client').value.trim() || (state.model && state.model.device.computerName) || 'computer';
-      download(('Check-Up Work - ' + who + ' - ' + new Date().toISOString().slice(0, 10)).replace(/[\\/:*?"<>|]+/g, '-') + '.json', JSON.stringify(workData(), null, 2), 'application/json');
+      download(('Check-Up Work - ' + who + ' - ' + Engine.localDay(new Date())).replace(/[\\/:*?"<>|]+/g, '-') + '.json', JSON.stringify(workData(), null, 2), 'application/json');
     });
     $('fileWork').addEventListener('change', async (e) => {
       const f = e.target.files[0];

@@ -278,9 +278,6 @@ $script:WindowXaml = @'
             <Border x:Name="OverallFill" CornerRadius="4" Background="#2563EB" HorizontalAlignment="Left" Width="0"/>
           </Grid>
           <TextBlock x:Name="OverallText" Foreground="#667085" Margin="0,8,0,0" FontSize="12.5"/>
-          <Border Style="{StaticResource Card}" Margin="0,16,0,0" ClipToBounds="True">
-            <StackPanel x:Name="TaskList"/>
-          </Border>
           <Border x:Name="NextBox" Visibility="Collapsed" Margin="0,16,0,0" Background="#EFF4FF" BorderBrush="#D1E0FF" BorderThickness="1" CornerRadius="12" Padding="18,14">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -290,6 +287,9 @@ $script:WindowXaml = @'
                 <TextBlock x:Name="NextText" TextWrapping="Wrap" Foreground="#1E3A8A" Margin="0,2,0,0"/>
               </StackPanel>
             </Grid>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,16,0,0" ClipToBounds="True">
+            <StackPanel x:Name="TaskList"/>
           </Border>
         </StackPanel>
       </ScrollViewer>
@@ -311,7 +311,7 @@ $script:WindowXaml = @'
         <Border.Effect><DropShadowEffect BlurRadius="34" ShadowDepth="8" Direction="270" Opacity="0.22"/></Border.Effect>
         <StackPanel>
           <TextBlock x:Name="DlgTitle" FontSize="18" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"/>
-          <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0"><StackPanel x:Name="DlgBody" Margin="0,0,6,0"/></ScrollViewer>
+          <ScrollViewer x:Name="DlgScroll" MaxHeight="360" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0"><StackPanel x:Name="DlgBody" Margin="0,0,6,0"/></ScrollViewer>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
             <Button x:Name="DlgNo" Style="{StaticResource Secondary}" Content="Go back" Margin="0,0,10,0"/>
             <Button x:Name="DlgYes" Style="{StaticResource Primary}" Content="Start"/>
@@ -480,7 +480,7 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $script:UW = $S
     $find = { param($n) $win.FindName($n) }
     foreach ($n in @('HeadSub', 'Stepper', 'ChooseScreen', 'SystemList', 'Search', 'TabSuggested', 'TabUpdates', 'TabAll', 'WingetNote', 'ProgramScroll', 'ProgramList', 'EmptyState', 'EmptyTitle', 'EmptyText',
-            'WorkScreen', 'BigIcon', 'WorkTitle', 'WorkSub', 'OverallBox', 'OverallFill', 'OverallText', 'TaskList', 'NextBox', 'NextText', 'Summary', 'BtnSecond', 'BtnMain', 'Overlay', 'DlgTitle', 'DlgBody', 'DlgNo', 'DlgYes')) {
+            'WorkScreen', 'BigIcon', 'WorkTitle', 'WorkSub', 'OverallBox', 'OverallFill', 'OverallText', 'TaskList', 'NextBox', 'NextText', 'Summary', 'BtnSecond', 'BtnMain', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgBody', 'DlgNo', 'DlgYes')) {
         $S[$n] = & $find $n
     }
     $S.label = $Label
@@ -572,6 +572,9 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
         $win.Top = -20000
         $win.ShowInTaskbar = $false
         $win.Add_ContentRendered({
+            # Let queued work (such as scrolling to the running step) finish first.
+            $script:UW.win.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Background)
+            $script:UW.win.UpdateLayout()
             $root = $script:UW.win.Content
             $w = [int]$root.ActualWidth; $h = [int]$root.ActualHeight
             $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
@@ -708,10 +711,10 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     $sp.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetColumn($sp, 3)
     $name = New-Text $R.name 13.5 '#101828' 'SemiBold'
-    $name.TextTrimming = 'CharacterEllipsis'
-    $name.ToolTip = $R.name
+    $name.TextWrapping = 'Wrap'
     [void]$sp.Children.Add($name)
-    $line = New-Object Windows.Controls.DockPanel
+    # The badge, then the versions or the reason: on the next line when they do not fit beside it.
+    $line = New-Object Windows.Controls.WrapPanel
     $line.Margin = '0,3,0,0'
     $badge = $null
     switch ($R.kind) {
@@ -723,15 +726,15 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
         'flag' { if ($R.verdict -eq 'remove') { $badge = New-Badge 'Not needed' '#FEF3F2' '#B42318' } else { $badge = New-Badge 'Ask the owner' '#FFFAEB' '#B54708' } }
     }
     if (-not $badge -and $R.canUpdate) { $badge = New-Badge 'Update available' '#EFF4FF' '#175CD3' }
-    if ($badge) { [Windows.Controls.DockPanel]::SetDock($badge, 'Left'); [void]$line.Children.Add($badge) }
+    if ($badge) { $badge.VerticalAlignment = 'Top'; $badge.Margin = '0,1,8,2'; [void]$line.Children.Add($badge) }
     $info = @()
     if ($R.canUpdate -and $R.available) { $info += ("$($R.version)".Trim() + $script:Arrow + $R.available).Trim() }
     elseif ($R.version) { $info += "$($R.version)" }
     $tip = (("$($R.lock) " + "$($R.why)").Trim())
     if ($R.lock) { $info += $R.lock } elseif ($R.why) { $info += $R.why }
     $it = New-Text ($info -join $script:Dot) 12.5 '#667085'
-    $it.TextTrimming = 'CharacterEllipsis'
-    $it.VerticalAlignment = 'Center'
+    $it.TextWrapping = 'Wrap'
+    $it.VerticalAlignment = 'Top'
     if ($tip) { $it.ToolTip = $tip }
     [void]$line.Children.Add($it)
     [void]$sp.Children.Add($line)
@@ -848,6 +851,10 @@ function Show-Dialog([string]$Title, $Lines, [string]$YesText, [string]$NoText, 
     $S.DlgYes.Content = $YesText
     if ($NoText) { $S.DlgNo.Content = $NoText; $S.DlgNo.Visibility = 'Visible' } else { $S.DlgNo.Visibility = 'Collapsed' }
     $S.dialogMode = $Mode
+    # Title, buttons and padding take about 170: the list gets the rest of the window's height.
+    $h = $S.win.ActualHeight; if ($h -le 0) { $h = $S.win.Height }
+    $S.DlgScroll.MaxHeight = [Math]::Max(90, [Math]::Min(360, $h - 220))
+    $S.DlgScroll.ScrollToTop()
     $S.Overlay.Visibility = 'Visible'
 }
 
@@ -985,7 +992,12 @@ function Update-TaskRows {
         $state = "$($t.state)"
         if ($r.shown -ne $state) {
             $r.icon.Content = New-StatusIcon $state 22
-            if ($state -eq 'running') { $r.el.Background = Get-Brush '#F5F8FF' } else { $r.el.Background = Get-Brush '#00FFFFFF' }
+            if ($state -eq 'running') {
+                $r.el.Background = Get-Brush '#F5F8FF'
+                # Keep the running step in view, once the window has laid it out.
+                $el = $r.el
+                try { [void]$el.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Loaded, [Action]{ try { $el.BringIntoView() } catch {} }.GetNewClosure()) } catch {}
+            } else { $r.el.Background = Get-Brush '#00FFFFFF' }
             $r.shown = $state
         }
         $txt = "$($t.detail)"
@@ -1057,7 +1069,7 @@ function Watch-Work {
     foreach ($t in $S.tasks) {
         if ($t.state -eq 'running' -or ($t.state -eq 'pending' -and -not $S.sync.done)) {
             $t.state = 'failed'
-            if ($err) { $t.detail = 'Stopped: ' + $err } else { $t.detail = 'Did not run' }
+            if ($err) { $t.detail = 'Something unexpected went wrong, so it was stopped (' + (Format-CleanText $err) + ').' } else { $t.detail = 'Did not run' }
         }
     }
     try { $S.ps.Runspace.Dispose(); $S.ps.Dispose() } catch {}
@@ -1078,7 +1090,12 @@ function Show-DoneScreen {
     if ($bad -gt 0) {
         [void]$S.BigIcon.Children.Add((New-StatusIcon 'attention' 54))
         $S.WorkTitle.Text = 'Done, with ' + (Get-Plural $bad 'thing' 'things') + ' to check'
-        $S.WorkSub.Text = 'Everything else finished. The items marked below need a look; the report lists them too.'
+        $names = @($S.tasks | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'attention' } | ForEach-Object { "$($_.title)" })
+        $list = ($names | Select-Object -First 3) -join ', '
+        if ($names.Count -gt 3) { $list += ' and ' + ($names.Count - 3) + ' more' }
+        $tail = 'Each is marked below with what to do, and the report lists them too.'
+        if ($names.Count -eq 1) { $tail = 'It is marked below with what to do, and the report lists it too.' }
+        $S.WorkSub.Text = 'Everything else finished. Needs a look: ' + $list + '. ' + $tail
     } else {
         [void]$S.BigIcon.Children.Add((New-StatusIcon 'done' 54))
         $S.WorkTitle.Text = 'All done'
@@ -1094,6 +1111,7 @@ function Show-DoneScreen {
     } else {
         $S.NextText.Text = 'Open Start Check-Up again and choose AFTER. It checks the PC again and adds what changed to the report.'
     }
+    $S.WorkScreen.ScrollToTop()
     $S.Summary.Text = 'Saved with this check-up.'
     if ($global:CheckupUpd.DryRun) { $S.Summary.Text = 'Dry run: nothing was changed.' }
     $S.BtnMain.Visibility = 'Visible'

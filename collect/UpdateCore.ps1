@@ -141,14 +141,16 @@ function Get-WingetUpdates {
     Say '  Asking winget which programs have newer versions...'
     $r = Invoke-Quiet $U.Winget 'upgrade --source winget --accept-source-agreements --disable-interactivity' 180
     if ($r.timedOut) { return @{ ok = $false; list = @() } }
-    $rows = @(Read-WingetTable $r.out)
+    # Read-WingetTable returns its list as one object: wrapping it in @() would make a list of
+    # one list, and every row would then be read as all of them at once.
+    $rows = Read-WingetTable $r.out
     # A cut-short id is matched to the one full id it starts with, as WTS PC Care's
     # winget_verify.ps1 does; with no single match the program is not updated by winget.
     $cut = [string][char]0x2026
-    if (@($rows | Where-Object { $_.id.EndsWith($cut) }).Count -gt 0) {
+    if (@($rows | Where-Object { "$($_.id)".EndsWith($cut) }).Count -gt 0) {
         $full = @(Get-WingetFullIds)
         foreach ($x in $rows) {
-            if (-not $x.id.EndsWith($cut)) { continue }
+            if (-not "$($x.id)".EndsWith($cut)) { continue }
             $pre = $x.id.Substring(0, $x.id.Length - 1)
             $m = @($full | Where-Object { $_.StartsWith($pre, [StringComparison]::OrdinalIgnoreCase) })
             if ($m.Count -eq 1) { $x.id = $m[0] } else { $x.id = '' }
@@ -304,7 +306,7 @@ function Get-InstalledPrograms {
     }
     $seen = @{}
     foreach ($root in @(Get-UninstallRoots)) {
-        if (-not (Test-Path -LiteralPath $root.path)) { continue }
+        if (-not (Test-Path -LiteralPath $root.path -ErrorAction SilentlyContinue)) { continue }
         foreach ($key in @(Get-ChildItem -LiteralPath $root.path -ErrorAction SilentlyContinue)) {
             $p = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
             if (-not $p) { continue }
@@ -670,7 +672,8 @@ function Split-CommandLine([string]$Text, [bool]$Expand) {
         $rest = $t.Substring($end + 1).Trim()
     } else {
         $m = [regex]::Match($t, '(?i)^(.+?\.exe)(\s+(.*))?$')
-        if ($m.Success) { $exe = $m.Groups[1].Value; $rest = $m.Groups[3].Value.Trim() }
+        # Not a path when it holds quotes or other characters no file name can have.
+        if ($m.Success -and $m.Groups[1].Value.IndexOfAny([IO.Path]::GetInvalidPathChars()) -lt 0) { $exe = $m.Groups[1].Value; $rest = $m.Groups[3].Value.Trim() }
         else {
             $sp = $t.IndexOf(' ')
             if ($sp -lt 0) { $exe = $t; $rest = '' } else { $exe = $t.Substring(0, $sp); $rest = $t.Substring($sp + 1).Trim() }
@@ -681,8 +684,10 @@ function Split-CommandLine([string]$Text, [bool]$Expand) {
         # MsiExec.exe, RunDll32.exe and the like live in System32.
         $f = $exe
         if ($f -notmatch '(?i)\.exe$') { $f += '.exe' }
-        $sys = [IO.Path]::Combine($env:SystemRoot, 'System32\' + $f)
-        if ([IO.File]::Exists($sys)) { $exe = $sys }
+        try {
+            $sys = [IO.Path]::Combine($env:SystemRoot, 'System32\' + $f)
+            if ([IO.File]::Exists($sys)) { $exe = $sys }
+        } catch {}
     }
     return @{ exe = $exe; args = $rest }
 }
@@ -713,6 +718,14 @@ function Get-Remover($E, [bool]$Expand) {
     if ($guid) {
         $msi = [IO.Path]::Combine($env:SystemRoot, 'System32\msiexec.exe')
         return @{ kind = 'msi'; exe = $msi; args = ('/x ' + $guid + ' /qn /norestart'); text = ('msiexec.exe /x ' + $guid + ' /qn /norestart') }
+    }
+    # A program winget installed as a "portable" one: its uninstall entry is a winget command.
+    # The kit builds the quiet command itself from the entry's id.
+    if ($u -match '(?i)^"?winget(\.exe)?"?\s+uninstall\s+--product-code\s+"?([A-Za-z0-9][A-Za-z0-9._+-]{0,200})"?\s*$') {
+        $wg = 'winget.exe'
+        if ($Expand -and $global:CheckupUpd.Winget -and $global:CheckupUpd.Winget -match '\\') { $wg = $global:CheckupUpd.Winget }
+        $a = 'uninstall --product-code "' + $Matches[2] + '" --silent --disable-interactivity --accept-source-agreements'
+        return @{ kind = 'winget'; exe = $wg; args = $a; text = ('winget ' + $a) }
     }
     $c = Split-CommandLine $u $Expand
     # Inno Setup: its own quiet command is usually /SILENT, which can still stop on a message
@@ -755,7 +768,7 @@ function Wait-EntryGone($P, [int]$Seconds) {
     if (-not $P.key) { return $false }
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ($true) {
-        if (-not (Test-Path -LiteralPath $P.key)) { return $true }
+        if (-not (Test-Path -LiteralPath $P.key -ErrorAction SilentlyContinue)) { return $true }
         if ((Get-Date) -ge $deadline) { return $false }
         Start-Sleep -Seconds 2
     }
@@ -1135,9 +1148,12 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
         $psi.Arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f $path, $Arguments).Trim()
         $psi.UseShellExecute = $false
         $psi.RedirectStandardOutput = $true
+        # Its error text (PowerShell's own messages) is not shown: its result line says what happened.
+        $psi.RedirectStandardError = $true
         $psi.CreateNoWindow = $true
         $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
         $p = [System.Diagnostics.Process]::Start($psi)
+        [void]$p.StandardError.ReadToEndAsync()
         Set-TaskProgress $Task 'Starting...' $null
         # Lines are read until the script's output ends, or 10 seconds after the script itself
         # has ended (a program it started may hold the output open).
@@ -1184,7 +1200,7 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
             $step.state = $state
             $step.message = Format-CleanText $last.message
         } else {
-            $step.message = ('Ended without a result (exit {0})' -f $p.ExitCode)
+            $step.message = ('It ended without saying whether it worked (exit code {0}). Run the update step again, or update by hand.' -f $p.ExitCode)
         }
     } catch {
         $step.message = 'Could not run: ' + $_.Exception.Message
@@ -1326,7 +1342,9 @@ function Invoke-PlanTask($T, $Facts) {
             }
         }
     } catch {
-        Set-Task $T 'failed' ('Stopped: ' + $_.Exception.Message)
+        $msg = 'Something unexpected went wrong, so it was stopped (' + (Format-CleanText $_.Exception.Message) + ').'
+        if ($T.rec) { $T.rec.result = 'failed'; $T.rec.message = $msg }
+        Set-Task $T 'failed' $msg
     }
     if ($T.state -eq 'running') { Set-Task $T 'done' $T.detail }
     if ($T.kind -eq 'restore') { $U.Run.steps += @{ key = 'restore-point'; state = $T.state; message = $T.detail } }

@@ -282,8 +282,10 @@ if [ -z "$DATA" ]; then
     ON_STICK=0
     FALLBACK="$HOME/Desktop/Check-Up Kit"
     mkdir -p "$FALLBACK/app" 2>/dev/null
-    cp "$KIT_DIR/Check-Up Reports.html" "$FALLBACK/" 2>/dev/null
-    cp "$KIT_DIR"/app/*.js "$KIT_DIR"/app/*.html "$FALLBACK/app/" 2>/dev/null
+    # -f replaces copies a locked stick left read-only, so a newer kit's pages are used.
+    cp -f "$KIT_DIR/Check-Up Reports.html" "$FALLBACK/" 2>/dev/null
+    cp -f "$KIT_DIR"/app/*.js "$KIT_DIR"/app/*.html "$FALLBACK/app/" 2>/dev/null
+    chmod -R u+w "$FALLBACK" 2>/dev/null
     DATA="$FALLBACK/Check-Ups"
   fi
 fi
@@ -393,8 +395,10 @@ EOF
     printf ',"rechecks":[%s],"updates":' "$rc"
     update_log "$v"
     printf '};\n'
-  } | js_safe > "$v/checkup-data.js"
-  [ -f "$TEMPLATE" ] && cp "$TEMPLATE" "$v/Open report.html" 2>/dev/null
+  } | js_safe > "$v/checkup-data.js" || return 1
+  # The page that opens this report; it does not decide whether the data was saved.
+  if [ -f "$TEMPLATE" ]; then cp -f "$TEMPLATE" "$v/Open report.html" 2>/dev/null && chmod u+w "$v/Open report.html" 2>/dev/null; fi
+  return 0
 }
 
 # (--list-only prints only the update step's JSON.)
@@ -450,7 +454,9 @@ if [ "$PHASE" = "update" ]; then
       exit 1
     fi
     ans=""; printf '  Run the BEFORE check-up now? [Y/n]: '; read -r ans
-    case "$ans" in n|N|no|No|NO) echo ""; exit 1 ;; esac
+    case "$ans" in n|N|no|No|NO)
+      echo "  Nothing was changed. Run Start Check-Up again and choose 1 = BEFORE first."
+      echo ""; exit 1 ;; esac
     PHASE=pre
   else
     label="$NICKNAME"
@@ -690,10 +696,26 @@ else
           LABEL=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*\*[[:space:]]*//' -e 's/^Label: //')
           ;;
         *)
-          if [ -n "$LABEL" ]; then
-            T=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/^Title: //')
-            jo ""; js label "$LABEL"; js title "$T"
-            case "$T" in *[Rr]estart*) jb restart true ;; *) jb restart false ;; esac
+          T=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          if [ -n "$LABEL" ] && [ -n "$T" ]; then
+            # The name and version only, for the report. macOS 10.15 and later write
+            #   Title: NAME, Version: 1.2, Size: 123KiB, Recommended: YES, Action: restart,
+            # and earlier versions
+            #   NAME (1.2), 123K [recommended] [restart]
+            V=""
+            case "$T" in
+              "Title: "*)
+                V=$(printf '%s' "$T" | sed -n 's/.*, Version: \([^,]*\).*/\1/p')
+                T=$(printf '%s' "$T" | sed -e 's/^Title: //' -e 's/, Version: .*//' -e 's/,$//')
+                ;;
+              *)
+                V=$(printf '%s' "$T" | sed -n 's/^.* (\([^()]*\)), [0-9][0-9]*K.*$/\1/p')
+                [ -n "$V" ] && T=$(printf '%s' "$T" | sed 's/ ([^()]*), [0-9][0-9]*K.*$//')
+                ;;
+            esac
+            [ -n "$T" ] || T="$LABEL"
+            jo ""; js label "$LABEL"; js title "$T"; js version "$V"
+            case "$line" in *"Action: restart"*|*"Action: shut down"*|*"[restart]"*) jb restart true ;; *) jb restart false ;; esac
             jc
             LABEL=""
           fi
@@ -1191,6 +1213,9 @@ function doFirefox(browser, dir, out, state) {
       if (per >= MAX_PER_PROFILE || state.total >= MAX_TOTAL) break;
       a = addons[ai];
       if (!isObj(a) || a.type !== 'extension' || a.location !== 'app-profile') continue;
+      // Firefox's own hidden add-ons (New Tab is kept in the profile since Firefox 140) are
+      // part of Firefox: not shown under Add-ons, and not the owner's to remove.
+      if (a.hidden === true || a.isSystem === true) continue;
       name = clean(getPath(a, ['defaultLocale', 'name']));
       id = clean(a.id);
       if (!id) continue;
@@ -1638,8 +1663,11 @@ write_index
 echo ""
 echo "  Done. Quick look:"
 echo "    macOS:        $OS_VER ($(sw_vers -buildVersion 2>/dev/null)) on $MODEL_ID"
-echo "    FileVault:    ${FV:-unknown}"
-echo "    Firewall:     ${FW:-unknown}"
+# FileVault and the firewall in a word, not the tools' own sentences.
+case "$FV" in *"is On"*) QFV=On ;; *"Encryption in progress"*) QFV="Turning on" ;; *"is Off"*) QFV=Off ;; *"Decryption in progress"*) QFV="Turning off" ;; *) QFV=unknown ;; esac
+case "$FW" in *disabled*|*"State = 0"*) QFW=Off ;; *enabled*|*blocking*|*"State = "[12]*) QFW=On ;; *) QFW=unknown ;; esac
+echo "    FileVault:    $QFV"
+echo "    Firewall:     $QFW"
 if [ -n "$FREE_KB" ] && [ -n "$VOL_KB" ]; then
   echo "    Disk:         $((FREE_KB / 1048576)) GB free of $((VOL_KB / 1048576)) GB (${DTYPE:-type unknown})"
 fi
@@ -1655,7 +1683,8 @@ fi
 [ -n "$BACKED_UP" ] && echo "  A backup copy is kept on this Mac until the AFTER check-up."
 echo ""
 if [ "$PHASE" = "pre" ]; then
-  echo "  Next: do your work, then run Start Check-Up again and choose AFTER."
+  echo "  Next: to update or remove apps, run Start Check-Up again and choose 2 = UPDATE."
+  echo "  When all your work is done, run it again and choose 3 = AFTER."
 else
   echo "  The report compares this with the BEFORE check-up: what changed, and what is still recommended."
   echo "  To see any saved check-up later, open \"Check-Up Reports.html\" on the stick."

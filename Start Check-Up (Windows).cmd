@@ -1,22 +1,9 @@
 @echo off
-rem Computer Check-Up Kit: double-click to check this PC, before or after your work.
-rem It changes no settings; it saves its findings in the Check-Ups folder on this stick.
+rem Computer Check-Up Kit: double-click to open the check-up window on this PC.
+rem BEFORE and AFTER only read information; UPDATE changes only what you choose. Findings are
+rem saved in the Check-Ups folder on this stick.
+rem It asks Windows for administrator permission so every check can run (with No, it runs
+rem with fewer checks). This black window closes by itself.
 setlocal
-cd /d "%~dp0"
-set "CHECKUP_SELF=%~f0"
-
-net session >nul 2>&1
-if not errorlevel 1 goto run
-
-echo Asking for administrator permission so every check can run...
-powershell -NoProfile -Command "Start-Process -FilePath $env:CHECKUP_SELF -Verb RunAs" >nul 2>&1
-if errorlevel 1 goto noadmin
-exit /b
-
-:noadmin
-echo Administrator permission was not given. Running with fewer checks.
-
-:run
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0collect\Assess-Windows.ps1" %*
-echo.
-pause
+set "CHECKUP_SCRIPT=%~dp0collect\Assess-Windows.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$a = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $env:CHECKUP_SCRIPT + '\" -Start'; try { Start-Process -FilePath powershell.exe -ArgumentList $a -Verb RunAs -WindowStyle Hidden -ErrorAction Stop } catch { Start-Process -FilePath powershell.exe -ArgumentList $a -WindowStyle Hidden }"

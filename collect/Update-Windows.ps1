@@ -70,7 +70,15 @@ Initialize-Upd @{
     AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; Windowed = $false; Winget = $null
 }
 
+# For the start window (Start Check-Up): a line it reads, "@@CHECKUP@@" and a JSON object.
+function Send-StartWindow($Message) {
+    if (-not $global:CheckupUi) { return }
+    [Console]::Out.WriteLine('@@CHECKUP@@' + (ConvertTo-Json -InputObject $Message -Compress -Depth 4))
+    [Console]::Out.Flush()
+}
+
 if (-not $ListOnly -and -not $DryRun -and -not $Preview -and -not (Test-Admin)) {
+    Send-StartWindow @{ t = 'refused'; message = 'The update step needs administrator permission. Close the check-up window, open Start Check-Up again and click Yes when Windows asks.' }
     Say '  The update step needs administrator rights. Run Start Check-Up again and click Yes when Windows asks.' 'Yellow'
     exit 1
 }
@@ -91,8 +99,16 @@ else {
             Say ''
             Say '  winget (Microsoft''s app installer) is missing or not working, so programs cannot be updated.' 'Yellow'
             Say '  Programs can still be removed without it.'
-            $ans = Read-Host '  Repair winget now? It installs Microsoft''s App Installer from Microsoft (Y/n)'
+            if ($global:CheckupUi) {
+                # The start window asks, and answers on this PowerShell's input.
+                Send-StartWindow @{ t = 'ask'; title = 'Repair winget?'; text = 'winget, Microsoft''s app installer, is missing or not working on this PC, so programs cannot be updated (they can still be removed). Repairing it installs Microsoft''s App Installer from Microsoft. It takes a few minutes.'; yes = 'Repair winget'; no = 'Not now' }
+                $ans = 'n'
+                if ("$([Console]::In.ReadLine())".Trim() -eq 'yes') { $ans = 'y' }
+            } else {
+                $ans = Read-Host '  Repair winget now? It installs Microsoft''s App Installer from Microsoft (Y/n)'
+            }
             if ($ans -notmatch '^\s*[nN]') {
+                Send-StartWindow @{ t = 'status'; text = 'Repairing winget, Microsoft''s app installer. This takes a few minutes.' }
                 Say '  Repairing winget (a few minutes)...'
                 $w = Repair-Winget
                 Save-WingetRepair ([bool]$w)
@@ -159,6 +175,8 @@ $icons = Get-SavedIcons
 Say '  The update window is open.'
 $result = Show-UpdateWindow $rows $facts $icons $label $hasWinget $CorePath $Preview $PreviewScreen
 if ($Preview) { Say ('  Saved ' + $Preview); exit 0 }
+$global:CheckupUpdateStarted = [bool]$result.started
+$global:CheckupRestartNeeded = [bool]$result.restart
 if (-not $result.started) { Say '  Closed without changes.'; exit 0 }
 $run = $result.run
 if ($run) {

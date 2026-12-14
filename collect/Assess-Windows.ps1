@@ -40,6 +40,24 @@
 .PARAMETER AppUpdatesFile
     For tests only: a text file of winget output, read instead of running winget.
 
+.PARAMETER Start
+    Open the start window (StartWindow.ps1): "Start Check-Up (Windows).cmd" uses this. Where
+    the window cannot open (PowerShell 2), this window's menu is shown instead.
+
+.PARAMETER Ui
+    For the start window: report each step as a line "@@CHECKUP@@" and a JSON object.
+
+.PARAMETER Answers
+    For the start window: the owner, nickname and notes typed there, one per line (UTF-8, Base64).
+
+.PARAMETER UpdateDryRun
+    For tests: the update step shows everything but changes nothing (it then needs no
+    administrator permission).
+
+.PARAMETER Preview
+    For development and tests, with -Start: save a picture of one screen of the start window
+    (PreviewScreen: choose, after, update, scan, done, updated or error) and stop.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Assess-Windows.ps1 -Phase pre
 #>
@@ -54,14 +72,23 @@ param(
     [int]$UpdateScanTimeoutSec = 300,
     [string]$BackupDir = '',
     [string]$ProfilesDir = '',
-    [string]$AppUpdatesFile = ''
+    [string]$AppUpdatesFile = '',
+    [switch]$Start,
+    [switch]$Ui,
+    [string]$Answers = '',
+    [string]$Preview = '',
+    [string]$PreviewScreen = 'choose',
+    [switch]$UpdateDryRun
 )
 
 $ErrorActionPreference = 'Continue'
 $CollectorVersion = '1.5.0'
 $Interactive = -not $Phase
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
+$ScriptPath = $MyInvocation.MyCommand.Definition
+$ScriptDir = Split-Path -Parent $ScriptPath
 $script:Errors = New-Object System.Collections.ArrayList
+$GivenDataDir = $DataDir
+$GivenBackupDir = $BackupDir
 
 # ---------------------------------------------------------------- helpers --
 
@@ -70,6 +97,7 @@ function Add-Err([string]$Where, [string]$Message) {
 }
 
 function Invoke-Section([string]$Name, [scriptblock]$Block) {
+    Send-Ui @{ t = 'step'; name = $Name }
     Write-Host ('  - {0}' -f $Name)
     try { & $Block } catch { Add-Err $Name $_.Exception.Message }
 }
@@ -173,6 +201,33 @@ function ConvertTo-CheckupJson($Value, [int]$Indent = 0) {
         return "[`n" + ($parts -join ",`n") + "`n$pad0]"
     }
     return (Format-JsonString ([string]$Value))
+}
+
+# For the start window (-Ui): one line per event, "@@CHECKUP@@" and a JSON object, in ASCII.
+function Send-Ui($Message) {
+    if (-not $Ui) { return }
+    $j = (ConvertTo-CheckupJson $Message) -replace "`n\s*", ''
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($ch in $j.ToCharArray()) { if ([int]$ch -gt 126) { [void]$sb.Append(('\u{0:x4}' -f [int]$ch)) } else { [void]$sb.Append($ch) } }
+    [Console]::Out.WriteLine('@@CHECKUP@@' + $sb.ToString())
+    [Console]::Out.Flush()
+}
+
+# Start Check-Up starts this with its window hidden; the menu below needs it shown.
+function Show-ConsoleWindow {
+    try {
+        Add-Type -Namespace CheckupKit -Name ConsoleWin -ErrorAction Stop -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);'
+        $h = [CheckupKit.ConsoleWin]::GetConsoleWindow()
+        if ($h -ne [IntPtr]::Zero) { [void][CheckupKit.ConsoleWin]::ShowWindow($h, 5) }
+    } catch {}
+}
+
+# Leaves the script; when the menu was shown in place of the start window, the window stays
+# open until Enter is pressed, so its last lines can be read.
+$script:StartConsole = $false
+function Exit-Kit([int]$Code) {
+    if ($script:StartConsole) { Write-Host ''; [void](Read-Host '  Press Enter to close this window') }
+    exit $Code
 }
 
 # ------------------------------------------------------------------ setup --
@@ -348,6 +403,44 @@ function Read-Kv([string]$File, [string]$Name) {
 }
 if (-not $Owner) { $Owner = Read-Kv ([IO.Path]::Combine($Case, 'owner.txt')) 'owner' }
 if (-not $Nickname) { $Nickname = Read-Kv ([IO.Path]::Combine($Case, 'owner.txt')) 'nickname' }
+# From the start window: what was typed there replaces what was kept (a cleared box clears it).
+if ($Answers) {
+    try {
+        $al = @(([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Answers))).Split([char]10))
+        $Owner = $al[0].Trim()
+        $Nickname = ''
+        if ($al.Count -gt 1) { $Nickname = $al[1].Trim() }
+        $Notes = @($al | Select-Object -Skip 2 | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    } catch {}
+}
+
+# Start Check-Up: the start window, which runs each step in a second PowerShell (-Ui). It needs
+# PowerShell 3 and .NET 4.5; without them (or if it cannot open), the menu below is used.
+if ($Start -and -not $Phase) {
+    $startProblem = ''
+    if ($PSVersionTable.PSVersion.Major -ge 3 -and [IO.StreamReader].GetMethod('ReadLineAsync')) {
+        $passArgs = @()
+        if ($GivenDataDir) { $passArgs += @('-DataDir', ('"' + $GivenDataDir.TrimEnd('\') + '"')) }
+        if ($GivenBackupDir) { $passArgs += @('-BackupDir', ('"' + $GivenBackupDir.TrimEnd('\') + '"')) }
+        if ($ProfilesDir) { $passArgs += @('-ProfilesDir', ('"' + $ProfilesDir.TrimEnd('\') + '"')) }
+        if ($AppUpdatesFile) { $passArgs += @('-AppUpdatesFile', ('"' + $AppUpdatesFile + '"')) }
+        if ($SkipUpdateScan) { $passArgs += '-SkipUpdateScan' }
+        if ($UpdateDryRun) { $passArgs += '-UpdateDryRun' }
+        if ($UpdateScanTimeoutSec -ne 300) { $passArgs += @('-UpdateScanTimeoutSec', [string]$UpdateScanTimeoutSec) }
+        try {
+            . ([IO.Path]::Combine($ScriptDir, 'StartWindow.ps1'))
+            $code = Show-StartWindow @{
+                Script = $ScriptPath; Case = $Case; Restored = [bool]$Restored; Owner = $Owner; Nickname = $Nickname; Computer = $ComputerLabel
+                IsAdmin = ($IsAdmin -or [bool]$UpdateDryRun); CanUpdate = ($PSVersionTable.PSVersion.Major -ge 5); PassArgs = $passArgs; Preview = $Preview; PreviewScreen = $PreviewScreen
+            }
+            exit $code
+        } catch { $startProblem = $_.Exception.Message }
+    }
+    if ($Preview) { Write-Host ('The start window could not open: ' + $startProblem); exit 1 }
+    $script:StartConsole = $true
+    Show-ConsoleWindow
+    if ($startProblem) { Write-Host ''; Write-Host ('  (The check-up window could not open, so this menu is used: ' + $startProblem + ')') -ForegroundColor Gray }
+}
 
 Write-Host ''
 Write-Host '  Computer Check-Up Kit - Windows check-up' -ForegroundColor Cyan
@@ -387,36 +480,44 @@ if ($Phase -ne 'pre' -and $Phase -ne 'post' -and $Phase -ne 'update') {
 # UPDATE: the update window does the work; then the visit's report data picks up its log.
 if ($Phase -eq 'update') {
     if (-not $Visit) {
+        Send-Ui @{ t = 'refused'; message = 'Do the BEFORE check-up first: the update step uses what it found.' }
         Write-Host ''
         Write-Host '  Run the BEFORE check-up first (1): the update step uses what it found.' -ForegroundColor Yellow
-        Write-Host ''
-        exit 1
+        Exit-Kit 1
     }
     if ($PSVersionTable.PSVersion.Major -lt 5) {
+        Send-Ui @{ t = 'refused'; message = 'The update step needs Windows 10 or 11. Update this PC by hand, then do the AFTER check-up.' }
         Write-Host ''
         Write-Host '  The update step needs Windows 10 or 11 (PowerShell 5). Update this PC by hand, then run AFTER.' -ForegroundColor Yellow
-        Write-Host ''
-        exit 1
+        Exit-Kit 1
     }
     $label = $Nickname
     if (-not $label) { $label = $ComputerLabel }
     $global:CheckupRestartByCaller = $true
     $global:CheckupRestartRequested = $false
+    $global:CheckupUi = [bool]$Ui
+    $global:CheckupUpdateStarted = $false
+    $global:CheckupRestartNeeded = $false
     $LASTEXITCODE = 0
-    & ([IO.Path]::Combine($ScriptDir, 'Update-Windows.ps1')) -Visit $Visit -Nickname $label -KitRoot $KitDir
+    & ([IO.Path]::Combine($ScriptDir, 'Update-Windows.ps1')) -Visit $Visit -Nickname $label -KitRoot $KitDir -DryRun:$UpdateDryRun
     $updExit = $LASTEXITCODE
-    try { [void](Write-CaseData $Visit) } catch { Write-Host ('  Could not add the update log to the report: ' + $_.Exception.Message) -ForegroundColor Yellow }
+    try { [void](Write-CaseData $Visit) } catch {
+        Write-Host ('  Could not add the update log to the report: ' + $_.Exception.Message) -ForegroundColor Yellow
+        Send-Ui @{ t = 'warn'; message = ('What was done could not be added to the report (' + $_.Exception.Message + ').') }
+    }
     # Not started (no administrator rights, or no BEFORE data): no "next" step to suggest.
-    if ($updExit -eq 1) { Write-Host ''; exit 1 }
+    if ($updExit -eq 1) { Write-Host ''; Exit-Kit 1 }
+    Send-Ui @{ t = 'update-end'; code = [int]$updExit; started = [bool]$global:CheckupUpdateStarted; restartNeeded = [bool]$global:CheckupRestartNeeded }
     Write-Host ''
     Write-Host '  Next: when your work is done, run Start Check-Up again and choose 3 = AFTER.' -ForegroundColor Gray
     Write-Host ''
     if ($global:CheckupRestartRequested) {
         # As the Start menu restarts: a program with unsaved work can stop it and ask.
+        Send-Ui @{ t = 'restarting' }
         Write-Host '  Restarting... (a program with unsaved work may ask first)'
         & ([IO.Path]::Combine($env:SystemRoot, 'System32\shutdown.exe')) /r /t 0
     }
-    exit 0
+    Exit-Kit 0
 }
 
 if ($Interactive) {
@@ -452,6 +553,8 @@ Write-Host ''
 $phaseWord = 'BEFORE'
 if ($Phase -eq 'post') { $phaseWord = 'AFTER' }
 Write-Host ('  Collecting ({0} check-up)...' -f $phaseWord)
+# Every Invoke-Section below, plus the Windows Update search and saving.
+Send-Ui @{ t = 'start'; phase = $Phase; total = ([regex]::Matches([IO.File]::ReadAllText($ScriptPath), "(?m)^Invoke-Section '")).Count + 2 }
 
 $device = @{}
 $osInfo = @{}
@@ -699,6 +802,7 @@ Invoke-Section 'Update settings' {
     $updates.rebootPending = $reboot
 }
 
+Send-Ui @{ t = 'step'; name = 'Waiting updates' }
 if ($SkipUpdateScan) {
     $updates.scanError = 'Skipped (-SkipUpdateScan)'
 } else {
@@ -1824,6 +1928,7 @@ $result = @{
     errors = @($script:Errors)
 }
 
+Send-Ui @{ t = 'step'; name = 'Saving' }
 # A new BEFORE starts a new visit folder; AFTER goes into the latest one.
 if ($Phase -eq 'pre' -or -not $Visit) {
     $Visit = [IO.Path]::Combine($Case, $NowStamp)
@@ -1840,14 +1945,16 @@ try {
         $rn = 2
         while ([IO.File]::Exists($rp)) { $rp = [IO.Path]::Combine($Visit, ('{0} (replaced {1} {2}).json' -f $name, $NowStamp, $rn)); $rn++ }
         try { [IO.File]::Move($file, $rp) } catch {
+            Send-Ui @{ t = 'fatal'; message = ('The earlier ' + $name.ToUpper() + ' scan could not be kept (' + $_.Exception.Message + '). Close any program that has it open, then try again.') }
             Write-Host ('  Could not keep the earlier scan (' + $_.Exception.Message + '). Close any program that has it open, then run this again.') -ForegroundColor Red
-            exit 1
+            Exit-Kit 1
         }
     }
     [IO.File]::WriteAllText($file, (ConvertTo-CheckupJson $result), $Utf8)
 } catch {
+    Send-Ui @{ t = 'fatal'; message = ('It could not be written to ' + $file + ' (' + $_.Exception.Message + ').') }
     Write-Host ('  Could not save the file: ' + $_.Exception.Message) -ForegroundColor Red
-    exit 1
+    Exit-Kit 1
 }
 try { [IO.File]::WriteAllText([IO.Path]::Combine($Case, 'owner.txt'), ("owner={0}`nnickname={1}`n" -f $Owner, $Nickname), $Utf8) } catch {}
 
@@ -1899,29 +2006,57 @@ try {
     Write-VisitFiles $Visit
     if ($Restored -and $Restored -ne $Visit) { Write-VisitFiles $Restored }
     Write-Index
-} catch { Write-Host ('  Could not update the list of check-ups: ' + $_.Exception.Message) -ForegroundColor Yellow }
+} catch {
+    Write-Host ('  Could not update the list of check-ups: ' + $_.Exception.Message) -ForegroundColor Yellow
+    Send-Ui @{ t = 'warn'; message = ('The check-up was saved, but the list of check-ups on the stick could not be updated (' + $_.Exception.Message + '). Open the report from the check-up''s own folder.') }
+}
 
 # ---------------------------------------------------------------- summary --
 
-function Show-Line([string]$Label, [string]$Value, [string]$Color = 'White') {
-    Write-Host ('  {0,-18}' -f $Label) -NoNewline
-    Write-Host $Value -ForegroundColor $Color
+# A short look at what was found, in plain words (the report has the rest). Tone: good, warn
+# or '' (just a fact).
+$script:Quick = @()
+function Add-Quick([string]$Label, [string]$Value, [string]$Tone = '') { $script:Quick += @{ label = $Label; value = $Value; tone = $Tone } }
+$winName = ('{0} {1}' -f $osInfo.name, $osInfo.displayVersion).Trim()
+if ($winName) { Add-Quick 'Windows' $winName }
+if ($updates.scanned) {
+    $n = @($updates.pending).Count
+    if ($n -eq 0) { Add-Quick 'Waiting updates' 'None' 'good' } elseif ($n -eq 1) { Add-Quick 'Waiting updates' '1 update' 'warn' } else { Add-Quick 'Waiting updates' ("$n updates") 'warn' }
+} elseif ($SkipUpdateScan) { Add-Quick 'Waiting updates' 'Not checked' }
+else { Add-Quick 'Waiting updates' ('Not checked: ' + $updates.scanError) }
+if ($updates.lastInstalled) {
+    $lu = $updates.lastInstalled.Substring(0, 10)
+    try { $lu = [DateTime]::ParseExact($updates.lastInstalled, 'yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture).ToString('MMMM d, yyyy', [Globalization.CultureInfo]::GetCultureInfo('en-US')) } catch {}
+    Add-Quick 'Last update installed' $lu
+}
+$avs = @($security.antivirus)
+if ($avs.Count -gt 0) {
+    $avText = @($avs | ForEach-Object { $st = 'off'; if ($_.enabled) { $st = 'on' }; '{0} ({1})' -f $_.name, $st }) -join ', '
+    $avTone = 'warn'; if (@($avs | Where-Object { $_.enabled }).Count -gt 0) { $avTone = 'good' }
+    Add-Quick 'Antivirus' $avText $avTone
+}
+if ($null -ne $security.firewall.enabled) { if ($security.firewall.enabled) { Add-Quick 'Firewall' 'On' 'good' } else { Add-Quick 'Firewall' 'Off for at least one kind of network' 'warn' } }
+if ($null -ne $security.encryption.enabled) { if ($security.encryption.enabled) { Add-Quick 'Drive encryption' 'On (BitLocker)' 'good' } else { Add-Quick 'Drive encryption' 'Off' } }
+if ($storage.system.freeGB) {
+    $fTone = 'good'
+    if ($storage.system.sizeGB -and ($storage.system.freeGB -lt 15 -or $storage.system.freeGB -lt ($storage.system.sizeGB * 0.1))) { $fTone = 'warn' }
+    Add-Quick ('Free space on ' + $env:SystemDrive) ('{0} GB free of {1} GB' -f $storage.system.freeGB, $storage.system.sizeGB) $fTone
+}
+$nSkip = @($script:Errors).Count
+if ($nSkip -gt 0) {
+    $skipText = "$nSkip"
+    if (-not $IsAdmin) { $skipText += ' (they need administrator permission)' }
+    Add-Quick 'Checks that could not run' $skipText
 }
 
 Write-Host ''
 Write-Host '  Done. Quick look:' -ForegroundColor Cyan
-Show-Line 'Windows' ('{0} {1} (build {2}.{3})' -f $osInfo.name, $osInfo.displayVersion, $osInfo.build, $osInfo.ubr)
-if ($updates.scanned) {
-    $n = @($updates.pending).Count
-    if ($n -eq 0) { Show-Line 'Waiting updates' 'none' 'Green' } else { Show-Line 'Waiting updates' ([string]$n) 'Yellow' }
-} else { Show-Line 'Waiting updates' ('not checked - ' + $updates.scanError) 'Gray' }
-if ($updates.lastInstalled) { Show-Line 'Last update' $updates.lastInstalled.Substring(0, 10) }
-$avText = @($security.antivirus | ForEach-Object { $s = 'off'; if ($_.enabled) { $s = 'on' }; '{0} ({1})' -f $_.name, $s }) -join ', '
-if ($avText) { Show-Line 'Antivirus' $avText }
-if ($null -ne $security.firewall.enabled) { if ($security.firewall.enabled) { Show-Line 'Firewall' 'on' 'Green' } else { Show-Line 'Firewall' 'OFF (at least one profile)' 'Yellow' } }
-if ($null -ne $security.encryption.enabled) { if ($security.encryption.enabled) { Show-Line 'BitLocker' 'on' 'Green' } else { Show-Line 'BitLocker' 'off' 'Yellow' } }
-if ($storage.system.freeGB) { Show-Line ('Drive ' + $env:SystemDrive) ('{0} GB free of {1} GB ({2})' -f $storage.system.freeGB, $storage.system.sizeGB, $storage.system.type) }
-if (@($script:Errors).Count -gt 0) { Show-Line 'Skipped checks' ([string]@($script:Errors).Count) 'Gray' }
+foreach ($q in $script:Quick) {
+    $color = 'White'
+    if ($q.tone -eq 'good') { $color = 'Green' } elseif ($q.tone -eq 'warn') { $color = 'Yellow' }
+    Write-Host ('  {0,-26}' -f $q.label) -NoNewline
+    Write-Host $q.value -ForegroundColor $color
+}
 Write-Host ''
 Write-Host '  Saved to:' -ForegroundColor Cyan
 Write-Host ('  ' + $file)
@@ -1932,6 +2067,7 @@ if (-not $OnStick) {
     Write-Host '  Copy its Check-Ups folder onto the stick later.' -ForegroundColor Yellow
 }
 if ($BackedUp) { Write-Host '  A backup copy is kept on this PC until the AFTER check-up.' -ForegroundColor Gray }
+Send-Ui @{ t = 'done'; phase = $Phase; file = $file; visit = $Visit; page = [IO.Path]::Combine($Visit, 'Open report.html'); onStick = [bool]$OnStick; backedUp = [bool]$BackedUp; quick = $script:Quick }
 Write-Host ''
 if ($Phase -eq 'pre') {
     Write-Host '  Next: to update programs and Windows or remove programs, run Start Check-Up again and choose' -ForegroundColor Gray
@@ -1953,3 +2089,4 @@ if ($Interactive -and -not $NoOpen) {
     }
     Write-Host ''
 }
+if ($script:StartConsole) { Exit-Kit 0 }

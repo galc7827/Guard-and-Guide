@@ -176,7 +176,7 @@ test('updates and clean-up: each program and system step with its result, next t
   assert.match(s, /on December 10, 2026, in 2 rounds/);
   assert.match(s, /<b>Zoom Workplace<\/b>.*?<b>Updated<\/b><\/span><span class="val">6\.2\.11 &rarr; 7\.2\.51704</);
   assert.match(s, /<b>CCleaner<\/b>.*?<b>Removed<\/b>/);
-  assert.match(s, /<b>Dell SupportAssist<\/b>.*?st-warn.*?<b>Could not remove<\/b><\/span><span class="val">Its uninstaller finished \(code 1603\), but it is still installed\. Remove it in Settings &gt; Apps\./);
+  assert.match(s, /<b>Dell SupportAssist<\/b>.*?st-warn.*?<b>Could not remove<\/b><\/span><span class="val">Its uninstaller finished, but it is still installed\. Remove it in Settings &gt; Apps\./);
   assert.match(s, /<b>Restore point<\/b><span class="help">A snapshot Windows/);
   assert.match(s, /<b>Windows updates<\/b>.*?<b>Done<\/b>/);
   // Without the update log, or with it turned off, there is no section.
@@ -212,4 +212,18 @@ test('updates and clean-up: everything from the file is escaped', () => {
   assert.ok(s.includes('<b>&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(2)&gt;</b>'));
   assert.ok(s.includes('1&lt;i&gt; &rarr; 2&lt;/td&gt;'));
   assert.match(s, /<b>Needs a second look<\/b><\/span><span class="val">&lt;script&gt;/);
+});
+
+test('the short version: honest when nothing, or everything, was fixed', () => {
+  // AFTER run with no work done in between: not "better", no score "raised" from 56 to 56.
+  const same = build(sample('windows10-pre.json'), sample('windows10-pre.json'));
+  assert.match(same, />Some important problems remain</);
+  assert.doesNotMatch(same, /Better, but/);
+  const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-pre.json'));
+  assert.match(m.summary, /found 24 things that needed attention\. None of them are fixed yet\. 24 items still need attention/);
+  assert.doesNotMatch(m.summary, /raising|%/);
+  // Real work: the score goes up, in the same "out of 100" the score boxes use.
+  const done = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
+  assert.match(done.summary, /found 24 things that needed attention\. I fixed 16 of them, raising its check-up score from 56 to 87 out of 100\. 8 items still need attention/, '16 + 8 = 24: the extension turned off counts as fixed');
+  assert.match(build(sample('windows10-pre.json'), sample('windows10-post.json')), />Better, but some important problems remain</);
 });

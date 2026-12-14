@@ -1655,7 +1655,8 @@ fi
 [ -n "$BACKED_UP" ] && echo "  A backup copy is kept on this Mac until the AFTER check-up."
 echo ""
 if [ "$PHASE" = "pre" ]; then
-  echo "  Next: do your work, then run Start Check-Up again and choose AFTER."
+  echo "  Next: to update or remove apps, run Start Check-Up again and choose 2 = UPDATE."
+  echo "  When all your work is done, run it again and choose 3 = AFTER."
 else
   echo "  The report compares this with the BEFORE check-up: what changed, and what is still recommended."
   echo "  To see any saved check-up later, open \"Check-Up Reports.html\" on the stick."

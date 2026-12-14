@@ -689,3 +689,35 @@ test('Windows collector: extensions and browser settings from a fixture profile 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('Windows program icons: an .ico that keeps its sizes as PNG pictures is read as a picture, not noise', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-ico-'));
+  try {
+    const ico = path.join(tmp, 'app.ico');
+    const out = path.join(tmp, 'out.txt');
+    const script = path.join(tmp, 'run.ps1');
+    // The function as the check-up has it, run on an .ico with one 48x48 PNG entry, solid red.
+    const src = fs.readFileSync(path.join(ROOT, 'collect', 'Assess-Windows.ps1'), 'utf8');
+    const fn = /\$script:iconCache = @\{\}\r?\nfunction Get-AppIconUri[\s\S]*?\r?\n\}\r?\n/.exec(src);
+    assert.ok(fn, 'Get-AppIconUri is in Assess-Windows.ps1');
+    fs.writeFileSync(path.join(tmp, 'fn.ps1'), fn[0], 'utf8');
+    fs.writeFileSync(script, [
+      'Add-Type -AssemblyName System.Drawing',
+      '. "' + path.join(tmp, 'fn.ps1') + '"',
+      '$bmp = New-Object System.Drawing.Bitmap(48, 48)',
+      '$g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::FromArgb(255, 220, 20, 30)); $g.Dispose()',
+      '$ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $png = $ms.ToArray()',
+      '$h = New-Object byte[] 22',
+      '[BitConverter]::GetBytes([uint16]1).CopyTo($h, 2); [BitConverter]::GetBytes([uint16]1).CopyTo($h, 4)',
+      '$h[6] = 48; $h[7] = 48; [BitConverter]::GetBytes([uint16]1).CopyTo($h, 10); [BitConverter]::GetBytes([uint16]32).CopyTo($h, 12)',
+      '[BitConverter]::GetBytes([uint32]$png.Length).CopyTo($h, 14); [BitConverter]::GetBytes([uint32]22).CopyTo($h, 18)',
+      '[IO.File]::WriteAllBytes("' + ico + '", [byte[]]($h + $png))',
+      '$uri = Get-AppIconUri "' + ico + '"',
+      '$img = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [Convert]::FromBase64String($uri.Substring($uri.IndexOf(",") + 1)))))',
+      '$c = $img.GetPixel(16, 16)',
+      '[IO.File]::WriteAllText("' + out + '", ("{0}x{1} {2},{3},{4}" -f $img.Width, $img.Height, $c.R, $c.G, $c.B))', ''].join('\r\n'), 'utf8');
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(out, 'utf8'), '32x32 220,20,30');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

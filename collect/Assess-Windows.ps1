@@ -402,8 +402,12 @@ if ($Phase -eq 'update') {
     if (-not $label) { $label = $ComputerLabel }
     $global:CheckupRestartByCaller = $true
     $global:CheckupRestartRequested = $false
+    $LASTEXITCODE = 0
     & ([IO.Path]::Combine($ScriptDir, 'Update-Windows.ps1')) -Visit $Visit -Nickname $label -KitRoot $KitDir
+    $updExit = $LASTEXITCODE
     try { [void](Write-CaseData $Visit) } catch { Write-Host ('  Could not add the update log to the report: ' + $_.Exception.Message) -ForegroundColor Yellow }
+    # Not started (no administrator rights, or no BEFORE data): no "next" step to suggest.
+    if ($updExit -eq 1) { Write-Host ''; exit 1 }
     Write-Host ''
     Write-Host '  Next: when your work is done, run Start Check-Up again and choose 3 = AFTER.' -ForegroundColor Gray
     Write-Host ''
@@ -619,8 +623,8 @@ Invoke-Section 'Battery' {
     $tmp = Join-Path $env:TEMP ('checkup-battery-' + [guid]::NewGuid().ToString() + '.xml')
     try {
         & powercfg.exe /batteryreport /xml /output "$tmp" 2>&1 | Out-Null
-        if (Test-Path -LiteralPath $tmp) {
-            [xml]$x = Get-Content -LiteralPath $tmp | Out-String
+        if (Test-Path -LiteralPath $tmp -ErrorAction SilentlyContinue) {
+            [xml]$x = Get-Content -LiteralPath $tmp -ErrorAction Stop | Out-String
             $b = @($x.BatteryReport.Batteries.Battery)[0]
             if ($b) {
                 if ("$($b.DesignCapacity)" -match '^\d+$') { $battery.designCapacity = [int]$b.DesignCapacity }
@@ -689,8 +693,8 @@ Invoke-Section 'Update settings' {
     try { $updates.serviceStartMode = "$((Get-Wmi 'Win32_Service' 'root\cimv2' "Name='wuauserv'").StartMode)" } catch {}
     try { $updates.notificationLevel = (New-Object -ComObject Microsoft.Update.AutoUpdate).Settings.NotificationLevel } catch {}
     $reboot = $false
-    if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $reboot = $true }
-    if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $reboot = $true }
+    if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending' -ErrorAction SilentlyContinue) { $reboot = $true }
+    if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' -ErrorAction SilentlyContinue) { $reboot = $true }
     try { if ((New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired) { $reboot = $true } } catch {}
     $updates.rebootPending = $reboot
 }
@@ -963,7 +967,7 @@ function Get-PackedGuid([string]$Guid) {
 # 32x32 PNG data URI of the icon named by an uninstall entry's DisplayIcon, or $null. Never throws.
 $script:iconCache = @{}
 function Get-AppIconUri([string]$DisplayIcon) {
-    $ico = $null; $src = $null; $bmp = $null; $g = $null; $ms = $null
+    $ico = $null; $src = $null; $bmp = $null; $g = $null; $ms = $null; $pms = $null
     try {
         $p = "$DisplayIcon".Trim()
         if ($p -eq '') { return $null }
@@ -977,11 +981,33 @@ function Get-AppIconUri([string]$DisplayIcon) {
         if ($p -eq '') { return $null }
         if ($script:iconCache.ContainsKey($p)) { return $script:iconCache[$p] }
         $script:iconCache[$p] = $null
-        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
-        if ([IO.Path]::GetExtension($p).ToLower() -eq '.ico') { $ico = New-Object System.Drawing.Icon($p, 32, 32) }
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf -ErrorAction SilentlyContinue)) { return $null }
+        if ([IO.Path]::GetExtension($p).ToLower() -eq '.ico') {
+            # Newer .ico files keep each size as a PNG, which System.Drawing.Icon reads as noise:
+            # those are read as PNG pictures (the size nearest 32, larger first).
+            $b = [IO.File]::ReadAllBytes($p)
+            if ($b.Length -gt 22 -and [BitConverter]::ToUInt16($b, 2) -eq 1) {
+                $n = [BitConverter]::ToUInt16($b, 4)
+                $best = -1; $bestScore = [int]::MaxValue
+                for ($i = 0; $i -lt $n -and (6 + 16 * $i + 16) -le $b.Length; $i++) {
+                    $o = 6 + 16 * $i
+                    $w = [int]$b[$o]; if ($w -eq 0) { $w = 256 }
+                    if ($w -ge 32) { $score = $w - 32 } else { $score = 1000 + 32 - $w }
+                    if ($score -lt $bestScore) { $bestScore = $score; $best = $o }
+                }
+                if ($best -ge 0) {
+                    $size = [BitConverter]::ToUInt32($b, $best + 8); $off = [BitConverter]::ToUInt32($b, $best + 12)
+                    if ($off + 8 -le $b.Length -and $size -le ($b.Length - $off) -and $b[$off] -eq 0x89 -and $b[$off + 1] -eq 0x50 -and $b[$off + 2] -eq 0x4E -and $b[$off + 3] -eq 0x47) {
+                        $pms = New-Object System.IO.MemoryStream($b, [int]$off, [int]$size)
+                        $src = [System.Drawing.Image]::FromStream($pms)
+                    }
+                }
+            }
+            if (-not $src) { $ico = New-Object System.Drawing.Icon($p, 32, 32) }
+        }
         else { $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($p) }
-        if (-not $ico) { return $null }
-        $src = $ico.ToBitmap()
+        if (-not $src -and -not $ico) { return $null }
+        if (-not $src) { $src = $ico.ToBitmap() }
         $bmp = New-Object System.Drawing.Bitmap(32, 32)
         $g = [System.Drawing.Graphics]::FromImage($bmp)
         $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
@@ -1001,6 +1027,7 @@ function Get-AppIconUri([string]$DisplayIcon) {
         if ($g) { $g.Dispose() }
         if ($bmp) { $bmp.Dispose() }
         if ($src) { $src.Dispose() }
+        if ($pms) { $pms.Dispose() }
         if ($ico) { $ico.Dispose() }
     }
 }
@@ -1015,7 +1042,7 @@ Invoke-Section 'Installed programs' {
     $seen = @{}
     $apps = New-Object System.Collections.ArrayList
     foreach ($root in $roots) {
-        if (-not (Test-Path -Path $root)) { continue }
+        if (-not (Test-Path -Path $root -ErrorAction SilentlyContinue)) { continue }
         foreach ($key in @(Get-ChildItem -Path $root -ErrorAction SilentlyContinue)) {
             $p = Get-ItemProperty -Path $key.PSPath -ErrorAction SilentlyContinue
             if (-not $p) { continue }
@@ -1073,15 +1100,17 @@ Invoke-Section 'Web browsers' {
         if ($pf86 -ne $pf) { $paths += (Join-Path $pf86 $b.rel) }
         if ($b.user) { foreach ($pr in $profiles) { $paths += (Join-Path $pr $b.user) } }
         foreach ($path in $paths) {
-            if (-not (Test-Path -LiteralPath $path)) { continue }
-            $vi = (Get-Item -LiteralPath $path).VersionInfo
+            if (-not (Test-Path -LiteralPath $path -ErrorAction SilentlyContinue)) { continue }
+            $item = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+            if (-not $item) { continue }
+            $vi = $item.VersionInfo
             $ver = "$($vi.ProductVersion)".Trim()
             if (-not $ver) { $ver = "$($vi.FileVersion)".Trim() }
             $channel = $null
             if ($b.name -eq 'Mozilla Firefox') {
                 $cp = Join-Path (Split-Path -Parent $path) 'defaults\pref\channel-prefs.js'
-                if (Test-Path -LiteralPath $cp) {
-                    $t = Get-Content -LiteralPath $cp | Out-String
+                if (Test-Path -LiteralPath $cp -ErrorAction SilentlyContinue) {
+                    $t = Get-Content -LiteralPath $cp -ErrorAction SilentlyContinue | Out-String
                     if ($t -match 'app\.update\.channel"\s*,\s*"([^"]+)"') { $channel = $Matches[1] }
                 }
             }
@@ -1711,7 +1740,7 @@ Invoke-Section 'Backup' {
     $folderBackup = $false
     foreach ($h in @(Get-UserHives)) {
         $acct = $h + '\Software\Microsoft\OneDrive\Accounts'
-        if (Test-Path -Path $acct) {
+        if (Test-Path -Path $acct -ErrorAction SilentlyContinue) {
             foreach ($a in @(Get-ChildItem -Path $acct -ErrorAction SilentlyContinue)) {
                 if ((Get-ItemProperty -Path $a.PSPath -ErrorAction SilentlyContinue).UserFolder) { $oneDrive = $true }
             }
@@ -1725,7 +1754,7 @@ Invoke-Section 'Backup' {
     try {
         foreach ($pr in @(Get-Wmi 'Win32_UserProfile')) {
             if ($pr.Special -or -not $pr.LocalPath) { continue }
-            if (Test-Path -LiteralPath (Join-Path "$($pr.LocalPath)" 'AppData\Local\Microsoft\Windows\FileHistory\Configuration\Config1.xml')) { $fh = $true }
+            if (Test-Path -LiteralPath (Join-Path "$($pr.LocalPath)" 'AppData\Local\Microsoft\Windows\FileHistory\Configuration\Config1.xml') -ErrorAction SilentlyContinue) { $fh = $true }
         }
     } catch {}
     $backup.fileHistoryConfigured = $fh
@@ -1742,7 +1771,7 @@ Invoke-Section 'Backup' {
 Invoke-Section 'Windows 11 readiness' {
     $base = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\TargetVersionUpgradeExperienceIndicators'
     $ind = @()
-    if (Test-Path -Path $base) {
+    if (Test-Path -Path $base -ErrorAction SilentlyContinue) {
         foreach ($k in @(Get-ChildItem -Path $base -ErrorAction SilentlyContinue)) {
             $p = Get-ItemProperty -Path $k.PSPath -ErrorAction SilentlyContinue
             if ($p -and ($p.UpgEx -or $p.RedReason)) { $ind += @{ key = $k.PSChildName; upgEx = "$($p.UpgEx)"; redReason = "$($p.RedReason)" } }
@@ -1884,7 +1913,10 @@ if (-not $OnStick) {
 }
 if ($BackedUp) { Write-Host '  A backup copy is kept on this PC until the AFTER check-up.' -ForegroundColor Gray }
 Write-Host ''
-if ($Phase -eq 'pre') { Write-Host '  Next: do your work, then run Start Check-Up again and choose AFTER.' -ForegroundColor Gray }
+if ($Phase -eq 'pre') {
+    Write-Host '  Next: to update programs and Windows or remove programs, run Start Check-Up again and choose' -ForegroundColor Gray
+    Write-Host '  2 = UPDATE. When all your work is done, run it again and choose 3 = AFTER.' -ForegroundColor Gray
+}
 else {
     Write-Host '  The report compares this with the BEFORE check-up: what changed, and what is still recommended.' -ForegroundColor Gray
     Write-Host '  To see any saved check-up later, open "Check-Up Reports.html" on the stick.' -ForegroundColor Gray

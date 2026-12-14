@@ -129,7 +129,7 @@
     const first = (model.checksPre || []).filter(bad);
     const post = {};
     (model.checksPost || []).forEach((c) => { post[c.id] = c; });
-    const fixed = two ? first.filter((c) => post[c.id] && post[c.id].status === 'pass').length : 0;
+    const fixed = two ? first.filter((c) => post[c.id] && (post[c.id].status === 'pass' || post[c.id].status === 'info')).length : 0;
     const now = (two ? model.checksPost : model.checksPre || model.checksPost || []).filter(bad);
     const overall = now.some((c) => c.status === 'fail') ? 'fail' : now.length ? 'warn' : 'pass';
     return { two, found: first.length, fixed, left: now.length, overall };
@@ -137,7 +137,7 @@
   function headline(t) {
     if (t.overall === 'pass') return t.two ? 'In good shape now' : 'In good shape';
     if (t.overall === 'warn') return 'In fair shape: a few things need attention';
-    return t.two ? 'Better, but some important problems remain' : 'Has some important problems';
+    return t.two ? (t.fixed ? 'Better, but some important problems remain' : 'Some important problems remain') : 'Has some important problems';
   }
   function grade(label, s) {
     if (!s || s.pct == null) return '';
@@ -198,6 +198,7 @@
       if (v == null) return st === 'removed' ? '<span class="muted">Removed</span>' : '<span class="muted">Not installed</span>';
       const ver = esc(String(v).split(' ')[0]);
       if (st === 'ok') return status('pass', 'Up to date') + '<span class="val">Version ' + ver + '</span>';
+      if (st === 'update') return status('warn', 'Update available') + '<span class="val">Version ' + ver + (note ? ': ' + esc(note) : '') + '</span>';
       if (st === 'frozen') return status('fail', 'No more fixes') + '<span class="val">Version ' + ver + (note ? ': ' + esc(note) : '') + '</span>';
       return status('warn', 'Out of date') + '<span class="val">Version ' + ver + (note ? ': ' + esc(note) : '') + '</span>';
     };

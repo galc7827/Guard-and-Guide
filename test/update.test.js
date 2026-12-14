@@ -34,6 +34,34 @@ test('the PC Care scripts are only the five copied ones, each with its source no
   }
 });
 
+test('winget itself: each program keeps its own update, and a cut-short id gets its full one', { skip: !onWindows }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-wg-'));
+  // A stand-in for winget: "upgrade" prints a table (one id cut short with an ellipsis, as winget
+  // does in a narrow console), "export" writes the full ids.
+  const cut = String.fromCharCode(0x2026);
+  fs.writeFileSync(path.join(tmp, 'table.txt'), 'Name                 Id                       Version  Available Source\r\n' + '-'.repeat(80) + '\r\n' +
+    'Git                  Git.Git                  2.55.0.3 2.56.1.2  winget\r\n' +
+    'Tailscale            tailscale.tailscale      1.104.5  1.106.4   winget\r\n' +
+    'Visual C++ x64       Microsoft.VCRedist.2015+' + cut + ' 14.50.0  14.52.0   winget\r\n' +
+    '3 upgrades available.\r\n', 'utf8');
+  fs.writeFileSync(path.join(tmp, 'export.json'), JSON.stringify({ Sources: [{ Packages: [{ PackageIdentifier: 'Git.Git' }, { PackageIdentifier: 'Microsoft.VCRedist.2015+.x64' }, { PackageIdentifier: 'tailscale.tailscale' }] }] }));
+  fs.writeFileSync(path.join(tmp, 'winget.cmd'), '@echo off\r\nif "%1"=="upgrade" type "%~dp0table.txt"\r\nif "%1"=="export" copy /y "%~dp0export.json" %3 >nul\r\n');
+  const script = path.join(tmp, 'run.ps1');
+  fs.writeFileSync(script, [
+    '. "' + path.join(ROOT, 'collect', 'UpdateCore.ps1') + '"',
+    "Initialize-Upd @{ Quiet = $true; Winget = '" + path.join(tmp, 'winget.cmd') + "' }",
+    '$u = Get-WingetUpdates',
+    '$out = @([string]@($u.list).Count)',
+    'foreach ($x in $u.list) { $out += ($x.name + "|" + $x.id + "|" + $x.version + "|" + $x.available) }',
+    '[Console]::Out.Write(($out -join [char]10))', ''].join('\r\n'), 'utf8');
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.stderr.trim(), '');
+  assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['3',
+    'Git|Git.Git|2.55.0.3|2.56.1.2',
+    'Tailscale|tailscale.tailscale|1.104.5|1.106.4',
+    'Visual C++ x64|Microsoft.VCRedist.2015+.x64|14.50.0|14.52.0']);
+});
+
 function fixtures() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-upd-'));
   const winget = path.join(tmp, 'winget.txt');
@@ -55,6 +83,8 @@ function fixtures() {
     { name: 'Wave Browser', version: '1.5', publisher: 'Wavesor', scope: 'user', uninstall: '"C:\\Users\\Pat\\AppData\\Local\\WaveBrowser\\Application\\1.5\\Installer\\setup.exe" --uninstall --channel=stable' },
     { name: 'Mystery Tool', version: '1.0', publisher: '', scope: 'machine', msi: '{12345678-1234-1234-1234-123456789ABC}', uninstall: 'MsiExec.exe /I{12345678-1234-1234-1234-123456789ABC}' },
     { name: 'Notepad++', version: '8.6', publisher: 'Notepad++ Team', scope: 'machine', uninstall: '"C:\\Program Files\\Notepad++\\uninstall.exe"' },
+    { name: 'jq', version: '1.8.2', publisher: 'jqlang', scope: 'machine', uninstall: 'winget uninstall --product-code jqlang.jq_Microsoft.Winget.Source_8wekyb3d8bbwe' },
+    { name: 'Odd Portable', version: '1.0', publisher: 'Odd Co', scope: 'machine', uninstall: 'winget uninstall --product-code "x" & notepad.exe' },
     { name: 'Old Viewer', version: '2.0', publisher: 'Viewer Co', scope: 'machine' },
     { name: 'Greenshot', version: '1.3', publisher: 'Greenshot', scope: 'machine', uninstall: '"C:\\Program Files\\Greenshot\\unins000.exe"', quiet: '"C:\\Program Files\\Greenshot\\unins000.exe" /SILENT' },
     { name: 'Microsoft Edge', version: '131.0', publisher: 'Microsoft Corporation', scope: 'machine', uninstall: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\131.0\\Installer\\setup.exe" --uninstall --system-level' },
@@ -80,7 +110,7 @@ test('update step: the choices offered, with the report\'s rules and winget\'s u
     const by = Object.fromEntries(j.programs.filter((p) => p.suggested).map((p) => [p.name, p]));
     assert.deepEqual(Object.keys(by).sort(), ['CCleaner', 'Coupon Helper', 'Git', 'Microsoft Teams', 'Mystery Tool', 'TeamViewer', 'Wave Browser', 'Zoom Workplace (64-bit)']);
     // Every installed program is listed (All programs), whatever it is, plus winget's Teams.
-    assert.equal(j.programs.length, 15);
+    assert.equal(j.programs.length, 17);
     // A winget id is only given to the program it is for: it is also used to remove it.
     const addin = all['Microsoft Teams Meeting Add-in for Microsoft Office'];
     assert.deepEqual([addin.id, addin.canUpdate, addin.canRemove], [null, false, true]);
@@ -118,6 +148,8 @@ test('update step: a dry run of a plan says what it would run and saves nothing'
         { name: 'Mystery Tool', action: 'remove' },
         { name: 'TeamViewer', action: 'remove' },
         { name: 'Notepad++', action: 'remove' },
+        { name: 'jq', action: 'remove' },
+        { name: 'Odd Portable', action: 'remove' },
         { name: 'Greenshot', action: 'remove' },
         { name: 'Coupon Helper', action: 'remove' },
         { name: 'Not On This PC', action: 'remove' },
@@ -130,6 +162,8 @@ test('update step: a dry run of a plan says what it would run and saves nothing'
     assert.ok(order.every((i) => i > 0) && order.join() === order.slice().sort((a, b) => a - b).join(), 'tasks run in a safe order:\n' + out);
     assert.match(out, /winget uninstall --id "Piriform\.CCleaner" --exact --silent --disable-interactivity/, 'winget knows CCleaner (it lists an update)');
     assert.ok(!/Evil|calc/.test(out), 'nothing from the plan is run');
+    assert.match(out, /Remove jq\s+Dry run: would run winget uninstall --product-code "jqlang\.jq_Microsoft\.Winget\.Source_8wekyb3d8bbwe" --silent --disable-interactivity --accept-source-agreements\n/, 'a winget portable program: quietly, by its id');
+    assert.match(out, /Remove Odd Portable\s+Dry run: would open its uninstaller on screen/, 'anything else after the id is not taken for a winget command');
     assert.match(out, /would run setup\.exe --uninstall --channel=stable --force-uninstall/, 'Chromium-style uninstaller, silently');
     assert.match(out, /would run msiexec\.exe \/x \{12345678-1234-1234-1234-123456789ABC\} \/qn \/norestart/, 'Windows Installer product, silently');
     assert.match(out, /would run uninstall\.exe \/S/, 'its own quiet uninstall command');

@@ -393,12 +393,14 @@ test('up to date: the 2011 Mac went as far as it can, which is not as current as
 test('up to date: Windows 10 that cannot run Windows 11, and PCs that can', () => {
   const u = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json')).updates;
   assert.equal(u.ceiling.name, 'Windows 10 22H2');
-  assert.equal(u.furthest, 'yes');
+  // Three programs still have a newer version after the visit, so not everything is up to date.
+  assert.equal(u.furthest, 'no');
+  assert.equal(u.furthestText, 'Not yet: 3 programs have a newer version.');
   assert.equal(u.modern, 'no');
   assert.match(u.modernText, /but the newest this computer can run is Windows 10 22H2, which only gets extended security updates, until October 12, 2027\./);
   const single = Engine.analyze(sample('windows10-pre.json')).updates;
   assert.equal(single.first, null);
-  assert.match(single.furthestText, /3 updates are still waiting to install, Chrome is out of date and WinRAR 6\.02 \(64-bit\) can be updated/);
+  assert.match(single.furthestText, /3 updates are still waiting to install, Chrome is out of date, WinRAR 6\.02 \(64-bit\) can be updated and 4 other programs have a newer version\.$/);
   // A Windows 11-capable Windows 10 PC can be as current as a new one after an upgrade.
   const cap = clone(sample('windows10-post.json'));
   cap.device.cpu = 'Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz';
@@ -410,6 +412,7 @@ test('up to date: Windows 10 that cannot run Windows 11, and PCs that can', () =
   // The newest Windows 11.
   const w11 = win11Pc({ firmware: 2023 });
   Object.assign(w11.os, { build: 26300, displayVersion: '26H2', version: '10.0.26300' });
+  w11.software.appUpdates.list = [];
   const n = Engine.analyze(w11).updates;
   assert.deepEqual([n.furthest, n.modern], ['yes', 'yes']);
   assert.match(n.modernText, /^Yes\. It runs Windows 11 26H2, the newest system for any PC\.$/);
@@ -470,14 +473,14 @@ test('browsers: add-ons, notifications and search engine for each account, and w
   assert.deepEqual([post['browser-notifications'].status, post['browser-notifications'].value], ['pass', 'Only familiar ones: mail.google.com']);
   assert.deepEqual([pre['browser-search'].status, pre['browser-search'].value], ['warn', "Search Baron in Robin's Chrome"]);
   assert.equal(post['browser-search'].status, 'pass');
-  assert.deepEqual([pre['web-redirect'].status, pre['web-redirect'].value], ['warn', 'Goes through a proxy (127.0.0.1:8877)']);
+  assert.deepEqual([pre['web-redirect'].status, pre['web-redirect'].value], ['warn', 'Sent through another program first (a proxy at 127.0.0.1:8877)']);
   assert.equal(post['web-redirect'].status, 'pass');
   const done = texts(m);
   assert.match(done, /Removed browser extensions: Search Baron \(Chrome, Robin\) and Easy PDF Converter Pro \(Edge, Robin\)/);
   assert.match(done, /Turned off browser extensions: Coupons Today \(Chrome, Mike\)/);
   assert.match(done, /Stopped 3 websites from showing notifications/);
   assert.match(done, /Set the search engine in Robin's Chrome back to its usual one \(it was Search Baron\)/);
-  assert.match(done, /Turned off a proxy setting that was sending web traffic through 127\.0\.0\.1:8877/);
+  assert.match(done, /Turned off a setting that sent web traffic through another program first \(a proxy at 127\.0\.0\.1:8877\)/);
   const rec = m.recs.find((r) => r.id === 'browser-addons');
   assert.deepEqual([rec.priority, rec.title], ['optional', 'Remove the browser extension "Coupons Today" unless someone uses it']);
   for (const id of ['browser-notifications', 'browser-search', 'web-redirect']) assert.ok(!m.recs.some((r) => r.id === id), id + ' fixed');
@@ -586,7 +589,7 @@ test('network: Wi-Fi security and signal, DNS set by hand, shared folders, and w
   assert.deepEqual([pre.shares.status, pre.shares.value], ['warn', 'Users (C:\\Users)']);
   assert.deepEqual([post.shares.status, post.shares.value], ['pass', 'None']);
   assert.equal(pre['web-redirect'].area, 'network');
-  assert.match(texts(m), /Set the DNS back to automatic \(it was set by hand to 45\.77\.10\.20\)/);
+  assert.match(texts(m), /Set website address lookup \(DNS\) back to automatic \(it had been set by hand to 45\.77\.10\.20\)/);
   assert.match(texts(m), /Stopped sharing 1 folder on the network: Users/);
   assert.equal(m.recs.find((r) => r.id === 'wifi-signal').priority, 'optional');
   const first = Object.fromEntries(Engine.analyze(sample('windows10-pre.json')).recs.map((r) => [r.id, r]));
@@ -678,7 +681,7 @@ test('program updates: listed from winget, what was updated, and the recommendat
   assert.equal((t2.match(/Spotify/g) || []).length, 1);
   const rec = m.recs.find((r) => r.id === 'app-updates');
   assert.deepEqual([rec.priority, rec.title], ['soon', 'Update 3 programs']);
-  assert.match(rec.body, /iTunes \(12\.12\.10\.1 to 12\.13\.9\.1\)/);
+  assert.match(rec.body, /^Newer versions are available for: Adobe Acrobat Reader DC \(64-bit\), iTunes and WinRAR 7\.13 \(64-bit\)\. /, 'names only, no version numbers');
   assert.match(rec.steps[1], /winget upgrade --all/);
   // Up to date, not checked, and older files.
   const s = clone(sample('windows10-post.json'));
@@ -692,6 +695,23 @@ test('program updates: listed from winget, what was updated, and the recommendat
   assert.ok(!Engine.analyze(s).checksPre.some((c) => c.id === 'app-updates'), 'no row without winget or Homebrew');
 });
 
+test('a browser that winget has a newer version of is not called up to date', () => {
+  const s = clone(sample('windows10-post.json'));
+  s.software.appUpdates.list.push({ name: 'Google Chrome', id: 'Google.Chrome', version: '158.0.8127.109', available: '158.0.8200.5' },
+    { name: 'Microsoft Edge', id: 'Microsoft.Edge', version: '158.0.3912.48', available: '158.0.3912.48' });
+  const m = Engine.analyze(s);
+  const chrome = m.updates.browsers.find((b) => b.name === 'Google Chrome');
+  assert.deepEqual([chrome.state, chrome.note], ['update', 'version 158.0.8200.5 is ready to install']);
+  assert.equal(m.updates.browsers.find((b) => b.name === 'Microsoft Edge').state, 'ok', 'the same version is no update');
+  const row = m.checksPre.find((c) => c.id === 'browsers');
+  assert.deepEqual([row.status, row.value], ['warn', 'Chrome 158.0.8127.109 (update available), Edge 158.0.3912.48']);
+  // Chrome is named once: as a program with a newer version, not again as an out-of-date browser.
+  assert.equal(m.updates.furthestText, 'Not yet: Chrome is out of date and 3 other programs have a newer version.');
+  assert.ok(!ids(m.recs).includes('browser-update'));
+  // Without the winget list the kit's own release cadence decides, as before.
+  delete s.software.appUpdates;
+  assert.equal(Engine.analyze(s).updates.browsers.find((b) => b.name === 'Google Chrome').state, 'ok');
+});
 test('program updates on a Mac: Homebrew\'s public app list, steps by kind, never winget', () => {
   const pre = clone(sample('mac-2011-pre.json'));
   const app = (name, id, version, available) => ({ name, id, version, available, kind: 'app' });
@@ -809,7 +829,7 @@ test('update log: "what I did" names each program once, with the log first and h
   assert.match(t, /Installed Windows updates \(build/);
   // Dell SupportAssist did not uninstall and is still there: left to do.
   const f = m.recs.find((r) => r.id === 'update-followup');
-  assert.deepEqual(f.steps, ['Could not remove Dell SupportAssist: Its uninstaller finished (code 1603), but it is still installed. Remove it in Settings > Apps.']);
+  assert.deepEqual(f.steps, ['Could not remove Dell SupportAssist: its uninstaller finished, but it is still installed. Remove it in Settings > Apps.']);
   assert.equal(m.updateLog.afterScan, true);
   assert.ok(!m.recs.some((r) => r.id === 'reboot' && /finish installing/.test(r.title)));
 });
@@ -968,4 +988,12 @@ test('update log: a winget repair is listed in "what I did"', () => {
   // A failed repair is not something done.
   u.runs[0].steps[0].state = 'failed';
   assert.doesNotMatch(texts(winVisit(u)), /Repaired winget/);
+});
+
+test('removed Mac startup items are named by their program, not their internal label', () => {
+  const m = Engine.analyze(sample('mac-2011-pre.json'), sample('mac-2011-post.json'));
+  const line = m.changes.map((c) => c.text).find((t) => /startup item/.test(t));
+  assert.equal(line, 'Removed 5 startup items (from Adobe, MacKeeper and TeamViewer)');
+  const w = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
+  assert.ok(w.changes.some((c) => c.text === 'Removed 3 startup items: AnyDesk, Driver Booster and McAfee WebAdvisor'));
 });

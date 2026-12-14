@@ -324,7 +324,6 @@
   }
   // A row's text with the check's detail after it, as a sentence.
   const withDetail = (text, detail) => (detail ? text + '. ' + detail.charAt(0).toUpperCase() + detail.slice(1) + (/[.!?]$/.test(detail) ? '' : '.') : text);
-  const appUpdLabel = (x) => x.name + (x.version && x.available ? ' (' + x.version + ' to ' + x.available + ')' : '');
   // How to update a Mac's programs: Homebrew's with brew upgrade; every other app from inside the
   // app, the App Store or its maker.
   function macUpdateSteps(list) {
@@ -736,10 +735,14 @@
     const pn = pending(s);
     if (pn) left.push(plural(pn, 'update') + (pn === 1 ? ' is' : ' are') + ' still waiting to install');
     if (!mac && s.updates.rebootPending === true) left.push('a restart is needed to finish installing updates');
-    const oldB = browsers.filter((b) => b.state === 'old');
+    const oldB = browsers.filter((b) => b.state === 'old' || b.state === 'update');
     if (oldB.length) left.push(joinList(oldB.map((b) => b.short)) + (oldB.length === 1 ? ' is' : ' are') + ' out of date');
     const oldApps = oldSoftware(s).filter((o) => { const d = KB.oldSoftware.find((x) => x.name === o.name); return d && d.update; });
     if (oldApps.length) left.push(joinList(oldApps.map((o) => o.app)) + ' can be updated');
+    // Programs winget or Homebrew has a newer version of, not counting those named above.
+    const au = appUpdateReview(s);
+    const more = au && au.checked ? au.list.filter((x) => !bNow.some((b) => isBrowserEntry(b, x)) && !oldApps.some((o) => lc(o.app) === lc(x.name))) : [];
+    if (more.length) left.push(plural(more.length, (oldApps.length || oldB.length ? 'other ' : '') + 'program') + (more.length === 1 ? ' has' : ' have') + ' a newer version');
     const furthest = left.length ? 'no' : ceil ? 'yes' : 'unknown';
 
     let modern = 'unknown';
@@ -847,8 +850,26 @@
     return out;
   }
 
+  // winget or Homebrew may know of a newer version than the kit's own list expects yet: then
+  // the browser is not called up to date in the same report that lists its update.
+  const BROWSER_IDS = { 'Google Chrome': ['google.chrome', 'google-chrome'], 'Microsoft Edge': ['microsoft.edge', 'microsoft-edge'],
+    'Mozilla Firefox': ['mozilla.firefox', 'mozilla.firefox.esr', 'firefox', 'firefox@esr'], Brave: ['brave.brave', 'brave-browser'] };
+  function isBrowserEntry(b, x) {
+    const n = lc(x.name), full = lc(b.name), short = lc(b.short);
+    return (BROWSER_IDS[b.name] || []).indexOf(lc(x.id)) >= 0 || n === full || n === short || n === short + ' browser' ||
+      (n.indexOf(full) === 0 && /^[^a-z0-9]/.test(n.slice(full.length)));
+  }
+  function browserUpdate(b, list) {
+    return list.find((x) => isBrowserEntry(b, x) && x.available && /^\d/.test(x.available) && cmpVer(x.available, b.version.split(' ')[0]) > 0) || null;
+  }
   function browserReview(s, ref, os) {
-    return s.software.browsers.map((b) => browserStatus(s, b, ref, os));
+    const au = appUpdateReview(s);
+    return s.software.browsers.map((b) => {
+      const out = browserStatus(s, b, ref, os);
+      const up = out.state === 'ok' && au && au.checked ? browserUpdate(out, au.list) : null;
+      if (up) { out.state = 'update'; out.note = 'version ' + up.available + ' is ready to install'; }
+      return out;
+    });
   }
 
   // --------------------------------------------------------------- battery
@@ -1093,9 +1114,9 @@
     // Apps & browsers
     const bs = browserReview(s, ref, os);
     if (bs.length) {
-      const ok = bs.filter((b) => b.state === 'ok');
+      const ok = bs.filter((b) => b.state === 'ok' || b.state === 'update');
       const bad = bs.filter((b) => b.state !== 'ok');
-      const value = bs.map((b) => b.short + ' ' + b.version.split(' ')[0] + (b.esr ? ' ESR' : '') + (b.state !== 'ok' ? ' (' + (b.state === 'frozen' ? 'no longer updated' : 'out of date') + ')' : '')).join(', ');
+      const value = bs.map((b) => b.short + ' ' + b.version.split(' ')[0] + (b.esr ? ' ESR' : '') + (b.state !== 'ok' ? ' (' + (b.state === 'frozen' ? 'no longer updated' : b.state === 'update' ? 'update available' : 'out of date') + ')' : '')).join(', ');
       add('browsers', 'software', 'Web browsers up to date', !ok.length ? 'fail' : bad.length ? 'warn' : 'pass', value);
     } else add('browsers', 'software', 'Web browsers up to date', 'unknown', 'None found');
     const review = appReview(s);
@@ -1133,7 +1154,7 @@
     const rd = redirectReview(s);
     if (rd && rd.known) {
       const parts = [];
-      if (rd.proxy) parts.push('Goes through a proxy (' + rd.proxy + ')');
+      if (rd.proxy) parts.push('Sent through another program first (a proxy at ' + rd.proxy + ')');
       if (rd.redirects.length) parts.push(plural(rd.redirects.length, 'website address', 'website addresses') + ' redirected in the hosts file: ' + joinList(rd.redirects.map((e) => e.host), 3));
       add('web-redirect', 'network', 'Internet traffic not redirected', parts.length ? 'warn' : rd.blocked ? 'info' : 'pass',
         parts.length ? parts.join('; ') : rd.blocked || rd.local ? 'Yes (the hosts file ' + [rd.blocked ? 'blocks ' + plural(rd.blocked, 'website') + ', usually set by an ad blocker or another program' : '', rd.local ? 'names ' + plural(rd.local, 'device') + ' on the local network' : ''].filter(Boolean).join(' and ') + ')' : 'Yes');
@@ -1435,10 +1456,25 @@
     if (goneP.length) add('plugins', 'Removed old browser plug-ins: ' + joinList(goneP.map((p) => p.replace(/\.plugin$/, ''))));
 
     const startKey = (x) => lc(x.name || x);
+    // A Mac startup item is named like com.teamviewer.teamviewer_service: say whose it is.
+    const startName = (x) => {
+      const n = String(x.name || x);
+      const m = /^(?:com|org|net|io|de|fr|uk|co|us|ca|ch|nl|se|it|es|jp|me|app)\.([A-Za-z0-9-]+)\.(.+)$/i.exec(n);
+      if (!m) return n;
+      const vendor = m[1];
+      const r0 = m[2].split('.')[0];
+      if (lc(r0) === lc(vendor) && /[A-Z]/.test(r0)) return r0;
+      const app = pre.software.apps.find((a) => lc(a.name).replace(/[^a-z0-9]/g, '') === lc(vendor));
+      return app ? String(app.name) : vendor.charAt(0).toUpperCase() + vendor.slice(1);
+    };
     const preStart = pre.software.startup.concat(pre.software.launchItems);
     const postStart = new Set(post.software.startup.concat(post.software.launchItems).map(startKey));
     const goneS = preStart.filter((x) => !postStart.has(startKey(x)));
-    if (goneS.length) add('startup', 'Removed ' + plural(goneS.length, 'startup item') + ': ' + joinList(goneS.map((x) => x.name || x), 6));
+    if (goneS.length) {
+      const names = [];
+      goneS.forEach((x) => { const s = startName(x); if (names.indexOf(s) < 0) names.push(s); });
+      add('startup', 'Removed ' + plural(goneS.length, 'startup item') + (names.length < goneS.length ? ' (from ' + joinList(names, 6) + ')' : ': ' + joinList(names, 6)));
+    }
 
     // Browsers: add-ons, notifications, search engine (only when the AFTER check read the browsers)
     if (post.software.extensions.length || post.software.browserProfiles.length) {
@@ -1461,7 +1497,7 @@
     const rdPre = redirectReview(pre);
     const rdPost = redirectReview(post);
     if (rdPre && rdPost && rdPost.known) {
-      if (rdPre.proxy && !rdPost.proxy) add('proxy', 'Turned off a proxy setting that was sending web traffic through ' + rdPre.proxy);
+      if (rdPre.proxy && !rdPost.proxy) add('proxy', 'Turned off a setting that sent web traffic through another program first (a proxy at ' + rdPre.proxy + ')');
       const still = new Set(rdPost.redirects.map((e) => lc(e.host)));
       const fixedH = rdPre.redirects.filter((e) => !still.has(lc(e.host)));
       if (fixedH.length) add('hosts', 'Removed ' + plural(fixedH.length, 'redirected website address', 'redirected website addresses') + ' from the hosts file: ' + joinList(fixedH.map((e) => e.host), 4));
@@ -1472,7 +1508,7 @@
       if (nPre.security && nPost.security && nPre.security.level !== 'ok' && nPre.security.level !== 'unknown' && nPost.security.level === 'ok') {
         add('wifi', 'Changed the Wi-Fi to ' + nPost.security.raw + ' security (it was ' + (nPre.security.level === 'open' ? 'open, with no password' : nPre.security.raw) + ')');
       }
-      if (nPre.dns && nPost.dns && nPre.dns.odd.length && !nPost.dns.odd.length) add('dns', 'Set the DNS back to automatic (it was set by hand to ' + joinList(nPre.dns.odd, 3) + ')');
+      if (nPre.dns && nPost.dns && nPre.dns.odd.length && !nPost.dns.odd.length) add('dns', 'Set website address lookup (DNS) back to automatic (it had been set by hand to ' + joinList(nPre.dns.odd, 3) + ')');
       if (nPre.shares && nPost.shares) {
         const still = new Set(nPost.shares.list.map((x) => lc(x.name)));
         const gone = nPre.shares.list.filter((x) => !still.has(lc(x.name)));
@@ -1561,6 +1597,17 @@
   // what is left to do. ctx: { pre, post } prepared scans, to match programs to their icons and
   // to tell whether a later scan shows a failed item was sorted out afterwards.
   // Returns null when there is nothing real (no file, only dry runs, nothing valid).
+  // A message from the update step in plain words for the report: no error codes (update.json
+  // keeps them), "update(s)" agrees with its number, and PC Care's "run setup again" names the
+  // kit's own update step.
+  function plainMsg(s) {
+    return String(s || '')
+      .replace(/\s*\((?:code|exit code|error code|error|Windows servicing error)\s+(?:0x[0-9a-f]+|-?\d+)\)/gi, '')
+      .replace(/\b(\d+) ((?:[A-Za-z-]+ )?[A-Za-z-]+)\(s\)/g, (m, n, w) => n + ' ' + (n === '1' ? w : w + 's'))
+      .replace(/([A-Za-z])\(s\)/g, '$1s')
+      .replace(/\brun setup again\b/gi, 'run the update step again')
+      .replace(/\s+([.,;:])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+  }
   function updateLogReview(raw, ctx) {
     ctx = obj(ctx);
     let u = obj(raw);
@@ -1571,14 +1618,14 @@
       const run = { startedAt: updDate(r.startedAt), finishedAt: updDate(r.finishedAt), computer: updText(r.computer, 100), restartNeeded: r.restartNeeded === true, steps: [], programs: [] };
       arr(r.steps).slice(0, 50).forEach((x) => {
         if (!x || typeof x !== 'object' || UPD_STEPS.indexOf(x.key) < 0 || UPD_STEP_STATES.indexOf(x.state) < 0) return;
-        run.steps.push({ key: x.key, state: x.state, message: updText(x.message) });
+        run.steps.push({ key: x.key, state: x.state, message: plainMsg(updText(x.message)) });
       });
       arr(r.programs).slice(0, 500).forEach((x) => {
         if (!x || typeof x !== 'object' || (x.action !== 'update' && x.action !== 'remove') || UPD_RESULTS.indexOf(x.result) < 0) return;
         const name = updText(x.name, 200);
         if (!name) return;
         run.programs.push({ name, id: updText(x.id, 200), action: x.action, version: updText(x.version, 60), available: updText(x.available, 60),
-          result: x.result, code: Number.isSafeInteger(x.code) ? x.code : null, message: updText(x.message) });
+          result: x.result, code: Number.isSafeInteger(x.code) ? x.code : null, message: plainMsg(updText(x.message)) });
       });
       if (run.steps.length || run.programs.length) runs.push(run);
     });
@@ -1648,7 +1695,7 @@
       if (p.result !== 'failed' || p.resolved) return;
       const verb = p.action === 'remove' ? 'remove' : 'update';
       const msg = sentence(p.message.replace(/^could not (remove|update|uninstall) it\b\s*(\([^)]*\))?\s*[.:;,]?\s*/i, '').trim());
-      todo.push({ program: p, text: 'Could not ' + verb + ' ' + p.name + (msg ? ': ' + msg : ''), note: 'I could not ' + verb + ' ' + p.name + ' automatically' + (msg ? ': ' + msg : '.') });
+      todo.push({ program: p, text: 'Could not ' + verb + ' ' + p.name + (msg ? ': ' + lcFirst(msg) : ''), note: 'I could not ' + verb + ' ' + p.name + ' automatically' + (msg ? ': ' + lcFirst(msg) : '.') });
     });
     steps.forEach((st) => {
       if (st.resolved || st.state === 'done' || st.key === 'restore-point') return;
@@ -2004,7 +2051,7 @@
     const esrEra = esrInfo && (s.isMac ? cmpVer(osv, '10.12') >= 0 && cmpVer(osv, '10.14') <= 0 : osv >= 7600 && osv <= 9600);
     if (esrEra) {
       const until = endOf(esrInfo.until);
-      const hasEsr = bs.some((b) => b.name === 'Mozilla Firefox' && b.state === 'ok');
+      const hasEsr = bs.some((b) => b.name === 'Mozilla Firefox' && (b.state === 'ok' || b.state === 'update'));
       if (ref <= until) {
         add({
           id: 'browser-esr', priority: hasEsr && !frozen.length ? 'soon' : 'urgent',
@@ -2020,7 +2067,7 @@
           body: 'Firefox ESR ' + esrInfo.esr + ' was the last one, and its fixes ended around ' + fmtEnd(esrInfo.until) + '. Browsing the web on this computer is now risky; see the system recommendation.' });
       }
     } else if (frozen.length) {
-      const good = bs.filter((b) => b.state === 'ok');
+      const good = bs.filter((b) => b.state === 'ok' || b.state === 'update');
       add({ id: 'browser-frozen', priority: 'urgent', title: 'Stop using ' + joinList(frozen.map((b) => b.short)) + ' on this computer',
         body: joinList(frozen.map((b) => b.short + ' ' + b.version.split(' ')[0] + ': ' + b.note)) + '.' +
           (good.length ? ' Use ' + joinList(good.map((b) => b.short)) + ' instead.' : (s.isMac && cmpVer(osv, '10.15') >= 0 ? ' The current Firefox still supports this macOS version: install it from mozilla.org and make it the default.' : '')) });
@@ -2049,7 +2096,7 @@
         steps: unusual.map((x) => x.name + ': ' + x.why + '.').concat([howRemove]) });
     }
     const old = oldSoftware(s);
-    if (old.length) add({ id: 'old-software', priority: 'soon', title: 'Remove or update outdated software', body: 'These programs no longer get security fixes or have known holes:', steps: old.map((o) => o.name + (o.version ? ' ' + o.version : '') + ': ' + o.why + '.') });
+    if (old.length) add({ id: 'old-software', priority: 'soon', title: 'Remove or update outdated software', body: 'These programs no longer get security fixes or have known holes:', steps: old.map((o) => o.name + (o.version && /version/i.test(o.why) ? ' (version ' + o.version + ')' : '') + ': ' + o.why + '.') });
 
     // ---- Browsers
     const HOW_ADDON = {
@@ -2074,7 +2121,7 @@
       const one = au.list.length === 1;
       add({ id: 'app-updates', priority: 'soon',
         title: one ? 'Update ' + au.list[0].name : 'Update ' + plural(au.list.length, 'program'),
-        body: 'Newer versions are available for: ' + joinList(au.list.map(appUpdLabel), 12) + '. Updates often fix security holes, so install them unless a program is no longer used (then remove it instead).',
+        body: 'Newer versions are available for: ' + joinList(au.list.map((x) => x.name), 12) + '. Updates often fix security holes, so install them unless a program is no longer used (then remove it instead).',
         steps: au.mac ? macUpdateSteps(au.list)
           : ['Open each program and use its own update option (often under Help or Settings), or', 'Right-click the Start button, choose Terminal, type winget upgrade --all and press Enter. It updates them all; some may ask for permission.'] });
     }
@@ -2134,7 +2181,7 @@
           'In a larger home, a mesh Wi-Fi system or a Wi-Fi extender fills the gaps.'].concat(s.battery.present ? ['Or use the computer closer to the router.'] : []) });
     }
     if (net && net.dns && net.dns.odd.length) {
-      add({ id: 'dns', priority: 'soon', title: 'Set the DNS back to automatic',
+      add({ id: 'dns', priority: 'soon', title: 'Set website address lookup (DNS) back to automatic',
         body: 'This computer is set by hand to look up website addresses with ' + joinList(net.dns.odd, 3) + ', which is not a well-known service. Adware sometimes does this to send people to fake websites. Unless you or your internet company set it up, change it back.',
         steps: [mac ? 'System Settings > Network > your connection > Details > DNS. Select each server listed and click the minus (-) button, then OK.'
           : 'Settings > Network & internet > Wi-Fi or Ethernet > your connection (Hardware properties) > DNS server assignment > Edit, and choose Automatic (DHCP).',
@@ -2316,9 +2363,16 @@
       const preIssues = (m.checksPre || []).filter((c) => c.status === 'warn' || c.status === 'fail');
       const postById = {};
       m.checksPost.forEach((c) => { postById[c.id] = c; });
-      const fixed = preIssues.filter((c) => postById[c.id] && postById[c.id].status === 'pass');
+      // Fixed: now good, or only a note (an extension turned off rather than removed).
+      const fixed = preIssues.filter((c) => postById[c.id] && (postById[c.id].status === 'pass' || postById[c.id].status === 'info'));
       const left = m.checksPost.filter((c) => c.status === 'warn' || c.status === 'fail');
-      parts.push('I checked ' + name + ' and found ' + plural(preIssues.length, 'thing') + ' that needed attention. I fixed ' + fixed.length + ' of them' + (sPre && sPost ? ', raising its check-up score from ' + sPre.pct + '% to ' + sPost.pct + '%' : '') + '.');
+      const up = sPre && sPost && sPost.pct > sPre.pct;
+      let s = 'I checked ' + name + ' and found ' + plural(preIssues.length, 'thing') + ' that needed attention. ';
+      if (!preIssues.length) s = 'I checked ' + name + ' and found nothing that needed attention. ';
+      else if (fixed.length) s += 'I fixed ' + (fixed.length === preIssues.length ? (fixed.length === 1 ? 'it' : 'all of them') : fixed.length + ' of them') + (up ? ', raising its check-up score from ' + sPre.pct + ' to ' + sPost.pct + ' out of 100' : '') + '. ';
+      else s += 'None of them ' + (preIssues.length === 1 ? 'is' : 'are') + ' fixed yet. ';
+      if (sPre && sPost && !up && sPost.pct !== sPre.pct) s += 'Its check-up score is now ' + sPost.pct + ' out of 100 (it was ' + sPre.pct + '). ';
+      parts.push(s.trim());
       if (left.length) parts.push(plural(left.length, 'item') + ' still ' + (left.length === 1 ? 'needs' : 'need') + ' attention; the recommendations below explain each one.');
       else parts.push('Everything I checked is now in good shape.');
     } else {
@@ -2327,7 +2381,7 @@
       parts.push('I checked ' + name + ' and found ' + plural(issues.length, 'thing') + ' that ' + (issues.length === 1 ? 'needs' : 'need') + ' attention.');
     }
     const top = m.recs.find((r) => r.priority === 'urgent');
-    if (top) parts.push('The most important next step: ' + lcFirst(top.title) + '.');
+    if (top) parts.push('Most important: ' + lcFirst(top.title) + '.');
     return parts.join(' ');
   }
 

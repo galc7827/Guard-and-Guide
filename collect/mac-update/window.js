@@ -1,6 +1,6 @@
 // Computer Check-Up Kit: the update window on a Mac (JavaScript for Automation).
 //
-//   osascript -l JavaScript window.js PAGE CHOICES STATE PREVIEW SCREEN
+//   osascript -l JavaScript window.js PAGE CHOICES STATE PREVIEW SCREEN [MODE]
 //
 // Opens a normal Mac window showing PAGE (window.html) in a WebKit view. CHOICES is the JSON
 // from helper.js, or "-" to start on the "Looking for updates" screen and wait for STATE/
@@ -13,12 +13,22 @@
 // PREVIEW is a PNG file to save a picture of SCREEN (checking, choose, confirm, work or done)
 // to, then quit; "-" for the real thing. Nothing here runs a command other than screencapture
 // for a preview, and nothing from the Mac is put into the page except as JSON data.
+//
+// MODE "start" shows the start window (start.html) instead: CHOICES is then the JSON about
+// this Mac (shown at once), and the window does several steps one after the other, each
+// ended by an "end" line in progress.jsonl. Files in STATE, besides those above:
+//   plan.txt   a step was chosen (written here, one line each, no JSON): the phase (pre, post
+//              or update), the owner, the nickname, then one line per note
+//   open       "Open the report" was pressed
+//   stop       also written in this mode (the page then waits for the "end" line)
+// assess-mac.sh reads and removes plan.txt and open, and does the work.
 ObjC.import('Cocoa');
 ObjC.import('WebKit');
 ObjC.import('stdlib');
 
 function run(argv) {
-  var PAGE = String(argv[0] || ''), CHOICES = String(argv[1] || '-'), STATE = String(argv[2] || ''), PREVIEW = String(argv[3] || '-'), SCREEN = String(argv[4] || 'choose');
+  var PAGE = String(argv[0] || ''), CHOICES = String(argv[1] || '-'), STATE = String(argv[2] || ''), PREVIEW = String(argv[3] || '-'), SCREEN = String(argv[4] || 'choose'), MODE = String(argv[5] || 'update');
+  var START = MODE === 'start';
   if (PREVIEW === '-') PREVIEW = '';
   var LS = String.fromCharCode(0x2028), PS = String.fromCharCode(0x2029);
   var SEPARATORS = new RegExp('[' + LS + PS + ']', 'g');
@@ -41,7 +51,7 @@ function run(argv) {
   var app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
 
-  var working = false, quitting = false, ended = false, lastSeq = 0, lastTitle = '', linesDone = 0, choicesSent = !!data, pageReady = false;
+  var working = false, quitting = false, quitAfterEnd = false, ended = false, lastSeq = 0, lastTitle = '', linesDone = 0, choicesSent = !!data, pageReady = false;
   var win = null, web = null;
 
   function evalJs(code) {
@@ -71,6 +81,19 @@ function run(argv) {
       pageReady = true;
       writeFile(STATE + '/ready', '');
       if (PREVIEW) previewNext();
+    } else if (START && m.type === 'start' && m.plan && typeof m.plan === 'object' && (!working || ended) && !PREVIEW) {
+      var lines = planLines(m.plan);
+      if (!lines) return;
+      working = true;
+      ended = false;
+      writeFile(STATE + '/plan.txt.tmp', lines.join('\n') + '\n');
+      $.NSFileManager.defaultManager.moveItemAtPathToPathError($(STATE + '/plan.txt.tmp'), $(STATE + '/plan.txt'), $());
+      try { win.standardWindowButton($.NSWindowCloseButton).enabled = false; } catch (e) {}
+    } else if (START && m.type === 'open' && !PREVIEW) {
+      writeFile(STATE + '/open', '');
+    } else if (START && m.type === 'stop' && working && !ended) {
+      if (m.quit) quitAfterEnd = true;
+      writeFile(STATE + '/stop', '');
     } else if (m.type === 'start' && m.plan && typeof m.plan === 'object' && !working && !PREVIEW) {
       working = true;
       writeFile(STATE + '/plan.json.tmp', JSON.stringify(m.plan));
@@ -81,6 +104,22 @@ function run(argv) {
     } else if ((m.type === 'cancel' && !working) || (m.type === 'close' && (!working || ended))) {
       quit(0);
     }
+  }
+
+  // The lines of plan.txt for a step chosen in the start window: nothing but plain text, no
+  // control characters, and only the three phases.
+  function planField(v, max) { return String(v === null || v === undefined ? '' : v).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/^\s+|\s+$/g, '').slice(0, max); }
+  function planLines(p) {
+    var phase = String(p.phase);
+    if (phase !== 'pre' && phase !== 'post' && phase !== 'update') return null;
+    var out = [phase, planField(p.owner, 80), planField(p.nickname, 80)];
+    if (phase === 'post' && p.notes && p.notes.length !== undefined) {
+      for (var i = 0; i < p.notes.length && i < 30; i++) {
+        var n = planField(p.notes[i], 300);
+        if (n) out.push(n);
+      }
+    }
+    return out;
   }
 
   var handlerClass = 'CKUpdateMessageHandler';
@@ -158,12 +197,12 @@ function run(argv) {
 
   // --------------------------------------------------------------- window
   var screen = $.NSScreen.mainScreen.visibleFrame;
-  var w = Math.min(1140, screen.size.width - 40), h = Math.min(790, screen.size.height - 40);
+  var w = Math.min(START ? 1000 : 1140, screen.size.width - 40), h = Math.min(START ? 780 : 790, screen.size.height - 40);
   // Titled, closable, minimizable and resizable; the title bar is white like the page header.
   win = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer($.NSMakeRect(0, 0, w, h), 1 | 2 | 4 | 8, 2, false);
-  win.title = 'Update and clean up';
+  win.title = START ? 'Computer Check-Up' : 'Update and clean up';
   win.releasedWhenClosed = false;
-  win.contentMinSize = $.NSMakeSize(900, 600);
+  win.contentMinSize = START ? $.NSMakeSize(820, 600) : $.NSMakeSize(900, 600);
   win.backgroundColor = $.NSColor.whiteColor;
   win.delegate = target;
   try { win.titlebarAppearsTransparent = true; win.titleVisibility = 1; } catch (e) {}
@@ -254,13 +293,20 @@ function run(argv) {
         if (msg.t === 'end') {
           ended = true;
           try { win.standardWindowButton($.NSWindowCloseButton).enabled = true; } catch (e) {}
+          if (START) {
+            // A step is over: close if that was asked, else come back to the front (the update
+            // window was in front of this one).
+            if (quitAfterEnd) quit(0);
+            try { app.activateIgnoringOtherApps(true); win.makeKeyAndOrderFront(null); } catch (e) {}
+          }
         }
         evalJs('CK.onLine(' + jsSafe(JSON.stringify(line)) + ')');
       }
     }
     // update-mac.sh is gone (Terminal was closed): say so, and allow closing.
     if (getppid && getppid() === 1) {
-      if (working && !ended) {
+      if (START) quit(0);
+      else if (working && !ended) {
         ended = true;
         evalJs('CK.onLine(' + JSON.stringify('{"t":"end","lost":true}') + ')');
         try { win.standardWindowButton($.NSWindowCloseButton).enabled = true; } catch (e) {}

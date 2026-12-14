@@ -325,35 +325,7 @@ $script:WindowXaml = @'
 
 # ------------------------------------------------------------------ helpers --
 
-$script:BrushCache = @{}
-function Get-Brush([string]$Hex) {
-    if (-not $script:BrushCache.ContainsKey($Hex)) {
-        $b = (New-Object Windows.Media.BrushConverter).ConvertFromString($Hex)
-        $b.Freeze()
-        $script:BrushCache[$Hex] = $b
-    }
-    return $script:BrushCache[$Hex]
-}
-
-function New-Text([string]$Text, [double]$Size = 13, [string]$Color = '#101828', [string]$Weight = 'Normal') {
-    $t = New-Object Windows.Controls.TextBlock
-    $t.Text = $Text
-    $t.FontSize = $Size
-    $t.Foreground = Get-Brush $Color
-    $t.FontWeight = $Weight
-    return $t
-}
-
-function New-Glyph([string]$Code, [double]$Size, [string]$Color) {
-    $t = New-Object Windows.Controls.TextBlock
-    $t.Text = [string][char][Convert]::ToInt32($Code, 16)
-    $t.FontFamily = 'Segoe MDL2 Assets'
-    $t.FontSize = $Size
-    $t.Foreground = Get-Brush $Color
-    $t.HorizontalAlignment = 'Center'
-    $t.VerticalAlignment = 'Center'
-    return $t
-}
+. ([IO.Path]::Combine($PSScriptRoot, 'WindowParts.ps1'))
 
 function New-Badge([string]$Text, [string]$Bg, [string]$Fg) {
     $b = New-Object Windows.Controls.Border
@@ -403,58 +375,6 @@ function New-AppIcon([string]$Name, [string]$DataUri) {
     return $tile
 }
 
-# A status circle: pending, running (spinner), done, attention, failed.
-function New-StatusIcon([string]$State, [double]$Size = 22) {
-    $g = New-Object Windows.Controls.Grid
-    $g.Width = $Size + 2
-    $g.Height = $Size + 2
-    $c = ($Size + 2) / 2
-    $r = $Size / 2
-    switch ($State) {
-        'running' {
-            $track = New-Object Windows.Shapes.Ellipse
-            $track.Width = $Size; $track.Height = $Size
-            $track.Stroke = Get-Brush '#DCE6FB'
-            $track.StrokeThickness = [Math]::Max(2.5, $Size / 9)
-            [void]$g.Children.Add($track)
-            $arc = New-Object Windows.Shapes.Path
-            $half = $track.StrokeThickness / 2
-            $rr = $r - $half
-            $arc.Data = [Windows.Media.Geometry]::Parse(('M {0},{1} A {2},{2} 0 0 1 {3},{4}' -f $c, ($c - $rr), $rr, ($c + $rr), $c).Replace(',', ' ').Replace('  ', ' '))
-            $arc.Stroke = Get-Brush '#2563EB'
-            $arc.StrokeThickness = $track.StrokeThickness
-            $arc.StrokeStartLineCap = 'Round'
-            $arc.StrokeEndLineCap = 'Round'
-            $rt = New-Object Windows.Media.RotateTransform(0, $c, $c)
-            $arc.RenderTransform = $rt
-            $anim = New-Object Windows.Media.Animation.DoubleAnimation(0, 360, (New-Object Windows.Duration([TimeSpan]::FromSeconds(0.9))))
-            $anim.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
-            $rt.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty, $anim)
-            [void]$g.Children.Add($arc)
-        }
-        'pending' {
-            $e = New-Object Windows.Shapes.Ellipse
-            $e.Width = $Size; $e.Height = $Size
-            $e.Stroke = Get-Brush '#D0D5DD'
-            $e.StrokeThickness = 2
-            [void]$g.Children.Add($e)
-        }
-        default {
-            $fill = '#12B76A'; $glyph = 'E73E'
-            if ($State -eq 'attention') { $fill = '#F79009'; $glyph = $null }
-            if ($State -eq 'failed') { $fill = '#F04438'; $glyph = 'E711' }
-            if ($State -eq 'skipped') { $fill = '#98A2B3'; $glyph = 'E738' }
-            $e = New-Object Windows.Shapes.Ellipse
-            $e.Width = $Size; $e.Height = $Size
-            $e.Fill = Get-Brush $fill
-            [void]$g.Children.Add($e)
-            if ($glyph) { [void]$g.Children.Add((New-Glyph $glyph ([Math]::Round($Size * 0.45)) '#FFFFFF')) }
-            else { $t = New-Text '!' ([Math]::Round($Size * 0.6)) '#FFFFFF' 'Bold'; $t.HorizontalAlignment = 'Center'; $t.VerticalAlignment = 'Center'; [void]$g.Children.Add($t) }
-        }
-    }
-    return $g
-}
-
 function Join-Words([string[]]$Items) {
     $a = @($Items | Where-Object { $_ })
     if ($a.Count -eq 0) { return '' }
@@ -470,6 +390,7 @@ function Get-Plural([int]$N, [string]$One, [string]$Many) { if ($N -eq 1) { retu
 # PreviewFile/PreviewScreen (choose|confirm|work|done): save a picture of that screen and close.
 function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWinget, [string]$CorePath, [string]$PreviewFile = '', [string]$PreviewScreen = '') {
     $win = [Windows.Markup.XamlReader]::Parse($script:WindowXaml)
+    try { $win.Icon = New-KitIcon } catch {}
     # Fit small laptop screens: never taller or wider than the work area.
     $wa = [Windows.SystemParameters]::WorkArea
     $maxW = $wa.Width - 24; $maxH = $wa.Height - 24
@@ -586,6 +507,13 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
             $script:UW.win.Close()
         })
         $S.previewFile = $PreviewFile
+    } elseif ($global:CheckupUi) {
+        # The start window waits for this line, then brings this window to the front.
+        $win.Add_ContentRendered({
+            [Console]::Out.WriteLine('@@CHECKUP@@{"t":"update-window"}')
+            [Console]::Out.Flush()
+            $script:UW.win.Activate()
+        })
     }
     [void]$win.ShowDialog()
     return $S.result
@@ -1108,6 +1036,8 @@ function Show-DoneScreen {
         $S.NextText.Text = 'Windows 11 setup is open. Follow it to the end; it restarts the PC. Then open Start Check-Up again and choose AFTER to check the PC and finish the report.'
     } elseif ($S.result.restart) {
         $S.NextText.Text = 'Restart the PC to finish installing the updates. Then open Start Check-Up again and choose AFTER to check the PC and finish the report.'
+    } elseif ($global:CheckupUi) {
+        $S.NextText.Text = 'Close this window. When all your work is done, choose AFTER in the check-up window: it checks the PC again and adds what changed to the report.'
     } else {
         $S.NextText.Text = 'Open Start Check-Up again and choose AFTER. It checks the PC again and adds what changed to the report.'
     }

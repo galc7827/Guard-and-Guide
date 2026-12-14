@@ -31,6 +31,8 @@
 #   --list-only          print the suggested choices as JSON and stop
 #   --preview FILE       save a picture of one screen of the window and stop (changes nothing);
 #                        --preview-screen checking|choose|confirm|work|done picks the screen
+#   --status-file FILE   for the start window: add a line to FILE when the update window is open
+#                        ("open") and when the plan is chosen and the work begins ("started")
 #   --check-path PATH    for tests: say whether an app at PATH may be removed
 #
 # Needs OS X 10.10 or later (the window uses WebKit through JavaScript for Automation).
@@ -44,6 +46,7 @@ PLAN_FILE=""
 LIST_ONLY=0
 PREVIEW=""
 PREVIEW_SCREEN="choose"
+STATUS_FILE=""
 CHECK_PATH=""
 CHECK_PATH_SET=0
 while [ $# -gt 0 ]; do
@@ -55,8 +58,9 @@ while [ $# -gt 0 ]; do
     --list-only) LIST_ONLY=1 ;;
     --preview) shift; PREVIEW="${1:-}" ;;
     --preview-screen) shift; PREVIEW_SCREEN="${1:-}" ;;
+    --status-file) shift; STATUS_FILE="${1:-}" ;;
     --check-path) shift; CHECK_PATH="${1:-}"; CHECK_PATH_SET=1 ;;
-    -h|--help) sed -n '3,38p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,40p' "$0"; exit 0 ;;
   esac
   [ $# -gt 0 ] && shift
 done
@@ -353,7 +357,12 @@ start_window() {
   osascript -l JavaScript "$UI_DIR/window.js" "$UI_DIR/window.html" "$1" "$STATE" "${PREVIEW:--}" "$PREVIEW_SCREEN" < /dev/null > "$STATE/window.log" 2>&1 &
   UI_PID=$!
 }
+# note_status WORD: tells the start window (--status-file) how far this has got.
+note_status() { [ -n "$STATUS_FILE" ] && printf '%s\n' "$1" >> "$STATUS_FILE"; return 0; }
+OPENED=""
+window_up() { [ -z "$OPENED" ] && [ -f "$STATE/ready" ] && { OPENED=1; note_status open; }; return 0; }
 window_gone() {
+  window_up
   [ -n "$UI_PID" ] || return 1
   kill -0 "$UI_PID" 2>/dev/null && return 1
   wait "$UI_PID" 2>/dev/null
@@ -516,6 +525,7 @@ else
   fi
   while kill -0 "$UI_PID" 2>/dev/null; do
     [ -f "$STATE/plan.json" ] && break
+    window_up
     sleep 0.2
   done
   if [ ! -f "$STATE/plan.json" ]; then
@@ -530,6 +540,7 @@ else
     window_gone
   fi
   PLAN="$STATE/plan.json"
+  note_status started
 fi
 
 # One task per line: P (do it) or X (refused, with the reason), then S for the steps.

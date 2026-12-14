@@ -260,7 +260,9 @@ winPre.software.browsers = addIcons(winPre.software.browsers, ICONS.win);
 winPost.software.apps = winPre.software.apps
   .filter((a) => !/AnyDesk|McAfee|Driver Booster|Wise Registry|SysHelper/.test(a.name))
   .map((a) => (a.name === 'Google Chrome' ? Object.assign({}, a, { version: '158.0.8127.109' })
-    : /^WinRAR/.test(a.name) ? Object.assign({}, a, { name: 'WinRAR 7.13 (64-bit)', version: '7.13.0' }) : a))
+    : /^WinRAR/.test(a.name) ? Object.assign({}, a, { name: 'WinRAR 7.13 (64-bit)', version: '7.13.0' })
+    : a.name === 'Zoom Workplace' ? Object.assign({}, a, { version: '7.2.51704' })
+    : a.name === 'Spotify' ? Object.assign({}, a, { version: '1.2.80.300' }) : a))
   .concat([{ name: 'Malwarebytes version 5.2.10.204', version: '5.2.10.204', publisher: 'Malwarebytes' }])
   .sort((a, b) => a.name.localeCompare(b.name));
 winPost.software.browsers = addIcons([{ name: 'Google Chrome', version: '158.0.8127.109', channel: null }, { name: 'Microsoft Edge', version: '158.0.3912.48', channel: null }], ICONS.win);
@@ -290,6 +292,15 @@ winPost.software.browserProfiles = [
   winPre.software.browserProfiles[1],
   { browser: 'Google Chrome', user: 'Mike', profile: 'Default', notifications: [], search: null, searchHost: null }
 ];
+const upd = (name, id, version, available) => ({ name, id, version, available });
+winPre.software.appUpdates = { tool: 'winget', checked: true, reason: null, detail: null, list: [
+  upd('Adobe Acrobat Reader DC (64-bit)', 'Adobe.Acrobat.Reader.64-bit', '23.006.20320', '25.001.20937'),
+  upd('iTunes', 'Apple.iTunes', '12.12.10.1', '12.13.9.1'),
+  upd('Spotify', 'Spotify.Spotify', '1.2.50.335', '1.2.80.300'),
+  upd('WinRAR 6.02 (64-bit)', 'RARLab.WinRAR', '6.02.0', '7.23.0'),
+  upd('Zoom Workplace', 'Zoom.Zoom', '6.2.11', '7.2.51704')] };
+winPost.software.appUpdates = { tool: 'winget', checked: true, reason: null, detail: null, list: [
+  winPre.software.appUpdates.list[0], winPre.software.appUpdates.list[1], upd('WinRAR 7.13 (64-bit)', 'RARLab.WinRAR', '7.13.0', '7.23.0')] };
 winPost.network = { proxy: { enabled: false, server: null, autoConfigUrl: null }, hosts: { total: 0, entries: [] }, active: 'Wi-Fi',
   wifi: winPre.network.wifi, dns: { servers: ['192.168.1.1'], manual: [] }, shares: [] };
 macPre.software.extensions = [

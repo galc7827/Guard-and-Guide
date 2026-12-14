@@ -263,7 +263,7 @@
       },
       {
         "name": "Spotify",
-        "version": "1.2.50.335",
+        "version": "1.2.80.300",
         "publisher": "Spotify AB",
         "icon": null
       },
@@ -282,7 +282,7 @@
       },
       {
         "name": "Zoom Workplace",
-        "version": "6.2.11",
+        "version": "7.2.51704",
         "publisher": "Zoom Video Communications, Inc.",
         "icon": null
       }
@@ -375,7 +375,33 @@
         "search": null,
         "searchHost": null
       }
-    ]
+    ],
+    "appUpdates": {
+      "tool": "winget",
+      "checked": true,
+      "reason": null,
+      "detail": null,
+      "list": [
+        {
+          "name": "Adobe Acrobat Reader DC (64-bit)",
+          "id": "Adobe.Acrobat.Reader.64-bit",
+          "version": "23.006.20320",
+          "available": "25.001.20937"
+        },
+        {
+          "name": "iTunes",
+          "id": "Apple.iTunes",
+          "version": "12.12.10.1",
+          "available": "12.13.9.1"
+        },
+        {
+          "name": "WinRAR 7.13 (64-bit)",
+          "id": "RARLab.WinRAR",
+          "version": "7.13.0",
+          "available": "7.23.0"
+        }
+      ]
+    }
   },
   "backup": {
     "oneDriveSignedIn": true,

@@ -132,6 +132,7 @@
     s.software.apps = s.software.apps.filter((a) => a && a.name);
     s.software.extensions = s.software.extensions.filter((e) => e && typeof e === 'object' && e.name);
     s.software.browserProfiles = s.software.browserProfiles.filter((p) => p && typeof p === 'object');
+    s.software.appUpdates = s.software.appUpdates && typeof s.software.appUpdates === 'object' ? s.software.appUpdates : null;
     s.backup = obj(s.backup);
     s.backup.timeMachine = obj(s.backup.timeMachine);
     s.network = s.network && typeof s.network === 'object' ? s.network : null;
@@ -301,6 +302,18 @@
   function whereLabel(s, x) { return browserShort(x.browser) + (browserUsers(s).length > 1 && x.user ? ', ' + x.user : ''); }
   // The same in a sentence: "Robin's Chrome", or just "Chrome".
   function whereText(s, x) { return (browserUsers(s).length > 1 && x.user ? x.user + '\'s ' : '') + browserShort(x.browser); }
+  // Programs with newer versions, from winget (Windows) or Homebrew (Mac), when the check-up
+  // could ask: { tool, checked, reason, list: [{ name, id, version, available }] }, or null.
+  function appUpdateReview(s) {
+    const u = s.software.appUpdates;
+    if (!u) return null;
+    const list = arr(u.list).filter((x) => x && typeof x === 'object' && x.name).map((x) => ({
+      name: String(x.name).replace(/\u2026$/, '...'), id: String(x.id || x.name), version: String(x.version || ''), available: String(x.available || '')
+    }));
+    return { tool: u.tool === 'homebrew' ? 'Homebrew' : 'winget', checked: u.checked === true, reason: u.reason ? String(u.reason) : null, list };
+  }
+  const appUpdLabel = (x) => x.name + (x.version && x.available ? ' (' + x.version + ' to ' + x.available + ')' : '');
+
   const extKey = (x) => lc([x.browser, x.user, x.profile, x.id || x.name].join('|'));
   const realAddons = (s) => s.software.extensions.filter((e) => KB.builtinExtensions.indexOf(e.id) < 0);
 
@@ -1063,6 +1076,13 @@
     add('unusual-apps', 'software', 'Unusual programs to ask about', unusual.length ? 'warn' : 'pass', unusual.length ? joinList(unusual.map((x) => x.name)) : 'None found');
     const old = oldSoftware(s);
     add('old-software', 'software', 'Outdated, unsafe software', old.length ? 'warn' : 'pass', old.length ? joinList(old.map((o) => o.name)) : 'None found');
+    const au = appUpdateReview(s);
+    if (au && au.checked) {
+      add('app-updates', 'software', 'Program updates', au.list.length ? 'warn' : 'pass',
+        au.list.length ? plural(au.list.length, 'program') + ' can be updated: ' + joinList(au.list.map((x) => x.name), 6) : 'All up to date (checked with ' + au.tool + ')');
+    } else if (au && (au.reason === 'timeout' || au.reason === 'failed')) {
+      add('app-updates', 'software', 'Program updates', 'unknown', au.reason === 'timeout' ? 'Not checked: ' + au.tool + ' did not answer in time' : 'Not checked: ' + au.tool + ' could not check (no internet connection?)');
+    }
     if (s.software.extensions.length || s.software.browserProfiles.length) {
       const addons = addonReview(s);
       const n = realAddons(s).length;
@@ -1354,6 +1374,17 @@
     const postStart = new Set(post.software.startup.concat(post.software.launchItems).map(startKey));
     const goneS = preStart.filter((x) => !postStart.has(startKey(x)));
     if (goneS.length) add('startup', 'Removed ' + plural(goneS.length, 'startup item') + ': ' + joinList(goneS.map((x) => x.name || x), 6));
+
+    // Programs updated: had a newer version at the first check, not any more, and still installed.
+    const auPre = appUpdateReview(pre);
+    const auPost = appUpdateReview(post);
+    if (auPre && auPre.checked && auPost && auPost.checked && auPre.list.length) {
+      const still = new Set(auPost.list.map((x) => lc(x.id)));
+      const installed = post.software.apps.map((a) => lc(a.name));
+      const has = (x) => auPost.tool === 'Homebrew' || installed.some((n) => n.indexOf(lc(x.name).replace(/\.\.\.$/, '')) === 0);
+      const upd = auPre.list.filter((x) => !still.has(lc(x.id)) && has(x));
+      if (upd.length) add('app-updates', 'Updated ' + plural(upd.length, 'program') + ': ' + joinList(upd.map((x) => x.name), 8));
+    }
 
     // Browsers: add-ons, notifications, search engine (only when the AFTER check read the browsers)
     if (post.software.extensions.length || post.software.browserProfiles.length) {
@@ -1712,6 +1743,16 @@
       Brave: 'In Brave: menu > Settings > Search engine, and choose a well-known one.'
     };
     const how = (map, list) => uniq(list).map((b) => map[b]).filter(Boolean);
+    const au = appUpdateReview(s);
+    if (au && au.checked && au.list.length) {
+      const one = au.list.length === 1;
+      add({ id: 'app-updates', priority: 'soon',
+        title: one ? 'Update ' + au.list[0].name : 'Update ' + plural(au.list.length, 'program'),
+        body: 'Newer versions are available for: ' + joinList(au.list.map(appUpdLabel), 12) + '. Updates often fix security holes, so install them unless a program is no longer used (then remove it instead).',
+        steps: au.tool === 'Homebrew'
+          ? ['Open Terminal, type brew upgrade and press Enter. It updates everything installed with Homebrew.']
+          : ['Open each program and use its own update option (often under Help or Settings), or', 'Right-click the Start button, choose Terminal, type winget upgrade --all and press Enter. It updates them all; some may ask for permission.'] });
+    }
     const addons = addonReview(s);
     if (addons.length) {
       const one = addons.length === 1;
@@ -2225,7 +2266,8 @@
   }
 
   return {
-    analyze, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText, adminReview, passwordReview, withPassword,
+    analyze,
+    appUpdateReview, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText, adminReview, passwordReview, withPassword,
     appReview, programReview, updateReview, safeIcon, reportInput,
     addonReview, notifyReview, searchReview, redirectReview, nextCheckup, emailText, condition, networkReview, scanDiff, dnsName,
     win11Eligibility, cpuWin11, browserStatus, batteryHealth, macKey, macModel, cmpVer,

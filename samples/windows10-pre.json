@@ -466,7 +466,45 @@
         "search": null,
         "searchHost": null
       }
-    ]
+    ],
+    "appUpdates": {
+      "tool": "winget",
+      "checked": true,
+      "reason": null,
+      "detail": null,
+      "list": [
+        {
+          "name": "Adobe Acrobat Reader DC (64-bit)",
+          "id": "Adobe.Acrobat.Reader.64-bit",
+          "version": "23.006.20320",
+          "available": "25.001.20937"
+        },
+        {
+          "name": "iTunes",
+          "id": "Apple.iTunes",
+          "version": "12.12.10.1",
+          "available": "12.13.9.1"
+        },
+        {
+          "name": "Spotify",
+          "id": "Spotify.Spotify",
+          "version": "1.2.50.335",
+          "available": "1.2.80.300"
+        },
+        {
+          "name": "WinRAR 6.02 (64-bit)",
+          "id": "RARLab.WinRAR",
+          "version": "6.02.0",
+          "available": "7.23.0"
+        },
+        {
+          "name": "Zoom Workplace",
+          "id": "Zoom.Zoom",
+          "version": "6.2.11",
+          "available": "7.2.51704"
+        }
+      ]
+    }
   },
   "backup": {
     "oneDriveSignedIn": true,

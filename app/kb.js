@@ -234,10 +234,10 @@
     // Rough "current version" estimate so very old browsers can be flagged.
     // Anchors seen on 2026-12-13; 28-day steps undercount on purpose (fewer false alarms).
     browserCadence: {
-      'Google Chrome': { version: 158, date: '2026-12-13', days: 28 },
+      'Google Chrome': { version: 159, date: '2026-12-13', days: 28 },
       'Microsoft Edge': { version: 158, date: '2026-12-13', days: 28 },
-      'Mozilla Firefox': { version: 160, date: '2026-12-13', days: 28 },
-      'Brave': { version: 158, date: '2026-12-13', days: 28, chromium: true },
+      'Mozilla Firefox': { version: 162, date: '2026-12-13', days: 28 },
+      'Brave': { version: 159, date: '2026-12-13', days: 28, chromium: true },
       'Opera': { version: 140, date: '2026-12-13', days: 35 },
       'Vivaldi': { version: 7, date: '2026-12-13', days: 365, skip: true }
     },
@@ -406,6 +406,7 @@
       memory: 'Memory (RAM) lets the computer do several things at once. Too little makes it slow.',
       battery: 'How much charge the battery holds compared with when it was new.',
       backup: 'A copy of the files kept somewhere else, in case the computer breaks or is lost.',
+      'app-updates': 'Programs that have a newer version. Updates fix security holes and bugs.',
       'browser-addons': 'Extensions are small extras added to the web browser. Some change the search engine or show ads.',
       'browser-notifications': 'Websites allowed to pop up messages on the screen. Scam sites use this to show fake virus warnings.',
       'browser-search': 'The search engine the browser uses. Adware often changes it to one that shows more ads.',

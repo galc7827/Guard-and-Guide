@@ -252,3 +252,24 @@ test('update step: a copied script that runs too long is stopped, with what it s
     assert.match(r.stdout, /CHILD=False/, 'what the script started is stopped too');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('update step: who made the PC (for its drivers card), and the Windows 11 files found unzipped one folder down', { skip: !onWindows && 'Windows only', timeout: 180000 }, () => {
+  const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-maker-'));
+  try {
+    const w11 = path.join(kit, 'Windows 11');
+    fs.mkdirSync(path.join(w11, 'Win11_26H2_English_x64', 'sources'), { recursive: true });
+    fs.writeFileSync(path.join(w11, 'Win11_26H2_English_x64', 'setup.exe'), '');
+    fs.writeFileSync(path.join(w11, 'Win11_25H2_English_x64.iso'), '');
+    const makers = ['ASUSTeK COMPUTER INC.', 'Acer', 'Micro-Star International Co., Ltd.', 'Microsoft Corporation', 'System manufacturer', 'To Be Filled By O.E.M.', 'Framework', 'Dell Inc.', 'HP', 'Hewlett-Packard', 'LENOVO'];
+    const r = psFile(coreInit(kit) + makers.map((m) => "$U.PretendMaker = '" + m + "'; $f = Get-Facts; Write-Output ('M|" + m + "|' + $f.vendor + '|' + $f.maker)").join('\r\n') +
+      "\r\n$s = Get-Windows11Source; Write-Output ('W11|' + $s.kind + '|' + $s.label)", 180000);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const got = Object.fromEntries(r.stdout.split(/\r?\n/).filter((l) => l.startsWith('M|')).map((l) => { const p = l.split('|'); return [p[1], p[2] + '|' + p[3]]; }));
+    assert.deepEqual(got, {
+      'ASUSTeK COMPUTER INC.': '|ASUS', Acer: '|Acer', 'Micro-Star International Co., Ltd.': '|MSI', 'Microsoft Corporation': '|Microsoft',
+      'System manufacturer': '|', 'To Be Filled By O.E.M.': '|', Framework: '|Framework',
+      'Dell Inc.': 'Dell|', HP: 'HP|', 'Hewlett-Packard': 'HP|', LENOVO: 'Lenovo|'
+    }, 'a maker with its own tool is updated by it; any other is named plainly, or left blank when the PC does not say');
+    assert.match(r.stdout, /W11\|folder\|Win11_26H2_English_x64\r?\n/, 'the unzipped files are used before an ISO');
+  } finally { fs.rmSync(kit, { recursive: true, force: true }); }
+});

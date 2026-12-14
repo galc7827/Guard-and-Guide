@@ -491,15 +491,28 @@ function Get-Facts {
     }
     $f.vendor = $null
     $f.model = ''
+    # Who made the PC, to say why its drivers and BIOS are not updated by a maker's tool here:
+    # blank when Windows does not say (often a home-built PC); virtual for a virtual machine.
+    $f.maker = ''
+    $f.virtual = $false
     try {
         $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
         $m = "$($cs.Manufacturer)"
+        if ($global:CheckupUpd.PretendMaker) { $m = $global:CheckupUpd.PretendMaker }
         if ($m -match 'dell') { $f.vendor = 'Dell' } elseif ($m -match '^hp|hewlett') { $f.vendor = 'HP' } elseif ($m -match 'lenovo') { $f.vendor = 'Lenovo' }
         $model = "$($cs.Model)"
         if ($f.vendor -eq 'Lenovo') { try { $model = "$((Get-CimInstance -ClassName Win32_ComputerSystemProduct -ErrorAction Stop).Version)" } catch {} }
         $mk = $m -replace '(?i)\s*(inc\.?|corporation|corp\.?|ltd\.?|company)\s*$', '' -replace '(?i)^hewlett-packard$', 'HP'
+        $f.virtual = ("$m $($cs.Model)" -match '(?i)vmware|virtualbox|innotek|qemu|\bkvm\b|\bxen\b|parallels|virtual machine')
+        $known = @(@('^asus', 'ASUS'), @('^acer', 'Acer'), @('^micro-star|^msi\b', 'MSI'), @('^microsoft', 'Microsoft'), @('^samsung', 'Samsung'),
+            @('^gigabyte', 'Gigabyte'), @('^toshiba', 'Toshiba'), @('^dynabook', 'Dynabook'), @('^lg electronics', 'LG'), @('^huawei', 'Huawei'),
+            @('^fujitsu', 'Fujitsu'), @('^razer', 'Razer'), @('^medion', 'Medion'), @('^panasonic', 'Panasonic'), @('^sony', 'Sony'))
+        if (-not $f.vendor) { foreach ($k in $known) { if ($m -match ('(?i)' + $k[0])) { $f.maker = $k[1]; break } } }
+        if (-not $f.vendor -and -not $f.maker -and $mk -and $mk -notmatch '^(?i)(system manufacturer|to be filled.*|default string|oem|o\.e\.m\.|none|n/a)$') { $f.maker = Format-CleanText $mk }
+        $show = $mk
+        if (-not $f.vendor) { $show = $f.maker }
         if ($model -and $model -notmatch '^(?i)(system product name|to be filled.*|default string)$') {
-            if ($model -match ('^(?i)' + [regex]::Escape($mk))) { $f.model = Format-CleanText $model } else { $f.model = Format-CleanText ($mk + ' ' + $model) }
+            if (-not $show -or $model -match ('^(?i)' + [regex]::Escape($show))) { $f.model = Format-CleanText $model } else { $f.model = Format-CleanText ($show + ' ' + $model) }
         }
     } catch {}
     $f.win11 = Get-Windows11Source

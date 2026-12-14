@@ -659,3 +659,28 @@ test('several scans: what was fixed, what is new, what is left, and what slipped
   other.device.serial = 'SOMEONE-ELSE';
   assert.equal(Engine.reportInput(Engine.analyze(later, null), null, { previous: { snapshot: other } }).sinceLast, null);
 });
+
+// ------------------------------------------------------------- program updates
+
+test('program updates: listed from winget, what was updated, and the recommendation', () => {
+  const m = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
+  const pre = m.checksPre.find((c) => c.id === 'app-updates');
+  const post = m.checksPost.find((c) => c.id === 'app-updates');
+  assert.deepEqual([pre.area, pre.status, pre.value], ['software', 'warn', '5 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes, Spotify, WinRAR 6.02 (64-bit) and Zoom Workplace']);
+  assert.equal(post.value, '3 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes and WinRAR 7.13 (64-bit)');
+  assert.match(texts(m), /Updated 2 programs: Spotify and Zoom Workplace/);
+  const rec = m.recs.find((r) => r.id === 'app-updates');
+  assert.deepEqual([rec.priority, rec.title], ['soon', 'Update 3 programs']);
+  assert.match(rec.body, /iTunes \(12\.12\.10\.1 to 12\.13\.9\.1\)/);
+  assert.match(rec.steps[1], /winget upgrade --all/);
+  // Up to date, not checked, and older files.
+  const s = clone(sample('windows10-post.json'));
+  s.software.appUpdates = { tool: 'homebrew', checked: true, list: [] };
+  assert.equal(Engine.analyze(s).checksPre.find((c) => c.id === 'app-updates').value, 'All up to date (checked with Homebrew)');
+  s.software.appUpdates = { tool: 'winget', checked: false, reason: 'timeout', list: [] };
+  assert.equal(Engine.analyze(s).checksPre.find((c) => c.id === 'app-updates').status, 'unknown');
+  s.software.appUpdates = { tool: 'winget', checked: false, reason: 'skipped', list: [] };
+  assert.ok(!Engine.analyze(s).checksPre.some((c) => c.id === 'app-updates'), 'a skipped check gets no row');
+  delete s.software.appUpdates;
+  assert.ok(!Engine.analyze(s).checksPre.some((c) => c.id === 'app-updates'), 'no row without winget or Homebrew');
+});

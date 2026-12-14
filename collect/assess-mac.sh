@@ -18,7 +18,7 @@
 # Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only.
 # No administrator password needed.
 
-CHECKUP_VERSION="1.4.0"
+CHECKUP_VERSION="1.5.0"
 
 PHASE=""
 DATA=""
@@ -1148,6 +1148,105 @@ if [ -s "$EXT_OUT" ]; then
   done < "$EXT_OUT"
 fi
 jac
+
+# Programs with newer versions, from Homebrew when it is installed. Homebrew refreshes its own
+# catalog first, as it does whenever brew is used; nothing is installed or upgraded here.
+section "Program updates"
+BREW=""
+for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+  if [ -x "$R$b" ]; then BREW="$R$b"; break; fi
+done
+if [ -z "$BREW" ]; then
+  js appUpdates ""
+else
+  BREW_OK=""; BREW_WHY=""
+  BREW_TXT="$TMPD/brew-outdated.txt"
+  if [ "$QUICK" = "1" ]; then
+    BREW_WHY=skipped
+  elif [ "$(id -u)" = "0" ]; then
+    BREW_WHY=root
+  elif [ -n "$TMPD" ] && [ -d "$TMPD" ]; then
+    printf '  - Asking Homebrew which programs have newer versions'
+    BREW_JSON="$TMPD/brew-outdated.json"
+    BREW_JS="$TMPD/brew-read.js"
+    env HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_COLOR=1 HOMEBREW_NO_EMOJI=1 "$BREW" outdated --json=v2 > "$BREW_JSON" 2>/dev/null </dev/null &
+    BREW_PID=$!
+    n=0
+    while kill -0 "$BREW_PID" 2>/dev/null; do
+      if [ "$n" -ge 120 ]; then kill "$BREW_PID" 2>/dev/null; sleep 1; kill -9 "$BREW_PID" 2>/dev/null; BREW_WHY=timeout; break; fi
+      sleep 1
+      n=$((n + 1))
+      [ $((n % 10)) -eq 0 ] && printf '.'
+    done
+    wait "$BREW_PID" 2>/dev/null
+    echo ""
+    if [ -z "$BREW_WHY" ] && [ -s "$BREW_JSON" ]; then
+      cat > "$BREW_JS" <<'CHECKUP_BREW_END'
+// Runs under macOS JXA (osascript -l JavaScript FILE JSONFILE) and under node (tests).
+// Prints OK, then one line per outdated package: U, kind, name, installed, available (char 31 between).
+var IS_NODE = (typeof process !== 'undefined') && !!process.versions && !!process.versions.node;
+function readText(p) {
+  if (IS_NODE) {
+    try { var fs = require('fs'); if (fs.statSync(p).size > 4194304) return null; return fs.readFileSync(p, 'utf8'); } catch (e) { return null; }
+  }
+  try {
+    ObjC.import('Foundation');
+    var at = ObjC.deepUnwrap($.NSFileManager.defaultManager.attributesOfItemAtPathError($(p), $()));
+    if (!at || typeof at.NSFileSize !== 'number' || at.NSFileSize > 4194304) return null;
+    var s = ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError($(p), $.NSUTF8StringEncoding, $()));
+    return typeof s === 'string' ? s : null;
+  } catch (e) { return null; }
+}
+function clean(v) {
+  if (v === null || v === undefined) return '';
+  return String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/^\s+|\s+$/g, '').slice(0, 300);
+}
+function isArr(v) { return Object.prototype.toString.call(v) === '[object Array]'; }
+function run(argv) {
+  var d = null, US = String.fromCharCode(31), out = ['OK'], kinds, k, i, list, x, name, iv;
+  try { d = JSON.parse(readText(String(argv[0]))); } catch (e) { return 'ERR\n'; }
+  if (!d || typeof d !== 'object' || (!isArr(d.formulae) && !isArr(d.casks))) return 'ERR\n';
+  kinds = [['formula', d.formulae], ['cask', d.casks]];
+  for (k = 0; k < kinds.length; k++) {
+    list = kinds[k][1];
+    if (!isArr(list)) continue;
+    for (i = 0; i < list.length && out.length <= 200; i++) {
+      x = list[i];
+      if (!x || typeof x !== 'object') continue;
+      name = clean(x.name);
+      if (!name) continue;
+      iv = isArr(x.installed_versions) ? x.installed_versions : [];
+      out.push(['U', kinds[k][0], name, clean(iv.join(', ')), clean(x.current_version)].join(US));
+    }
+  }
+  return out.join('\n') + '\n';
+}
+if (IS_NODE) process.stdout.write(run(process.argv.slice(2)));
+CHECKUP_BREW_END
+      osascript -l JavaScript "$BREW_JS" "$BREW_JSON" > "$BREW_TXT" 2>/dev/null </dev/null
+      [ "$(head -n 1 "$BREW_TXT" 2>/dev/null)" = "OK" ] && BREW_OK=1
+    fi
+    [ -n "$BREW_OK" ] || [ -n "$BREW_WHY" ] || BREW_WHY=failed
+  else
+    BREW_WHY=failed
+  fi
+  jo appUpdates
+  js tool homebrew
+  if [ -n "$BREW_OK" ]; then jb checked true; else jb checked false; fi
+  js reason "$BREW_WHY"
+  js detail ""
+  ja list
+  if [ -n "$BREW_OK" ]; then
+    while IFS="$US" read -r U_T U_KIND U_NAME U_VER U_AVAIL; do
+      [ "$U_T" = U ] || continue
+      jo ""
+      js name "$U_NAME"; js id "$U_NAME"; js version "$U_VER"; js available "$U_AVAIL"; js kind "$U_KIND"
+      jc
+    done < "$BREW_TXT"
+  fi
+  jac
+  jc
+fi
 jc
 
 # ----------------------------------------------------------------- network --

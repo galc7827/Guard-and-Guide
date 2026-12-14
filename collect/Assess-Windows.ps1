@@ -26,13 +26,16 @@
     Asked when the script is started without -Phase.
 
 .PARAMETER SkipUpdateScan
-    Skip the online Windows Update scan (faster; no pending-update list).
+    Skip the online update checks: Windows Update and winget (faster; no pending-update lists).
 
 .PARAMETER UpdateScanTimeoutSec
     Give up on the Windows Update scan after this many seconds (default 300).
 
 .PARAMETER ProfilesDir
     For tests only: a folder whose subfolders stand in for the user profiles on this PC.
+
+.PARAMETER AppUpdatesFile
+    For tests only: a text file of winget output, read instead of running winget.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Assess-Windows.ps1 -Phase pre
@@ -47,11 +50,12 @@ param(
     [switch]$NoOpen,
     [int]$UpdateScanTimeoutSec = 300,
     [string]$BackupDir = '',
-    [string]$ProfilesDir = ''
+    [string]$ProfilesDir = '',
+    [string]$AppUpdatesFile = ''
 )
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '1.4.0'
+$CollectorVersion = '1.5.0'
 $Interactive = -not $Phase
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $script:Errors = New-Object System.Collections.ArrayList
@@ -340,7 +344,7 @@ $battery = @{ present = $false }
 $updates = @{ pending = @(); recent = @(); scanned = $false }
 $security = @{}
 $accounts = @()
-$software = @{ apps = @(); browsers = @(); startup = @(); extensions = @(); browserProfiles = @() }
+$software = @{ apps = @(); browsers = @(); startup = @(); extensions = @(); browserProfiles = @(); appUpdates = $null }
 $network = @{ active = $null; proxy = @{ enabled = $null; server = $null; autoConfigUrl = $null }; hosts = @{ total = $null; entries = @() }
     wifi = $null; wifiBlocked = $null; dns = @{ servers = @(); manual = @() }; shares = @() }
 $backup = @{}
@@ -1364,6 +1368,106 @@ Invoke-Section 'Browser extensions' {
     }
     $software.extensions = @($extList)
     $software.browserProfiles = @($profList)
+}
+
+# Programs with newer versions, from winget (Windows 10 and 11). winget only lists them here:
+# nothing is installed or changed, though it refreshes its own catalog. Only the "winget" source
+# is used, so no Microsoft Store terms are needed, and none are accepted for the owner.
+function Find-Winget {
+    try {
+        $c = @(Get-Command 'winget.exe' -CommandType Application -ErrorAction Stop)
+        if ($c.Count -gt 0 -and $c[0].Definition) { return $c[0].Definition }
+    } catch {}
+    $p = [IO.Path]::Combine("$env:LOCALAPPDATA", 'Microsoft\WindowsApps\winget.exe')
+    if ("$env:LOCALAPPDATA" -ne '' -and [IO.File]::Exists($p)) { return $p }
+    return $null
+}
+
+# The rows of winget's table(s): Name, Id, Version, Available (and Source, when all sources are
+# listed). Read from the right, because names have spaces and ids, versions never do.
+function Read-WingetTable([string]$Text) {
+    $list = New-Object System.Collections.ArrayList
+    $inTable = $false
+    foreach ($raw in ($Text -split "`n")) {
+        $line = $raw.TrimEnd("`r")
+        $cr = $line.LastIndexOf("`r")
+        if ($cr -ge 0) { $line = $line.Substring($cr + 1) }
+        if ($line -match '^-{10,}\s*$') { $inTable = $true; continue }
+        if (-not $inTable) { continue }
+        if ($line.Trim() -eq '') { $inTable = $false; continue }
+        $t = @($line.Trim() -split '\s+')
+        if ($t.Count -lt 4) { continue }
+        $i = $t.Count - 1
+        $avail = $t[$i]; $i--
+        if ($avail -eq 'winget' -or $avail -eq 'msstore') { $avail = $t[$i]; $i-- }
+        $ver = $t[$i]; $i--
+        if ($i -ge 1 -and ($t[$i] -eq '<' -or $t[$i] -eq '>')) { $ver = $t[$i] + ' ' + $ver; $i-- }
+        if ($i -lt 1) { continue }
+        $id = $t[$i]; $i--
+        if ($id -notmatch '^[A-Za-z0-9][A-Za-z0-9_.+\-]*\.[A-Za-z0-9_.+\-]+$' -or $avail -notmatch '^[A-Za-z0-9_.+\-]*\d[A-Za-z0-9_.+\-]*$') { continue }
+        $name = Format-CleanText (($t[0..$i]) -join ' ')
+        if ($name -eq '') { continue }
+        [void]$list.Add(@{ name = $name; id = (Format-CleanText $id); version = (Format-CleanText $ver); available = (Format-CleanText $avail) })
+        if ($list.Count -ge 200) { break }
+    }
+    return ,$list
+}
+
+function Invoke-WingetUpgrade([string]$Exe) {
+    $r = @{ tool = 'winget'; checked = $false; reason = 'failed'; detail = $null; list = @() }
+    $p = $null
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $Exe
+        $psi.Arguments = 'upgrade --source winget --disable-interactivity'
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.RedirectStandardInput = $true
+        $psi.CreateNoWindow = $true
+        $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+        $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $p.StandardInput.Close()
+        $outTask = $p.StandardOutput.ReadToEndAsync()
+        $errTask = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit(90000)) {
+            try { $p.Kill() } catch {}
+            $r.reason = 'timeout'
+            return $r
+        }
+        $text = "$($outTask.Result)"
+        if ($text.Length -gt 1048576) { $text = $text.Substring(0, 1048576) }
+        $code = $p.ExitCode
+        # 0x8A150014: no installed package matched; 0x8A15002B: no applicable upgrade.
+        if ($text -match '(?m)^-{10,}\s*$' -or $code -eq 0 -or $code -eq -1978335212 -or $code -eq -1978335189) {
+            $r.checked = $true
+            $r.reason = $null
+            $rows = Read-WingetTable $text
+            $r.list = @($rows)
+        } else {
+            $msg = @(("$text`n$($errTask.Result)" -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '[A-Za-z]' })
+            if ($msg.Count -gt 0) { $r.detail = Format-CleanText $msg[0] }
+        }
+    } catch {
+        $r.detail = Format-CleanText $_.Exception.Message
+    } finally {
+        if ($p) { try { $p.Dispose() } catch {} }
+    }
+    return $r
+}
+
+Invoke-Section 'Program updates' {
+    if ($AppUpdatesFile) {
+        $rows = Read-WingetTable ([IO.File]::ReadAllText($AppUpdatesFile))
+        $software.appUpdates = @{ tool = 'winget'; checked = $true; reason = $null; detail = $null; list = @($rows) }
+        return
+    }
+    $wg = Find-Winget
+    if (-not $wg) { return }
+    if ($SkipUpdateScan) { $software.appUpdates = @{ tool = 'winget'; checked = $false; reason = 'skipped'; detail = $null; list = @() }; return }
+    Write-Host '  - Asking winget which programs have newer versions'
+    $software.appUpdates = Invoke-WingetUpgrade $wg
 }
 
 Invoke-Section 'Network settings' {

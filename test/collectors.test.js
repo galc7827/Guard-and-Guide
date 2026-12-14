@@ -249,6 +249,10 @@ function buildMacFixture(dir, opts) {
   write(path.join(home, 'Library', 'LaunchAgents', 'com.mackeeper.MacKeeper.Agent.plist'), '');
   fs.mkdirSync(path.join(root, 'Library', 'Internet Plug-Ins', 'Flash Player.plugin'), { recursive: true });
   fs.mkdirSync(path.join(root, 'Library', 'Internet Plug-Ins', 'JavaAppletPlugin.plugin'), { recursive: true });
+  // Homebrew: brew outdated --json=v2 (warnings go to stderr and must not spoil the JSON).
+  write(path.join(root, 'opt', 'homebrew', 'bin', 'brew'), '#!/bin/bash\n[ "$1 $2" = "outdated --json=v2" ] || exit 1\necho "Warning: something" >&2\n' +
+    'cat <<\'EOF\'\n' + JSON.stringify({ formulae: [{ name: 'git', installed_versions: ['2.40.0'], current_version: '2.56.1', pinned: false }],
+      casks: [{ name: 'zoom', installed_versions: ['5.17.0'], current_version: '7.2.0' }, { name: 'evil\u2028name\u0007', installed_versions: [], current_version: '1' }] }) + '\nEOF\n', 0o755);
   return { bin, root, home, stub };
 }
 
@@ -385,6 +389,10 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
       shares: []
     });
     assert.ok(!/guest\.example|blocked\.example/.test(beforeText), 'blocked and guest sites are not stored');
+    assert.deepEqual(j.software.appUpdates, { tool: 'homebrew', checked: true, reason: null, detail: null, list: [
+      { name: 'git', id: 'git', version: '2.40.0', available: '2.56.1', kind: 'formula' },
+      { name: 'zoom', id: 'zoom', version: '5.17.0', available: '7.2.0', kind: 'cask' },
+      { name: 'evil name', id: 'evil name', version: null, available: '1', kind: 'cask' }] });
 
     assert.equal(j.backup.iCloudSignedIn, true);
     assert.equal(j.backup.timeMachine.destinations, 0);
@@ -591,13 +599,28 @@ test('Windows collector: extensions and browser settings from a fixture profile 
   buildChromeFixture(path.join(profiles, 'pat', 'AppData', 'Local', 'Google', 'Chrome', 'User Data'));
   buildFirefoxFixture(path.join(profiles, 'pat', 'AppData', 'Roaming', 'Mozilla', 'Firefox', 'Profiles'));
   fs.mkdirSync(path.join(profiles, 'sam'), { recursive: true });
+  // winget upgrade output: progress spinner, a truncated name, an unknown version, the footer, and a
+  // second table of packages that need explicit targeting.
+  const wingetFile = path.join(tmp, 'winget.txt');
+  fs.writeFileSync(wingetFile, '   - \r   \\ \r' + 'Name                                   Id                    Version  Available\r\n' + '-'.repeat(80) + '\r\n' +
+    'Git                                    Git.Git               2.55.0.3 2.56.1.2\r\n' +
+    'Microsoft Visual C++ v14 Redistributa\u2026 Microsoft.VCRedist.2015+.x64 14.50.35719.0 14.52.37029.0\r\n' +
+    'Python Launcher                        Python.Launcher       < 3.14.7 3.15.3\r\n' +
+    '3 upgrades available.\r\n\r\n1 package(s) have version numbers that cannot be determined. Use --include-unknown to see all results.\r\n' +
+    'The following packages have an upgrade available, but require explicit targeting for upgrade:\r\n' +
+    'Name    Id          Version Available\r\n' + '-'.repeat(40) + '\r\n' + 'Node.js OpenJS.NodeJS 24.18.0 24.22.3\r\n', 'utf8');
   try {
     const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'collect', 'Assess-Windows.ps1'),
-      '-DataDir', data, '-BackupDir', path.join(tmp, 'backup'), '-SkipUpdateScan', '-ProfilesDir', profiles, '-Phase', 'pre'], { encoding: 'utf8', timeout: 140000, cwd: tmp });
+      '-DataDir', data, '-BackupDir', path.join(tmp, 'backup'), '-SkipUpdateScan', '-ProfilesDir', profiles, '-AppUpdatesFile', wingetFile, '-Phase', 'pre'], { encoding: 'utf8', timeout: 140000, cwd: tmp });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const caseDir = path.join(data, dirs(data)[0]);
     const j = readJson(path.join(caseDir, dirs(caseDir)[0], 'before.json'));
-    assert.equal(j.collector.version, '1.4.0');
+    assert.equal(j.collector.version, '1.5.0');
+    assert.deepEqual(j.software.appUpdates, { tool: 'winget', checked: true, reason: null, detail: null, list: [
+      { name: 'Git', id: 'Git.Git', version: '2.55.0.3', available: '2.56.1.2' },
+      { name: 'Microsoft Visual C++ v14 Redistributa\u2026', id: 'Microsoft.VCRedist.2015+.x64', version: '14.50.35719.0', available: '14.52.37029.0' },
+      { name: 'Python Launcher', id: 'Python.Launcher', version: '< 3.14.7', available: '3.15.3' },
+      { name: 'Node.js', id: 'OpenJS.NodeJS', version: '24.18.0', available: '24.22.3' }] });
     assertExtensions(j.software.extensions, EXPECT_EXTENSIONS.concat([EXPECT_FIREFOX]));
     assert.deepEqual(j.software.browserProfiles, [EXPECT_PROFILE]);
     assert.ok(!JSON.stringify(j).includes('guest.example') && !JSON.stringify(j).includes('blocked.example'));

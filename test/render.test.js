@@ -107,8 +107,8 @@ test('several computers: a cover page that compares them, then each report', () 
 test('browser add-ons appear with the programs, and the next check-up is suggested', () => {
   const input = Engine.reportInput(Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json')), { fields: { reportDate: '2026-12-13' } });
   const html = Render.renderReport(input.model, input);
-  assert.ok(html.includes('and its web browser add-ons for ones that are unwanted'));
-  assert.ok(html.includes('Add-on in Chrome, Robin: changes the web browser&#39;s search engine') || html.includes('Add-on in Chrome, Robin: changes the web browser&#039;s search engine') || html.includes("Add-on in Chrome, Robin: changes the web browser's search engine"));
+  assert.ok(html.includes('and its web browser extensions for ones that are unwanted'));
+  assert.ok(html.includes('Extension in Chrome, Robin: changes the web browser&#39;s search engine') || html.includes('Extension in Chrome, Robin: changes the web browser&#039;s search engine') || html.includes("Extension in Chrome, Robin: changes the web browser's search engine"));
   assert.ok(html.includes('<b>Turned off</b>'));
   assert.match(html, /<b>Next check-up:<\/b> around (March|June) 2027/);
   const noNext = Render.renderReport(Engine.analyze(sample('windows10-pre.json')), Engine.reportInput(Engine.analyze(sample('windows10-pre.json')), { fields: { optNext: false } }));
@@ -134,4 +134,22 @@ test('since the last check-up: what slipped is shown, and can be left out', () =
   assert.ok(!Render.renderReport(off.model, off).includes('Since the last check-up'));
   // The network area has its own heading and icon in "What I checked".
   assert.ok(html.includes('Network &amp; Wi-Fi'));
+});
+
+test('computer details list every browser extension, by browser and account', () => {
+  const s = JSON.parse(JSON.stringify(sample('windows10-pre.json')));
+  s.software.extensions.push({ browser: 'Google Chrome', user: 'Robin', profile: 'Default', id: 'x1', name: 'Tab <Saver>', version: '1', enabled: true, overrides: [], icon: null });
+  const input = Engine.reportInput(Engine.analyze(s, null), null, {});
+  const html = Render.renderReport(input.model, input);
+  const ex = Engine.analyze(s, null).device.extensions;
+  assert.ok(!ex.some((e) => e.name === 'Google Docs Offline'), "the browsers' own extensions are left out");
+  assert.ok(html.includes('<h3>Browser extensions</h3>'));
+  assert.ok(html.includes('<dt>Chrome, Robin</dt><dd>Grammarly: AI Writing Assistant, Search Baron, Tab &lt;Saver&gt;</dd>'), 'grouped by browser and account, names escaped');
+  assert.ok(html.includes('<dt>Chrome, Mike</dt><dd>Coupons Today</dd>'));
+  assert.ok(html.includes('<dt>Browser extensions</dt><dd>5</dd>'));
+  // Older check-up files without browser details get no list.
+  const old = JSON.parse(JSON.stringify(sample('windows10-pre.json')));
+  delete old.software.extensions; delete old.software.browserProfiles;
+  const o = Engine.reportInput(Engine.analyze(old, null), null, {});
+  assert.ok(!Render.renderReport(o.model, o).includes('Browser extensions'));
 });

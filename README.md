@@ -48,12 +48,12 @@ It is written for people who aren't computer-savvy, and for black-and-white prin
 2. **Is it up to date?** The system at the first check, now, the newest this computer can run, and what new computers run, then two plain answers: was everything updated as far as this computer allows, and is that as up to date as a new computer? Below that, waiting updates, the last update and each web browser, before and now.
 3. **What I did**, then the **Recommendations**, numbered, most important first, with steps.
 4. **What I checked:** every check with a one-line explanation of what it means, at the first check and now, marked *Fixed* where it was fixed.
-5. **Programs to look at:** unwanted, outdated, unusual or risky programs and browser add-ons, with their icons, why each was flagged, and whether it was removed.
+5. **Programs to look at:** unwanted, outdated, unusual or risky programs and browser extensions, with their icons, why each was flagged, and whether it was removed.
 6. **Staying safe** tips and the **Computer details**.
 
-**Unusual programs:** besides known junk ("cleaners", driver updaters, toolbars, adware browsers), remote-control apps and outdated software, the check-up flags programs that match common junk patterns (registry cleaners, coupon add-ons, crypto miners, free VPNs, torrent programs) and programs whose maker is unknown: no publisher listed on Windows, or not signed by a known developer on a Mac. Unwanted ones are recommended for removal; unusual ones are recommended for removal unless someone uses them.
+**Unusual programs:** besides known junk ("cleaners", driver updaters, toolbars, adware browsers), remote-control apps and outdated software, the check-up flags programs that match common junk patterns (registry cleaners, coupon extensions, crypto miners, free VPNs, torrent programs) and programs whose maker is unknown: no publisher listed on Windows, or not signed by a known developer on a Mac. Unwanted ones are recommended for removal; unusual ones are recommended for removal unless someone uses them.
 
-**Web browsers:** in Chrome, Edge and Brave (and Firefox add-ons), the check-up lists the add-ons and questions ones that change the search engine, home page or new tab page, or match common junk (coupon, PDF converter, weather and video downloader add-ons). It also lists the websites allowed to show notifications, which is how most fake virus warnings appear, and an unfamiliar search engine. On Windows run as administrator, every account's browsers are checked and each finding names the account; on a Mac, the account running the check-up. It also checks whether web traffic is sent through a proxy or redirected by the hosts file, as adware does.
+**Web browsers:** in Chrome, Edge, Brave and Firefox, the check-up lists every browser extension (the full list is in **Computer details**, by browser) and questions ones that change the search engine, home page or new tab page, or match common junk (coupon, PDF converter, weather and video downloader extensions). It also lists the websites allowed to show notifications, which is how most fake virus warnings appear, and an unfamiliar search engine. On Windows run as administrator, every account's browsers are checked and each finding names the account; on a Mac, the account running the check-up. It also checks whether web traffic is sent through a proxy or redirected by the hosts file, as adware does.
 
 **Network:** the Wi-Fi's security type (open, WEP and old WPA are flagged) and signal strength where the computer is, DNS set by hand to an unknown service (a sign of adware), and, on Windows, folders shared on the network (a whole drive or the Users folder is flagged). Wi-Fi passwords are never read. Windows 11 only shows Wi-Fi details when location is turned on; otherwise the report says it was not checked.
 
@@ -115,7 +115,7 @@ npm test
 ## Privacy
 
 - Everything stays local. Nothing is sent anywhere, by the check-up scripts or by the report page.
-- The saved check-ups contain the computer's name, serial number, owner's name, user account names, the list of installed programs and browser add-ons with their icons, the names of websites allowed to show notifications, the browsers' search engine, and the proxy and hosts-file settings. They never contain passwords, files, browsing history, cookies, bookmarks or the stored auto-login password (only whether one exists).
+- The saved check-ups contain the computer's name, serial number, owner's name, user account names, the list of installed programs and browser extensions with their icons, the names of websites allowed to show notifications, the browsers' search engine, and the proxy and hosts-file settings. They never contain passwords, files, browsing history, cookies, bookmarks or the stored auto-login password (only whether one exists).
 - Email the PDF, not the check-up files. The stick holds every check-up you have done: keep it somewhere safe, and delete a computer's folder from `Check-Ups` when you no longer need it.
 - To leave the serial number out of the report, untick **Show the serial number**.
 
@@ -127,7 +127,7 @@ Support dates (which macOS and Windows versions still get fixes, the last browse
 
 `npm test` runs:
 
-- engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds, repair or replace, unused administrator accounts, the password checklist, unusual programs, how up to date, browser add-ons, notifications, search engine and redirection, the next check-up date and the email text, Wi-Fi, DNS and shared folders, comparing scans and visits, the report's content)
+- engine checks on both samples (support status, recommendations, the "what I did" list, Windows 11 processor rules, disk and battery thresholds, repair or replace, unused administrator accounts, the password checklist, unusual programs, how up to date, browser extensions, notifications, search engine and redirection, the next check-up date and the email text, Wi-Fi, DNS and shared folders, comparing scans and visits, the report's content)
 - report checks (complete HTML, no scripts, everything escaped, icons that only accept pictures, statuses readable in black and white, the combined report)
 - the Mac script against simulated macOS tools on a simulated stick: BEFORE, AFTER, a renamed computer, a lost BEFORE file restored from the safety copy, and the saved list (needs Git Bash on Windows)
 - the Windows script for real on the current PC, BEFORE then AFTER, into a temporary folder (Windows only)
@@ -138,5 +138,5 @@ GitHub Actions runs the same tests on every pull request (Linux, so the Windows 
 
 - The Mac script has been run on a real Mac mini (M4, macOS 26.6) as well as against simulated older Macs; it is written for OS X 10.9 and later but hasn't been run on a real old Mac yet.
 - The Windows script was tested on Windows 11 with PowerShell 5.1. It is written to work back to Windows 7 (PowerShell 2.0) but hasn't been run there.
-- Browser checks cover Chrome, Edge and Brave, plus Firefox add-ons. Safari add-ons come with apps, so they show up in the program review instead; Firefox notification and search settings are not read. On a Mac, the browsers of other accounts are only checked when the check-up is run in that account.
+- Browser checks cover Chrome, Edge and Brave, plus Firefox extensions. Safari extensions come with apps, so they show up in the program review instead; Firefox notification and search settings are not read. On a Mac, the browsers of other accounts are only checked when the check-up is run in that account.
 - The recommendations are a starting point. Read them before sending, and edit or untick anything that doesn't fit.

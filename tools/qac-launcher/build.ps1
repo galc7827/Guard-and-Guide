@@ -1,0 +1,36 @@
+# QAC Computer Updater, for development: builds "qac\windows\bin\QAC Computer Updater.exe" from
+# QacLauncher.cs, with the .NET Framework 4 compiler that Windows includes, and writes
+# built.sha256, which the tests check, so a changed source cannot be left with an old program.
+# The icon is qac\brand\qac.ico when it exists, otherwise the check-up kit's own icon.
+#   powershell -ExecutionPolicy Bypass -File tools\qac-launcher\build.ps1
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot
+$kit = Split-Path -Parent (Split-Path -Parent $here)
+$bin = Join-Path $kit 'qac\windows\bin'
+[void][IO.Directory]::CreateDirectory($bin)
+$exe = Join-Path $bin 'QAC Computer Updater.exe'
+
+$icoRel = 'qac/brand/qac.ico'
+if (-not (Test-Path -LiteralPath (Join-Path $kit $icoRel))) { $icoRel = 'tools/launcher/app.ico' }
+$ico = Join-Path $kit $icoRel
+
+$csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+& $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$exe" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $here 'QacLauncher.cs')
+if ($LASTEXITCODE) { throw "csc failed ($LASTEXITCODE)." }
+
+# Text files are hashed without carriage returns, so line endings do not matter.
+$sha = [Security.Cryptography.SHA256]::Create()
+function Get-Sha([string]$File, [bool]$Text) {
+    $b = [IO.File]::ReadAllBytes($File)
+    if ($Text) { $b = [byte[]]@($b | Where-Object { $_ -ne 13 }) }
+    return -join ($sha.ComputeHash($b) | ForEach-Object { $_.ToString('x2') })
+}
+$lines = @(
+    (Get-Sha (Join-Path $here 'QacLauncher.cs') $true) + '  tools/qac-launcher/QacLauncher.cs'
+    (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-launcher/app.manifest'
+    (Get-Sha $ico $false) + '  ' + $icoRel
+    (Get-Sha $exe $false) + '  qac/windows/bin/QAC Computer Updater.exe'
+)
+[IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")
+Write-Host "Built $exe"

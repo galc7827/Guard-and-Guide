@@ -54,6 +54,11 @@
     For tests: the update step shows everything but changes nothing (it then needs no
     administrator permission).
 
+.PARAMETER ScanFile
+    For the QAC Computer Updater app: run one check and save it as this file (JSON), then stop. It
+    keeps no BEFORE/AFTER folders, no copy on this PC and no list of check-ups, and asks nothing.
+    Used with -Ui, so the app can show each step.
+
 .PARAMETER Preview
     For development and tests, with -Start: save a picture of one screen of the start window
     (PreviewScreen: choose, after, update, scan, done, updated, error, offline, offline-update or
@@ -79,11 +84,13 @@ param(
     [string]$Answers = '',
     [string]$Preview = '',
     [string]$PreviewScreen = 'choose',
-    [switch]$UpdateDryRun
+    [switch]$UpdateDryRun,
+    [string]$ScanFile = ''
 )
 
 $ErrorActionPreference = 'Continue'
 $CollectorVersion = '1.5.0'
+if ($ScanFile -and -not $Phase) { $Phase = 'pre' }
 $Interactive = -not $Phase
 $ScriptPath = $MyInvocation.MyCommand.Definition
 $ScriptDir = Split-Path -Parent $ScriptPath
@@ -313,7 +320,7 @@ function Test-Writable([string]$Dir) {
 # Where check-ups are kept: the Check-Ups folder next to "Check-Up Reports.html" on the stick.
 # If the stick can't be written, use a copy of the kit's report page on the Desktop instead.
 $OnStick = $true
-if (-not $DataDir) {
+if (-not $DataDir -and -not $ScanFile) {
     $DataDir = [IO.Path]::Combine($KitDir, 'Check-Ups')
     if (-not (Test-Writable $DataDir)) {
         $OnStick = $false
@@ -328,7 +335,7 @@ if (-not $DataDir) {
         $DataDir = [IO.Path]::Combine($fallback, 'Check-Ups')
     }
 }
-try { [void][IO.Directory]::CreateDirectory($DataDir) } catch {}
+if ($DataDir) { try { [void][IO.Directory]::CreateDirectory($DataDir) } catch {} }
 $Template = [IO.Path]::Combine($KitDir, 'app\open-report.html')
 if (-not $BackupDir) { $BackupDir = [IO.Path]::Combine($env:ProgramData, 'Check-Up Kit') }
 
@@ -358,7 +365,7 @@ if (-not $Key) { $Key = 'unknown-pc' }
 $Nice = ($ComputerLabel -replace '[\\/:*?"<>|\x00-\x1f]', '').Trim(' ', '.')
 if (-not $Nice) { $Nice = 'PC' }
 $Case = $null
-foreach ($d in [IO.Directory]::GetDirectories($DataDir)) { if ([IO.Path]::GetFileName($d).EndsWith(' - ' + $Key)) { $Case = $d } }
+if ($DataDir) { foreach ($d in [IO.Directory]::GetDirectories($DataDir)) { if ([IO.Path]::GetFileName($d).EndsWith(' - ' + $Key)) { $Case = $d } } }
 if (-not $Case) { $Case = [IO.Path]::Combine($DataDir, $Nice + ' - ' + $Key) }
 
 function Get-LatestVisit {
@@ -376,7 +383,7 @@ function Get-LatestVisit {
 $BackupFile = [IO.Path]::Combine($BackupDir, $Key + '-before.json')
 $BackupVisitFile = [IO.Path]::Combine($BackupDir, $Key + '-visit.txt')
 $Restored = $null
-if ([IO.File]::Exists($BackupFile) -and [IO.File]::Exists($BackupVisitFile)) {
+if (-not $ScanFile -and [IO.File]::Exists($BackupFile) -and [IO.File]::Exists($BackupVisitFile)) {
     $bv = ([IO.File]::ReadAllText($BackupVisitFile)).Trim()
     if ($bv) {
         $bvDir = [IO.Path]::Combine($Case, $bv)
@@ -1924,6 +1931,22 @@ $result = @{
 }
 
 Send-Ui @{ t = 'step'; name = 'Saving' }
+# The QAC app: one scan saved as the file it asked for (written whole, then moved into place).
+if ($ScanFile) {
+    $tmp = $ScanFile + '.tmp'
+    try {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ScanFile))
+        [IO.File]::WriteAllText($tmp, (ConvertTo-CheckupJson $result), $Utf8)
+        if ([IO.File]::Exists($ScanFile)) { [IO.File]::Delete($ScanFile) }
+        [IO.File]::Move($tmp, $ScanFile)
+    } catch {
+        try { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } } catch {}
+        Send-Ui @{ t = 'fatal'; message = ('It could not be written to ' + $ScanFile + ' (' + $_.Exception.Message + ').') }
+        exit 1
+    }
+    Send-Ui @{ t = 'done'; phase = $Phase; file = $ScanFile }
+    exit 0
+}
 # A new BEFORE starts a new visit folder; AFTER goes into the latest one.
 if ($Phase -eq 'pre' -or -not $Visit) {
     $Visit = [IO.Path]::Combine($Case, $NowStamp)

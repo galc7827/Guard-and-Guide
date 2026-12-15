@@ -1719,7 +1719,7 @@
     const offline = (m, code) => (offlineCode(code) ? OFFLINE_TEXT : m);
     return String(s || '')
       .replace(/\((?:(?:exit code|error code|exit|code|error|Windows servicing error)\s+)?(0x[0-9a-f]{8}|-214\d{7})\)/gi, (m, code) => (offlineCode(code) ? '(' + OFFLINE_TEXT + ')' : m))
-      .replace(/(?:\b(?:exit code|error code|error|code)\s+)?(?<![\w(])(0x[0-9a-f]{8}|-214\d{7})\b(?!\))/gi, offline)
+      .replace(/(?:\b(?:exit code|error code|error|code)\s+)?(0x[0-9a-f]{8}|-214\d{7})\b(?!\))/gi, (m, code, off, str) => (/[\w(]/.test(str.charAt(off + m.length - code.length - 1)) ? m : offline(m, code))) // (no look-behind: older JavaScriptCore cannot load one)
       .replace(/\s*\((?:code|exit code|exit|error code|error|Windows servicing error)\s+(?:0x[0-9a-f]+|-?\d+)\)/gi, '')
       .replace(/\s*\(0x[0-9a-f]{8}\)/gi, '')
       .replace(/\(check the network, proxy or WSUS\)/gi, '(check the internet connection)')
@@ -2863,8 +2863,151 @@
     return model;
   }
 
+  // ------------------------------------------------------------- report model
+  // Everything the QAC apps show about one computer, as plain data in personal wording ("your
+  // computer": no owner, nickname, visit, technician steps or email text). The Windows app gets
+  // the identical structure from qac/windows/QacEngine.ps1 (Get-QacReportModel); the Mac app runs
+  // this function in JavaScriptCore. Documented in qac/shared/MODEL.md.
+  // checks: [{ at, scan }] oldest first (the scan JSON as saved by the collectors);
+  // updates: the update runs ([run, ...] or { runs: [...] }), oldest first.
+
+  const QAC_HEADLINE = { good: 'Your computer is in good shape', fair: 'Your computer is in fair shape: a few things need attention', poor: 'Your computer has some important problems' };
+  const QAC_BAD = (st) => st === 'warn' || st === 'fail';
+
+  function qacTime(v) { const d = toDate(v); return d ? d.getTime() : null; }
+  function qacRunTime(r) { return qacTime(r.finishedAt) || qacTime(r.startedAt) || 0; }
+  function qacRuns(updates) {
+    const list = Array.isArray(updates) ? updates : obj(updates).runs;
+    return arr(list).filter((r) => r && typeof r === 'object' && !Array.isArray(r) && r.dryRun !== true);
+  }
+  // Programs the person chose to leave alone: "ignore" done, until a later run does something else with it.
+  function qacIgnored(runs, upTo) {
+    const out = [];
+    runs.filter((r) => (qacTime(r.startedAt) || 0) <= upTo).forEach((r) => arr(r.programs).forEach((p) => {
+      if (!p || !p.name) return;
+      const item = { name: String(p.name), id: p.id ? String(p.id) : '' };
+      const at = out.findIndex((q) => sameProgram(q, item));
+      if (p.action === 'ignore') { if (p.result === 'done' && at < 0) out.push(item); return; }
+      if (p.result === 'skipped') return;
+      if (at >= 0) out.splice(at, 1);
+    }));
+    return out;
+  }
+  const QAC_STEP = { 'restore-point': 'a restore point', winget: 'programs', office: 'Microsoft Office', 'windows-updates': 'Windows updates', drivers: 'drivers', win11: 'Windows 11', 'macos-updates': 'macOS updates', 'app-store': 'App Store apps' };
+  // What an update run did, in a few plain lines: { summary, updated: [text], failed: n }.
+  function qacRunLines(run) {
+    const lines = [];
+    let updated = 0;
+    let removed = 0;
+    let failed = 0;
+    arr(run.programs).forEach((p) => {
+      if (!p || !p.name) return;
+      if (p.action === 'update' && p.result === 'done') { updated += 1; lines.push('Updated ' + p.name); }
+      else if (p.action === 'remove' && p.result === 'done') { removed += 1; lines.push('Removed ' + p.name); }
+      else if (p.result === 'failed' && p.action !== 'ignore') failed += 1;
+    });
+    const steps = [];
+    arr(run.steps).forEach((st) => {
+      if (!st || !QAC_STEP[st.key] || st.state !== 'done') return;
+      if (st.key === 'restore-point') lines.push('Made a restore point');
+      else if (st.key === 'windows-updates' || st.key === 'macos-updates' || st.key === 'win11') {
+        if (!/^bypassed|no updates|none were|nothing/i.test(String(st.message || ''))) { steps.push(st.key === 'macos-updates' ? 'macOS' : st.key === 'win11' ? 'Windows 11' : 'Windows'); lines.push('Installed ' + QAC_STEP[st.key]); }
+      } else if (st.key === 'office' || st.key === 'drivers') lines.push('Updated ' + QAC_STEP[st.key]);
+    });
+    const parts = [];
+    if (updated) parts.push('updated ' + plural(updated, 'program'));
+    if (removed) parts.push('removed ' + plural(removed, 'program'));
+    steps.forEach((x) => parts.push('installed ' + x + ' updates'));
+    const text = parts.join(', ');
+    return { summary: (text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Ran the updater') + (failed ? ' (' + plural(failed, 'thing') + ' could not be finished)' : ''), updated: lines, failed };
+  }
+
+  function reportModel(checksIn, updatesIn, opts) {
+    opts = obj(opts);
+    const runs = qacRuns(updatesIn).slice().sort((a, b) => qacRunTime(a) - qacRunTime(b));
+    const list = arr(checksIn).filter((c) => c && c.scan && typeof c.scan === 'object' && qacTime(c.at) != null);
+    list.sort((a, b) => qacTime(a.at) - qacTime(b.at));
+    const done = list.map((c) => {
+      const s = prepare(c.scan);
+      const t = qacTime(c.at);
+      const ref = toDate(s.collectedAt) || toDate(c.at);
+      s.ignored = qacIgnored(runs, t);
+      const cks = checks(s, ref);
+      return { at: c.at, t, s, ref, cks, sc: score(cks) };
+    });
+    const history = [];
+    done.forEach((c, i) => {
+      const prevT = i ? done[i - 1].t : null;
+      const between = i ? runs.filter((r) => qacRunTime(r) > prevT && qacRunTime(r) <= c.t) : [];
+      const bad = c.cks.filter((k) => QAC_BAD(k.status)).length;
+      history.push({ kind: 'check', at: c.at, score: c.sc.pct, grade: c.sc.grade, summary: (bad ? plural(bad, 'thing') + ' to look at' : 'Nothing to look at') + (between.length ? ' (after an update)' : ''), t: c.t, rank: 0 });
+    });
+    runs.forEach((r) => {
+      const at = r.finishedAt || r.startedAt;
+      history.push({ kind: 'update', at, summary: qacRunLines(r).summary, t: qacRunTime(r), rank: 1 });
+    });
+    history.forEach((h, i) => { h.i = i; });
+    history.sort((a, b) => b.t - a.t || a.rank - b.rank || a.i - b.i);
+    const hist = history.map((h) => (h.kind === 'check' ? { kind: 'check', at: h.at, score: h.score, grade: h.grade, summary: h.summary } : { kind: 'update', at: h.at, summary: h.summary }));
+    if (!done.length) return { version: 1, platform: '', score: null, grade: '', headline: 'No check yet', condition: '', heldDownBy: [], lastChecked: null, computer: null, counts: null, attention: [], sections: [], programs: null, changes: null, history: hist };
+
+    const cur = done[done.length - 1];
+    const prev = done.length > 1 ? done[done.length - 2] : null;
+    const s = cur.s;
+    const t = { two: false, left: cur.cks.filter((k) => QAC_BAD(k.status)).length };
+    const g = cur.sc.grade;
+    const poor = g === 'D' || g === 'F' || (g !== 'A' && g !== 'B' && cur.cks.some((k) => k.status === 'fail'));
+    const condition = poor ? 'poor' : t.left ? 'fair' : 'good';
+    const os = osInfo(s, cur.ref);
+    const dev = deviceSummary(s, cur.ref);
+    const action = (k) => {
+      const a = QAC_BAD(k.status) ? KB.qacActions[k.id] : '';
+      return !a ? '' : typeof a === 'string' ? a : a[s.isMac ? 'mac' : 'windows'] || '';
+    };
+    const order = cur.cks.map((k, i) => ({ k, i })).filter((x) => QAC_BAD(x.k.status))
+      .sort((a, b) => (a.k.status === b.k.status ? 0 : a.k.status === 'fail' ? -1 : 1) || (WEIGHTS[b.k.id] || 1) - (WEIGHTS[a.k.id] || 1) || a.i - b.i);
+    const attention = order.map((x) => ({ id: x.k.id, status: x.k.status, title: x.k.title, detail: x.k.value, explain: KB.checkHelp[x.k.id] || '', action: action(x.k) }));
+    const sections = [];
+    AREAS.forEach((a) => {
+      const items = cur.cks.filter((k) => k.area === a[0]).map((k) => ({ id: k.id, status: k.status, title: k.title, detail: k.value, explain: KB.checkHelp[k.id] || '', action: action(k) }));
+      if (items.length) sections.push({ key: a[0], title: a[1], items });
+    });
+    const review = appReview(s);
+    const programs = {
+      total: s.software.apps.filter((a) => !isSystemApp(a)).length,
+      flagged: review.map((x) => ({ name: x.name, version: x.version, kind: x.kind, verdict: x.verdict, why: x.why })),
+      leftAlone: s.ignored.map((x) => x.name)
+    };
+    let changes = null;
+    if (prev) {
+      const between = runs.filter((r) => qacRunTime(r) > prev.t && qacRunTime(r) <= cur.t);
+      const was = {};
+      prev.cks.forEach((k) => { was[k.id] = k; });
+      const now = {};
+      cur.cks.forEach((k) => { now[k.id] = k; });
+      const updated = [];
+      between.forEach((r) => qacRunLines(r).updated.forEach((x) => updated.push(x)));
+      changes = {
+        from: prev.at, afterUpdate: between.length > 0,
+        scoreBefore: prev.sc.pct, scoreAfter: cur.sc.pct, gradeBefore: prev.sc.grade, gradeAfter: cur.sc.grade,
+        fixed: prev.cks.filter((k) => QAC_BAD(k.status) && now[k.id] && (now[k.id].status === 'pass' || now[k.id].status === 'info')).map((k) => k.title),
+        newProblems: cur.cks.filter((k) => QAC_BAD(k.status) && was[k.id] && was[k.id].status === 'pass').map((k) => k.title),
+        stillOpen: t.left,
+        updated
+      };
+    }
+    return {
+      version: 1, platform: s.isMac ? 'mac' : 'windows',
+      score: cur.sc.pct, grade: g, headline: QAC_HEADLINE[condition], condition,
+      heldDownBy: cur.sc.holds, lastChecked: cur.at,
+      computer: { name: dev.name, model: dev.modelId, os: os.label },
+      counts: { pass: cur.sc.pass, warn: cur.sc.warn, fail: cur.sc.fail, info: cur.sc.info, unknown: cur.sc.unknown },
+      attention, sections, programs, changes, history: hist
+    };
+  }
+
   return {
-    analyze,
+    analyze, reportModel,
     appUpdateReview, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText, adminReview, passwordReview, withPassword,
     appReview, programReview, updateReview, updateLogReview, safeIcon, reportInput, visitAnswers, savedFields,
     addonReview, notifyReview, searchReview, redirectReview, nextCheckup, emailText, condition, networkReview, scanDiff, dnsName,

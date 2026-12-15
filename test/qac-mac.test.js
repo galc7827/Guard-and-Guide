@@ -1,0 +1,488 @@
+'use strict';
+/*
+ * QAC Mac Updater (qac/mac/): the native app (Objective-C, AppKit, no web pages) that holds the
+ * check, the updates, the report and the history in one window. What can be proved off a Mac is
+ * proved here: the plain-text rules for the files, that the sources are native (no web view) and
+ * use the files and messages the scripts do, that the prebuilt app in qac/mac/bin is the one
+ * these sources and the kit's files make (a record of their hashes), and the scripts the app runs
+ * (qac-check.sh, qac-update.sh with update-mac.sh in its embedded mode, reminder.sh, the data and
+ * state files), under bash with a fake Mac, as test/update-mac.test.js does. On a Mac the app is
+ * also built and checked. How the window looks and behaves is checked by hand on a real Mac.
+ * On Windows this needs Git Bash.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const MAC = path.join(ROOT, 'qac', 'mac');
+
+function findBash() {
+  if (process.platform !== 'win32') return '/bin/bash';
+  const cands = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')]
+    .filter(Boolean).map((d) => path.join(d, 'Git', 'bin', 'bash.exe'));
+  return cands.find((p) => fs.existsSync(p)) || null;
+}
+const bashPath = findBash();
+const skip = !bashPath && 'bash not found';
+const posix = (p) => (process.platform === 'win32' ? p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (m, d) => '/' + d.toLowerCase()) : p);
+function write(file, text, mode) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text.replace(/\r\n/g, '\n'), mode ? { mode } : undefined);
+}
+const read = (p) => fs.readFileSync(p, 'utf8');
+const lines = (file) => (fs.existsSync(file) ? read(file).split('\n').filter(Boolean) : []);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, ms, what) {
+  const end = Date.now() + (ms || 30000);
+  for (;;) {
+    const v = fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error('timed out waiting for ' + what);
+    await sleep(100);
+  }
+}
+
+const SCRIPTS = ['build-app.sh', 'qac-check.sh', 'qac-update.sh', 'reminder.sh'];
+const SRC = path.join(MAC, 'src');
+const SOURCES = fs.readdirSync(SRC).filter((f) => /\.(m|h)$/.test(f)).sort();
+const sha = (buf) => require('crypto').createHash('sha256').update(buf).digest('hex');
+const lf = (p) => Buffer.from(fs.readFileSync(p).toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+
+// ------------------------------------------------------------------ the files
+
+test('qac/mac: scripts and sources are plain ASCII with LF line ends and no tabs', () => {
+  for (const f of SCRIPTS) {
+    const text = read(path.join(MAC, f));
+    assert.match(text, /^[\x0a\x20-\x7e]*$/, f + ': plain ASCII, LF only, no tabs');
+    assert.ok(text.startsWith('#!/bin/bash\n'), f);
+  }
+  assert.ok(SOURCES.length >= 5, 'the sources are there');
+  for (const f of SOURCES) assert.match(read(path.join(SRC, f)), /^[\x0a\x20-\x7e]*$/, f + ': plain ASCII, LF only, no tabs');
+});
+
+test('qac/mac: the app is native (no web view), draws the kit\'s report model and runs only its own scripts', () => {
+  const all = SOURCES.map((f) => read(path.join(SRC, f))).join('\n');
+  assert.ok(!/WebKit|WKWebView|WebView|loadHTMLString|UIWebView/.test(all), 'no web view anywhere');
+  assert.match(all, /JavaScriptCore/);
+  assert.match(all, /CheckupEngine\.reportModel\(/, 'the report is the kit\'s engine reportModel');
+  for (const f of ['app/kb.js', 'app/engine.js']) assert.ok(all.includes('"' + f + '"') || all.includes('@"' + f + '"'), f);
+  // Scripts, and only those, are what it runs.
+  for (const sc of ['qac-check.sh', 'qac-update.sh', 'reminder.sh']) assert.ok(all.includes('qac/mac/' + sc), sc);
+  assert.ok(!/system\(|popen\(|NSAppleScript|\/usr\/bin\/osascript/.test(all), 'no shell commands built from text');
+  assert.ok(!/NSTask[\s\S]{0,40}Terminal/.test(all) && !/com\.apple\.Terminal/.test(all), 'never Terminal');
+  // The data folder and its files, and the test settings, are the design's.
+  for (const part of ['/checks/', 'scan.json', 'update.json', 'settings.json', 'Library/Application Support/QAC Mac Updater']) assert.ok(all.includes(part), part);
+  for (const v of ['QAC_DATA_DIR', 'QAC_AGENTS_DIR', 'QAC_TEST_SAVE_TO', 'QAC_QUICK', 'QAC_UPDATE_DRY_RUN']) assert.ok(all.includes(v), v);
+  // The reminder: only with --reminder, and only when the last check is 25 days old or more.
+  assert.match(all, /@"--reminder"/);
+  assert.match(all, /uninstall-qac-mac\.sh/, "Settings runs the installer's uninstaller");
+  assert.match(all, /historydetail/, "History opens one check or update");
+  assert.match(all, /daysSinceCheck\] < 25/);
+  // The files the app and update-mac.sh talk through are the same ones on both sides.
+  const upd = read(path.join(ROOT, 'collect', 'update-mac.sh'));
+  for (const f of ['plan.json', 'stop', 'netcheck', 'progress.jsonl', 'choices.json', 'ready']) assert.ok(upd.includes(f), 'update-mac.sh uses ' + f);
+  for (const f of ['plan.json', 'stop', 'netcheck', 'progress.jsonl', 'choices.json', 'skip-', 'quit-', 'wrapper.pid']) assert.ok(all.includes(f), 'the app uses ' + f);
+  // Every kind of line the check and the update send is one the app reads.
+  for (const t of ['start', 'step', 'done', 'fatal', 'warn', 'end']) assert.ok(all.includes('@"' + t + '"'), 'check line ' + t);
+  for (const t of ['check', 'net', 'tasks', 'task', 'end', 'choices']) assert.ok(all.includes('@"' + t + '"'), 'update line ' + t);
+});
+
+test('qac/mac/bin: the prebuilt app is the one these sources and the kit\'s files make', () => {
+  const rec = read(path.join(MAC, 'bin', 'built.sha256')).trim().split(/\r?\n/).map((l) => l.split(/\s{2}/));
+  const want = new Map(rec.map(([h, f]) => [f, h]));
+  for (const f of SOURCES) assert.equal(want.get('qac/mac/src/' + f), sha(lf(path.join(SRC, f))), f + ' changed since the app was built (run qac/mac/build-app.sh on a Mac)');
+  assert.equal([...want.keys()].filter((f) => f.startsWith('qac/mac/src/')).length, SOURCES.length, 'a source was added or removed since the app was built');
+  const exe = 'qac/mac/bin/QAC Mac Updater.app/Contents/MacOS/QAC Mac Updater';
+  assert.equal(want.get(exe), sha(fs.readFileSync(path.join(ROOT, exe))), 'the program is not the one that was built');
+  // What is inside it is the kit's own files as they are now.
+  const res = path.join(MAC, 'bin', 'QAC Mac Updater.app', 'Contents', 'Resources');
+  const pairs = [['collect/assess-mac.sh', 'collect/assess-mac.sh'], ['collect/update-mac.sh', 'collect/update-mac.sh'], ['collect/rules.json', 'collect/rules.json'],
+    ['collect/mac-update/helper.js', 'collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'collect/mac-update/jxa-check.js'],
+    ['app/kb.js', 'app/kb.js'], ['app/engine.js', 'app/engine.js'], ['qac/mac/qac-check.sh', 'qac/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'qac/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'qac/mac/reminder.sh']];
+  for (const [inside, kit] of pairs) assert.equal(sha(lf(path.join(res, inside))), sha(lf(path.join(ROOT, kit))), inside + ' in the app is not the kit\'s current file (rebuild the app)');
+  for (const gone of ['collect/mac-update/window.html', 'collect/mac-update/window.js', 'collect/mac-update/start.html']) assert.ok(!fs.existsSync(path.join(res, gone)), gone + ' is not part of the app');
+  const info = read(path.join(MAC, 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist'));
+  assert.match(info, /com\.qac\.macupdater/);
+  assert.match(info, /<string>10\.13<\/string>/);
+  assert.ok(fs.existsSync(path.join(res, 'AppIcon.icns')));
+  assert.equal(sha(fs.readFileSync(path.join(res, 'AppIcon.icns'))), sha(fs.readFileSync(path.join(ROOT, 'qac', 'brand', 'QAC.icns'))), 'the app has the QAC icon');
+});
+
+// ------------------------------------------------------------------ reminder.sh
+
+function bash(script, args, env) {
+  return spawnSync(bashPath, [script].concat(args), { env: Object.assign({}, process.env, env || {}), encoding: 'utf8', timeout: 60000 });
+}
+
+test('reminder.sh: writes the monthly LaunchAgent (day 1 to 28 at 10:00), reports it and removes it; never loads it in tests', { skip }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-rem-'));
+  try {
+    const env = { QAC_AGENTS_DIR: posix(path.join(dir, 'LaunchAgents')) };
+    const plist = path.join(dir, 'LaunchAgents', 'com.qac.macupdater.reminder.plist');
+    const sh = posix(path.join(MAC, 'reminder.sh'));
+    assert.equal(bash(sh, ['status'], env).stdout.trim(), 'off');
+    const on = bash(sh, ['on', '/Applications/QAC Mac Updater.app', '15'], env);
+    assert.equal(on.status, 0, on.stderr);
+    const text = read(plist);
+    assert.match(text, /<key>Label<\/key>\s*<string>com\.qac\.macupdater\.reminder<\/string>/);
+    assert.match(text, /<string>\/usr\/bin\/open<\/string>\s*<string>-a<\/string>\s*<string>\/Applications\/QAC Mac Updater\.app<\/string>\s*<string>--args<\/string>\s*<string>--reminder<\/string>/);
+    assert.match(text, /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Day<\/key>\s*<integer>15<\/integer>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
+    assert.match(text, /<key>RunAtLoad<\/key>\s*<false\/>/);
+    assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on 15');
+    // A day outside the month is brought in; the app path is escaped; changing the day replaces the agent.
+    bash(sh, ['on', '/Applications/Pat & Co/QAC Mac Updater.app', '31'], env);
+    assert.match(read(plist), /<integer>28<\/integer>/);
+    assert.match(read(plist), /Pat &amp; Co/);
+    bash(sh, ['on', '/Applications/QAC Mac Updater.app', '0'], env);
+    assert.match(read(plist), /<integer>1<\/integer>/);
+    assert.equal(fs.readdirSync(path.join(dir, 'LaunchAgents')).length, 1);
+    assert.equal(bash(sh, ['off'], env).status, 0);
+    assert.equal(fs.existsSync(plist), false);
+    assert.equal(bash(sh, ['status'], env).stdout.trim(), 'off');
+    assert.equal(bash(sh, ['on'], env).status, 2, 'it needs the app');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ------------------------------------------------------------------ qac-check.sh
+
+// A stand-in for assess-mac.sh: the same protocol lines (it is run with --ui), and a before.json.
+const FAKE_ASSESS = `#!/bin/bash
+DATA=""; ANSWERS=""
+while [ $# -gt 0 ]; do case "$1" in --data) shift; DATA="$1" ;; --answers-file) shift; ANSWERS="$1" ;; esac; shift; done
+echo "$CHECKUP_SCRATCH|$CHECKUP_BACKUP_DIR|$ANSWERS|$QAC_QUICK" > "$CK_OUT/args.txt"
+printf '%s\\n' '@@CHECKUP@@{"t":"start","phase":"pre","total":3}'
+printf '%s\\n' '@@CHECKUP@@{"t":"step","name":"Computer"}'
+printf '%s\\n' 'noise that is not protocol'
+[ -f "$CK_OUT/slow" ] && { echo $$ > "$CK_OUT/pid"; sleep 30; }
+printf '%s\\n' '@@CHECKUP@@{"t":"step","name":"Storage"}'
+[ -f "$CK_OUT/fail" ] && { echo "Something broke" >&2; exit 1; }
+printf '%s\\n' '@@CHECKUP@@{"t":"step","name":"Saving"}'
+mkdir -p "$DATA/Test Mac - ABCD/2026-12-15 1000"
+echo '{"schema":"checkup/1","phase":"pre","platform":"macos"}' > "$DATA/Test Mac - ABCD/2026-12-15 1000/before.json"
+printf '%s\\n' '@@CHECKUP@@{"t":"done","phase":"pre","file":"x","quick":[]}'
+`;
+
+function makeCheck() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-check-'));
+  const res = path.join(dir, 'res');
+  write(path.join(res, 'collect', 'assess-mac.sh'), FAKE_ASSESS, 0o755);
+  const out = path.join(dir, 'out');
+  fs.mkdirSync(out);
+  const runDir = path.join(dir, 'run');
+  const data = path.join(dir, 'data');
+  const env = Object.assign({}, process.env, { CK_OUT: posix(out) });
+  const start = (extraEnv) => spawn(bashPath, [posix(path.join(MAC, 'qac-check.sh')), posix(res), posix(runDir), posix(data)], { env: Object.assign({}, env, extraEnv || {}), stdio: 'ignore' });
+  const progress = () => lines(path.join(runDir, 'progress.jsonl')).map((l) => JSON.parse(l));
+  return { dir, out, runDir, data, start, progress, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+const exited = (p) => new Promise((r) => (p.exitCode !== null ? r(p.exitCode) : p.on('exit', r)));
+
+test('qac-check.sh: passes the check\'s lines on and saves checks/<stamp>/scan.json, with nothing else left', { skip }, async () => {
+  const c = makeCheck();
+  try {
+    const p = c.start({ QAC_QUICK: '1' });
+    assert.equal(await exited(p), 0);
+    const got = c.progress();
+    assert.deepEqual(got.map((l) => l.t), ['start', 'step', 'step', 'step', 'done', 'saved', 'end']);
+    assert.deepEqual(got.filter((l) => l.t === 'step').map((l) => l.name), ['Computer', 'Storage', 'Saving']);
+    assert.equal(got.at(-1).error, undefined);
+    const stamps = fs.readdirSync(path.join(c.data, 'checks'));
+    assert.equal(stamps.length, 1);
+    assert.match(stamps[0], /^\d{4}-\d\d-\d\d \d{6}$/);
+    assert.equal(got.find((l) => l.t === 'saved').stamp, stamps[0]);
+    assert.deepEqual(fs.readdirSync(path.join(c.data, 'checks', stamps[0])), ['scan.json'], 'no temporary file is left');
+    assert.equal(JSON.parse(read(path.join(c.data, 'checks', stamps[0], 'scan.json'))).platform, 'macos');
+    // The check ran in a scratch folder of its own, with its Mac-wide backup copy kept out of the way,
+    // and asked for the quick check when told to.
+    const [scratch, backup, answers, quick] = read(path.join(c.out, 'args.txt')).trim().split('|');
+    assert.ok(scratch.includes('/run/check/') && backup.includes('/run/check/') && answers.includes('/run/check/'));
+    assert.equal(quick, '1');
+    assert.equal(fs.existsSync(path.join(c.runDir, 'check')), false, 'the scratch folder is removed');
+    // A second check is a second folder.
+    const p2 = c.start();
+    assert.equal(await exited(p2), 0);
+    assert.equal(fs.readdirSync(path.join(c.data, 'checks')).length, 2);
+  } finally {
+    c.cleanup();
+  }
+});
+
+test('qac-check.sh: when the check fails nothing is saved and the last line says why', { skip }, async () => {
+  const c = makeCheck();
+  try {
+    write(path.join(c.out, 'fail'), '');
+    assert.equal(await exited(c.start()), 1);
+    const last = c.progress().at(-1);
+    assert.equal(last.t, 'end');
+    assert.equal(last.error, 'Something broke');
+    assert.equal(fs.existsSync(path.join(c.data, 'checks')), false);
+  } finally {
+    c.cleanup();
+  }
+});
+
+test('qac-check.sh: Stop (the stop file) ends the check and keeps nothing', { skip }, async () => {
+  const c = makeCheck();
+  try {
+    write(path.join(c.out, 'slow'), '');
+    const p = c.start();
+    await waitFor(() => c.progress().some((l) => l.t === 'step'), 20000, 'the first step');
+    write(path.join(c.runDir, 'stop'), '');
+    assert.equal(await exited(p), 0);
+    assert.deepEqual(c.progress().at(-1), { t: 'end', stopped: true });
+    assert.equal(fs.existsSync(path.join(c.data, 'checks')), false, 'a stopped check is not kept');
+    assert.equal(fs.existsSync(path.join(c.runDir, 'check')), false);
+  } finally {
+    c.cleanup();
+  }
+});
+
+// ------------------------------------------------------------------ update-mac.sh --embed and qac-update.sh
+
+const infoPlist = (id, ver) => '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n<key>CFBundleIdentifier</key>\n<string>' + id +
+  '</string>\n<key>CFBundleShortVersionString</key>\n<string>' + ver + '</string>\n</dict>\n</plist>\n';
+const SCAN = {
+  schema: 'checkup/1', phase: 'pre', platform: 'macos', collectedAt: '2026-12-01T10:00:00Z',
+  device: { computerName: 'Test Mac', marketingName: 'Mac mini (2024)', modelId: 'Mac16,10' },
+  os: { name: 'macOS', version: '26.1' },
+  updates: { scanned: true, pending: [{ label: 'macOS Tahoe 26.2-25C56', title: 'macOS Tahoe 26.2', version: '26.2', restart: true }] },
+  software: { apps: [
+    { name: 'Safari', version: '26.1', bundleId: 'com.apple.Safari', signer: 'Apple', location: null, icon: null },
+    { name: 'zoom.us', version: '6.4.0', bundleId: 'us.zoom.xos', signer: 'Developer ID: Zoom', location: null, icon: null }
+  ], launchItems: [], plugins: [] }
+};
+
+// A fake Mac for update-mac.sh (as test/update-mac.test.js makes one, smaller): the app folders,
+// stub macOS tools (JavaScript for Automation is run under node), no Homebrew or Microsoft tools.
+function makeUpdateMac() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-upd-'));
+  const stub = path.join(dir, 'stub');
+  const bin = path.join(dir, 'bin');
+  const root = path.join(dir, 'root');
+  const res = path.join(dir, 'res');
+  const D = posix(stub);
+  const S = (name, body) => write(path.join(bin, name), '#!/bin/bash\n' + body + '\n', 0o755);
+  for (const f of ['update-mac.sh', 'rules.json']) write(path.join(res, 'collect', f), read(path.join(ROOT, 'collect', f)));
+  for (const f of fs.readdirSync(path.join(ROOT, 'collect', 'mac-update'))) {
+    if (['helper.js', 'jxa-check.js', 'window.html'].includes(f)) write(path.join(res, 'collect', 'mac-update', f), read(path.join(ROOT, 'collect', 'mac-update', f)));
+  }
+  for (const [rel, [id, ver]] of Object.entries({ 'Applications/Safari.app': ['com.apple.Safari', '26.1'], 'Applications/zoom.us.app': ['us.zoom.xos', '6.4.0'] })) {
+    write(path.join(root, rel, 'Contents', 'Info.plist'), infoPlist(id, ver));
+    write(path.join(root, rel, 'Contents', 'MacOS', 'app'), 'bin');
+  }
+  fs.mkdirSync(path.join(root, 'Users', 'pat', '.Trash'), { recursive: true });
+  write(path.join(stub, 'su.txt'), 'Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n* Label: macOS Tahoe 26.2-25C56\n\tTitle: macOS Tahoe 26.2, Version: 26.2, Size: 3000000KiB, Recommended: YES, Action: restart, \n');
+  write(path.join(stub, 'ps.txt'), '/sbin/launchd\n');
+  S('osascript', 'if [ "$1" = -l ] && [ "$2" = JavaScript ]; then f="$3"; shift 3; "' + posix(process.execPath) + '" "$f" "$@"; exit $?; fi\nexit 1');
+  S('sw_vers', 'case "$1" in -productVersion) echo 26.1 ;; -buildVersion) echo 25B78 ;; *) echo macOS ;; esac');
+  S('scutil', 'echo "Test Mac"');
+  S('system_profiler', 'exit 0');
+  S('ioreg', 'echo \'    "IOPlatformUUID" = "ABCD1234-EF56-7890-ABCD-1234567890AB"\'');
+  S('id', 'case "$*" in -u|"-u pat") echo 501 ;; -un) echo pat ;; *) exit 1 ;; esac');
+  S('softwareupdate', 'cat "' + D + '/su.txt"');
+  S('ps', 'case "$*" in *ppid=*) awk \'/^PPid:/ { f = FILENAME; gsub(/[^0-9]/, "", f); print f, $2; nextfile }\' /proc/[0-9]*/status 2>/dev/null; exit 0 ;; esac\ncat "' + D + '/ps.txt"');
+  S('open', 'echo "$*" >> "' + D + '/open.log"');
+  S('curl', 'echo Success');
+  S('PlistBuddy', 'k="${2#Print :}"; f="$3"; [ -f "$f" ] || exit 1\nv=$(tr -d "\\n" < "$f" | sed -n "s/.*<key>$k<\\/key>[[:space:]]*<string>\\([^<]*\\)<\\/string>.*/\\1/p")\n[ -n "$v" ] || exit 1\necho "$v"');
+  const env = Object.assign({}, process.env, {
+    CK_STUB: D, CHECKUP_ROOT: posix(root), CHECKUP_USER: 'pat', CHECKUP_PLISTBUDDY: posix(path.join(bin, 'PlistBuddy')),
+    CHECKUP_INDEX_FILE: 'none', CHECKUP_NET_URL: 'http://net.test/check', CHECKUP_OPEN_WAIT: '0', CHECKUP_SU_TIMEOUT: '20', TZ: 'UTC', LC_ALL: 'C'
+  });
+  const data = path.join(dir, 'data');
+  write(path.join(data, 'checks', '2026-12-01 100000', 'scan.json'), JSON.stringify(SCAN));
+  const runDir = path.join(dir, 'run');
+  const spawnBash = (script, args, extraEnv) => spawn(bashPath, ['-c', 'export PATH="' + posix(bin) + ':$PATH"; bash "$@"', 'bash', posix(script)].concat(args), { env: Object.assign({}, env, extraEnv || {}), stdio: 'ignore' });
+  return {
+    dir, stub, res, data, runDir, bin,
+    // (A new run starts with a folder of its own in the app; here the old files are cleared.)
+    wrapper: (args, extraEnv) => { for (const n of ['progress.jsonl', 'choices.json', 'plan.json', 'update.done']) fs.rmSync(path.join(runDir, n), { force: true }); return spawnBash(path.join(MAC, 'qac-update.sh'), [posix(res), posix(runDir), posix(data)].concat(args || []), extraEnv); },
+    direct: (args, extraEnv) => spawnBash(path.join(res, 'collect', 'update-mac.sh'), args, extraEnv),
+    progress: () => lines(path.join(runDir, 'progress.jsonl')).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean),
+    log: (n) => lines(path.join(stub, n + '.log')),
+    cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
+  };
+}
+
+// What the app does for the update page: gives the choices to the page and answers with a plan.
+async function choose(mac, plan) {
+  await waitFor(() => mac.progress().some((l) => l.t === 'choices'), 60000, 'the choices');
+  const choices = JSON.parse(read(path.join(mac.runDir, 'choices.json')));
+  assert.ok(Array.isArray(choices.programs));
+  write(path.join(mac.runDir, 'plan.json'), JSON.stringify(plan));
+  return choices;
+}
+
+const PLAN = { programs: [{ name: 'zoom.us', id: 'us.zoom.xos', action: 'ignore', kind: '' }], macosUpdates: true, appStore: false };
+
+test('update-mac.sh --embed: no window of its own; the app sends the plan through STATE files and gets the progress lines', { skip }, async () => {
+  const mac = makeUpdateMac();
+  try {
+    const visit = path.join(mac.dir, 'visit', 'v');
+    write(path.join(visit, 'before.json'), JSON.stringify(SCAN));
+    fs.mkdirSync(mac.runDir, { recursive: true });
+    const p = mac.direct(['--embed', posix(mac.runDir), '--visit', posix(visit), '--nickname', 'Pat\'s Mac']);
+    const choices = await choose(mac, PLAN);
+    assert.equal(choices.label, 'Pat\'s Mac');
+    assert.deepEqual(choices.programs.map((x) => x.name), ['zoom.us'], 'Apple\'s own apps are not listed');
+    assert.equal(await exited(p), 0);
+    const got = mac.progress();
+    assert.deepEqual(got.filter((l) => l.t === 'tasks').map((l) => l.tasks.map((t) => t.title)), [['Open Software Update in System Settings']]);
+    const end = got.at(-1);
+    assert.deepEqual([end.t, end.saved, end.dryRun, end.error], ['end', true, false, '']);
+    assert.equal(fs.existsSync(path.join(mac.dir, 'tmp-window')), false);
+    // What it did is in the visit's update.json: the macOS step and the ignored program.
+    const log = JSON.parse(read(path.join(visit, 'update.json')));
+    assert.equal(log.version, 1);
+    assert.equal(log.runs.length, 1);
+    assert.deepEqual(log.runs[0].programs.map((x) => [x.name, x.action]), [['zoom.us', 'ignore']]);
+    assert.equal(log.runs[0].steps.length, 1);
+    assert.equal(mac.log('open').length, 1, 'Software Update was opened once');
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh --embed: a dry run saves nothing and opens nothing', { skip }, async () => {
+  const mac = makeUpdateMac();
+  try {
+    const visit = path.join(mac.dir, 'visit', 'v');
+    write(path.join(visit, 'before.json'), JSON.stringify(SCAN));
+    fs.mkdirSync(mac.runDir, { recursive: true });
+    const p = mac.direct(['--embed', posix(mac.runDir), '--visit', posix(visit), '--dry-run']);
+    const choices = await choose(mac, PLAN);
+    assert.equal(choices.dryRun, true);
+    assert.equal(await exited(p), 0);
+    const end = mac.progress().at(-1);
+    assert.deepEqual([end.t, end.saved, end.dryRun], ['end', false, true]);
+    assert.equal(fs.existsSync(path.join(visit, 'update.json')), false);
+    assert.equal(mac.log('open').length, 0);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh --embed: it stops when the app is gone, before the plan', { skip: skip || (process.platform === 'win32' && 'process numbers differ between Windows and Git Bash') }, async () => {
+  const mac = makeUpdateMac();
+  try {
+    const visit = path.join(mac.dir, 'visit', 'v');
+    write(path.join(visit, 'before.json'), JSON.stringify(SCAN));
+    fs.mkdirSync(mac.runDir, { recursive: true });
+    const app = spawn('sleep', ['300'], { stdio: 'ignore' });
+    const p = mac.direct(['--embed', posix(mac.runDir), '--watch-pid', String(app.pid), '--visit', posix(visit)]);
+    await waitFor(() => mac.progress().some((l) => l.t === 'choices'), 60000, 'the choices');
+    app.kill();
+    assert.equal(await exited(p), 0, 'it exits quietly');
+    assert.equal(fs.existsSync(path.join(visit, 'update.json')), false);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('qac-update.sh: works on the latest check\'s copy, then keeps the log in DATA/update.json (and not for a dry run)', { skip }, async () => {
+  const mac = makeUpdateMac();
+  try {
+    const p = mac.wrapper();
+    await choose(mac, PLAN);
+    assert.equal(await exited(p), 0);
+    assert.equal(read(path.join(mac.runDir, 'update.done')).trim(), 'saved');
+    const log = JSON.parse(read(path.join(mac.data, 'update.json')));
+    assert.deepEqual(log.runs.map((r) => r.programs.map((x) => x.name)), [['zoom.us']]);
+    assert.ok(fs.existsSync(path.join(mac.data, 'checks', '2026-12-01 100000', 'scan.json')), 'the check is left as it was');
+    assert.deepEqual(fs.readdirSync(path.join(mac.data, 'checks')), ['2026-12-01 100000'], 'nothing else is added to the checks');
+    assert.deepEqual(mac.progress().at(-1).saved, true);
+
+    // A second run adds to the same log; programs ignored before are chosen as ignored again.
+    const p2 = mac.wrapper();
+    const choices = await choose(mac, { programs: [], macosUpdates: true, appStore: false });
+    assert.equal(choices.programs.find((x) => x.name === 'zoom.us').action, 'ignore', 'an earlier Ignore is remembered');
+    assert.equal(await exited(p2), 0);
+    assert.equal(JSON.parse(read(path.join(mac.data, 'update.json'))).runs.length, 2);
+
+    // A dry run changes nothing in the data folder.
+    const before = read(path.join(mac.data, 'update.json'));
+    const p3 = mac.wrapper(['--dry-run']);
+    await choose(mac, PLAN);
+    assert.equal(await exited(p3), 0);
+    assert.equal(read(path.join(mac.runDir, 'update.done')).trim(), '');
+    assert.equal(read(path.join(mac.data, 'update.json')), before);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('qac-update.sh: with no check yet it says so and does nothing', { skip }, async () => {
+  const mac = makeUpdateMac();
+  try {
+    fs.rmSync(path.join(mac.data, 'checks'), { recursive: true, force: true });
+    const p = mac.wrapper();
+    assert.equal(await exited(p), 1);
+    assert.ok(fs.existsSync(path.join(mac.runDir, 'update.done')));
+    assert.equal(fs.existsSync(path.join(mac.data, 'update.json')), false);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+// ------------------------------------------------------------------ the app, on a Mac
+
+test('build-app.sh: on a Mac it makes a universal native app for macOS 10.13 or later, with the scripts inside, an icon and a seal', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-build-'));
+  try {
+    const r = spawnSync('/bin/bash', [path.join(MAC, 'build-app.sh'), dir], { encoding: 'utf8', timeout: 300000 });
+    assert.equal(r.status, 0, r.stderr);
+    const app = path.join(dir, 'QAC Mac Updater.app');
+    assert.equal(r.stdout.trim(), app);
+    const exe = path.join(app, 'Contents', 'MacOS', 'QAC Mac Updater');
+    const archs = spawnSync('/usr/bin/lipo', ['-archs', exe], { encoding: 'utf8' }).stdout.trim().split(/\s+/).sort();
+    assert.deepEqual(archs, ['arm64', 'x86_64'], 'Intel and Apple Silicon');
+    const ver = spawnSync('/usr/bin/otool', ['-arch', 'x86_64', '-l', exe], { encoding: 'utf8' }).stdout;
+    assert.match(ver, /LC_VERSION_MIN_MACOSX[\s\S]{0,60}version 10\.13/, 'the Intel program runs on macOS 10.13');
+    const res = path.join(app, 'Contents', 'Resources');
+    for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/rules.json', 'collect/mac-update/helper.js', 'collect/mac-update/jxa-check.js',
+      'app/engine.js', 'app/kb.js', 'qac/mac/qac-check.sh', 'qac/mac/qac-update.sh', 'qac/mac/reminder.sh', 'AppIcon.icns']) {
+      assert.ok(fs.existsSync(path.join(res, f)), f);
+    }
+    assert.equal(spawnSync('/usr/bin/codesign', ['--verify', '--deep', app]).status, 0, 'the seal is good');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------------- wording
+test('qac/mac: nothing the app says uses the kit\'s own words (owner, stick, USB, BEFORE/AFTER, Start Check-Up, technician)', { skip }, () => {
+  const bad = { test: (s) => /\b(owner|stick|usb|technician|start check-up|kit)\b/i.test(s) || /\b(BEFORE|AFTER)\b/.test(s) };
+  // 1. The app's own text: every string in the sources.
+  for (const f of fs.readdirSync(path.join(MAC, 'src')).filter((n) => n.endsWith('.m'))) {
+    for (const line of fs.readFileSync(path.join(MAC, 'src', f), 'utf8').split('\n')) {
+      const code = line.replace(/^\s*\/\/.*$/, '');
+      for (const m of code.matchAll(/@"((?:[^"\\]|\\.)*)"/g)) assert.ok(!bad.test(m[1]), `${f}: ${m[1]}`);
+    }
+  }
+  // 2. What update-mac.sh says when the app runs it (CHECKUP_QAC=1, set by qac-update.sh): the same
+  //    steps in plain words; its own wording (without CHECKUP_QAC) is unchanged.
+  assert.match(fs.readFileSync(path.join(MAC, 'qac-update.sh'), 'utf8'), /CHECKUP_QAC=1 /);
+  const run = (env) => spawnSync(bashPath, [path.join(ROOT, 'collect', 'update-mac.sh'), '--visit', path.join(os.tmpdir(), 'qac-no-such-visit')], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  const qac = run({ CHECKUP_QAC: '1' });
+  assert.equal(qac.status, 1);
+  assert.match(qac.stdout, /Choose Check my Mac first/);
+  assert.ok(!bad.test(qac.stdout), qac.stdout);
+  const kit = run({ CHECKUP_QAC: '' });
+  assert.match(kit.stdout, /BEFORE check-up. Run Start Check-Up/);
+  // 3. Every line of update-mac.sh and helper.js with a kit word in what it says is either the kit's
+  //    own wording, kept apart by CHECKUP_QAC / qacMode(), or not shown to anyone (a comment).
+  for (const f of ['collect/update-mac.sh', 'collect/mac-update/helper.js']) {
+    const lines = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      if (/^\s*(#|\/\/)/.test(line) || /before\.json/.test(line)) return;   // (a file name in an error nobody sees)
+      if (!/(echo|say|FAIL_DETAIL=|FAIL_MSG=|OPEN_SKIP=|finish_program|why =|r\.how =|run_text|Error\()/.test(line)) return;
+      if (!/(Terminal|BEFORE|AFTER|Start Check-Up|check-up|UPDATE again)/.test(line)) return;
+      assert.ok(/CHECKUP_QAC|qacMode\(\)/.test(line + '\n' + (lines[i - 1] || '') + '\n' + (lines[i + 1] || '')), `${f}:${i + 1} has kit wording that QAC mode does not replace: ${line.trim()}`);
+    });
+  }
+});

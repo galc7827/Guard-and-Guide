@@ -646,7 +646,10 @@ function Get-Facts {
         if (-not $f.is64) { $f.win11Block = 'Windows 11 needs 64-bit Windows; this PC runs 32-bit Windows 10.' }
         elseif (-not $f.sse42) { $f.win11Block = 'This processor is too old for Windows 11 (it lacks SSE4.2 and POPCNT).' }
         elseif ($null -ne $f.freeGB -and $f.freeGB -lt 30) { $f.win11Block = ('Setup needs about 30 GB free on drive C:. There is {0} GB.' -f $f.freeGB) }
-        elseif (-not $f.win11) { $f.win11Block = 'Put the Windows 11 files (the ISO, or its files unzipped) in the "Windows 11" folder on the stick.' }
+        elseif (-not $f.win11) {
+            if ($global:CheckupUpd.Personal) { $f.win11Block = 'The Windows 11 files are not installed with this app, so the upgrade cannot be offered here.' }
+            else { $f.win11Block = 'Put the Windows 11 files (the ISO, or its files unzipped) in the "Windows 11" folder on the stick.' }
+        }
     }
     # Only a PC Microsoft supports gets plain setup; any other has its check skipped, and is told so.
     $f.win11Verdict = ''
@@ -669,8 +672,11 @@ function Get-IgnoredPrograms {
     if (-not $U.Visit) { return $out }
     $case = [IO.Path]::GetDirectoryName("$($U.Visit)".TrimEnd('\', '/'))
     if (-not $case -or -not [IO.Directory]::Exists($case)) { return $out }
+    if ($U.IgnoreFileOnly -and -not [IO.Directory]::Exists($U.Visit)) { return $out }
     $dirs = @([IO.Directory]::GetDirectories($case))
     [Array]::Sort($dirs, [StringComparer]::Ordinal)
+    # The installed app keeps every run in the one update.json of its data folder.
+    if ($U.IgnoreFileOnly) { $dirs = @($U.Visit) }
     foreach ($d in $dirs) {
         $file = [IO.Path]::Combine($d, 'update.json')
         if (-not [IO.File]::Exists($file)) { continue }
@@ -1544,7 +1550,7 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
         Set-Task $Task 'done' $step.message
         return
     }
-    if (-not [IO.File]::Exists($path)) { $step.message = 'Missing from the kit: update\' + $File; Set-Task $Task 'failed' $step.message; return }
+    if (-not [IO.File]::Exists($path)) { $step.message = $(if ($U.Personal) { 'Missing from the app: update\' } else { 'Missing from the kit: update\' }) + $File; Set-Task $Task 'failed' $step.message; return }
     $last = $null
     $p = $null
     try {
@@ -1683,7 +1689,8 @@ function Restart-CheckupPC {
 }
 function Save-Run {
     $U = $global:CheckupUpd
-    if ($U.DryRun -or -not $U.Visit -or -not [IO.Directory]::Exists($U.Visit)) { return }
+    # SaveDryRun is for tests only: a dry run is saved (marked dryRun) so the file can be checked.
+    if (($U.DryRun -and -not $U.SaveDryRun) -or -not $U.Visit -or -not [IO.Directory]::Exists($U.Visit)) { return }
     $file = [IO.Path]::Combine($U.Visit, 'update.json')
     $runs = @()
     if ([IO.File]::Exists($file)) {

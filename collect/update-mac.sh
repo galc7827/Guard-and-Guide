@@ -36,6 +36,10 @@
 #   --status-file FILE   for the start window: add a line to FILE when the update window is open
 #                        ("open") and when the plan is chosen and the work begins ("started")
 #   --check-path PATH    for tests: say whether an app at PATH may be removed
+#   --embed STATE        for the QAC Mac Updater app: no window of its own. The app shows the
+#                        page and talks to this script through the files in the folder STATE
+#                        (the ones window.js uses); --watch-pid PID is the app's process, and
+#                        this stops when it is gone
 #
 # Needs OS X 10.10 or later (the window uses WebKit through JavaScript for Automation).
 # Methods ported from WTS Mac Care (repository WTS-Onsite-Toolkit, branch
@@ -51,6 +55,8 @@ PREVIEW_SCREEN="choose"
 STATUS_FILE=""
 CHECK_PATH=""
 CHECK_PATH_SET=0
+EMBED=""
+EMBED_PID=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --visit) shift; VISIT="${1:-}" ;;
@@ -62,7 +68,9 @@ while [ $# -gt 0 ]; do
     --preview-screen) shift; PREVIEW_SCREEN="${1:-}" ;;
     --status-file) shift; STATUS_FILE="${1:-}" ;;
     --check-path) shift; CHECK_PATH="${1:-}"; CHECK_PATH_SET=1 ;;
-    -h|--help) sed -n '3,40p' "$0"; exit 0 ;;
+    --embed) shift; EMBED="${1:-}" ;;
+    --watch-pid) shift; EMBED_PID="${1:-}" ;;
+    -h|--help) sed -n '3,42p' "$0"; exit 0 ;;
   esac
   [ $# -gt 0 ] && shift
 done
@@ -360,7 +368,7 @@ app_open() {
 # --------------------------------------------------------------------- setup --
 
 if [ -z "$VISIT" ] || [ ! -f "$VISIT/before.json" ]; then
-  echo "  The update step needs this Mac's BEFORE check-up. Run Start Check-Up and choose BEFORE first."
+  if [ -n "${CHECKUP_QAC:-}" ]; then echo "  Your Mac has not been checked yet. Choose Check my Mac first."; else echo "  The update step needs this Mac's BEFORE check-up. Run Start Check-Up and choose BEFORE first."; fi
   exit 1
 fi
 if ! command -v osascript >/dev/null 2>&1; then
@@ -370,17 +378,17 @@ fi
 OS_VER=$(sw_vers -productVersion 2>/dev/null)
 case "$OS_VER" in
   10.[0-9]|10.[0-9].*)
-    echo "  The update window needs OS X 10.10 or later. Update this Mac's programs by hand, then choose AFTER."
+    if [ -n "${CHECKUP_QAC:-}" ]; then echo "  This Mac's macOS is too old for the update step. Update its programs by hand."; else echo "  The update window needs OS X 10.10 or later. Update this Mac's programs by hand, then choose AFTER."; fi
     exit 1 ;;
 esac
 # The window and the helper need JavaScript for Automation (see mac-update/jxa-check.js).
 if [ "$(osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>/dev/null < /dev/null)" != "ok" ]; then
   if osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>&1 < /dev/null | grep -q MobileDevice; then
-    echo "  The update step cannot run on this Mac: its part for iPhones and iPads (MobileDevice) was made for a newer macOS, and it stops a part this step needs. The check-up report says how to fix it."
+    if [ -n "${CHECKUP_QAC:-}" ]; then echo "  The update step cannot run on this Mac: a part of macOS it needs (the iPhone and iPad support) does not match this version of macOS."; else echo "  The update step cannot run on this Mac: its part for iPhones and iPads (MobileDevice) was made for a newer macOS, and it stops a part this step needs. The check-up report says how to fix it."; fi
   else
     echo "  The update step cannot run on this Mac: a part of macOS it needs (JavaScript for Automation) does not start."
   fi
-  echo "  Update the programs by hand for now, then choose AFTER."
+  if [ -n "${CHECKUP_QAC:-}" ]; then echo "  Update the programs by hand for now."; else echo "  Update the programs by hand for now, then choose AFTER."; fi
   exit 1
 fi
 OS_MAJOR=${OS_VER%%.*}
@@ -417,9 +425,18 @@ say ""
 say "  Computer Check-Up Kit - update and clean up"
 [ "$DRY_RUN" = "1" ] && say "  Dry run: nothing is changed or saved."
 
+# (CHECKUP_QAC is set by the QAC Mac Updater app: the same steps, in its own plain words.)
 STATE="$TMPD/window"
+# Embedded in the QAC Mac Updater app: its folder is used, and the app is the "window".
+[ -n "$EMBED" ] && STATE="$EMBED"
+case "$EMBED_PID" in ''|*[!0-9]*) EMBED_PID="" ;; esac
 PROG=""
 mkdir -p "$STATE"
+# ui_alive: the window (or the app that shows the page) is still there.
+ui_alive() {
+  if [ -n "$EMBED" ]; then [ -z "$EMBED_PID" ] || kill -0 "$EMBED_PID" 2>/dev/null; return; fi
+  kill -0 "$UI_PID" 2>/dev/null
+}
 prog() { [ -n "$PROG" ] && printf '%s\n' "$1" >> "$PROG"; }
 check() { prog "{\"t\":\"check\",\"key\":\"$1\",\"state\":\"$2\"}"; }
 
@@ -430,6 +447,7 @@ WIN_HOW=""
 WIN_CHOICES=""
 start_window() {
   WIN_CHOICES="$1"
+  [ -n "$EMBED" ] && return 0
   if [ -z "$WIN_HOW" ] && type window_app >/dev/null 2>&1 && cp "$UI_DIR/window.html" "$STATE/window.html" 2>/dev/null &&
       window_app JavaScript "$UI_DIR/window.js" "$TMPD/app" "Update and Clean Up" "$STATE" "$STATE/window.html" "$1" "$STATE" "${PREVIEW:--}" "$PREVIEW_SCREEN" update "$$"; then
     WIN_HOW=app
@@ -446,6 +464,11 @@ OPENED=""
 window_up() { [ -z "$OPENED" ] && [ -f "$STATE/ready" ] && { OPENED=1; note_status open; }; return 0; }
 window_gone() {
   window_up
+  if [ -n "$EMBED" ]; then
+    ui_alive && return 1
+    say "  Closed without changes."
+    exit 0
+  fi
   [ -n "$UI_PID" ] || return 1
   kill -0 "$UI_PID" 2>/dev/null && return 1
   wait "$UI_PID" 2>/dev/null
@@ -603,7 +626,7 @@ EARLIER=()
 for f in "$(dirname "$VISIT")"/*/update.json; do [ -f "$f" ] && EARLIER[${#EARLIER[@]}]="$f"; done
 helper "$CHOICES" choices "${R:--}" "$TMPD/inputs.json" "$VISIT/before.json" "$RULES" "$OUTDATED" "$CASKS" "$SU_FILE" "$MAU_FILE" "$INDEX" ${EARLIER[@]+"${EARLIER[@]}"}
 if [ "$(head -c 1 "$CHOICES" 2>/dev/null)" != "{" ]; then
-  echo "  Could not read the BEFORE check-up ($VISIT/before.json)."
+  if [ -n "${CHECKUP_QAC:-}" ]; then echo "  Could not read the last check of this Mac."; else echo "  Could not read the BEFORE check-up ($VISIT/before.json)."; fi
   sed 's/^/    /' "$TMPD/helper.err" 2>/dev/null | tail -n 3
   exit 1
 fi
@@ -629,7 +652,7 @@ else
   fi
   # Until a plan is chosen; window_gone ends here, or opens the window another way.
   while :; do
-    while kill -0 "$UI_PID" 2>/dev/null; do
+    while ui_alive; do
       [ -f "$STATE/plan.json" ] && break
       window_up
       if [ -f "$STATE/netcheck" ]; then
@@ -707,6 +730,7 @@ HOST_APP="${CHECKUP_HOST:-Terminal}"
 case "$HOST_APP" in *[!A-Za-z0-9\ .-]*|'') HOST_APP=Terminal ;; esac
 BLOCKED="macOS stopped $HOST_APP from changing this app. Allow $HOST_APP under System Settings > Privacy & Security > App Management, then try again."
 OPEN_SKIP="It was open, so it was skipped. Quit it, then run UPDATE again."
+[ -n "${CHECKUP_QAC:-}" ] && OPEN_SKIP="It was open, so it was skipped. Quit it, then update again."
 
 # set_task I STATE DETAIL [STAGE] [OPEN_APP]: a line for the window. STAGE is Download or
 # Install; OPEN_APP names an app that is open (the window then offers to quit it).
@@ -745,8 +769,9 @@ finish_skip() {
   set_task "$i" skipped "$msg${note:+. $note}"
   say "    $msg"
 }
-dry_pause() { [ -n "$UI_PID" ] && sleep 1; }
-stop_asked() { [ -n "$STOP_REQ" ] || [ -f "$STATE/stop" ]; }
+dry_pause() { { [ -n "$UI_PID" ] || [ -n "$EMBED" ]; } && sleep 1; }
+# (Embedded: the app being gone counts as Stop.)
+stop_asked() { [ -n "$STOP_REQ" ] || [ -f "$STATE/stop" ] || { [ -n "$EMBED" ] && ! ui_alive; }; }
 
 # finish_program I RESULT CODE MESSAGE [STATE] [DETAIL]: records a program (update.json) and shows
 # the result; STATE is how the window shows it (done, attention or failed). MESSAGE is in plain
@@ -835,6 +860,7 @@ brew_failure() {
   if grep -qiE 'sudo|password|a terminal is required' "$f" 2>/dev/null; then
     FAIL_MSG="It needs the Mac's administrator password, which this step never types."
     FAIL_DETAIL="To do it yourself, run this in Terminal: brew $args"
+    [ -n "${CHECKUP_QAC:-}" ] && FAIL_DETAIL="Update it from the program itself, or ask someone you trust to help."
     return
   fi
   if grep -qiE 'not enough (free )?(disk )?space|no space left' "$f" 2>/dev/null; then FAIL_MSG="Not enough storage space. Free up some space, then try again."; return; fi
@@ -898,7 +924,7 @@ do_update_brew() {
   if ! token_ok "$id"; then finish_program "$i" failed "" "Not updated: Homebrew does not know it by that name."; return; fi
   waits=$(task_waits "$i")
   # A cask is updated only when its app can be checked to be closed.
-  if [ "$kind" = "cask" ] && [ -z "$waits" ]; then finish_program "$i" failed "" "Not updated: $NO_APP" "" "To update it anyway, quit it, then run this in Terminal: brew $args"; return; fi
+  if [ "$kind" = "cask" ] && [ -z "$waits" ]; then finish_program "$i" failed "" "Not updated: $NO_APP" "" "$([ -n "${CHECKUP_QAC:-}" ] && echo "To update it anyway, quit it, then update again." || echo "To update it anyway, quit it, then run this in Terminal: brew $args")"; return; fi
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would run brew $args"; return; fi
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   real=$(task_app "$i")
@@ -973,7 +999,7 @@ do_remove_cask() {
   local i="$1" id="${T_ID[$1]}" rc out waits
   if ! token_ok "$id"; then finish_program "$i" failed "" "Not removed: Homebrew does not know it by that name."; return; fi
   waits=$(task_waits "$i")
-  if [ -z "$waits" ]; then finish_program "$i" failed "" "Not removed: $NO_APP" "" "To remove it anyway, quit it, then run this in Terminal: brew uninstall --cask $id"; return; fi
+  if [ -z "$waits" ]; then finish_program "$i" failed "" "Not removed: $NO_APP" "" "$([ -n "${CHECKUP_QAC:-}" ] && echo "To remove it anyway, quit it, then try again." || echo "To remove it anyway, quit it, then run this in Terminal: brew uninstall --cask $id")"; return; fi
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would run brew uninstall --cask $id"; return; fi
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   # Homebrew would quit the app itself; it is left to you instead.

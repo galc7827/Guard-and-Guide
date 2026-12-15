@@ -1,0 +1,222 @@
+#!/bin/bash
+# QAC Mac Updater: the installer. "Install QAC Mac Updater.app" runs this (no Terminal): it asks
+# in ordinary Mac dialogs, copies the prebuilt app from the stick into /Applications (as it is, so
+# its signature stays intact), makes the data folder and the monthly reminder (a LaunchAgent), and
+# keeps the uninstaller in the data folder. Nothing is built on this Mac. Running it again
+# upgrades in place and keeps the settings and past checks.
+#
+# For tests, so a test never touches the real /Applications, LaunchAgents or data folder:
+#   QAC_APPS_DIR (instead of /Applications), QAC_AGENTS_DIR (instead of ~/Library/LaunchAgents),
+#   QAC_DATA_DIR (instead of ~/Library/Application Support/QAC Mac Updater),
+#   QAC_NO_GUI=1 (no dialogs: install, do not open the app).
+# Plain ASCII, LF line endings, no tabs.
+
+TITLE="QAC Mac Updater"
+APP_NAME="QAC Mac Updater.app"
+LABEL="com.qac.macupdater.reminder"
+VERSION="1.0.0"
+
+HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
+# A test override (QAC_*_DIR) is believed only when it points into a temporary folder: a stray
+# or planted variable can then never make this script remove or replace anything in the real places.
+# On a Mac the folder must be under /tmp or /var/folders; anywhere else the script stops.
+under_temp() {
+  [ "$(uname -s)" = "Darwin" ] || return 0
+  case "$1" in /*) ;; *) return 1 ;; esac
+  case "$1" in *"/../"*|*"/.."|*"/./"*) return 1 ;; esac
+  for R in /tmp/ /private/tmp/ /var/folders/ /private/var/folders/; do
+    case "$1" in "$R"?*) return 0 ;; esac
+  done
+  return 1
+}
+# override NAME DEFAULT: the value of the variable NAME if it is a safe test folder, else DEFAULT.
+override() {
+  eval "V=\"\${$1}\""
+  if [ -n "$V" ]; then
+    under_temp "$V" || { echo "Refusing $1=$V: test folders must be inside a temporary folder." >&2; exit 1; }
+    printf '%s' "$V"
+  else
+    printf '%s' "$2"
+  fi
+}
+APPS=$(override QAC_APPS_DIR /Applications) || exit 1
+AGENTS=$(override QAC_AGENTS_DIR "$HOME/Library/LaunchAgents") || exit 1
+DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/QAC Mac Updater") || exit 1
+APP="$APPS/$APP_NAME"
+PLIST="$AGENTS/$LABEL.plist"
+GUI=1
+[ "$QAC_NO_GUI" = "1" ] && GUI=0
+
+# ask TEXT BUTTONS DEFAULT ICON: shows a dialog; prints the button chosen. Fails if cancelled.
+ask() {
+  if [ "$GUI" = "0" ]; then echo "$3"; return 0; fi
+  /usr/bin/osascript - "$1" "$2" "$3" "$4" <<'OSA' 2>/dev/null
+on run argv
+  set AppleScript's text item delimiters to ","
+  set theButtons to text items of (item 2 of argv)
+  set theIcon to note
+  if (item 4 of argv) is "stop" then set theIcon to stop
+  if (item 4 of argv) is "caution" then set theIcon to caution
+  set r to display dialog (item 1 of argv) with title "QAC Mac Updater" buttons theButtons default button (item 3 of argv) with icon theIcon
+  return button returned of r
+end run
+OSA
+}
+
+fail() {
+  echo "Failed: $1" >&2
+  ask "$1" "OK" "OK" "stop" > /dev/null
+  exit 1
+}
+
+if [ ! -d "$SRC/qac/mac/bin/$APP_NAME" ]; then
+  fail "Some of the installer's files are missing, so it cannot start. Copy the whole QAC Mac Updater folder onto the USB stick again, then open the installer from there."
+fi
+
+UPGRADE=0
+[ -d "$APP" ] && UPGRADE=1
+if [ "$UPGRADE" = "1" ]; then
+  MSG="QAC Mac Updater is already on this Mac. This will update it. Your settings and past checks are kept."
+  GO="Update"
+else
+  MSG="QAC Mac Updater checks how this Mac is doing and helps keep it up to date.
+
+Installing it will:
+- Put it in your Applications folder
+- Remind you once a month to check this Mac
+- Keep everything on this Mac. Nothing is sent anywhere."
+  GO="Install"
+fi
+CHOICE=$(ask "$MSG" "Cancel,$GO" "$GO" "note") || exit 2
+[ "$CHOICE" = "$GO" ] || exit 2
+
+# Close the app first if it is open.
+if /usr/bin/pgrep -f "$APP/Contents/MacOS" > /dev/null 2>&1; then
+  /usr/bin/osascript - "$APP" > /dev/null 2>&1 <<'OSA'
+on run argv
+  tell application (item 1 of argv) to quit
+end run
+OSA
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    /usr/bin/pgrep -f "$APP/Contents/MacOS" > /dev/null 2>&1 || break
+    sleep 1
+  done
+  if /usr/bin/pgrep -f "$APP/Contents/MacOS" > /dev/null 2>&1; then
+    fail "QAC Mac Updater is open. Close it, then open the installer again."
+  fi
+fi
+# The app: the prebuilt copy from the stick, copied as it is so that its signature stays intact.
+PRE="$SRC/qac/mac/bin/$APP_NAME"
+mkdir -p "$APPS" 2>/dev/null
+NEW="$APPS/.QAC Mac Updater.installing.app"
+rm -rf "$NEW"
+if command -v ditto > /dev/null 2>&1; then ditto "$PRE" "$NEW"; else cp -R "$PRE" "$NEW"; fi
+if [ $? -ne 0 ] || [ ! -d "$NEW" ]; then
+  rm -rf "$NEW"
+  fail "The app could not be put in $APPS. Make sure you are signed in as an administrator of this Mac, then try again."
+fi
+# It came from the stick, not the internet: clear the download mark so Mac does not ask about it.
+/usr/bin/xattr -dr com.apple.quarantine "$NEW" > /dev/null 2>&1
+# A stick made for Windows has no permissions: the program file and the scripts inside must be able to run.
+for X in "$NEW"/Contents/MacOS/*; do
+  [ -f "$X" ] && chmod 755 "$X"
+done
+find "$NEW" -type f -name "*.sh" -exec chmod 755 {} + > /dev/null 2>&1
+# The signature must still be good; if copying spoiled it, seal the app again (ad-hoc, as it was made).
+if [ -x /usr/bin/codesign ]; then
+  if ! /usr/bin/codesign --verify --deep --strict "$NEW" > /dev/null 2>&1; then
+    /usr/bin/codesign --force --deep --sign - "$NEW" > /dev/null 2>&1
+    if ! /usr/bin/codesign --verify --deep --strict "$NEW" > /dev/null 2>&1; then
+      rm -rf "$NEW"
+      fail "The app on the USB stick looks damaged, so it was not installed. Copy the QAC Mac Updater folder onto the stick again, then try the installer once more."
+    fi
+  fi
+fi
+# Swap in the new app, but keep the old one until the new one is really in place.
+OLD="$APPS/.QAC Mac Updater.old.app"
+rm -rf "$OLD"
+if [ -e "$APP" ] && ! mv "$APP" "$OLD"; then
+  rm -rf "$NEW"
+  fail "The installed app could not be replaced. Close it, then try again. Nothing was changed."
+fi
+if ! mv "$NEW" "$APP"; then
+  rm -rf "$NEW"
+  [ -e "$OLD" ] && mv "$OLD" "$APP"
+  fail "The app could not be put in $APPS. Make sure you are signed in as an administrator of this Mac, then try again."
+fi
+rm -rf "$OLD"
+# The data folder and settings (kept when upgrading).
+mkdir -p "$DATA/checks"
+chmod 700 "$DATA"
+if [ ! -f "$DATA/settings.json" ]; then
+  printf '%s\n' '{"reminder":true,"reminderDay":1}' > "$DATA/settings.json"
+fi
+# The uninstaller (the app's Settings runs this one). It is not inside the app, so the app's signature stays intact.
+cp "$SRC/qac/install/uninstall-qac-mac.sh" "$DATA/uninstall-qac-mac.sh"
+chmod 755 "$DATA/uninstall-qac-mac.sh"
+REMINDER=true
+DAY=1
+if [ -f "$DATA/settings.json" ]; then
+  grep -q '"reminder" *: *false' "$DATA/settings.json" && REMINDER=false
+  D=$(sed -n 's/.*"reminderDay" *: *\([0-9][0-9]*\).*/\1/p' "$DATA/settings.json" | head -n 1)
+  [ -n "$D" ] && DAY="$D"
+fi
+[ "$DAY" -lt 1 ] 2>/dev/null && DAY=1
+[ "$DAY" -gt 28 ] 2>/dev/null && DAY=28
+
+# The monthly reminder: a LaunchAgent that opens the app with --reminder at 10:00 on the chosen day.
+UIDN=$(id -u)
+if [ -z "$QAC_AGENTS_DIR" ]; then
+  /bin/launchctl bootout "gui/$UIDN" "$PLIST" > /dev/null 2>&1 || /bin/launchctl unload "$PLIST" > /dev/null 2>&1
+fi
+WARN=""
+if [ "$REMINDER" = "true" ]; then
+  mkdir -p "$AGENTS"
+  APPX=$(printf '%s' "$APP" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+  cat > "$PLIST" <<PLISTEOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/open</string>
+    <string>-a</string>
+    <string>$APPX</string>
+    <string>--args</string>
+    <string>--reminder</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Day</key>
+    <integer>$DAY</integer>
+    <key>Hour</key>
+    <integer>10</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+</dict>
+</plist>
+PLISTEOF
+  chmod 644 "$PLIST"
+  if [ -z "$QAC_AGENTS_DIR" ]; then
+    /bin/launchctl bootstrap "gui/$UIDN" "$PLIST" > /dev/null 2>&1 || /bin/launchctl load "$PLIST" > /dev/null 2>&1 || WARN="The monthly reminder could not be switched on. You can turn it on later in the app's Settings."
+  fi
+else
+  rm -f "$PLIST"
+fi
+
+if [ "$UPGRADE" = "1" ]; then DONE="QAC Mac Updater is updated."; else DONE="QAC Mac Updater is installed."; fi
+DONE="$DONE You can find it in your Applications folder."
+[ -n "$WARN" ] && DONE="$DONE
+
+$WARN"
+echo "Installed $VERSION: $APP"
+OPEN=$(ask "$DONE" "Close,Open QAC Mac Updater" "Open QAC Mac Updater" "note") || exit 0
+if [ "$GUI" = "1" ] && [ "$OPEN" = "Open QAC Mac Updater" ]; then
+  /usr/bin/open "$APP" > /dev/null 2>&1
+fi
+exit 0

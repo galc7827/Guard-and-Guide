@@ -117,7 +117,7 @@ function stick() {
 }
 test.after(() => { if (stickCache) rm(stickCache.out); });
 
-test('the build makes both stick folders, with every copy matching its source', () => {
+test('the build makes both stick folders, with every copy matching its source', { skip: !onWindows && 'Windows only' }, () => {
   const s = stick();
   assert.match(s.log, /every copy matches its source/);
   const has = (base, rels) => { for (const r of rels) assert.ok(fs.existsSync(path.join(base, r)), 'missing ' + r); };

@@ -16,7 +16,9 @@ const sample = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, 'samples', f), 
 const PS_FILE = path.join(ROOT, 'qac', 'windows', 'QacEngine.ps1');
 
 function findPowerShell() {
-  const names = process.platform === 'win32' ? ['powershell', 'pwsh'] : ['pwsh'];
+  // Windows PowerShell 5.1 only: it is what the app runs on (QacEngine.ps1 reads JSON with .NET
+  // Framework's serializer, which PowerShell 7 does not have), so the parity is checked there.
+  const names = process.platform === 'win32' ? ['powershell'] : [];
   for (const n of names) {
     const r = spawnSync(n, ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.Major'], { encoding: 'utf8' });
     if (r.status === 0) return n;
@@ -130,7 +132,7 @@ test('JS report model: first run, one check, ignored programs', () => {
   assert.ok(!m.programs.flagged.some((x) => /utorrent/i.test(x.name)));
 });
 
-test('PowerShell model equals the JavaScript model on every scenario', { skip: PS ? false : 'no PowerShell here' }, () => {
+test('PowerShell model equals the JavaScript model on every scenario', { skip: PS ? false : 'needs Windows PowerShell 5.1, which the app runs on' }, () => {
   const cases = scenarios();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-model-'));
   try {

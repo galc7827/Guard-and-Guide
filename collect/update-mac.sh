@@ -86,6 +86,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 UI_DIR="$SCRIPT_DIR/mac-update"
 HELPER="$UI_DIR/helper.js"
 RULES="$SCRIPT_DIR/rules.json"
+# The window opens as its own app ("Update and Clean Up"), made on this Mac.
+# shellcheck source=mac-update/window-app.sh
+[ -f "$UI_DIR/window-app.sh" ] && . "$UI_DIR/window-app.sh"
 
 # ----------------------------------------------------------------- helpers --
 
@@ -314,6 +317,16 @@ case "$OS_VER" in
     echo "  The update window needs OS X 10.10 or later. Update this Mac's programs by hand, then choose AFTER."
     exit 1 ;;
 esac
+# The window and the helper need JavaScript for Automation (see mac-update/jxa-check.js).
+if [ "$(osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>/dev/null < /dev/null)" != "ok" ]; then
+  if osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>&1 < /dev/null | grep -q MobileDevice; then
+    echo "  The update step cannot run on this Mac: its part for iPhones and iPads (MobileDevice) was made for a newer macOS, and it stops a part this step needs. The check-up report says how to fix it."
+  else
+    echo "  The update step cannot run on this Mac: a part of macOS it needs (JavaScript for Automation) does not start."
+  fi
+  echo "  Update the programs by hand for now, then choose AFTER."
+  exit 1
+fi
 OS_MAJOR=${OS_VER%%.*}
 case "$OS_MAJOR" in ''|*[!0-9]*) OS_MAJOR=0 ;; esac
 OS_MINOR=${OS_VER#*.}; OS_MINOR=${OS_MINOR%%.*}
@@ -325,10 +338,12 @@ COMPUTER=$(scutil --get ComputerName 2>/dev/null)
 TMPD=$(mktemp -d "${TMPDIR:-/tmp}/checkup-update.XXXXXX" 2>/dev/null)
 if [ -z "$TMPD" ] || [ ! -d "$TMPD" ]; then echo "  Could not make a temporary folder."; exit 1; fi
 UI_PID=""
+STATE=""
 JOB_PIDS=""
 WORKING=0
 STOP_REQ=""
 cleanup() {
+  [ -n "$STATE" ] && [ -n "$UI_PID" ] && type window_close >/dev/null 2>&1 && window_close "$STATE" "$UI_PID"
   # shellcheck disable=SC2086
   [ -n "$JOB_PIDS$UI_PID" ] && stop_tree $JOB_PIDS $UI_PID
   rm -rf "$TMPD" 2>/dev/null
@@ -353,7 +368,19 @@ prog() { [ -n "$PROG" ] && printf '%s\n' "$1" >> "$PROG"; }
 check() { prog "{\"t\":\"check\",\"key\":\"$1\",\"state\":\"$2\"}"; }
 
 # The window opens at once and says what is being checked; the choices follow.
+# As its own app when it can be made (the page is copied next to it, so the app reads nothing
+# from the stick); else, or if that app does not open, through osascript.
+WIN_HOW=""
+WIN_CHOICES=""
 start_window() {
+  WIN_CHOICES="$1"
+  if [ -z "$WIN_HOW" ] && type window_app >/dev/null 2>&1 && cp "$UI_DIR/window.html" "$STATE/window.html" 2>/dev/null &&
+      window_app JavaScript "$UI_DIR/window.js" "$TMPD/app" "Update and Clean Up" "$STATE" "$STATE/window.html" "$1" "$STATE" "${PREVIEW:--}" "$PREVIEW_SCREEN" update "$$"; then
+    WIN_HOW=app
+    UI_PID=$WIN_OPEN
+    return
+  fi
+  WIN_HOW=osascript
   osascript -l JavaScript "$UI_DIR/window.js" "$UI_DIR/window.html" "$1" "$STATE" "${PREVIEW:--}" "$PREVIEW_SCREEN" < /dev/null > "$STATE/window.log" 2>&1 &
   UI_PID=$!
 }
@@ -368,8 +395,9 @@ window_gone() {
   wait "$UI_PID" 2>/dev/null
   UI_PID=""
   if [ -f "$STATE/ready" ]; then say "  Closed without changes."; exit 0; fi
+  if [ "$WIN_HOW" = "app" ]; then start_window "$WIN_CHOICES"; return 1; fi
   say "  The update window could not open."
-  sed 's/^/    /' "$STATE/window.log" 2>/dev/null | tail -n 5
+  cat "$TMPD/app/osacompile.log" "$TMPD/app/open.log" "$STATE/window.log" 2>/dev/null | grep -v '^[[:space:]]*$' | grep -v 'replacing existing signature' | sed 's/^/    /' | tail -n 5
   exit 1
 }
 if [ -z "$PLAN_FILE" ] && [ "$LIST_ONLY" = "0" ] && [ -z "$PREVIEW" ]; then
@@ -523,22 +551,24 @@ else
     cp "$CHOICES" "$STATE/choices.json"
     prog '{"t":"choices"}'
   fi
-  while kill -0 "$UI_PID" 2>/dev/null; do
+  # Until a plan is chosen; window_gone ends here, or opens the window another way.
+  while :; do
+    while kill -0 "$UI_PID" 2>/dev/null; do
+      [ -f "$STATE/plan.json" ] && break
+      window_up
+      sleep 0.2
+    done
     [ -f "$STATE/plan.json" ] && break
-    window_up
-    sleep 0.2
-  done
-  if [ ! -f "$STATE/plan.json" ]; then
     if [ -n "$PREVIEW" ]; then
       wait "$UI_PID" 2>/dev/null
       UI_PID=""
       if [ -s "$PREVIEW" ]; then say "  Saved $PREVIEW"; exit 0; fi
       say "  Could not save the picture."
-      sed 's/^/    /' "$STATE/window.log" | tail -n 5
+      cat "$TMPD/app/osacompile.log" "$TMPD/app/open.log" "$STATE/window.log" 2>/dev/null | grep -v 'replacing existing signature' | sed 's/^/    /' | tail -n 5
       exit 1
     fi
     window_gone
-  fi
+  done
   PLAN="$STATE/plan.json"
   note_status started
 fi
@@ -585,7 +615,10 @@ PROGS=""
 STEPS=""
 BAD=0
 SKIPPED=0
-BLOCKED="macOS stopped Terminal from changing this app. Allow Terminal under System Settings > Privacy & Security > App Management, then try again."
+# The app macOS asks about: the Start Check-Up app (it says so), else Terminal.
+HOST_APP="${CHECKUP_HOST:-Terminal}"
+case "$HOST_APP" in *[!A-Za-z0-9\ .-]*|'') HOST_APP=Terminal ;; esac
+BLOCKED="macOS stopped $HOST_APP from changing this app. Allow $HOST_APP under System Settings > Privacy & Security > App Management, then try again."
 OPEN_SKIP="It was open, so it was skipped. Quit it, then run UPDATE again."
 
 set_task() {
@@ -598,7 +631,7 @@ stop_asked() { [ -n "$STOP_REQ" ] || [ -f "$STATE/stop" ]; }
 # finish_program I RESULT CODE MESSAGE [STATE] [DETAIL]: records a program (update.json) and shows
 # the result; STATE is how the window shows it (done, attention or failed). MESSAGE is in plain
 # words, as the report shows it; DETAIL (a command to run, what a tool said) is shown in the
-# window and Terminal only.
+# window (and Terminal) only.
 finish_program() {
   local i="$1" result="$2" code="$3" msg="$4" state="${5:-}" detail="${6:-}" saved
   if [ -z "$state" ]; then state=done; [ "$result" = "failed" ] && state=failed; fi
@@ -743,7 +776,7 @@ do_update_brew() {
     case "$v" in
       '') now=""; [ -n "$real" ] && now=$(app_version "$real"); finish_program "$i" done 0 "Updated to ${now:-${avail:-the newest version}}" ;;
       It*) finish_program "$i" failed 0 "$v" ;;
-      *) finish_program "$i" failed 0 "It is still version $v. If macOS showed a message about App Management, allow Terminal there (System Settings > Privacy & Security), then try again." ;;
+      *) finish_program "$i" failed 0 "It is still version $v. If macOS showed a message about App Management, allow $HOST_APP there (System Settings > Privacy & Security), then try again." ;;
     esac
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing."
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as."
@@ -831,9 +864,9 @@ do_remove_app() {
   # An app installed by an installer package belongs to the system: Finder then asks for the
   # Mac's password itself. That is for you (or the owner) to type; this step never does.
   owner=$(stat -f %Su "$real" 2>/dev/null)
-  # The first time, macOS asks whether Terminal may control Finder; without an answer Finder
+  # The first time, macOS asks whether this kit's app may control Finder; without an answer Finder
   # waits two minutes, then the app is moved to the Trash folder directly.
-  if [ -n "$CUSER" ] && [ "$owner" = "$CUSER" ]; then set_task "$i" running "Moving it to the Trash... If macOS asks to let Terminal control Finder, click OK."
+  if [ -n "$CUSER" ] && [ "$owner" = "$CUSER" ]; then set_task "$i" running "Moving it to the Trash... If macOS asks to let $HOST_APP control Finder, click OK."
   else set_task "$i" running "Moving it to the Trash. Finder may ask for the Mac's password; type it yourself if it should go."; fi
   run_limited 300 "$TMPD/trash-$i.txt" + in_session osascript \
     -e 'on run argv' -e 'set f to (POSIX file (item 1 of argv)) as alias' -e 'tell application "Finder" to delete f' -e 'end run' "$real"

@@ -16,8 +16,10 @@
 #   --quick            skip the online software update check
 #   --no-open          don't offer to open the report
 #   UPDATE also takes --dry-run, --plan-file FILE and --list-only (see update-mac.sh).
-#   --start            (Start Check-Up, with no phase given) show the check-up window, which
-#                      runs the steps below in this script; if it cannot open, use the typed menu
+#   --start            (with no phase given) show the check-up window, which runs the steps
+#                      below in this script; if it cannot open, use the typed menu
+#   --gui              (the Start Check-Up app) --start with no Terminal: if the window cannot
+#                      open, the same steps are asked in Mac dialogs instead of the typed menu
 #   --ui               (the window's own runs) report each step as a line "@@CHECKUP@@" and a
 #                      JSON object on file 3 instead of printing text
 #   --answers-file FILE  the owner, the nickname and one note per line (from the window)
@@ -38,6 +40,7 @@ UPDATE_ARGS=""
 UPDATE_PLAN=""
 START=0
 UI=0
+GUI=0
 ANSWERS_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,6 +54,7 @@ while [ $# -gt 0 ]; do
     --quick|--skip-updates) QUICK=1 ;;
     --no-open) NO_OPEN=1 ;;
     --start) START=1 ;;
+    --gui) START=1; GUI=1 ;;
     --ui) UI=1 ;;
     --answers-file) shift; ANSWERS_FILE="$1" ;;
     --dry-run) UPDATE_ARGS="$UPDATE_ARGS --dry-run" ;;
@@ -383,12 +387,53 @@ json_top() { sed -n "s/.*\"$2\": *\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | h
 # scan_ok FILE: true when FILE looks like a complete JSON object (not cut off).
 scan_ok() { [ -s "$1" ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | head -c 1)" = '{' ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | tail -c 1)" = '}' ]; }
 
+# jxa_check: can JavaScript for Automation start here (mac-update/jxa-check.js)? Most of the Mac
+# side uses it. Sets JXA to ok, mobiledevice (Apple's part for iPhones and iPads, MobileDevice,
+# was made for a newer macOS, and it stops JavaScript for Automation from loading) or broken,
+# and JXA_SAID to the first line osascript printed then. JXA stays empty on OS X 10.9 and
+# earlier, which do not have it.
+JXA=""; JXA_SAID=""; JXA_DONE=""
+jxa_ok() { jxa_check; [ "$JXA" = ok ]; }
+jxa_bad() { jxa_check; [ "$JXA" = mobiledevice ] || [ "$JXA" = broken ]; }
+jxa_check() {
+  local v major rest minor out
+  [ -n "$JXA_DONE" ] && return 0
+  JXA_DONE=1
+  command -v osascript >/dev/null 2>&1 || return 0
+  [ -f "$SCRIPT_DIR/mac-update/jxa-check.js" ] || return 0
+  v=$(sw_vers -productVersion 2>/dev/null)
+  major=${v%%.*}; rest=${v#*.}; minor=${rest%%.*}
+  case "$major" in ''|*[!0-9]*) return 0 ;; esac
+  if [ "$major" = "10" ]; then
+    case "$minor" in ''|*[!0-9]*) return 0 ;; esac
+    [ "$minor" -ge 10 ] || return 0
+  fi
+  out=$(osascript -l JavaScript "$SCRIPT_DIR/mac-update/jxa-check.js" 2>/dev/null < /dev/null)
+  if [ "$out" = ok ]; then JXA=ok; return 0; fi
+  out=$(osascript -l JavaScript "$SCRIPT_DIR/mac-update/jxa-check.js" 2>&1 < /dev/null)
+  case "$out" in
+    *MobileDevice*) JXA=mobiledevice ;;
+    *) JXA=broken ;;
+  esac
+  JXA_SAID=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | head -n 1 | cut -c1-200)
+  return 0
+}
+
+# What a damaged JavaScript for Automation means here, in plain words (nothing when it works).
+jxa_words() {
+  jxa_check
+  case "$JXA" in
+    mobiledevice) echo "This Mac's part for iPhones and iPads (MobileDevice) was made for a newer macOS, and it stops a part of macOS that this kit uses from starting. Because of it, the check-up cannot read browser extensions or look for program updates, and the update step cannot run. BEFORE and AFTER still work, and the report says how to fix it." ;;
+    broken) echo "A part of macOS that this kit uses (JavaScript for Automation) does not start on this Mac. Because of it, the check-up cannot read browser extensions or look for program updates, and the update step cannot run. BEFORE and AFTER still work." ;;
+  esac
+}
+
 # The visit's update log (update.json) for the report page: checked and written on one line
 # by the update step's helper, or null when there is none or it cannot be read. The file
 # comes from a USB stick, so it is never copied into the page's script as it is.
 update_log() {
   local u="$1/update.json" t
-  if [ -f "$u" ] && command -v osascript >/dev/null 2>&1; then
+  if [ -f "$u" ] && command -v osascript >/dev/null 2>&1 && ! jxa_bad; then
     t=$(osascript -l JavaScript "$SCRIPT_DIR/mac-update/helper.js" log "$u" 2>/dev/null < /dev/null)
     case "$t" in "{"*"}") printf '%s' "$t"; return ;; esac
   fi
@@ -449,9 +494,13 @@ esac
 # report) and stop; this script reads and removes them, runs each step, and appends one JSON
 # line per event to progress.jsonl, which the window passes to the page. BEFORE and AFTER run
 # this same script again with --ui; UPDATE runs update-mac.sh. If the window cannot open, the
-# typed menu below is used instead. When the window is closed this script exits with 64 (the
-# .command file then does not wait for a key).
+# dialogs (--gui, the Start Check-Up app) or the typed menu below are used instead. When the
+# window is closed this script exits with 64. The window is start-window.applescript, made into
+# its own app on this Mac (mac-update/window-app.sh); if that cannot open, it runs through
+# osascript (window.js, or start-window.applescript where JavaScript for Automation cannot start).
 SW_DIR="$SCRIPT_DIR/mac-update"
+# shellcheck source=mac-update/window-app.sh
+[ -f "$SW_DIR/window-app.sh" ] && . "$SW_DIR/window-app.sh"
 SW=""; SW_PID=""; SW_CHILD=""; SW_KIND=""; SW_N=0; SW_STOPPED=0; SW_SEEN=0; SW_DONE=0; SW_FATAL=0; SW_SAVING=0
 
 # The processes a process started (pgrep, on OS X 10.8 and later; else ps), as update-mac.sh does.
@@ -528,6 +577,7 @@ sw_cleanup() {
     fi
     stop_tree "$SW_CHILD"
   fi
+  [ -n "$SW" ] && [ -n "$SW_PID" ] && type window_close >/dev/null 2>&1 && window_close "$SW" "$SW_PID"
   [ -n "$SW_PID" ] && stop_tree "$SW_PID"
   rm -rf "$TMPD" 2>/dev/null
 }
@@ -618,7 +668,7 @@ sw_update() {
     if [ "$opened" = "0" ] && grep -q '^open$' "$SW/update.status" 2>/dev/null; then opened=1; sp '{"t":"update-open"}'; fi
     grep -q '^started$' "$SW/update.status" 2>/dev/null && started=1
     kill -0 "$SW_CHILD" 2>/dev/null || break
-    # This window was closed (Terminal too): let the update save what it did, and stop.
+    # This window was closed: let the update save what it did, and stop.
     if sw_gone; then kill -TERM "$SW_CHILD" 2>/dev/null; break; fi
     sleep 0.2
   done
@@ -631,7 +681,7 @@ sw_update() {
   fi
   if [ "$urc" != "0" ] || { [ "$opened" = "0" ] && [ "$started" = "0" ]; }; then
     # What it said last, in its own words.
-    msg=$(grep -v '^[[:space:]]*$' "$SW/update.out" 2>/dev/null | tail -n 2 | tr '\n' ' ' | sed -e 's/^ *//' -e 's/ *$//')
+    msg=$(grep -v '^[[:space:]]*$' "$SW/update.out" 2>/dev/null | tail -n 2 | sed 's/^[[:space:]]*//' | tr '\n' ' ' | sed -e 's/ *$//')
     [ "$urc" = "0" ] && msg=""
     [ -n "$msg" ] || { [ "$urc" != "0" ] && msg="The update step stopped unexpectedly."; }
   fi
@@ -672,31 +722,67 @@ sw_run_plan() {
 }
 
 # Returns only when the window cannot be used (the typed menu follows); else exits 64.
-start_window_mode() {
+# sw_launch HOW: opens the window one way: "app" (its own app, "Computer Check-Up", made on this
+# Mac; the page is copied next to it, so it reads nothing from the stick) or "osascript"
+# (window.js, or start-window.applescript where JavaScript for Automation cannot start). True
+# once the page says it is ready.
+sw_launch() {
   local n=0
-  sw_possible || return 1
-  SW="$TMPD/start"
-  mkdir -p "$SW" 2>/dev/null || return 1
-  : > "$SW/progress.jsonl"
-  printf '{%s}\n' "$(sw_state_fields)" > "$SW/start.json"
-  osascript -l JavaScript "$SW_DIR/window.js" "$SW_DIR/start.html" "$SW/start.json" "$SW" - choose start < /dev/null > "$SW/window.log" 2>&1 &
-  SW_PID=$!
+  rm -f "$SW/ready"
+  SW_PID=""
+  if [ "$1" = "app" ]; then
+    type window_app >/dev/null 2>&1 || return 1
+    cp "$SW_DIR/start.html" "$SW/start.html" 2>/dev/null || return 1
+    window_app AppleScript "$SW_DIR/start-window.applescript" "$SW/app" "Computer Check-Up" "$SW" "$SW/start.html" "$SW/start.json" "$SW" - choose "$$" || return 1
+    SW_PID=$WIN_OPEN
+  elif jxa_ok; then
+    osascript -l JavaScript "$SW_DIR/window.js" "$SW_DIR/start.html" "$SW/start.json" "$SW" - choose start < /dev/null > "$SW/window.log" 2>&1 &
+    SW_PID=$!
+  else
+    osascript -l AppleScript "$SW_DIR/start-window.applescript" "$SW_DIR/start.html" "$SW/start.json" "$SW" - choose < /dev/null > "$SW/window.log" 2>&1 &
+    SW_PID=$!
+  fi
   while [ ! -f "$SW/ready" ]; do
     n=$((n + 1))
     if ! kill -0 "$SW_PID" 2>/dev/null || [ "$n" -gt 150 ]; then
-      echo "  The check-up window could not open, so the steps are asked here instead."
-      sed 's/^/    /' "$SW/window.log" 2>/dev/null | tail -n 3
-      echo ""
+      type window_close >/dev/null 2>&1 && window_close "$SW" "$SW_PID"
       stop_tree "$SW_PID"
       SW_PID=""
       return 1
     fi
     sleep 0.2
   done
+  return 0
+}
+
+start_window_mode() {
+  local said
+  sw_possible || return 1
+  SW="$TMPD/start"
+  mkdir -p "$SW" 2>/dev/null || return 1
+  : > "$SW/progress.jsonl"
+  printf '{%s}\n' "$(sw_state_fields)" > "$SW/start.json"
+  if ! sw_launch app && ! sw_launch osascript; then
+    if [ "$GUI" = "1" ]; then
+      echo "  The check-up window could not open, so the steps are asked in dialogs instead."
+    else
+      echo "  The check-up window could not open, so the steps are asked here instead."
+      jxa_words | sed 's/^/  /'
+    fi
+    said=$(cat "$SW/app/osacompile.log" "$SW/app/open.log" "$SW/window.log" 2>/dev/null | grep -v '^[[:space:]]*$' | grep -v 'replacing existing signature' | tail -n 1 | cut -c1-160)
+    [ -n "$said" ] && echo "  (What macOS said: $said)"
+    echo ""
+    return 1
+  fi
   trap 'sw_cleanup' EXIT
   trap 'exit 129' HUP
+  # Said once in the window too: what this Mac cannot do because of it.
+  if jxa_bad; then
+    _esc "$(jxa_words)"
+    sp "{\"t\":\"notice\",\"title\":\"A part of macOS is not working\",\"message\":\"$ESC\"}"
+  fi
   echo "  The check-up window is open. Use it to choose what to do."
-  echo "  This Terminal window can stay out of the way; it closes the check-up when you close the window."
+  [ "$GUI" = "1" ] || echo "  This Terminal window can stay out of the way; it closes the check-up when you close the window."
   # Out of the way: Terminal understands this itself, so nothing asks for permission.
   [ -t 1 ] && printf '\033[2t'
   while ! sw_gone; do
@@ -709,6 +795,139 @@ start_window_mode() {
   exit 64
 }
 if [ -z "$PHASE" ] && [ "$START" = "1" ]; then start_window_mode; fi
+
+# ------------------------------------------------ dialogs instead of the window --
+# The Start Check-Up app (--gui) has no Terminal. If the check-up window cannot open (OS X 10.9,
+# or something on this Mac stops it), the same steps are offered in ordinary Mac dialogs
+# (AppleScript's own, which every macOS has), and each step runs as it does for the window.
+GD_ICON="$SCRIPT_DIR/../Start Check-Up (Mac).app/Contents/Resources/AppIcon.icns"
+# gd_q TEXT: TEXT as an AppleScript string (quoted; backslashes, quotes and line ends made safe).
+gd_q() { printf '"%s"' "$(printf '%s' "$1" | tr '\r\n' '  ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
+gd_icon() { if [ -f "$GD_ICON" ]; then printf 'with icon (POSIX file %s as alias)' "$(gd_q "$GD_ICON")"; else printf 'with icon note'; fi; }
+# gd_run LINE...: runs AppleScript lines and prints the answer; false for Cancel.
+gd_run() {
+  local a=() l
+  for l in "$@"; do a[${#a[@]}]=-e; a[${#a[@]}]="$l"; done
+  osascript "${a[@]}" 2>/dev/null < /dev/null
+}
+# gd_text HEADING [TEXT]: a dialog's words, the heading on its own line.
+gd_text() { if [ -n "$2" ]; then printf '%s & return & return & %s' "$(gd_q "$1")" "$(gd_q "$2")"; else gd_q "$1"; fi; }
+# gd_say HEADING TEXT [BUTTONS DEFAULT]: a message; prints the button pressed.
+gd_say() {
+  local buttons="${3:-\"OK\"}" def="${4:-OK}"
+  gd_run 'activate' "button returned of (display dialog $(gd_text "$1" "$2") with title \"Computer Check-Up\" buttons {$buttons} default button $(gd_q "$def") $(gd_icon))"
+}
+# gd_ask QUESTION DEFAULT: a typed answer; false for Cancel.
+gd_ask() {
+  gd_run 'activate' "text returned of (display dialog $(gd_q "$1") default answer $(gd_q "$2") with title \"Computer Check-Up\" buttons {\"Cancel\", \"Continue\"} default button \"Continue\" cancel button \"Cancel\" $(gd_icon))"
+}
+# gd_last FILE: the last two lines a step said, joined, for a message.
+gd_last() { grep -v '^[[:space:]]*$' "$1" 2>/dev/null | tail -n 2 | sed 's/^[[:space:]]*//' | tr '\n' ' ' | sed -e 's/ *$//'; }
+
+# gd_scan PHASE NOTES: BEFORE or AFTER, run by this script again, with a message and Stop while
+# it runs, then what came of it.
+gd_scan() {
+  local phase="$1" what="BEFORE check-up" child dpid stopped=0 before d b msg args
+  [ "$phase" = "post" ] && what="AFTER check-up"
+  printf '%s\n%s\n%s\n' "$OWNER" "$NICKNAME" "$2" > "$TMPD/gd-answers.txt"
+  args=("$SCRIPT_DIR/assess-mac.sh" "$phase" --ui --no-open --answers-file "$TMPD/gd-answers.txt")
+  [ -n "$DATA_ARG" ] && args=("${args[@]}" --data "$DATA_ARG")
+  [ "$QUICK" = "1" ] && args=("${args[@]}" --quick)
+  before=$(ls -1 "$CASE" 2>/dev/null)
+  rm -rf "$TMPD/gd-scan"; mkdir -p "$TMPD/gd-scan"
+  CHECKUP_SCRATCH="$TMPD/gd-scan" CHECKUP_RESTORED="$RESTORED" bash "${args[@]}" < /dev/null > "$TMPD/gd-scan.out" 2> "$TMPD/gd-scan.err" &
+  child=$!
+  : > "$TMPD/gd-stop.txt"
+  gd_run 'activate' "button returned of (display dialog $(gd_text "Checking this Mac ($what)" "This takes from a few seconds to about 6 minutes. This message closes by itself when the check-up is done.") with title \"Computer Check-Up\" buttons {\"Stop\"} default button \"Stop\" $(gd_icon))" > "$TMPD/gd-stop.txt" &
+  dpid=$!
+  while kill -0 "$child" 2>/dev/null; do
+    # Stop was pressed, but not once it is being saved: it is nearly done, and a half-saved
+    # check-up is worse. (If the message could not show, the check-up just runs.)
+    if [ -n "$dpid" ] && ! kill -0 "$dpid" 2>/dev/null; then
+      { wait "$dpid"; } 2>/dev/null
+      dpid=""
+      if grep -qx 'Stop' "$TMPD/gd-stop.txt" 2>/dev/null && ! grep -q '"t":"step","name":"Saving"' "$TMPD/gd-scan.out" 2>/dev/null; then
+        stop_tree "$child"; stopped=1; break
+      fi
+    fi
+    sleep 0.3
+  done
+  { wait "$child"; } 2>/dev/null
+  [ -n "$dpid" ] && stop_tree "$dpid"
+  if [ "$stopped" = "1" ]; then
+    # Nothing is kept of a stopped check-up, as in the window.
+    for d in "$CASE"/*/; do
+      d=${d%/}
+      [ -d "$d" ] || continue
+      printf '%s\n' "$before" | grep -qxF "${d##*/}" || rm -rf "$d" 2>/dev/null
+    done
+    gd_say "The check-up was stopped" "Nothing was saved." > /dev/null
+    return
+  fi
+  if grep -q '^@@CHECKUP@@{"t":"done"' "$TMPD/gd-scan.out" 2>/dev/null; then
+    VISIT=$(latest_visit)
+    b=$(gd_say "$what saved" "It is saved on the USB stick. The full details are in the report." '"Close", "Open the report"' "Open the report")
+    [ "$b" = "Open the report" ] && [ -n "$VISIT" ] && open "$VISIT/Open report.html" 2>/dev/null
+    return
+  fi
+  msg=$(sed -n 's/^@@CHECKUP@@{"t":"fatal","message":"\(.*\)".*/\1/p' "$TMPD/gd-scan.out" 2>/dev/null | tail -n 1 | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g')
+  [ -n "$msg" ] || msg="Try again. If it keeps happening, restart the Mac first."
+  gd_say "The check-up could not finish" "$msg" > /dev/null
+}
+
+# gd_update: the update step (its own window), then what came of it.
+gd_update() {
+  local label="$NICKNAME" urc msg started=0
+  [ -n "$label" ] || label="$COMPUTER"
+  : > "$TMPD/gd-update.status"
+  bash "$SCRIPT_DIR/update-mac.sh" --visit "$VISIT" --nickname "$label" --status-file "$TMPD/gd-update.status" < /dev/null > "$TMPD/gd-update.out" 2>&1
+  urc=$?
+  grep -q '^started$' "$TMPD/gd-update.status" 2>/dev/null && started=1
+  [ "$started" = "1" ] && { write_case_js "$VISIT" || echo "  Could not add the update log to the report."; }
+  [ "$urc" = "0" ] && return
+  msg=$(gd_last "$TMPD/gd-update.out")
+  [ -n "$msg" ] || msg="The update step stopped unexpectedly."
+  if [ "$started" = "1" ]; then gd_say "The update step could not finish" "$msg" > /dev/null
+  else gd_say "The update step could not start" "$msg" > /dev/null; fi
+}
+
+gui_dialogs() {
+  local prompt item choice vn vt notes
+  if jxa_bad; then gd_say "A part of macOS is not working" "$(jxa_words)" > /dev/null; fi
+  while :; do
+    VISIT=$(latest_visit)
+    if [ -n "$VISIT" ]; then
+      vn=${VISIT##*/}; vt=${vn#* }; vt=${vt%% *}
+      prompt="This Mac's BEFORE check-up is from ${vn%% *} at ${vt%??}:${vt#??}. What would you like to do?"
+      item="Update and clean up"
+      { [ -f "$VISIT/update.json" ] || [ -f "$VISIT/after.json" ]; } && item="AFTER check-up"
+    else
+      prompt="There is no check-up of this Mac on this stick yet. Start with BEFORE, before you change anything."
+      item="BEFORE check-up"
+    fi
+    choice=$(gd_run 'activate' "choose from list {\"BEFORE check-up\", \"Update and clean up\", \"AFTER check-up\"} with title \"Computer Check-Up\" with prompt $(gd_q "$prompt") default items {$(gd_q "$item")} OK button name \"Continue\" cancel button name \"Close\"")
+    case "$choice" in
+      "BEFORE check-up"|"AFTER check-up")
+        if [ "$choice" = "AFTER check-up" ] && [ -z "$VISIT" ]; then
+          gd_say "Do the BEFORE check-up first" "AFTER compares this Mac with its BEFORE check-up, and there is none yet." > /dev/null
+          continue
+        fi
+        OWNER=$(gd_ask "Owner's name (optional, for the report; kept on the stick for next time):" "$OWNER") || continue
+        NICKNAME=$(gd_ask "A nickname for this Mac (optional), for example Pat's laptop:" "$NICKNAME") || continue
+        notes=""
+        if [ "$choice" = "AFTER check-up" ]; then notes=$(gd_ask "Other work you did (optional), for the report:" "") || continue; fi
+        if [ "$choice" = "BEFORE check-up" ]; then gd_scan pre "$notes"; else gd_scan post "$notes"; fi ;;
+      "Update and clean up")
+        if [ -z "$VISIT" ]; then
+          gd_say "Do the BEFORE check-up first" "The update step uses what the BEFORE check-up found, and this Mac has none yet." > /dev/null
+        else
+          gd_update
+        fi ;;
+      *) exit 0 ;;
+    esac
+  done
+}
+if [ -z "$PHASE" ] && [ "$GUI" = "1" ]; then gui_dialogs; fi
 
 if [ -z "$PHASE" ]; then
   def=1
@@ -905,12 +1124,16 @@ jc
 
 section "macOS version"
 BOOT_EPOCH=$(sysctl -n kern.boottime 2>/dev/null | sed -n 's/^[^0-9]*sec = \([0-9]*\).*/\1/p')
+jxa_check
 jo os
 js name "$(sw_vers -productName 2>/dev/null)"
 js version "$OS_VER"
 js build "$(sw_vers -buildVersion 2>/dev/null)"
 js installDate "$(epoch_iso "$(file_mtime "$R/var/db/.AppleSetupDone")")"
 js lastBoot "$(epoch_iso "$BOOT_EPOCH")"
+# Whether JavaScript for Automation starts (ok, mobiledevice or broken; empty before 10.10).
+js scripting "$JXA"
+js scriptingSaid "$JXA_SAID"
 jc
 
 # ----------------------------------------------------------------- storage --
@@ -1307,7 +1530,9 @@ for pair in "Google Chrome|Google/Chrome" "Microsoft Edge|Microsoft Edge" "Brave
 done
 [ -d "$AS/Firefox/Profiles" ] && EXT_ARGS[${#EXT_ARGS[@]}]="firefox" && EXT_ARGS[${#EXT_ARGS[@]}]="Mozilla Firefox" && EXT_ARGS[${#EXT_ARGS[@]}]="$AS/Firefox/Profiles"
 [ -n "$TMPD" ] && [ -d "$TMPD" ] && : > "$EXT_OUT" 2>/dev/null
-if [ ${#EXT_ARGS[@]} -gt 0 ] && [ -n "$TMPD" ] && [ -d "$TMPD" ] && command -v osascript >/dev/null 2>&1; then
+if [ ${#EXT_ARGS[@]} -gt 0 ] && jxa_bad; then
+  adderr "Browser extensions: not read, because a part of macOS that this check uses does not start (see Damaged parts of macOS)"
+elif [ ${#EXT_ARGS[@]} -gt 0 ] && [ -n "$TMPD" ] && [ -d "$TMPD" ] && command -v osascript >/dev/null 2>&1; then
   cat > "$EXT_JS" <<'CHECKUP_JS_END'
 // Computer Check-Up Kit: reads browser extension details (read-only).
 // Runs under macOS JXA (osascript -l JavaScript FILE ARGS) and under node (tests).
@@ -1628,7 +1853,8 @@ AU_BREW=none      # none, skipped, root, done, timeout
 AU_INDEX=failed   # skipped, ok, failed
 BREW_JSON="-"
 IDX_JSON="-"
-if [ "$QUICK" = "1" ]; then
+if [ "$QUICK" = "1" ] || jxa_bad; then
+  # (Where JavaScript for Automation cannot start, nothing could read the answers.)
   [ -n "$BREW" ] && AU_BREW=skipped
   AU_INDEX=skipped
 elif [ -n "$TMPD" ] && [ -d "$TMPD" ]; then
@@ -1673,7 +1899,7 @@ elif [ -n "$TMPD" ] && [ -d "$TMPD" ]; then
 fi
 AU_OK=""; AU_B=0; AU_I=0
 AU_TXT="$TMPD/app-updates.txt"
-if [ "$BREW_JSON$IDX_JSON" != "--" ] && command -v osascript >/dev/null 2>&1; then
+if [ "$BREW_JSON$IDX_JSON" != "--" ] && command -v osascript >/dev/null 2>&1 && ! jxa_bad; then
   printf '[%s]\n' "$APPS_UPD" > "$TMPD/apps.json"
   osascript -l JavaScript "$SCRIPT_DIR/mac-update/helper.js" -o "$AU_TXT" appupdates "$TMPD/apps.json" "$IDX_JSON" "$OS_VER" "$BREW_JSON" > /dev/null 2>&1 < /dev/null
   [ -f "$AU_TXT" ] && IFS="$US" read -r AU_OK AU_B AU_I < "$AU_TXT"
@@ -1685,6 +1911,7 @@ AU_TOOL=index
 AU_WHY=""; AU_DETAIL=""
 if [ "$AU_B" != "1" ] && [ "$AU_I" != "1" ]; then
   if [ "$QUICK" = "1" ]; then AU_WHY=skipped
+  elif jxa_bad; then AU_WHY=parts
   elif [ "$AU_BREW" = "timeout" ]; then AU_WHY=timeout
   else AU_WHY=failed; fi
 else

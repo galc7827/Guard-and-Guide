@@ -1,6 +1,9 @@
 // Computer Check-Up Kit: the update window on a Mac (JavaScript for Automation).
 //
-//   osascript -l JavaScript window.js PAGE CHOICES STATE PREVIEW SCREEN [MODE]
+//   osascript -l JavaScript window.js PAGE CHOICES STATE PREVIEW SCREEN [MODE [WATCHPID]]
+//   or made into an app by osacompile (mac-update/window-app.sh): the same inputs are then the
+//   lines of args.txt next to the app. It writes its process number to STATE/pid, and closes
+//   when WATCHPID (or, through osascript, its parent process) is gone.
 //
 // Opens a normal Mac window showing PAGE (window.html) in a WebKit view. CHOICES is the JSON
 // from helper.js, or "-" to start on the "Looking for updates" screen and wait for STATE/
@@ -26,9 +29,26 @@ ObjC.import('Cocoa');
 ObjC.import('WebKit');
 ObjC.import('stdlib');
 
+// As an app: the lines of args.txt in the folder the app is in.
+function appArgs() {
+  try {
+    var dir = ObjC.unwrap($.NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent);
+    var t = $.NSString.stringWithContentsOfFileEncodingError($(dir + '/args.txt'), $.NSUTF8StringEncoding, $());
+    if (!t || t.isNil()) return [];
+    var lines = ObjC.unwrap(t).split('\n');
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    return lines;
+  } catch (e) { return []; }
+}
+
 function run(argv) {
+  // As an app it has no place to write messages to, so they go to STATE/window.log (through
+  // osascript, the script that started it sends them there).
+  var AS_APP = false;
+  if (!argv || !argv.length) { argv = appArgs(); AS_APP = true; }
   var PAGE = String(argv[0] || ''), CHOICES = String(argv[1] || '-'), STATE = String(argv[2] || ''), PREVIEW = String(argv[3] || '-'), SCREEN = String(argv[4] || 'choose'), MODE = String(argv[5] || 'update');
   var START = MODE === 'start';
+  var WATCH = parseInt(String(argv[6] || ''), 10) || 0;
   if (PREVIEW === '-') PREVIEW = '';
   var LS = String.fromCharCode(0x2028), PS = String.fromCharCode(0x2029);
   var SEPARATORS = new RegExp('[' + LS + PS + ']', 'g');
@@ -41,13 +61,27 @@ function run(argv) {
   function fileExists(p) { return !!$.NSFileManager.defaultManager.fileExistsAtPath($(p)); }
   // Text for a JavaScript string or value: line and paragraph separators break older WebKit.
   function jsSafe(t) { return String(t).replace(SEPARATORS, function (c) { return c === LS ? '\\u2028' : '\\u2029'; }); }
-  function log(t) { console.log(String(t)); }
+  function log(t) {
+    if (!AS_APP) { console.log(String(t)); return; }
+    try {
+      var h = $.NSFileHandle.fileHandleForWritingAtPath($(STATE + '/window.log'));
+      if (!h || h.isNil()) { writeFile(STATE + '/window.log', String(t) + '\n'); return; }
+      h.seekToEndOfFile; h.writeData($(String(t) + '\n').dataUsingEncoding($.NSUTF8StringEncoding)); h.closeFile;
+    } catch (e) {}
+  }
 
   var html = readFile(PAGE);
   if (!html) { log('Cannot read ' + PAGE); $.exit(1); }
+  // As an app, only where WebKit can ignore a wrong "covered" report (see below); elsewhere the
+  // script that opened it uses osascript instead, which does not get such reports.
+  if (AS_APP && !$.WKWebView.instancesRespondToSelector('_setWindowOcclusionDetectionEnabled:')) {
+    log('This macOS cannot show the window as an app.');
+    $.exit(3);
+  }
   var data = CHOICES !== '-' ? readFile(CHOICES) : null;
   if (CHOICES !== '-' && (!data || data.charAt(0) !== '{')) { log('Cannot read ' + CHOICES); $.exit(1); }
 
+  writeFile(STATE + '/pid', String($.NSProcessInfo.processInfo.processIdentifier) + '\n');
   var app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
 
@@ -217,6 +251,10 @@ function run(argv) {
   config.userContentController = ucc;
   web = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, w, h), config);
   web.autoresizingMask = 2 | 16;
+  // macOS sometimes reports an app's new window as covered although it is in front (seen when
+  // it is opened as an app); WebKit then treats the page as hidden and draws nothing. WebKit is
+  // told to ignore that report (as an app, run() checked that it can be).
+  try { if (web.respondsToSelector('_setWindowOcclusionDetectionEnabled:')) web._setWindowOcclusionDetectionEnabled(false); } catch (e) {}
   try { web.setValueForKey(false, 'drawsBackground'); } catch (e) {}
   win.contentView = web;
   web.loadHTMLStringBaseURL($(html), $());
@@ -255,15 +293,49 @@ function run(argv) {
   }
 
   // ----------------------------------------------------------- the loop
-  var getppid = null;
-  try { ObjC.bindFunction('getppid', ['int', []]); getppid = function () { return $.getppid(); }; } catch (e) {}
+  // The script that opened this is gone: WATCHPID, or (through osascript) the parent process.
+  var parentGone = function () { return false; };
+  try {
+    if (WATCH) {
+      ObjC.bindFunction('kill', ['int', ['int', 'int']]);
+      parentGone = function () { return $.kill(WATCH, 0) !== 0; };
+    } else {
+      ObjC.bindFunction('getppid', ['int', []]);
+      parentGone = function () { return $.getppid() === 1; };
+    }
+  } catch (e) {}
+  // The page's web process can end (macOS may end it, or it can fail); the page is then blank.
+  // It is loaded again and given everything from the start. (WebKit's own process number for
+  // the page; where it cannot be read, nothing is done.)
+  var webPid = 0, nextWebCheck = 0;
+  function webGone() {
+    var p;
+    try { p = Number(ObjC.unwrap(web.valueForKey('_webProcessIdentifier'))) || 0; } catch (e) { return false; }
+    if (p) { webPid = p; return false; }
+    return webPid !== 0;
+  }
+  function reloadPage() {
+    log('The page stopped (its web process ended); loading it again.');
+    webPid = 0; pageReady = false; linesDone = 0; lastSeq = 0; lastTitle = ''; choicesSent = !!data;
+    web.loadHTMLStringBaseURL($(html), $());
+  }
+
   function tick() {
-    // A message in the title, if script messages did not arrive.
+    if (Date.now() >= nextWebCheck) {
+      nextWebCheck = Date.now() + 1000;
+      if (webGone()) { reloadPage(); return; }
+    }
+    // A message in the title, if script messages did not arrive (the start page puts its last
+    // few there as a list; seen ones are passed over by their numbers).
     try {
       var t = ObjC.unwrap(web.title);
       if (typeof t === 'string' && t !== lastTitle) {
         lastTitle = t;
-        if (t.indexOf('CKMSG ') === 0) onMessage(JSON.parse(t.slice(6)));
+        if (t.indexOf('CKMSG ') === 0) {
+          var got = JSON.parse(t.slice(6));
+          if (Object.prototype.toString.call(got) === '[object Array]') got.forEach(function (one) { onMessage(one); });
+          else onMessage(got);
+        }
       }
     } catch (e) {}
     if (PREVIEW) {
@@ -303,8 +375,8 @@ function run(argv) {
         evalJs('CK.onLine(' + jsSafe(JSON.stringify(line)) + ')');
       }
     }
-    // update-mac.sh is gone (Terminal was closed): say so, and allow closing.
-    if (getppid && getppid() === 1) {
+    // update-mac.sh is gone (Start Check-Up was quit, or Terminal closed): say so, and allow closing.
+    if (parentGone()) {
       if (START) quit(0);
       else if (working && !ended) {
         ended = true;

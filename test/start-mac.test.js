@@ -6,8 +6,10 @@
  * and the orchestrator that runs BEFORE, AFTER and UPDATE for the window. Runs under bash with a
  * fake Mac (stub macOS tools); JavaScript for Automation is not available off a Mac, so the
  * osascript stub runs the helper under node and replaces the window with a small script that
- * writes the files a click would write. On Windows this needs Git Bash. It proves the protocol
- * and the file handling, not how the window looks (pictures are taken on a real Mac).
+ * writes the files a click would write. The windows made into their own apps (osacompile, then
+ * open) and the Mac dialogs used where no window opens are stand-ins too. On Windows this needs
+ * Git Bash. It proves the protocol and the file handling, not how the window looks (pictures are
+ * taken on a real Mac).
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -33,6 +35,8 @@ function write(file, text, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text.replace(/\r\n/g, '\n'), mode ? { mode } : undefined);
 }
+const APP = 'Start Check-Up (Mac).app';
+const LAUNCHER = path.join(APP, 'Contents', 'MacOS', 'Start Check-Up');
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : []);
 const jsonLines = (file) => lines(file).map((l) => JSON.parse(l));
 
@@ -62,6 +66,7 @@ async function until(fn, ms) {
 }
 const ends = (l) => l.filter((x) => x.indexOf('"t":"end"') > 0).length;
 (async () => {
+  fs.writeFileSync(state + '/pid', process.pid + '\\n');
   fs.writeFileSync(state + '/ready', '');
   if (kind === 'update') {
     await until((l) => l.some((x) => x.indexOf('"t":"choices"') > 0));
@@ -109,12 +114,32 @@ function makeMac(opts) {
   fs.mkdirSync(path.join(dir, 'home'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'tmp'), { recursive: true });
 
-  // JavaScript for Automation runs under node; the windows are the fake one.
-  S('osascript', 'if [ "$1" = -l ] && [ "$2" = JavaScript ]; then f="$3"; shift 3\n' +
+  // JavaScript for Automation runs under node; the windows are the fake one. CK_JXA=broken makes
+  // it fail to start as on a Mac whose MobileDevice part was made for a newer macOS (what it then
+  // runs is logged), and the AppleScript start window is the fake one too.
+  // Mac dialogs (osascript -e): each is logged, and answered from dialog-answers.txt in turn
+  // (CANCEL is the Cancel button); the message with Stop waits, or says Stop if press-stop exists.
+  S('osascript', 'if [ "$1" = -e ]; then\n' +
+    '  s="$*"; printf "%s\\n" "$s" >> "' + D + '/dialogs.log"\n' +
+    '  case "$s" in *\'buttons {"Stop"}\'*)\n' +
+    '    if [ -f "' + D + '/press-stop" ]; then sleep 1; echo Stop; exit 0; fi\n' +
+    '    sleep 30; exit 0 ;;\n  esac\n' +
+    '  a=$(head -n 1 "' + D + '/dialog-answers.txt" 2>/dev/null); tail -n +2 "' + D + '/dialog-answers.txt" > "' + D + '/da.tmp" 2>/dev/null; mv "' + D + '/da.tmp" "' + D + '/dialog-answers.txt"\n' +
+    '  [ "$a" = CANCEL ] && { echo "execution error: User canceled. (-128)" >&2; exit 1; }\n' +
+    '  printf "%s\\n" "$a"; exit 0\nfi\n' +
+    'if [ "$1" = -l ] && [ "$2" = JavaScript ]; then f="$3"; shift 3\n' +
+    '  if [ "$CK_JXA" = broken ]; then\n' +
+    '    case "$f" in */jxa-check.js) ;; *) echo "$f" >> "' + D + '/jxa-while-broken.log" ;; esac\n' +
+    '    printf "%s\\n" "dyld: Symbol not found: __os_crash_fmt" "  Referenced from: /System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/MobileDevice" "osascript: can\'t open JavaScript scripting component." >&2\n' +
+    '    exit 1\n  fi\n' +
     '  case "$f" in\n    */window.js)\n      echo "$*" >> "' + D + '/osascript-window.log"\n' +
     '      [ "$CK_WINDOW" = fail ] && { echo "Cannot open the window" >&2; exit 1; }\n' +
     '      exec "' + posix(process.execPath) + '" "$CK_FAKE_WINDOW" "$@" ;;\n' +
-    '    *) exec "' + posix(process.execPath) + '" "$f" "$@" ;;\n  esac\nfi\nexit 1');
+    '    *) exec "' + posix(process.execPath) + '" "$f" "$@" ;;\n  esac\nfi\n' +
+    'if [ "$1" = -l ] && [ "$2" = AppleScript ]; then f="$3"; shift 3\n' +
+    '  echo "${f##*/} $*" >> "' + D + '/osascript-applescript.log"\n' +
+    '  [ "$CK_WINDOW" = fail ] && { echo "start-window.applescript: execution error: Cannot open (-2700)" >&2; exit 1; }\n' +
+    '  exec "' + posix(process.execPath) + '" "$CK_FAKE_WINDOW" "$@" start\nfi\nexit 1');
   S('sw_vers', 'case "$1" in -productVersion) echo "${CK_OS:-26.1}" ;; -buildVersion) echo 25B78 ;; *) echo macOS ;; esac');
   S('scutil', 'echo "Test Mac"');
   S('system_profiler', 'exit 0');
@@ -122,7 +147,18 @@ function makeMac(opts) {
   S('id', 'case "$*" in -u|"-u pat") echo 501 ;; -un) echo pat ;; *) exit 1 ;; esac');
   S('softwareupdate', 'if [ -f "' + D + '/su-slow" ]; then sleep 30 & echo "$$ $!" > "' + D + '/su-pid"; wait; fi\ncat "' + D + '/su.txt"');
   S('fdesetup', 'echo "FileVault is Off."');
-  S('open', 'echo "$*" >> "' + D + '/open.log"');
+  // A window made into its own app (CK_APP=1): osacompile makes an empty app, and "open -W" runs
+  // the fake window with the inputs from args.txt next to it (logged, and kept in the stub folder).
+  S('osacompile', '[ "$CK_APP" = 1 ] || exit 1\nlang=; out=\nwhile [ $# -gt 1 ]; do case "$1" in -l) lang=$2; shift 2 ;; -o) out=$2; shift 2 ;; *) shift ;; esac; done\n' +
+    'mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources" && : > "$out/Contents/MacOS/applet" && : > "$out/Contents/Resources/applet.icns"\n' +
+    'echo "$lang ${1##*/} ${out##*/}" >> "' + D + '/osacompile.log"');
+  S('codesign', 'echo "$*" >> "' + D + '/codesign.log"');
+  S('open', 'if [ "$1" = -W ] && [ "$2" = -n ]; then app="$3"; d="${app%/*}"; n="${app##*/}"; a=()\n' +
+    '  while IFS= read -r l; do a[${#a[@]}]="$l"; done < "$d/args.txt"\n' +
+    '  cp "$d/args.txt" "' + D + '/args-$n.txt"; cmp -s "$d/$n/Contents/Resources/applet.icns" "$CK_ICON" && echo "$n" >> "' + D + '/icon.log"\n' +
+    '  case "$n" in "Computer Check-Up.app") exec "' + posix(process.execPath) + '" "$CK_FAKE_WINDOW" "${a[@]:0:5}" start ;;\n' +
+    '    *) exec "' + posix(process.execPath) + '" "$CK_FAKE_WINDOW" "${a[@]:0:6}" ;; esac\nfi\n' +
+    'echo "$*" >> "' + D + '/open.log"');
   S('curl', 'exit 6');
   S('netstat', 'exit 0');
   S('df', 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"; echo "/dev/disk1s1 487350920 274768008 212582912 56% /"');
@@ -137,7 +173,8 @@ function makeMac(opts) {
     CK_BIN: posix(bin), CK_STUB: D, CK_FAKE_WINDOW: posix(path.join(dir, 'fake-window.js')), HOME: posix(path.join(dir, 'home')), TMPDIR: posix(path.join(dir, 'tmp')),
     CHECKUP_SOCKETFILTERFW: posix(path.join(bin, 'socketfilterfw')), CHECKUP_PLISTBUDDY: posix(path.join(bin, 'PlistBuddy')),
     CHECKUP_INDEX_FILE: 'none', CHECKUP_BACKUP_DIR: posix(path.join(dir, 'Shared')), CHECKUP_UPDATE_TIMEOUT: '20', CHECKUP_SU_TIMEOUT: '20',
-    CHECKUP_OPEN_WAIT: '0', CHECKUP_USER: 'pat', TZ: 'UTC', LC_ALL: 'C'
+    CHECKUP_OPEN_WAIT: '0', CHECKUP_USER: 'pat', TZ: 'UTC', LC_ALL: 'C',
+    CK_ICON: posix(path.join(ROOT, APP, 'Contents', 'Resources', 'AppIcon.icns'))
   });
   const run = (args, input, env) => spawnSync(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
     { env: Object.assign({}, baseEnv, { CK_SCRIPT: posix(path.join(kit, 'collect', 'assess-mac.sh')) }, env || {}), encoding: 'utf8', timeout: 170000, input: input || '' });
@@ -150,6 +187,11 @@ function makeMac(opts) {
     leftovers: () => fs.readdirSync(path.join(dir, 'tmp')),
     seen: (kind) => jsonLines(path.join(stub, 'seen-' + (kind || 'start') + '.jsonl')),
     log: (name) => lines(path.join(stub, name + '.log')),
+    // The Start Check-Up app on the stick, and running it as macOS would (no Terminal, no input).
+    addApp: () => { for (const p of [LAUNCHER, path.join(APP, 'Contents', 'Info.plist'), path.join(APP, 'Contents', 'Resources', 'AppIcon.icns')]) { fs.mkdirSync(path.dirname(path.join(kit, p)), { recursive: true }); fs.copyFileSync(path.join(ROOT, p), path.join(kit, p)); } },
+    runApp: (env) => spawnSync(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; bash "$CK_APP_EXE" < /dev/null'],
+      { env: Object.assign({}, baseEnv, { CK_APP_EXE: posix(path.join(kit, LAUNCHER)) }, env || {}), encoding: 'utf8', timeout: 170000 }),
+    dialogAnswers: (...l) => write(path.join(stub, 'dialog-answers.txt'), l.join('\n') + '\n'),
     answers: (...l) => { const f = path.join(dir, 'answers.txt'); write(f, l.join('\n') + '\n'); return posix(f); },
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
   };
@@ -262,7 +304,7 @@ test('the typed menu still works unchanged: with a phase, with no window, and wh
     // --start where the window cannot open: it says so, then the menu is asked as before.
     const c = mac.run(['--start', '--data', posix(mac.data)], '3\n\n\n\n\nn\n', { CK_WINDOW: 'fail' });
     assert.equal(c.status, 0, c.stderr + c.stdout);
-    assert.match(c.stdout, /The check-up window could not open, so the steps are asked here instead\.\n +Cannot open the window\n/);
+    assert.match(c.stdout, /The check-up window could not open, so the steps are asked here instead\.\n +\(What macOS said: Cannot open the window\)\n/);
     assert.match(c.stdout, /Found this Mac's BEFORE check-up from /);
     assert.match(c.stdout, /Which is this\? \[default 3\]: /);
     assert.match(c.stdout, /Collecting \(AFTER check-up\)\.\.\./);
@@ -376,6 +418,161 @@ test('start window flow: Stop leaves no visit and no process behind; UPDATE need
   }
 });
 
+test('where JavaScript for Automation cannot start (a MobileDevice part made for a newer macOS): the AppleScript window, said plainly, and recorded', { skip }, () => {
+  const mac = makeMac();
+  try {
+    // A Chrome profile, so there are browser extensions that cannot be read.
+    fs.mkdirSync(path.join(mac.dir, 'home', 'Library', 'Application Support', 'Google', 'Chrome', 'Default'), { recursive: true });
+    const steps = [{ plan: ['pre', 'Pat Smith', 'Pat\'s Mac'] }, { plan: ['update', '', 'Pat\'s Mac'] }, { close: true }];
+    const r = mac.run(['--start', '--data', posix(mac.data)], '', { CK_JXA: 'broken', CK_FAKE_STEPS: JSON.stringify(steps) });
+    assert.equal(r.status, 64, r.stderr + r.stdout);
+    assert.match(r.stdout, /The check-up window is open\./);
+    // The same window and page, through AppleScript; window.js is not tried, and nothing else
+    // tried JavaScript for Automation after the first check said it does not start.
+    assert.deepEqual(mac.log('osascript-window'), []);
+    assert.equal(mac.log('osascript-applescript').length, 1);
+    assert.match(mac.log('osascript-applescript')[0], /^start-window\.applescript \S+\/collect\/mac-update\/start\.html \S+\/start\/start\.json \S+\/start - choose$/);
+    assert.deepEqual(mac.log('jxa-while-broken'), []);
+    assert.deepEqual(mac.log('window-calls').map((l) => l.split(' ')[0]), ['start'], 'no update window');
+
+    // Said once in the window, plainly, before anything else.
+    const seen = mac.seen('start');
+    assert.equal(seen[0].t, 'notice');
+    assert.equal(seen[0].title, 'A part of macOS is not working');
+    assert.match(seen[0].message, /^This Mac's part for iPhones and iPads \(MobileDevice\) was made for a newer macOS/);
+    assert.match(seen[0].message, /BEFORE and AFTER still work, and the report says how to fix it\.$/);
+    assert.equal(seen.filter((m) => m.t === 'notice').length, 1);
+
+    // BEFORE works, and records it; the checks that need it say why they were not done.
+    assert.ok(seen.some((m) => m.t === 'done'));
+    const before = JSON.parse(fs.readFileSync(path.join(mac.caseDir, mac.visits()[0], 'before.json'), 'utf8'));
+    assert.deepEqual([before.os.scripting, before.os.scriptingSaid], ['mobiledevice', 'dyld: Symbol not found: __os_crash_fmt']);
+    assert.equal(before.software.appUpdates.reason, 'parts');
+    assert.ok(before.errors.includes('Browser extensions: not read, because a part of macOS that this check uses does not start (see Damaged parts of macOS)'), JSON.stringify(before.errors));
+
+    // UPDATE cannot run: the window says why, in words.
+    const u = seen.find((m) => m.t === 'update-end');
+    assert.equal(u.started, false);
+    assert.equal(u.message, 'The update step cannot run on this Mac: its part for iPhones and iPads (MobileDevice) was made for a newer macOS, and it stops a part this step needs. The check-up report says how to fix it. Update the programs by hand for now, then choose AFTER.');
+
+    // And if even that window cannot open: the typed menu, with the reason in words.
+    const c = mac.run(['--start', '--data', posix(mac.data)], '3\n\n\n\n\nn\n', { CK_JXA: 'broken', CK_WINDOW: 'fail' });
+    assert.equal(c.status, 0, c.stderr + c.stdout);
+    assert.match(c.stdout, /The check-up window could not open, so the steps are asked here instead\.\n  This Mac's part for iPhones and iPads \(MobileDevice\) was made for a newer macOS.*\n  \(What macOS said: start-window\.applescript: execution error: Cannot open \(-2700\)\)\n/);
+    assert.ok(!/dyld|Referenced from/.test(c.stdout), 'no raw system messages');
+    assert.match(c.stdout, /Collecting \(AFTER check-up\)\.\.\./);
+    assert.deepEqual(mac.log('jxa-while-broken'), []);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('each window opens as its own app, made on the Mac: the page copied off the stick, the kit\'s icon, and closing ends the script', { skip }, () => {
+  const mac = makeMac();
+  try {
+    mac.addApp();
+    const steps = [{ plan: ['pre', 'Pat Smith', 'Pat\'s Mac'] }, { plan: ['update', '', 'Pat\'s Mac'] }, { close: true }];
+    const r = mac.run(['--start', '--data', posix(mac.data)], '', { CK_APP: '1', CK_FAKE_STEPS: JSON.stringify(steps) });
+    assert.equal(r.status, 64, r.stderr + r.stdout);
+    // Both windows were made into apps on the Mac and opened with open, never through osascript.
+    assert.deepEqual(mac.log('osacompile'), ['AppleScript start-window.applescript Computer Check-Up.app', 'JavaScript window.js Update and Clean Up.app']);
+    assert.deepEqual(mac.log('icon'), ['Computer Check-Up.app', 'Update and Clean Up.app'], 'each shows the kit\'s icon');
+    assert.equal(mac.log('codesign').length, 2, 'sealed again after the icon was set');
+    assert.ok(mac.log('codesign').every((l) => /^--force --sign - .*\.app$/.test(l)));
+    assert.deepEqual(mac.log('osascript-window'), []);
+    assert.deepEqual(mac.log('osascript-applescript'), []);
+    assert.deepEqual(mac.log('window-calls').map((l) => l.split(' ').slice(0, 2).join(' ')), ['start start.html', 'update window.html']);
+    // Their inputs: the page as a copy in the scratch folder (not on the stick), and the script to
+    // watch (a process number).
+    const tmp = posix(path.join(mac.dir, 'tmp'));
+    const a1 = lines(path.join(mac.stub, 'args-Computer Check-Up.app.txt'));
+    assert.equal(a1.length, 6);
+    assert.ok(a1[0].startsWith(tmp + '/') && a1[0].endsWith('/start/start.html'), a1[0]);
+    assert.deepEqual(a1.slice(3, 5), ['-', 'choose']);
+    assert.match(a1[5], /^\d+$/);
+    const a2 = lines(path.join(mac.stub, 'args-Update and Clean Up.app.txt'));
+    assert.equal(a2.length, 7);
+    assert.ok(a2[0].startsWith(tmp + '/') && a2[0].endsWith('/window/window.html'), a2[0]);
+    assert.deepEqual([a2[3], a2[5]], ['-', 'update']);
+    assert.match(a2[6], /^\d+$/);
+    assert.ok(fs.existsSync(path.join(mac.caseDir, mac.visits()[0], 'update.json')));
+    assert.deepEqual(mac.leftovers(), [], 'the apps and the scratch folder are removed');
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('the Start Check-Up app: no Terminal and no typed menu; where the window cannot open, Mac dialogs run BEFORE, UPDATE and AFTER', { skip }, () => {
+  const mac = makeMac();
+  try {
+    mac.addApp();
+    // The window is off (as where it cannot open); the update window opens as usual.
+    mac.dialogAnswers('BEFORE check-up', 'Pat "PJ" Smith', 'Pat\'s laptop', 'Open the report',
+      'Update and clean up',
+      'AFTER check-up', 'Pat "PJ" Smith', 'Pat\'s laptop', 'Cleaned the fans', 'Close');
+    const r = mac.runApp({ CHECKUP_NO_WINDOW: '1' });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stdout + r.stderr, '', 'nothing is written where a Terminal would show it');
+    const said = fs.readFileSync(path.join(mac.dir, 'tmp', 'checkup-start.log'), 'utf8');
+    assert.ok(!/Which is this|\[default/.test(said), 'no typed menu:\n' + said);
+    const d = mac.log('dialogs');
+    const lists = d.filter((l) => /choose from list/.test(l));
+    assert.equal(lists.length, 4, d.join('\n'));
+    assert.match(lists[0], /There is no check-up of this Mac on this stick yet\. Start with BEFORE, before you change anything\..*default items \{"BEFORE check-up"\}/);
+    assert.match(lists[1], /This Mac's BEFORE check-up is from \d{4}-\d\d-\d\d at \d\d:\d\d\. What would you like to do\?.*default items \{"Update and clean up"\}/);
+    assert.match(lists[2], /default items \{"AFTER check-up"\}/);
+    assert.ok(lists.every((l) => /OK button name "Continue" cancel button name "Close"/.test(l)));
+    // Names typed in a dialog come back as its default, quotes and all.
+    assert.ok(d.some((l) => l.includes('default answer "Pat \\"PJ\\" Smith"')), 'the owner\'s name, quoted safely');
+    assert.deepEqual(d.filter((l) => /buttons \{"Stop"\}/.test(l)).map((l) => /Checking this Mac \((\w+) check-up\)/.exec(l)[1]), ['BEFORE', 'AFTER']);
+    assert.ok(d.some((l) => /"BEFORE check-up saved".*buttons \{"Close", "Open the report"\}/.test(l)));
+    assert.ok(d.some((l) => /"AFTER check-up saved"/.test(l)));
+    assert.ok(d.every((l) => /with title "Computer Check-Up"/.test(l)));
+    // What was saved: one visit with BEFORE, the update step and AFTER, as from the window.
+    assert.equal(mac.visits().length, 1);
+    const visit = path.join(mac.caseDir, mac.visits()[0]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(visit, 'before.json'), 'utf8')).visit, { owner: 'Pat "PJ" Smith', nickname: 'Pat\'s laptop', notes: [] });
+    assert.ok(fs.existsSync(path.join(visit, 'update.json')));
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(visit, 'after.json'), 'utf8')).visit.notes, ['Cleaned the fans']);
+    assert.deepEqual(mac.log('open').filter((l) => /Open report\.html$/.test(l)).length, 1, 'the report opened once, when asked');
+    assert.deepEqual(mac.leftovers().filter((n) => n !== 'checkup-start.log'), [], 'the scratch folder is removed');
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('Mac dialogs: Stop keeps nothing, UPDATE and AFTER need a BEFORE first, Cancel goes back, and the app alone says where the kit is', { skip }, () => {
+  const mac = makeMac();
+  try {
+    mac.addApp();
+    // Stop while the check-up runs (a slow update check keeps it running).
+    write(path.join(mac.stub, 'su-slow'), '');
+    write(path.join(mac.stub, 'press-stop'), '');
+    mac.dialogAnswers('Update and clean up', 'OK', 'AFTER check-up', 'OK', 'BEFORE check-up', 'CANCEL', 'BEFORE check-up', '', '', 'OK');
+    const r = mac.runApp({ CHECKUP_NO_WINDOW: '1' });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const d = mac.log('dialogs');
+    assert.ok(d.some((l) => /"Do the BEFORE check-up first".*The update step uses what the BEFORE check-up found/.test(l)));
+    assert.ok(d.some((l) => /"Do the BEFORE check-up first".*AFTER compares this Mac with its BEFORE check-up/.test(l)));
+    assert.equal(d.filter((l) => /Owner's name/.test(l)).length, 2, 'Cancel at the owner\'s name went back to the choice');
+    assert.ok(d.some((l) => /"The check-up was stopped".*"Nothing was saved\."/.test(l)), d.join('\n'));
+    assert.deepEqual(mac.visits(), [], 'nothing kept of a stopped check-up');
+    assert.deepEqual(mac.leftovers().filter((n) => n !== 'checkup-start.log'), []);
+
+    // The app copied alone (or opened from a temporary copy): a dialog says where it belongs.
+    const alone = path.join(mac.dir, 'alone');
+    fs.mkdirSync(path.join(alone, APP, 'Contents', 'MacOS'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, LAUNCHER), path.join(alone, LAUNCHER));
+    fs.rmSync(path.join(mac.stub, 'dialogs.log'));
+    const a = mac.runApp({ CK_APP_EXE: posix(path.join(alone, LAUNCHER)) });
+    assert.equal(a.status, 1);
+    assert.equal(a.stdout + a.stderr, '');
+    assert.deepEqual(mac.log('dialogs').map((l) => /Start Check-Up cannot find the rest of the kit\./.test(l)), [true]);
+  } finally {
+    mac.cleanup();
+  }
+});
+
 test('window.js (start mode): a plan is written as plain lines, with control characters removed and only the three phases', () => {
   const js = fs.readFileSync(path.join(COLLECT, 'mac-update', 'window.js'), 'utf8');
   const src = /(function planField[^\n]*\n  function planLines[\s\S]*?\n  \}\n)/.exec(js)[1];
@@ -389,10 +586,33 @@ test('window.js (start mode): a plan is written as plain lines, with control cha
   for (const bad of ['', 'format', 'pre; rm -rf /', undefined, 'PRE']) assert.equal(vm.runInContext('planLines', ctx)({ phase: bad }), null, String(bad));
 });
 
+test('the Start Check-Up app: a script app that runs natively on either chip, stays out of the Dock, and opens no Terminal', () => {
+  assert.ok(!fs.existsSync(path.join(ROOT, 'Start Check-Up (Mac).command')), 'no Terminal launcher');
+  const plist = fs.readFileSync(path.join(ROOT, APP, 'Contents', 'Info.plist'), 'utf8');
+  const key = (k) => new RegExp('<key>' + k + '</key>\\s*([\\s\\S]*?)\\s*(?=<key>|</dict>)').exec(plist)[1];
+  assert.equal(key('CFBundleExecutable'), '<string>Start Check-Up</string>');
+  assert.equal(key('CFBundlePackageType'), '<string>APPL</string>');
+  assert.equal(key('CFBundleIconFile'), '<string>AppIcon</string>');
+  assert.equal(key('LSUIElement'), '<true/>');
+  assert.equal(key('LSMinimumSystemVersion'), '<string>10.9</string>');
+  assert.match(key('LSArchitecturePriority'), /^<array>\s*<string>arm64<\/string>\s*<string>x86_64<\/string>\s*<\/array>$/, 'Apple silicon first: no Rosetta needed');
+  assert.ok(!/colin|@|\.local\b/i.test(plist), 'nothing personal in the app');
+  const icns = fs.readFileSync(path.join(ROOT, APP, 'Contents', 'Resources', 'AppIcon.icns'));
+  assert.equal(icns.subarray(0, 4).toString('latin1'), 'icns');
+  assert.equal(icns.readUInt32BE(4), icns.length);
+  const exe = fs.readFileSync(path.join(ROOT, LAUNCHER), 'utf8');
+  assert.match(exe, /^#!\/bin\/bash\n/);
+  assert.match(exe, /\nexec \/bin\/bash \.\/collect\/assess-mac\.sh --start --gui > "\$LOG" 2>&1 < \/dev\/null\n$/);
+  assert.ok(!/Terminal|\bread\b|osascript -l/.test(exe.replace(/^#.*$/gm, '')), 'asks nothing in a Terminal');
+  const attrs = fs.readFileSync(path.join(ROOT, '.gitattributes'), 'utf8');
+  assert.match(attrs, /^\*\.app\/\*\* text eol=lf$/m);
+  assert.match(attrs, /^\*\.icns binary$/m);
+});
+
 test('start window files: plain ASCII scripts with LF line ends; the page loads nothing from the internet and sets Mac data as text only', () => {
-  for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/mac-update/window.js', 'Start Check-Up (Mac).command']) {
+  for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/mac-update/window.js', 'collect/mac-update/start-window.applescript', 'collect/mac-update/jxa-check.js', 'collect/mac-update/window-app.sh', LAUNCHER, path.join(APP, 'Contents', 'Info.plist'), 'tools/make-mac-icon.sh', 'tools/make-mac-icon.applescript']) {
     const b = fs.readFileSync(path.join(ROOT, f));
-    assert.ok(!b.some((x) => x > 126 || (x < 32 && x !== 10)), f + ' is plain ASCII with LF line ends');
+    assert.ok(!b.some((x) => x > 126 || (x < 32 && x !== 10 && !(x === 9 && f.endsWith('.plist')))), f + ' is plain ASCII with LF line ends');
   }
   const html = fs.readFileSync(path.join(COLLECT, 'mac-update', 'start.html'), 'utf8');
   assert.ok(!/\r/.test(html));
@@ -411,10 +631,69 @@ test('start window files: plain ASCII scripts with LF line ends; the page loads 
   for (const w of ['What would you like to do?', 'There is no check-up of this Mac on this stick yet. Start with BEFORE, before you change anything.', 'STEP 1', 'STEP 2  (OPTIONAL)', 'STEP 3',
     'Next step', 'Do BEFORE first', 'For the report', 'Owner’s name', 'Nickname for this Mac', 'Other work you did (optional)', 'What happens next',
     'Start BEFORE check-up', 'Open the update window', 'Start AFTER check-up', 'Checking this Mac', 'Checking this Mac again', 'check-up saved', 'At a glance',
-    'Open the report', 'Update and clean up', 'Opening the update window', 'The update window is open', 'Update step finished', 'The update window was closed', 'Stop the check-up?']) {
+    'Open the report', 'Update and clean up', 'Opening the update window', 'The update window is open', 'Update step finished', 'The update window was closed', 'Stop the check-up?',
+    'The update step could not start', 'The update step could not finish']) {
     assert.ok(html.includes(w), w);
   }
   // window.js stays free of running commands, and still starts the update window as before.
   assert.ok(!/doShellScript|NSAppleScript|executeAndReturnError|\.system\(/.test(window));
   assert.equal((window.match(/\$\.NSTask/g) || []).length, 1, 'screencapture for previews is the only command');
+  // The AppleScript window runs three fixed commands: kill -0 or ps (is assess-mac.sh still
+  // there?, with a number) and screencapture for previews, with the picture's path quoted. It puts
+  // the page's data in as JSON text only, and turns on the title channel the page then uses.
+  const as = fs.readFileSync(path.join(COLLECT, 'mac-update', 'start-window.applescript'), 'utf8');
+  assert.deepEqual([...as.matchAll(/do shell script ([^\n]*)/g)].map((m) => m[1]), [
+    '"/usr/sbin/screencapture -x -o -l" & ((theWin\'s windowNumber()) as integer) & " " & quoted form of previewPath',
+    '"/bin/kill -0 " & watchPid',
+    '"/bin/ps -o ppid= -p " & myPid & " | /usr/bin/tr -d \' \'") is "1" then set quitting to true']);
+  assert.match(as, /set watchPid to \(item 6 of args\) as integer/);
+  assert.match(as, /property watchPid : 0\n/);
+  assert.ok(!/run script|load script|NSTask|NSAppleScript|\btell application\b/.test(as));
+  assert.match(as, /set boot to "window\.CK_TITLE_HOST = true; window\.CK_DATA = " & \(my jsSafe\(pageData\)\) & ";"/);
+  assert.match(as, /if not \(\(pageData's hasPrefix:"\{"\) as boolean\) then error/);
+  assert.match(html, /\|\| window\.CK_TITLE_HOST === true;/);
+  // Opened as an app, macOS sometimes says a window in front is hidden, and WebKit then draws
+  // nothing. Both windows turn that check off, and as apps give way to osascript where they can't.
+  assert.match(window, /web\._setWindowOcclusionDetectionEnabled\(false\)/);
+  assert.match(window, /if \(AS_APP && !\$\.WKWebView\.instancesRespondToSelector\('_setWindowOcclusionDetectionEnabled:'\)\) \{[^}]*\$\.exit\(3\);/);
+  assert.match(as, /theWeb's setValue:false forKey:"windowOcclusionDetectionEnabled"/);
+  assert.match(as, /if asApp and not \(\(current application's WKWebView's instancesRespondToSelector:"_setWindowOcclusionDetectionEnabled:"\) as boolean\) then return ""/);
+});
+
+test('the start page talks to either window: script messages, and its last few messages in the title', () => {
+  const html = fs.readFileSync(path.join(COLLECT, 'mac-update', 'start.html'), 'utf8');
+  const hostExpr = /var HOST = ([^\n]*);\n/.exec(html)[1];
+  const sendSrc = /\n  (function send\(msg\) \{[\s\S]*?\n  \})\n/.exec(html)[1];
+  const page = (win) => {
+    const ctx = { document: { title: '' }, S: { seq: 0, sent: [] }, JSON };
+    ctx.window = Object.assign({}, win);
+    vm.runInNewContext('var HOST = ' + hostExpr + ';\n' + sendSrc, ctx);
+    return ctx;
+  };
+  const titled = (ctx) => (ctx.document.title.indexOf('CKMSG ') === 0 ? JSON.parse(ctx.document.title.slice(6)) : null);
+
+  // The AppleScript window: no script messages; the page is told the title is read.
+  const a = page({ CK_TITLE_HOST: true });
+  assert.equal(a.HOST, true, 'a real window, not the demo');
+  for (let i = 1; i <= 8; i++) a.send({ type: i === 1 ? 'ready' : 'open' });
+  // The last six, in order, so that a look every fifth of a second misses none.
+  assert.deepEqual(titled(a).map((m) => m.seq), [3, 4, 5, 6, 7, 8]);
+  a.send({ type: 'start', plan: { phase: 'pre', owner: 'Pat Smith', nickname: 'Pat\'s Mac', notes: [] } });
+  assert.deepEqual(titled(a).slice(-1), [{ type: 'start', plan: { phase: 'pre', owner: 'Pat Smith', nickname: 'Pat\'s Mac', notes: [] }, seq: 9 }]);
+
+  // window.js: script messages, and the same list in the title.
+  const posted = [];
+  const b = page({ webkit: { messageHandlers: { checkup: { postMessage: (m) => posted.push(JSON.parse(JSON.stringify(m))) } } } });
+  assert.equal(b.HOST, true);
+  assert.equal(b.send({ type: 'ready' }), true);
+  assert.deepEqual(posted, [{ type: 'ready', seq: 1 }]);
+  assert.deepEqual(titled(b), [{ type: 'ready', seq: 1 }]);
+
+  // Opened in a browser (no window): the demo. Only exactly true counts.
+  assert.equal(page({}).HOST, false);
+  assert.equal(page({ CK_TITLE_HOST: 'yes' }).HOST, false);
+
+  // window.js reads a list in the title as well as one message (the update page still sends one).
+  const js = fs.readFileSync(path.join(COLLECT, 'mac-update', 'window.js'), 'utf8');
+  assert.match(js, /if \(Object\.prototype\.toString\.call\(got\) === '\[object Array\]'\) got\.forEach\(function \(one\) \{ onMessage\(one\); \}\);\n\s+else onMessage\(got\);/);
 });

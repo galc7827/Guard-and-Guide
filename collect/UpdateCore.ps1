@@ -1207,6 +1207,7 @@ function Complete-Program($Task, $Rec, [string]$Result, [string]$Message) {
 function Set-Skipped($Task) {
     $msg = 'Skipped'
     if ($Task.skip -eq 'ignore') { $msg = 'Ignored: not suggested again' }
+    if ($Task.skip -eq 'norestore') { $msg = 'Not started: no restore point could be made' }
     if ($Task.kind -eq 'program') {
         if (-not $Task.rec) {
             $P = $Task.item
@@ -1455,12 +1456,12 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
 }
 
 # The tasks for a plan, in the order they run: restore point, removals, program updates,
-# Office, Windows Update, vendor drivers, then the Windows 11 upgrade last.
+# Office, Windows Update, vendor drivers, then the Windows 11 upgrade last. The restore point is
+# always first when anything is to be changed, whatever the plan says.
 function Get-PlanTasks($Plan, $Facts) {
     $tasks = New-Object System.Collections.ArrayList
     $add = { param($kind, $title, $item) [void]$tasks.Add(@{ kind = $kind; title = $title; item = $item; state = 'pending'; detail = ''; percent = $null; rec = $null; retry = $false; retried = $false
         stage = ''; startedAt = $null; newsAt = $null; skip = ''; canClose = $false; closeRequest = $false }) }
-    if ($Plan.restorePoint) { & $add 'restore' 'Make a restore point' $null }
     # A program needs a name; an update also needs winget's id for it (or is reported missing).
     $progs = @($Plan.programs | Where-Object { $_ -and "$($_.name)".Trim() -ne '' })
     foreach ($p in @($progs | Where-Object { $_.action -eq 'remove' })) { & $add 'program' ('Remove ' + $p.name) $p }
@@ -1473,6 +1474,8 @@ function Get-PlanTasks($Plan, $Facts) {
         if ($Facts.win11Verdict -eq 'no' -or $Facts.win11Verdict -eq 'fixable') { $title += ' (not officially supported on this PC, but it will be installed)' }
         & $add 'win11' $title $null
     }
+    if ($tasks.Count -gt 0 -or $Plan.restorePoint) { $tasks.Insert(0, @{ kind = 'restore'; title = 'Make a restore point'; item = $null; state = 'pending'; detail = ''; percent = $null; rec = $null; retry = $false; retried = $false
+        stage = ''; startedAt = $null; newsAt = $null; skip = ''; canClose = $false; closeRequest = $false }) }
     return ,$tasks
 }
 
@@ -1499,24 +1502,75 @@ function Set-TaskProgress($Task, [string]$Detail, $Percent) {
     if ($Task.detail -and $line -ne $Task.said) { $Task.said = $line; Say $line }
 }
 
-function New-CheckupRestorePoint($Task) {
-    if ($global:CheckupUpd.DryRun) { Start-Sleep -Milliseconds 400; Set-Task $Task 'done' 'Dry run: would make a restore point'; return }
-    Set-TaskProgress $Task 'Making a restore point...' $null
-    $count = { @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue).Count }
-    $before = & $count
+# The restore point: always made, fresh, and checked before anything else runs. Nothing is
+# updated, removed or installed unless Windows confirms a new restore point from this run
+# ($U.RestoreOk; Invoke-PlanTask refuses every other task without it).
+# Windows makes at most one restore point a day by itself; this value (in minutes) lifts that
+# for this run only, and is put back as it was afterwards.
+function Get-RestoreFrequency {
+    try { return (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' -Name 'SystemRestorePointCreationFrequency' -ErrorAction Stop).SystemRestorePointCreationFrequency } catch { return $null }
+}
+function Set-RestoreFrequency($Minutes) {
     try {
-        Checkpoint-Computer -Description 'Before Computer Check-Up updates' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction SilentlyContinue
-        if ((& $count) -gt $before) { Set-Task $Task 'done' 'Made a restore point'; return }
-        Set-Task $Task 'done' 'A restore point from the last 24 hours is already there'
-        return
+        if ($null -eq $Minutes) { Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' -Name 'SystemRestorePointCreationFrequency' -ErrorAction Stop }
+        else { New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' -Name 'SystemRestorePointCreationFrequency' -PropertyType DWord -Value ([int]$Minutes) -Force -ErrorAction Stop | Out-Null }
     } catch {}
-    try {
-        Enable-ComputerRestore -Drive ($env:SystemDrive + '\') -ErrorAction Stop
-        Checkpoint-Computer -Description 'Before Computer Check-Up updates' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction SilentlyContinue
-        Set-Task $Task 'done' 'Turned on System Restore for drive C: and made a restore point'
-    } catch {
-        Set-Task $Task 'failed' ('Could not make a restore point: ' + $_.Exception.Message)
+}
+function Get-NewestRestoreNumber {
+    $n = 0
+    foreach ($p in @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue)) { if ($p -and [int64]$p.SequenceNumber -gt $n) { $n = [int64]$p.SequenceNumber } }
+    return $n
+}
+# Makes a restore point and confirms that Windows has it: @{ ok; message; help }.
+function New-VerifiedRestorePoint([string]$Description) {
+    $U = $global:CheckupUpd
+    if ($U.DryRun) {
+        if ($U.PretendNoRestore) { return @{ ok = $false; message = 'Dry run: pretended that no restore point could be made'; help = '' } }
+        return @{ ok = $true; message = 'Dry run: would make a restore point' }
     }
+    $before = Get-NewestRestoreNumber
+    $made = {
+        $found = @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue | Where-Object { $_ -and [int64]$_.SequenceNumber -gt $before -and "$($_.Description)" -eq $Description })
+        return ($found.Count -gt 0)
+    }
+    $freq = Get-RestoreFrequency
+    Set-RestoreFrequency 0
+    $why = ''
+    $turnedOn = $false
+    try {
+        try {
+            Checkpoint-Computer -Description $Description -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction SilentlyContinue
+        } catch {
+            # System Restore is off for the system drive: turn it on, then try once more.
+            $why = Format-CleanText $_.Exception.Message
+            try {
+                Enable-ComputerRestore -Drive ($env:SystemDrive + '\') -ErrorAction Stop
+                $turnedOn = $true
+                Checkpoint-Computer -Description $Description -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction SilentlyContinue
+                $why = ''
+            } catch { $why = Format-CleanText $_.Exception.Message }
+        }
+    } finally { Set-RestoreFrequency $freq }
+    if (& $made) {
+        if ($turnedOn) { return @{ ok = $true; message = 'Turned on System Restore for drive ' + $env:SystemDrive + ' and made a restore point' } }
+        return @{ ok = $true; message = 'Made a restore point' }
+    }
+    if (-not $why) { $why = 'Windows did not make it' }
+    return @{ ok = $false; message = 'Could not make a restore point (' + $why.TrimEnd('.') + ')'; help = 'Check that System Protection is on for drive ' + $env:SystemDrive + ' (search Start for "Create a restore point"), then try again.' }
+}
+
+function Get-RestorePointName {
+    if ($global:CheckupUpd.Personal) { return 'Before QAC Computer Updater updates' }
+    return 'Before Computer Check-Up updates'
+}
+
+function New-CheckupRestorePoint($Task) {
+    $U = $global:CheckupUpd
+    Set-TaskProgress $Task 'Making a restore point...' $null
+    $r = New-VerifiedRestorePoint (Get-RestorePointName)
+    $U.RestoreOk = [bool]$r.ok
+    if ($r.ok) { Set-Task $Task 'done' $r.message }
+    else { Set-Task $Task 'failed' (($r.message + ', so nothing was updated. ' + $r.help).Trim()) }
 }
 
 function ConvertTo-Signed($Code) {
@@ -1737,6 +1791,12 @@ function Save-WingetRepair([bool]$Ok) {
 
 function Invoke-PlanTask($T, $Facts) {
     $U = $global:CheckupUpd
+    if ($T.kind -ne 'restore' -and -not $U.RestoreOk) {
+        $T.skip = 'norestore'
+        Say ('  ' + $T.title) 'Cyan'
+        Set-Skipped $T
+        return
+    }
     if ($T.skip) { Set-Skipped $T; return }
     Say ('  ' + $T.title) 'Cyan'
     $T.startedAt = Get-Date
@@ -1793,6 +1853,7 @@ function Invoke-Plan($Tasks, $Facts, $Sync) {
     $U = $global:CheckupUpd
     $U.Run = @{ id = [guid]::NewGuid().ToString('N'); startedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = ''; computer = $env:COMPUTERNAME; steps = @(); programs = @(); restartNeeded = $false; dryRun = [bool]$U.DryRun }
     $U.Refreshed = $false
+    $U.RestoreOk = $false
     if ($null -eq $U.SignedIn) { $U.SignedIn = Get-SignedInSids }
     if (-not $U.DryRun) { Remove-StaleTasks }
     try {

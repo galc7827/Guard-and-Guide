@@ -69,7 +69,13 @@ function scenarios() {
     ['dry run only is ignored', [check(wPre.collectedAt, wPre)], [{ startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T16:20:00Z', dryRun: true, steps: [], programs: [{ name: 'X', action: 'remove', result: 'done' }] }]],
     ['failing disk', [check(wPre.collectedAt, mutate(wPre, (s) => { s.storage.system.health = 'Unhealthy'; s.storage.system.predictFailure = true; s.storage.system.freeGB = 3; }))], []],
     ['windows 10 with extended security updates', [check(wPost.collectedAt, wPost)], []],
-    ['unreadable check is left out', [check('not a date', wPre), { at: wPre.collectedAt, scan: null }, check(wPost.collectedAt, wPost)], []]
+    ['unreadable check is left out', [check('not a date', wPre), { at: wPre.collectedAt, scan: null }, check(wPost.collectedAt, wPost)], []],
+    ['encryption off on a laptop (an optional step)', [check(wPost.collectedAt, mutate(wPost, (s) => { s.device.chassis = 'laptop'; s.security.encryption = { enabled: false, shellValue: 1 }; }))], []],
+    ['mac with FileVault off', [check(mPost.collectedAt, mutate(mPost, (s) => { s.security.encryption = { enabled: false }; }))], []],
+    ['update run stopped: no restore point', [check(wPre.collectedAt, wPre), check(wPost.collectedAt, wPost)], [{
+      startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T16:13:00Z', restartNeeded: false,
+      steps: [{ key: 'restore-point', state: 'failed', message: 'Could not make a restore point (Access is denied), so nothing was updated.' }],
+      programs: [{ name: 'Zoom Workplace', id: 'Zoom.Zoom', action: 'update', version: '6.2.11', available: '7.2.51704', result: 'skipped', code: null, message: 'Not started: no restore point could be made' }] }]]
   ];
   fixtures().forEach(([name, scan]) => list.push(['fixture ' + name, [check(scan.collectedAt || '2026-12-10T12:00:00Z', scan)], []]));
   return list;
@@ -102,7 +108,7 @@ test('JS report model: shape, wording and plain content', () => {
   const wPre = sample('windows10-pre.json');
   const wPost = sample('windows10-post.json');
   const m = Engine.reportModel([check(wPre.collectedAt, wPre), check(wPost.collectedAt, wPost)], sample('windows10-update.json'));
-  assert.deepEqual(Object.keys(m), ['version', 'platform', 'score', 'grade', 'headline', 'condition', 'heldDownBy', 'lastChecked', 'computer', 'counts', 'attention', 'sections', 'programs', 'changes', 'history']);
+  assert.deepEqual(Object.keys(m), ['version', 'platform', 'score', 'grade', 'headline', 'condition', 'heldDownBy', 'lastChecked', 'computer', 'counts', 'attention', 'optional', 'sections', 'programs', 'changes', 'history']);
   assert.equal(m.platform, 'windows');
   assert.equal(m.score, 69);
   assert.equal(m.grade, 'C');
@@ -121,6 +127,31 @@ test('JS report model: shape, wording and plain content', () => {
   assert.doesNotMatch(text, /\bI (checked|fixed|did|could|can)\b|call me|ask me/);
 });
 
+test('JS report model: disk encryption is an optional extra step, never needing attention and never scored', () => {
+  const w = sample('windows10-post.json');
+  const on = mutate(w, (s) => { s.device.chassis = 'laptop'; s.security.encryption = { enabled: true }; });
+  const off = mutate(on, (s) => { s.security.encryption = { enabled: false, shellValue: 1 }; });
+  const mOn = Engine.reportModel([check(w.collectedAt, on)], []);
+  const mOff = Engine.reportModel([check(w.collectedAt, off)], []);
+  assert.equal(mOff.score, mOn.score, 'on or off, the score is the same');
+  assert.ok(!mOff.attention.some((a) => a.id === 'encryption'), 'not something that needs attention');
+  assert.deepEqual(mOff.optional.map((o) => o.id), ['encryption']);
+  assert.match(mOff.optional[0].action, /BitLocker|Device Encryption/);
+  assert.deepEqual(mOn.optional, []);
+  const home = mutate(off, (s) => { s.security.encryption = { enabled: false }; s.os.edition = 'Core'; });
+  assert.deepEqual(Engine.reportModel([check(w.collectedAt, home)], []).optional, [], 'not offered where Windows Home has no encryption');
+  const m = sample('mac-2011-post.json');
+  const mac = Engine.reportModel([check(m.collectedAt, mutate(m, (s) => { s.security.encryption = { enabled: false }; }))], []);
+  assert.match(mac.optional[0].action, /FileVault/);
+});
+
+test('JS report model: an update run stopped for want of a restore point says nothing was updated', () => {
+  const w = sample('windows10-post.json');
+  const m = Engine.reportModel([check(w.collectedAt, w)], [{ startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T16:13:00Z', steps: [{ key: 'restore-point', state: 'failed', message: 'x' }],
+    programs: [{ name: 'Zoom Workplace', action: 'update', result: 'skipped', message: 'Not started: no restore point could be made' }] }]);
+  assert.equal(m.history.find((h) => h.kind === 'update').summary, 'Nothing was updated: no restore point could be made');
+});
+
 test('JS report model: first run, one check, ignored programs', () => {
   assert.deepEqual(Engine.reportModel([], []).headline, 'No check yet');
   assert.equal(Engine.reportModel([], []).score, null);
@@ -132,7 +163,7 @@ test('JS report model: first run, one check, ignored programs', () => {
   assert.ok(!m.programs.flagged.some((x) => /utorrent/i.test(x.name)));
 });
 
-test('PowerShell model equals the JavaScript model on every scenario', { skip: PS ? false : 'needs Windows PowerShell 5.1, which the app runs on' }, () => {
+test('PowerShell model equals the JavaScript model on every scenario', { skip: PS ? false : 'needs Windows PowerShell 5.1, which the app runs on' }, (t) => {
   const cases = scenarios();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-model-'));
   try {
@@ -155,16 +186,17 @@ test('PowerShell model equals the JavaScript model on every scenario', { skip: P
     const got = JSON.parse(r.stdout);
     assert.equal(got.length, cases.length);
     const bad = [];
-    let slowest = 0;
+    let slowest = 0, slowName = '';
     cases.forEach(([name, checks, updates], i) => {
       const want = asJson(Engine.reportModel(checks, updates));
       const d = firstDiff(want, got[i].model);
       if (d) bad.push(name + ' -> ' + d);
       // The app keeps each check's result (Options.Cache), so what counts is the time for one check.
       const n = Math.max(1, checks.filter((c) => c.scan && !isNaN(Date.parse(c.at))).length);
-      slowest = Math.max(slowest, got[i].ms / n);
+      if (got[i].ms / n > slowest) { slowest = got[i].ms / n; slowName = name; }
     });
     assert.deepEqual(bad, []);
+    t.diagnostic('slowest: ' + slowest + ' ms per check (' + slowName + ')');
     assert.ok(slowest < 2000, 'the slowest model took ' + slowest + ' ms per check');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

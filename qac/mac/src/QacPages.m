@@ -36,6 +36,31 @@ static CGFloat ItemCard(NSView *col, CGFloat y, NSDictionary *it) {
   return NSMaxY(c.frame) + 12;
 }
 
+// A card for an optional extra step: something that can be done but is not expected, and is
+// not in the score (a calm blue look, not a warning); returns the y below it.
+static CGFloat OptionalCard(NSView *col, CGFloat y, NSDictionary *it) {
+  QCard *c = QMakeCard(col, y, QW, 0xF5F8FF, 0xD1E0FF);
+  QMakeIcon(c, @"info", 18, 18, 22);
+  CGFloat ty = 16;
+  QLine(c, QStr(it[@"title"]), QF(15, YES), QC(0x101828), 54, ty, 330, NSTextAlignmentLeft);
+  QLine(c, QStr(it[@"detail"]), QF(13, YES), QC(0x667085), 390, ty + 1, QW - 390 - 20, NSTextAlignmentRight);
+  ty += 24;
+  if ([QStr(it[@"explain"]) length]) {
+    NSTextField *e = QText(c, QStr(it[@"explain"]), QF(13, NO), QC(0x475467), 54, ty, QW - 54 - 20);
+    ty = NSMaxY(e.frame) + 8;
+  }
+  if ([QStr(it[@"action"]) length]) {
+    QCard *a = QMakeCard(c, ty, QW - 54 - 20, 0xFFFFFF, 0xD1E0FF);
+    a.frame = NSMakeRect(54, ty, QW - 74, 30);
+    a.radius = 8;
+    NSTextField *t = QText(a, [@"What to do: " stringByAppendingString:QStr(it[@"action"])], QF(13, NO), QC(0x1D4ED8), 12, 7, QW - 74 - 24);
+    a.frame = NSMakeRect(54, ty, QW - 74, NSMaxY(t.frame) + 8);
+    ty = NSMaxY(a.frame) + 6;
+  }
+  c.frame = NSMakeRect(0, y, QW, ty + 12);
+  return NSMaxY(c.frame) + 12;
+}
+
 @implementation QApp (Pages)
 
 - (void)ovCheck:(id)s { [self startCheck:[self.model[@"score"] isKindOfClass:[NSNumber class]] thenUpdates:NO]; }
@@ -147,6 +172,14 @@ static CGFloat ItemCard(NSView *col, CGFloat y, NSDictionary *it) {
     QLine(c, @"Nothing needs a look. Everything checked was fine.", QF(14, YES), QC(0x067647), 54, 17, QW - 80, NSTextAlignmentLeft);
     c.frame = NSMakeRect(0, y, QW, 52);
     y = NSMaxY(c.frame) + 16;
+  }
+  // optional extra steps: can be taken, not expected, not in the score
+  NSArray *opt = m[@"optional"];
+  if ([opt isKindOfClass:[NSArray class]] && opt.count) {
+    y = [self section:@"Optional extra steps" y:y];
+    NSTextField *n = QLine(col, @"Doesn't affect your score. Do them if you like.", QF(12, NO), QC(0x667085), 0, y - 6, QW, NSTextAlignmentLeft);
+    y = NSMaxY(n.frame) + 8;
+    for (NSDictionary *a in opt) y = OptionalCard(col, y, a);
   }
   // programs
   NSDictionary *pr = [m[@"programs"] isKindOfClass:[NSDictionary class]] ? m[@"programs"] : nil;

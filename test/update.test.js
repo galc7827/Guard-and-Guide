@@ -191,7 +191,7 @@ test('update window: every screen builds and renders', { skip: !onWindows && 'Wi
   const f = fixtures();
   try {
     fs.writeFileSync(path.join(f.kit, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
-    for (const [screen, net] of [['choose'], ['confirm'], ['work'], ['done'], ['open'], ['risk'], ['win11'], ['offline', OFFLINE]]) {
+    for (const [screen, net] of [['choose'], ['confirm'], ['work'], ['done'], ['open'], ['risk'], ['win11'], ['norestore'], ['offline', OFFLINE]]) {
       const png = path.join(process.env.CHECKUP_SHOTS || f.tmp, screen + '.png');
       const r = ps(['-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Nickname', 'Pat\'s laptop', '-PretendWindows10', '-PretendCpu', 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz', '-Preview', png, '-PreviewScreen', screen], net);
       assert.equal(r.status, 0, screen + ': ' + r.stderr + r.stdout);
@@ -212,6 +212,105 @@ const psFile = (body, timeout) => {
   finally { fs.rmSync(dir, { recursive: true, force: true }); }
 };
 const coreInit = (visit, scriptDir) => ". '" + CORE + "'\r\nInitialize-Upd @{ ScriptDir = '" + (scriptDir || path.join(ROOT, 'collect')) + "'; KitRoot = '" + visit + "'; Visit = '" + visit + "'; DryRun = $false; Quiet = $true; Windowed = $false; Winget = $null }\r\n$U = $global:CheckupUpd\r\n";
+
+// ------------------------------------------------------------------ the restore point --
+
+// Windows' restore point commands, stood in for: Checkpoint-Computer behaves as $mode says.
+const rpMocks = (mode) => [
+  "$global:Points = @(@{ SequenceNumber = 40; Description = 'Before Computer Check-Up updates' })",
+  "$global:Freq = 1440; $global:FreqLog = @(); $global:Enabled = $false; $global:Calls = @()",
+  'function Get-ComputerRestorePoint { [CmdletBinding()] param() foreach ($p in $global:Points) { New-Object PSObject -Property $p } }',
+  'function Get-RestoreFrequency { return $global:Freq }',
+  'function Set-RestoreFrequency($Minutes) { $global:FreqLog += [string]$Minutes; $global:Freq = $Minutes }',
+  "function Enable-ComputerRestore { [CmdletBinding()] param($Drive) if ('" + mode + "' -eq 'never') { throw 'Access is denied' }; $global:Enabled = $true }",
+  'function Checkpoint-Computer { [CmdletBinding()] param($Description, $RestorePointType)',
+  "  $m = '" + mode + "'",
+  "  if ($m -eq 'never' -or ($m -eq 'off' -and -not $global:Enabled)) { throw 'The service cannot be started because it is disabled.' }",
+  "  if ($m -eq 'silent') { return }",
+  "  if ($m -eq 'daily' -and $global:Freq -ne 0) { return }",
+  '  $global:Points += @{ SequenceNumber = 41; Description = $Description } }',
+  // The tasks after it only say that they ran.
+  "function Invoke-ProgramAction($T) { $global:Calls += $T.title; Set-Task $T 'done' 'ran' }",
+  "function Invoke-CareScript($T) { $global:Calls += $T.title; Set-Task $T 'done' 'ran' }",
+  'function Remove-StaleTasks {}', ''].join('\r\n');
+
+test('restore point: made fresh and confirmed by Windows, with its daily limit lifted only for the moment', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
+  const visit = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-rp-'));
+  try {
+    const run = (mode) => {
+      const r = psFile(coreInit(visit) + rpMocks(mode) + [
+        "$r = New-VerifiedRestorePoint 'Before Computer Check-Up updates'",
+        "[Console]::Out.Write(([string]$r.ok) + '|' + $r.message + '|' + $r.help + '|' + ($global:FreqLog -join ','))", ''].join('\r\n'));
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      assert.equal(r.stderr.trim(), '');
+      return r.stdout.split('|');
+    };
+    let [ok, msg, help, freq] = run('works');
+    assert.equal(ok, 'True'); assert.equal(msg, 'Made a restore point'); assert.equal(help, '');
+    assert.equal(freq, '0,1440', 'the once-a-day limit is lifted, then put back as it was');
+    [ok, msg] = run('daily');
+    assert.equal(ok, 'True', 'Windows\'s once-a-day limit does not stop it');
+    [ok, msg, help, freq] = run('silent');
+    assert.equal(ok, 'False', 'a command that finishes without a new restore point is not taken for one (an older one does not count)');
+    assert.match(msg, /^Could not make a restore point \(Windows did not make it\)$/);
+    assert.match(help, /System Protection is on for drive/);
+    assert.equal(freq, '0,1440');
+    [ok, msg] = run('off');
+    assert.equal(ok, 'True');
+    assert.match(msg, /^Turned on System Restore for drive .+ and made a restore point$/);
+    [ok, msg, help, freq] = run('never');
+    assert.equal(ok, 'False');
+    assert.match(msg, /^Could not make a restore point \(Access is denied\)$/);
+    assert.equal(freq, '0,1440', 'put back even when it fails');
+  } finally { fs.rmSync(visit, { recursive: true, force: true }); }
+});
+
+test('restore point: without one nothing else runs, whatever the plan says; with one the rest goes ahead', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
+  const visit = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-rp-'));
+  try {
+    const run = (mode) => {
+      const r = psFile(coreInit(visit) + rpMocks(mode) + [
+        // The plan asks for no restore point: one is made all the same, first.
+        "$plan = @{ restorePoint = $false; windowsUpdates = $true; includeDrivers = $false; office = $false; vendor = $false; win11 = $false; programs = @(@{ name = 'Git'; id = 'Git.Git'; action = 'update'; scope = 'machine'; version = '1'; available = '2' }, @{ name = 'Toolbar'; id = 'Bad.Toolbar'; action = 'remove'; scope = 'machine' }) }",
+        '$tasks = Get-PlanTasks $plan @{}',
+        '$run = Invoke-Plan $tasks @{} $null',
+        "$out = @($tasks | ForEach-Object { $_.kind + ':' + $_.state + ':' + $_.detail })",
+        "$out += 'calls:' + ($global:Calls -join ',')",
+        "$out += 'step:' + (@($run.steps | ForEach-Object { $_.key + '=' + $_.state }) -join ',')",
+        "$out += 'programs:' + (@($run.programs | ForEach-Object { $_.name + '=' + $_.result }) -join ',')",
+        "[Console]::Out.Write($out -join [char]10)", ''].join('\r\n'));
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      return r.stdout.split('\n');
+    };
+    let out = run('never');
+    assert.match(out[0], /^restore:failed:Could not make a restore point \(Access is denied\), so nothing was updated\. Check that System Protection/);
+    assert.deepEqual(out.slice(1, 4), ['program:skipped:Not started: no restore point could be made', 'program:skipped:Not started: no restore point could be made', 'windows:skipped:Not started: no restore point could be made']);
+    assert.equal(out[4], 'calls:', 'nothing else ran');
+    assert.equal(out[5], 'step:restore-point=failed');
+    assert.equal(out[6], 'programs:Toolbar=skipped,Git=skipped');
+    out = run('works');
+    assert.equal(out[0], 'restore:done:Made a restore point');
+    assert.equal(out[4], 'calls:Remove Toolbar,Update Git,Install Windows updates', 'the restore point first, then the rest');
+  } finally { fs.rmSync(visit, { recursive: true, force: true }); }
+});
+
+test('restore point: a dry run told it cannot be made runs nothing and says so', { skip: !onWindows && 'Windows only', timeout: 150000 }, () => {
+  const f = fixtures();
+  try {
+    const visit = path.join(f.tmp, 'visit');
+    fs.mkdirSync(visit);
+    const plan = path.join(f.tmp, 'plan.json');
+    fs.writeFileSync(plan, JSON.stringify({ restorePoint: false, windowsUpdates: true, includeDrivers: false, office: false, vendor: false, win11: false,
+      programs: [{ name: 'Git', id: 'Git.Git', action: 'update', scope: 'machine', version: '2.55.0.3', available: '2.56.1.2' }] }), 'utf8');
+    const r = ps(['-DryRun', '-PretendNoRestorePoint', '-PlanFile', plan, '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Visit', visit]);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /Make a restore point\s+Making a restore point\.\.\.\s+Dry run: pretended that no restore point could be made, so nothing was updated\./);
+    assert.match(r.stdout, /Nothing was updated, because no restore point could be made\./);
+    assert.match(r.stdout, /Update Git\s+Not started: no restore point could be made/);
+    assert.match(r.stdout, /Install Windows updates\s+Not started: no restore point could be made/);
+    assert.ok(!/would run/.test(r.stdout), 'nothing would have run:\n' + r.stdout);
+  } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
+});
 
 test('update.json: saved after each task, each run added, a damaged file kept aside', { skip: !onWindows && 'Windows only', timeout: 60000 }, () => {
   const visit = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-log-'));
@@ -342,13 +441,14 @@ test('skip: the running program is stopped with what it started; waiting ones ar
     // Waiting: skipped and ignored before their turn; "Ignore" chosen on the first screen.
     "$U.Ignores = @(@{ name = 'Three'; id = 'x.Three'; version = '1'; available = '2' })",
     "$plan = @{ programs = @(@{ name = 'One'; id = 'x.One'; action = 'update' }, @{ name = 'Two'; id = 'x.Two'; action = 'update' }) }",
+    "function New-VerifiedRestorePoint($D) { @{ ok = $true; message = 'Made a restore point'; help = '' } }",
     '$tasks = Get-PlanTasks $plan @{}',
-    "$tasks[0].skip = 'skip'; $tasks[1].skip = 'ignore'",
+    "$tasks[1].skip = 'skip'; $tasks[2].skip = 'ignore'",
     '[void](Invoke-Plan $tasks @{} $null)',
     "foreach ($x in $tasks) { $x.state + '|' + $x.detail }",
     "(Get-Content (Join-Path $U.Visit 'update.json') -Raw | ConvertFrom-Json).runs[0].programs | ForEach-Object { $_.name + '|' + $_.action + '|' + $_.result + '|' + $_.message }",
     "(New-Object Collections.ArrayList) | Out-Null"]);
-  assert.deepEqual(got, ['skipped=True quick=True', 'left=0', 'skipped|Skipped', 'skipped|Ignored: not suggested again',
+  assert.deepEqual(got, ['skipped=True quick=True', 'left=0', 'done|Made a restore point', 'skipped|Skipped', 'skipped|Ignored: not suggested again',
     'Three|ignore|done|Ignored: not suggested again', 'One|update|skipped|Skipped', 'Two|ignore|done|Ignored: not suggested again']);
 });
 
@@ -418,7 +518,7 @@ test('an installer that leaves the version unchanged asks for attention with a n
     'function Wait-InstallerIdle($a, $b) {}',
     RUN,
     "foreach ($n in 'EA app', 'Other Tool') {",
-    "  $task = (Get-PlanTasks @{ programs = @(@{ name = $n; id = 'x.y'; action = 'update'; scope = 'machine'; key = 'k'; available = '13.841.1.6356' }) } @{})[0]",
+    "  $task = @((Get-PlanTasks @{ programs = @(@{ name = $n; id = 'x.y'; action = 'update'; scope = 'machine'; key = 'k'; available = '13.841.1.6356' }) } @{}) | Where-Object { $_.kind -ne 'restore' })[0]",
     '  Invoke-ProgramAction $task',
     "  $task.state + '|' + $task.detail",
     '}']);
@@ -438,7 +538,7 @@ test('Windows 11: the same answer as the report, and an unsupported PC is labell
   const got = core(cases.map(([cpu, present, version, ram, disk, legacy]) => "(Get-Win11Eligibility '" + cpu + "' $" + present + " '" + version + "' " + ram + ' ' + disk + ' $' + legacy + ' @()).verdict'));
   assert.deepEqual(got, want);
   assert.equal(got[0], 'no', 'the 7th-generation laptop');
-  const titles = core(["foreach ($v in 'no', 'yes') { (Get-PlanTasks @{ win11 = $true; programs = @() } @{ windows10 = $true; win11 = @{ label = 'x' }; win11Verdict = $v })[0].title }"]);
+  const titles = core(["foreach ($v in 'no', 'yes') { @((Get-PlanTasks @{ win11 = $true; programs = @() } @{ windows10 = $true; win11 = @{ label = 'x' }; win11Verdict = $v }) | Where-Object { $_.kind -ne 'restore' })[0].title }"]);
   assert.deepEqual(titles, ['Start the upgrade to Windows 11 (not officially supported on this PC, but it will be installed)', 'Start the upgrade to Windows 11']);
 });
 

@@ -119,6 +119,31 @@ test('a line is drawn once: a detail that repeats (or is a shortened copy of) th
   assert.equal(out.d.explain, 'Off by default');
 });
 
+test('drive encryption that is off shows as an optional extra step, apart from what needs attention (page and saved report)', { skip, timeout: 120000 }, () => {
+  const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'collect', 'WindowParts.ps1')}'
+    $c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}
+    $p = New-Object Windows.Controls.StackPanel
+    Add-QacAttention $p $m
+    Add-QacOptional $p $m
+    $texts = New-Object System.Collections.ArrayList
+    function Read-QacTexts($el) {
+      if ($el -is [Windows.Controls.TextBlock]) { $t = [string]$el.Text; if (-not $t) { $t = (@($el.Inlines | ForEach-Object { if ($_ -is [Windows.Documents.Run]) { $_.Text } }) -join '') }; [void]$texts.Add($t) }
+      foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren($el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacTexts $ch } }
+    }
+    Read-QacTexts $p
+    ConvertTo-Json -Compress -InputObject @{ texts = @($texts); att = @($m.attention | ForEach-Object { $_.title }); opt = @($m.optional | ForEach-Object { $_.id }); t = (ConvertTo-QacReportText $m) }`);
+  assert.deepEqual(out.opt, ['encryption']);
+  // The Overview and a past check's page both show it, after what needs attention.
+  const src = fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8');
+  assert.equal((src.match(/Add-QacAttention \$Panel \$Model\r?\n\s+Add-QacOptional \$Panel \$Model/g) || []).length, 2);
+  assert.ok(!out.att.some((t) => /encryption/i.test(t)), 'not in what needs attention');
+  const i = out.texts.indexOf('Optional extra steps');
+  assert.ok(i > out.texts.indexOf('What needs your attention'), 'its own heading, after what needs attention: ' + out.texts.join(' | '));
+  assert.ok(out.texts.some((t) => /do not change your score/.test(t)));
+  assert.ok(out.texts.some((t) => /^If you want to: Turn on drive encryption/.test(t)));
+  assert.match(out.t, /OPTIONAL EXTRA STEPS \(they do not change the score\)\r?\n\s+- Disk encryption \(BitLocker\): Off/);
+});
+
 test('the saved report is plain printable text with the score, what needs attention and the full report', { skip, timeout: 120000 }, () => {
   const out = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $t = ConvertTo-QacReportText $m; ConvertTo-Json -Compress -InputObject @{ t = $t; n = (ConvertTo-QacFileName 'a/b:c*Check-up' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
   assert.match(out.t, /Pat's laptop/);

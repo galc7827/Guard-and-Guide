@@ -287,6 +287,49 @@ function Add-QacAttention($Panel, $Model) {
     }
 }
 
+# Extra steps that can be taken but are not expected (disk encryption): shown apart from what
+# needs attention, and they never change the score.
+function Add-QacOptional($Panel, $Model) {
+    $list = @($Model.optional | Where-Object { $_ })
+    if ($list.Count -eq 0) { return }
+    [void]$Panel.Children.Add((New-QacHeading 'Optional extra steps' '0,28,0,2'))
+    $sub = New-QacWrapText 'Not needed, and they do not change your score. Do them only if you want to.' 13 '#667085'
+    $sub.Margin = '0,0,0,10'
+    [void]$Panel.Children.Add($sub)
+    foreach ($a in $list) {
+        $card = New-QacCard '20,16,22,18'
+        $card.Margin = '0,0,0,10'
+        $g = New-Object Windows.Controls.Grid
+        $c0 = New-Object Windows.Controls.ColumnDefinition; $c0.Width = 'Auto'
+        $c1 = New-Object Windows.Controls.ColumnDefinition; $c1.Width = '*'
+        $g.ColumnDefinitions.Add($c0); $g.ColumnDefinitions.Add($c1)
+        $ic = New-QacItemIcon 'info' 26
+        $ic.Margin = '0,1,16,0'; $ic.VerticalAlignment = 'Top'
+        [void]$g.Children.Add($ic)
+        $sp = New-Object Windows.Controls.StackPanel
+        [Windows.Controls.Grid]::SetColumn($sp, 1)
+        [void]$sp.Children.Add((New-QacWrapText "$($a.title)" 15 '#101828' 'SemiBold'))
+        $tx = Get-QacTexts $a
+        if ($tx.detail) { $dd = New-QacWrapText $tx.detail 13.5 '#344054' 'SemiBold'; $dd.Margin = '0,3,0,0'; [void]$sp.Children.Add($dd) }
+        if ($tx.explain) { $e = New-QacWrapText $tx.explain 13.5 '#475467'; $e.Margin = '0,4,0,0'; [void]$sp.Children.Add($e) }
+        if ($a.action) {
+            $box = New-Object Windows.Controls.Border
+            $box.Background = Get-Brush '#F2F4F7'; $box.CornerRadius = 8; $box.Padding = '12,9'; $box.Margin = '0,10,0,0'
+            $inner = New-Object Windows.Controls.TextBlock
+            $inner.TextWrapping = 'Wrap'
+            $r1 = New-Object Windows.Documents.Run('If you want to: '); $r1.FontWeight = 'SemiBold'; $r1.Foreground = Get-Brush '#344054'
+            $r2 = New-Object Windows.Documents.Run("$($a.action)"); $r2.Foreground = Get-Brush '#344054'
+            $inner.Inlines.Add($r1); $inner.Inlines.Add($r2)
+            $inner.FontSize = 13.5
+            $box.Child = $inner
+            [void]$sp.Children.Add($box)
+        }
+        [void]$g.Children.Add($sp)
+        $card.Child = $g
+        [void]$Panel.Children.Add($card)
+    }
+}
+
 # A section of the report: a header you can click to open or close its items.
 function New-QacSection($Sec, [bool]$Open) {
     $items = @($Sec.items)
@@ -438,6 +481,7 @@ function Show-QacOverviewPage($Panel, $Model) {
     Add-QacHero $Panel $Model $true
     Add-QacChanges $Panel $Model
     Add-QacAttention $Panel $Model
+    Add-QacOptional $Panel $Model
     Add-QacSections $Panel $Model 'latest'
 }
 
@@ -544,6 +588,7 @@ function Show-QacCheckDetail($Panel, $Model) {
     Add-QacHero $Panel $Model $false
     Add-QacChanges $Panel $Model
     Add-QacAttention $Panel $Model
+    Add-QacOptional $Panel $Model
     Add-QacSections $Panel $Model "$($Model.lastChecked)"
 }
 
@@ -601,6 +646,16 @@ function ConvertTo-QacReportText($Model) {
         if ($tx.detail) { foreach ($x in (ConvertTo-QacWrapped $tx.detail 70 '       ')) { [void]$L.Add($x) } }
         if ($tx.explain) { foreach ($x in (ConvertTo-QacWrapped $tx.explain 70 '       ')) { [void]$L.Add($x) } }
         if ($a.action) { foreach ($x in (ConvertTo-QacWrapped ('What to do: ' + $a.action) 70 '       ')) { [void]$L.Add($x) } }
+        [void]$L.Add('')
+    }
+    $opt = @($Model.optional | Where-Object { $_ })
+    if ($opt.Count -gt 0) {
+        [void]$L.Add('')
+        [void]$L.Add('OPTIONAL EXTRA STEPS (they do not change the score)')
+        foreach ($a in $opt) {
+            foreach ($x in (ConvertTo-QacWrapped ('- ' + $a.title + ': ' + $a.detail) 74 '  ')) { [void]$L.Add($x) }
+            if ($a.action) { foreach ($x in (ConvertTo-QacWrapped ('If you want to: ' + $a.action) 70 '       ')) { [void]$L.Add($x) } }
+        }
         [void]$L.Add('')
     }
     [void]$L.Add('')

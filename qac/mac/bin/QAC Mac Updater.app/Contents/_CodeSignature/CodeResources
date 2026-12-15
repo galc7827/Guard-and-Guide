@@ -10,11 +10,11 @@
 		</data>
 		<key>Resources/app/engine.js</key>
 		<data>
-		5knrswwPI+JCauYtu/5JMBFvaok=
+		5qKXZcAuckhBMTYgYB/7UwPNtgI=
 		</data>
 		<key>Resources/app/kb.js</key>
 		<data>
-		gnULoFW75NbBz107C6k+tfkILSA=
+		xv0VS61kMJvq8cDtpN6HPKAAGZo=
 		</data>
 		<key>Resources/collect/assess-mac.sh</key>
 		<data>
@@ -30,7 +30,7 @@
 		</data>
 		<key>Resources/collect/rules.json</key>
 		<data>
-		xp+g79/rQYYtPrO43o3dvD0VbDM=
+		AQcM0m8ISIAVhA40CrQPF64W2lA=
 		</data>
 		<key>Resources/collect/update-mac.sh</key>
 		<data>
@@ -62,14 +62,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			NwqtOM+ORFdkeffEpx2jyIALX6ddXtQnwR2FcXIrJHw=
+			8xuoCxuVV15uP3DobBpdwCLl6Rg1GMTm89nTyIJwRkE=
 			</data>
 		</dict>
 		<key>Resources/app/kb.js</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			LsrqEREDMk1bI1kfBvX5sh3AdMOypjuJVZcXzo1oC+Y=
+			njruOhWadpDA36T7BvnxCbaEnPcTWBQoHkKGvFbpthQ=
 			</data>
 		</dict>
 		<key>Resources/collect/assess-mac.sh</key>
@@ -97,7 +97,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			cGLk6HZGrKSrEpG9FjaCcQYcEUjsyP7s+cN8VhDGQqo=
+			t4i2dn9Hb9aX7+mA22RrNUMwo+444IDZ7DvyahXhDbk=
 			</data>
 		</dict>
 		<key>Resources/collect/update-mac.sh</key>

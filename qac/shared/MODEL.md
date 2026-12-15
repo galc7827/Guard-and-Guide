@@ -23,6 +23,7 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
   computer: { name, model, os },           // "Dell Inspiron 5559", model id ('' on Windows), "Windows 10 Home 22H2"
   counts: { pass, warn, fail, info, unknown },
   attention: [ { id, status: 'fail'|'warn', title, detail, explain, action } ],   // most important first
+  optional: [ { id, title, detail, explain, action } ],   // extra steps, not expected, not scored
   sections: [ { key, title, items: [ { id, status: 'pass'|'warn'|'fail'|'info'|'unknown',
                                        title, detail, explain, action } ] } ],     // report order
   programs: { total, flagged: [ { name, version, kind, verdict, why } ], leftAlone: [ name ] },
@@ -36,6 +37,9 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
   check is about, `action` = what to do (only when status is warn/fail; otherwise `''`).
 - `attention` is every warn/fail check: fails first, then by weight (as the score weighs them),
   then report order.
+- `optional`: steps that can be taken but are not expected, shown apart and never scored. Today
+  only disk encryption that is off (BitLocker / Device Encryption, FileVault), where it can be
+  turned on; most people never use it, so it is not counted in the score either way.
 - `programs.flagged`: `kind` pup | remote | old | flag | unknown; `verdict` remove | ask | update.
   `leftAlone`: programs the person chose to leave as they are (not flagged anywhere).
 - `changes`: newest check against the one before; `afterUpdate` when an update run finished

@@ -47,10 +47,12 @@ function Get-QacModelOne($Scan, [string]$At) {
     if ($fw -eq $true) { $security += (New-QacItem 'pass' 'Firewall is on' 'Windows is blocking unwanted connections.') }
     elseif ($fw -eq $false) { $security += (New-QacItem 'fail' 'Firewall is turned off' 'Unwanted connections are not being blocked.' 'Open Windows Security and turn the firewall on.') }
     $enc = Get-QacVal $Scan 'security.encryption.enabled'
+    $optional = @()
     if ($enc -eq $true) { $security += (New-QacItem 'pass' 'Drive encryption is on' 'Your files are scrambled if the computer is lost or stolen.') }
     elseif ($enc -eq $false) {
-        $st = 'info'; if ((Get-QacVal $Scan 'device.chassis') -eq 'laptop') { $st = 'warn' }
-        $security += (New-QacItem $st 'Drive encryption is off' 'Anyone who gets this computer could read your files.' 'Turn on device encryption in Windows Settings if it is offered.')
+        # Optional, as in the real engine: shown as an extra step, never scored.
+        $security += (New-QacItem 'info' 'Drive encryption is off' 'Anyone who gets this computer could read your files.')
+        $optional += @{ id = 'encryption'; title = 'Disk encryption (BitLocker)'; detail = 'Off'; explain = 'Scrambles the files so nobody can read them if the computer is lost or stolen.'; action = 'Turn on drive encryption (BitLocker or Device Encryption in Settings, under Privacy and security) so your files stay private if the computer is lost or stolen. Keep the recovery key somewhere safe.' }
     }
     if ((Get-QacVal $Scan 'updates.scanned') -eq $true) {
         $n = @(Get-QacVal $Scan 'updates.pending').Count
@@ -82,7 +84,7 @@ function Get-QacModelOne($Scan, [string]$At) {
         score = $score; grade = (Get-QacGradeFor $score); headline = $head; condition = $cond
         heldDownBy = @($att | Select-Object -First 2 | ForEach-Object { $_.title })
         lastChecked = $At; computer = @{ name = $name; model = $model; os = $osName }
-        attention = @($att); sections = @($sections); changes = $null; history = @()
+        attention = @($att); optional = @($optional); sections = @($sections); changes = $null; history = @()
     }
 }
 

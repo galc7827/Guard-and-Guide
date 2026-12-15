@@ -454,7 +454,13 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     Set-Stepper 1
 
     # ---- Windows and drivers
-    $S.sys.restore = Add-SystemCard 'E81C' '#475467' '#F2F4F7' 'Restore point first' 'A safety net if anything goes wrong.' $true $true '' ''
+    # The restore point cannot be turned off: nothing changes until Windows has made one.
+    $S.sys.restore = Add-SystemCard 'E81C' '#475467' '#F2F4F7' 'Restore point first' 'Always made before anything changes, so it can all be undone. If it cannot be made, nothing is changed.' $true $false '' ''
+    $S.sys.restore.switch.Visibility = 'Collapsed'
+    $always = New-Text 'Always' 12.5 '#027A48' 'SemiBold'
+    $always.Margin = '0,8,0,0'; $always.VerticalAlignment = 'Top'
+    [Windows.Controls.Grid]::SetColumn($always, 2)
+    [void]$S.sys.restore.card.Child.Children.Add($always)
     $wu = Add-SystemCard 'E895' '#1D4ED8' '#EFF4FF' 'Windows updates' 'Security and quality updates from Microsoft.' $true $true '' ''
     $S.sys.windows = $wu
     $sub = New-Object Windows.Controls.Grid
@@ -1002,7 +1008,7 @@ function Update-Summary {
     if ($sel.ignores.Count) { $parts += ('stop suggesting ' + (Get-Plural $sel.ignores.Count 'program' 'programs')) }
     if ($S.sys.win11 -and $S.sys.win11.switch.IsChecked) { $parts += 'start the Windows 11 upgrade' }
     $S.BtnMain.IsEnabled = $true
-    if ($parts.Count) { $S.Summary.Text = 'Start will ' + (Join-Words $parts) + '.' }
+    if ($parts.Count) { $S.Summary.Text = 'Start makes a restore point first, then will ' + (Join-Words $parts) + '.' }
     elseif (@($S.rows | Where-Object { $_.touched }).Count) { $S.Summary.Text = 'Start will change nothing on this PC.' }
     else { $S.Summary.Text = 'Nothing is chosen yet.'; $S.BtnMain.IsEnabled = $false }
     $S.Summary.ToolTip = $S.Summary.Text
@@ -1081,7 +1087,7 @@ function Show-StartDialog {
     $S = $script:UW
     $sel = Get-Selection
     $lines = @()
-    if ($S.sys.restore.switch.IsChecked) { $lines += (New-ConfirmLine '#667085' 'Make a restore point' 'first.') }
+    $lines += (New-ConfirmLine '#667085' 'Make a restore point' 'first. If it cannot be made, nothing is changed.')
     if ($sel.removals.Count) { $lines += (New-ConfirmLine '#E31B54' ('Remove ' + (Get-Plural $sel.removals.Count 'program:' 'programs:')) (Join-Words @($sel.removals | ForEach-Object { $_.name }))) }
     if ($sel.updates.Count) { $lines += (New-ConfirmLine '#2563EB' ('Update ' + (Get-Plural $sel.updates.Count 'program:' 'programs:')) (Join-Words @($sel.updates | ForEach-Object { $_.name }))) }
     if ($S.sys.office -and $S.sys.office.switch.IsChecked) { $lines += (New-ConfirmLine '#C4320A' 'Update Microsoft Office.' '') }
@@ -1125,7 +1131,7 @@ function Get-Plan {
     $ignores = @((Get-Selection).ignores | ForEach-Object { @{ name = $_.name; id = $_.id; version = $_.version; available = $_.available } })
     return @{
         ignores = $ignores
-        restorePoint = [bool]$S.sys.restore.switch.IsChecked
+        restorePoint = $true
         windowsUpdates = [bool]$S.sys.windows.switch.IsChecked
         includeDrivers = [bool]($S.sys.windows.switch.IsChecked -and $S.sys.drivers.IsChecked)
         office = [bool]($S.sys.office -and $S.sys.office.switch.IsChecked)
@@ -1411,7 +1417,13 @@ function Show-DoneScreen {
         $setupText += '. Follow it to the end: it can take an hour or more, and the PC restarts during it.'
     }
     $S.BigIcon.Children.Clear()
-    if ($bad -gt 0) {
+    $noRestore = @($S.tasks | Where-Object { $_.kind -eq 'restore' -and $_.state -ne 'done' }) | Select-Object -First 1
+    if ($noRestore) {
+        [void]$S.BigIcon.Children.Add((New-StatusIcon 'attention' 54))
+        $S.WorkTitle.Text = 'Nothing was updated'
+        $S.WorkSub.Text = 'Windows could not make a restore point, so nothing was changed on this PC. Below is why, and what to do.'
+        $win11 = $false; $setup = $null
+    } elseif ($bad -gt 0) {
         [void]$S.BigIcon.Children.Add((New-StatusIcon 'attention' 54))
         $S.WorkTitle.Text = 'Done, with ' + (Get-Plural $bad 'thing' 'things') + ' to check'
         $names = @($S.tasks | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'attention' } | ForEach-Object { "$($_.title)" })
@@ -1447,6 +1459,9 @@ function Show-DoneScreen {
     } else {
         $S.NextText.Text = 'Open Start Check-Up again and choose AFTER. It checks the PC again and adds what changed to the report.'
     }
+    if ($noRestore) {
+        $S.NextText.Text = $(if ($S.embed) { 'Press Continue. You can run the updates again once a restore point can be made.' } else { 'Close this window. Run the update step again once a restore point can be made.' })
+    }
     $S.WorkScreen.ScrollToTop()
     $S.Summary.Text = $(if ($S.embed) { 'Saved in your history.' } else { 'Saved with this check-up.' })
     if ($global:CheckupUpd.DryRun) { $S.Summary.Text = 'Dry run: nothing was changed.' }
@@ -1468,12 +1483,21 @@ function Set-PreviewState([string]$Screen) {
     if ($Screen -eq 'confirm' -or $Screen -eq 'offline') { Invoke-MainButton; return }
     if ($Screen -eq 'risk') { if ($S.sys.win11) { $S.sys.win11.switch.IsChecked = $true }; return }
     if ($Screen -eq 'win11' -and $S.sys.win11) { $S.sys.win11.switch.IsChecked = $true; $S.Overlay.Visibility = 'Collapsed' }
-    if ($Screen -ne 'work' -and $Screen -ne 'done' -and $Screen -ne 'open' -and $Screen -ne 'win11') { return }
+    if ($Screen -ne 'work' -and $Screen -ne 'done' -and $Screen -ne 'open' -and $Screen -ne 'win11' -and $Screen -ne 'norestore') { return }
     $plan = Get-Plan
     $tasks = Get-PlanTasks $plan $S.facts
     Show-WorkScreen $tasks
     $n = $tasks.Count
     $at = [Math]::Floor($n / 2)
+    if ($Screen -eq 'norestore') {
+        foreach ($t in $tasks) { $t.state = 'skipped'; $t.detail = 'Not started: no restore point could be made' }
+        $tasks[0].state = 'failed'
+        $tasks[0].detail = 'Could not make a restore point (System Restore is turned off by an administrator), so nothing was updated. Check that System Protection is on for drive C: (search Start for "Create a restore point"), then try again.'
+        Update-TaskRows
+        $S.working = $false
+        Show-DoneScreen
+        return
+    }
     for ($i = 0; $i -lt $n; $i++) { if ($tasks[$i].kind -eq 'program' -and $tasks[$i].item.action -eq 'update') { $at = $i; break } }
     for ($i = 0; $i -lt $n; $i++) {
         $t = $tasks[$i]

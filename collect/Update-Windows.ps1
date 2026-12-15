@@ -58,6 +58,9 @@
 
 .PARAMETER PretendMaker
     For tests: the PC's maker as Windows would give it (e.g. "ASUSTeK COMPUTER INC.").
+
+.PARAMETER PretendNoRestorePoint
+    For tests, in a dry run only: the restore point cannot be made (so nothing else may run).
 #>
 param(
     [string]$Visit = '',
@@ -69,7 +72,7 @@ param(
     [string]$AppUpdatesFile = '',
     [string]$AppsFile = '',
     [string]$Preview = '',
-    [ValidateSet('choose', 'confirm', 'work', 'done', 'offline', 'open', 'risk', 'win11')]
+    [ValidateSet('choose', 'confirm', 'work', 'done', 'offline', 'open', 'risk', 'win11', 'norestore')]
     [string]$PreviewScreen = 'choose',
     [string]$PretendCpu = '',
     [switch]$PretendWindows10,
@@ -78,7 +81,8 @@ param(
     [object]$Owner = $null,
     [scriptblock]$OnFinished = $null,
     [scriptblock]$OnBusy = $null,
-    [switch]$SaveDryRun
+    [switch]$SaveDryRun,
+    [switch]$PretendNoRestorePoint
 )
 
 $ErrorActionPreference = 'Continue'
@@ -92,6 +96,7 @@ if (($AppsFile -or $AppUpdatesFile) -and -not $ListOnly -and -not $Preview) { $D
 Initialize-Upd @{
     ScriptDir = $ScriptDir; KitRoot = $KitRoot; Visit = $Visit; DryRun = [bool]($DryRun -or $Preview); Quiet = [bool]$ListOnly; SaveDryRun = [bool]$SaveDryRun; IgnoreFileOnly = [bool]$EmbedIn; Personal = [bool]$EmbedIn
     AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; PretendMaker = $PretendMaker; PretendCpu = $PretendCpu; Windowed = [bool]$EmbedIn; Winget = $null
+    PretendNoRestore = [bool]($PretendNoRestorePoint -and ($DryRun -or $Preview))
 }
 
 # Inside the QAC Computer Updater window: build the update UI in its ContentControl and return
@@ -142,11 +147,19 @@ else {
                 $ans = Read-Host '  Repair winget now? It installs Microsoft''s App Installer from Microsoft (Y/n)'
             }
             if ($ans -notmatch '^\s*[nN]') {
-                Send-StartWindow @{ t = 'status'; text = 'Repairing winget, Microsoft''s app installer. This takes a few minutes.' }
-                Say '  Repairing winget (a few minutes)...'
-                $w = Repair-Winget
-                Save-WingetRepair ([bool]$w)
-                if ($w) { Say '  winget works now.' 'Green' } else { Say '  winget still does not work; program updates are left out.' 'Yellow' }
+                # A restore point first, as before any update: no restore point, no repair.
+                Send-StartWindow @{ t = 'status'; text = 'Making a restore point first.' }
+                Say '  Making a restore point first...'
+                $rp = New-VerifiedRestorePoint (Get-RestorePointName)
+                if (-not $rp.ok) {
+                    Say ('  ' + $rp.message + ', so winget was not repaired. ' + $rp.help) 'Yellow'
+                } else {
+                    Send-StartWindow @{ t = 'status'; text = 'Repairing winget, Microsoft''s app installer. This takes a few minutes.' }
+                    Say '  Repairing winget (a few minutes)...'
+                    $w = Repair-Winget
+                    Save-WingetRepair ([bool]$w)
+                    if ($w) { Say '  winget works now.' 'Green' } else { Say '  winget still does not work; program updates are left out.' 'Yellow' }
+                }
             }
         }
     }
@@ -201,7 +214,8 @@ if ($PlanFile) {
     $run = Invoke-Plan $tasks $facts $null
     $bad = @($tasks | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'attention' }).Count
     Say ''
-    if ($bad -eq 1) { Say '  Finished, with 1 item to look at above.' 'Yellow' } elseif ($bad -gt 1) { Say ('  Finished, with {0} items to look at above.' -f $bad) 'Yellow' } else { Say '  Finished.' 'Green' }
+    if (@($tasks | Where-Object { $_.kind -eq 'restore' -and $_.state -ne 'done' }).Count) { Say '  Nothing was updated, because no restore point could be made.' 'Yellow' }
+    elseif ($bad -eq 1) { Say '  Finished, with 1 item to look at above.' 'Yellow' } elseif ($bad -gt 1) { Say ('  Finished, with {0} items to look at above.' -f $bad) 'Yellow' } else { Say '  Finished.' 'Green' }
     if ($DryRun) { Say '  Dry run: nothing was changed.' }
     exit 0
 }

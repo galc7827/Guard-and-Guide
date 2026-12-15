@@ -1479,6 +1479,8 @@ $script:AREAS = $script:QacAREAS
 $script:QacWEIGHTS = @{ 'os-support' = 5.0; 'antivirus' = 4.0; 'disk-health' = 4.0; 'firewall' = 3.0; 'updates-auto' = 3.0; 'updates-recent' = 3.0; 'backup' = 3.0; 'browsers' = 3.0;
   'gatekeeper' = 3.0; 'sip' = 3.0; 'web-redirect' = 3.0; 'updates-pending' = 2.0; 'uac' = 2.0; 'smb1' = 2.0; 'auto-login' = 2.0; 'disk-space' = 2.0; 'remote-tools' = 1.5 }
 $script:WEIGHTS = $script:QacWEIGHTS
+# Optional extras: shown, with what to do, but never counted in the score either way.
+$script:QacUNSCORED = @{ encryption = $true }
 $script:QacCAPS = @{
   'os-support' = @{ 'no' = @(35.0); 'esu' = @(69.0); 'ending' = @(84.0) }
   'antivirus' = @{ 'fail' = @(39.0, 'there is no working virus protection'); 'warn' = @(64.0, 'virus protection is out of date') }
@@ -1816,14 +1818,11 @@ function QacChecks($s, $ref) {
   $winHome = (-not $mac) -and (Q-Test '\bhome\b|^core' ((Q-Str (QacOr $sosv['edition'] '')) + ' ' + (Q-Str (QacOr $sosv['name'] ''))) 'i')
   $estatus = Q-Str (QacOr $e['status'] '')
   if (QacIsTrue $e['enabled']) { QacAdd $out 'encryption' 'security' $encTitle 'pass' 'On' }
-  elseif (Q-Test 'progress|encrypting' $estatus 'i') { QacAdd $out 'encryption' 'security' $encTitle 'warn' 'Encrypting now' }
+  elseif (Q-Test 'progress|encrypting' $estatus 'i') { QacAdd $out 'encryption' 'security' $encTitle 'info' 'Encrypting now' }
   elseif ((Q-Test 'suspend' $estatus 'i') -or ((Q-Lc $e['protection']) -ceq 'off' -and (Q-Test 'fullyencrypted' $estatus 'i'))) { QacAdd $out 'encryption' 'security' $encTitle 'warn' 'Suspended (not protecting)' }
   elseif (QacIsFalse $e['enabled']) {
     if ($winHome -and -not (Q-True (Q-Num $e['shellValue']))) { QacAdd $out 'encryption' 'security' $encTitle 'info' 'Off (not available on this Windows Home PC)' }
-    else {
-      $stt = 'info'; if ($laptop) { $stt = 'warn' }
-      QacAdd $out 'encryption' 'security' $encTitle $stt 'Off'
-    }
+    else { QacAdd $out 'encryption' 'security' $encTitle 'info' 'Off' }
   } else {
     $uv = 'Not checked (needs administrator)'; if ($mac) { $uv = 'Unknown' }
     QacAdd $out 'encryption' 'security' $encTitle 'unknown' $uv
@@ -2203,6 +2202,7 @@ function QacScore($list) {
     if ($st -cne 'pass' -and $st -cne 'warn' -and $st -cne 'fail') { continue }
     $w = 1.0
     $id = [string]$c['id']
+    if ($script:QacUNSCORED.ContainsKey($id)) { continue }
     if ($script:QacWEIGHTS.ContainsKey($id) -and (Q-True $script:QacWEIGHTS[$id])) { $w = [double]$script:QacWEIGHTS[$id] }
     $max += $w
     if ($st -ceq 'pass') { $got += $w } elseif ($st -ceq 'warn') { $got += $w / 2 }
@@ -2306,6 +2306,12 @@ function QacRunLines($run) {
   if ($removed) { [void]$parts.Add('removed ' + (Q-Plural $removed 'program')) }
   foreach ($x in $steps) { [void]$parts.Add('installed ' + $x + ' updates') }
   $text = ($parts.ToArray() -join ', ')
+  # No restore point, so nothing else ran.
+  if ($text.Length -eq 0) {
+    foreach ($st in (Q-Arr $run['steps'])) {
+      if (($st -is [System.Collections.IDictionary]) -and ($st['key'] -ceq 'restore-point') -and ($st['state'] -ceq 'failed')) { return [ordered]@{ summary = 'Nothing was updated: no restore point could be made'; updated = $lines.ToArray(); failed = 1.0 } }
+    }
+  }
   if ($text.Length -gt 0) { $head = $text.Substring(0, 1).ToUpperInvariant() + $text.Substring(1) } else { $head = 'Ran the updater' }
   if ($failed) { $head += ' (' + (Q-Plural $failed 'thing') + ' could not be finished)' }
   return [ordered]@{ summary = $head; updated = $lines.ToArray(); failed = [double]$failed }
@@ -2372,7 +2378,7 @@ function Get-QacReportModel {
     else { [void]$hist.Add([ordered]@{ kind = 'update'; at = $h['at']; summary = $h['summary'] }) }
   }
   if ($done.Count -eq 0) {
-    return [ordered]@{ version = 1.0; platform = ''; score = $null; grade = ''; headline = 'No check yet'; condition = ''; heldDownBy = @(); lastChecked = $null; computer = $null; counts = $null; attention = @(); sections = @(); programs = $null; changes = $null; history = $hist.ToArray() }
+    return [ordered]@{ version = 1.0; platform = ''; score = $null; grade = ''; headline = 'No check yet'; condition = ''; heldDownBy = @(); lastChecked = $null; computer = $null; counts = $null; attention = @(); optional = @(); sections = @(); programs = $null; changes = $null; history = $hist.ToArray() }
   }
   $cur = $done[$done.Count - 1]
   $prev = $null; if ($done.Count -gt 1) { $prev = $done[$done.Count - 2] }
@@ -2398,6 +2404,15 @@ function Get-QacReportModel {
   }
   $attention = New-Object System.Collections.ArrayList
   foreach ($x in $order) { [void]$attention.Add((QacCheckItem $x['k'] $true ([bool]$s['isMac']))) }
+  # Extra steps that can be taken but are not expected (and not scored): encryption that is off.
+  $optional = New-Object System.Collections.ArrayList
+  foreach ($k in $cur['cks']) {
+    if (-not $script:QacUNSCORED.ContainsKey([string]$k['id']) -or ($k['status'] -cne 'info') -or -not (Q-Test '^off$' (Q-Str $k['value']) 'i')) { continue }
+    $help = ''; $kh = $script:KB['checkHelp']; if ($kh -is [System.Collections.IDictionary] -and (Q-True $kh[$k['id']])) { $help = $kh[$k['id']] }
+    $action = ''; $qa = $script:KB['qacActions']
+    if ($qa -is [System.Collections.IDictionary] -and (Q-True $qa[$k['id']])) { $action = $qa[$k['id']]; if ($action -is [System.Collections.IDictionary]) { if ($s['isMac']) { $action = Q-Str-Or $action['mac'] } else { $action = Q-Str-Or $action['windows'] } } }
+    [void]$optional.Add([ordered]@{ id = $k['id']; title = $k['title']; detail = $k['value']; explain = $help; action = $action })
+  }
   $sections = New-Object System.Collections.ArrayList
   foreach ($a in $script:AREAS) {
     $items = New-Object System.Collections.ArrayList
@@ -2437,7 +2452,7 @@ function Get-QacReportModel {
     heldDownBy = $sc['holds']; lastChecked = $cur['at']
     computer = [ordered]@{ name = $name; model = $modelId; os = $os['label'] }
     counts = [ordered]@{ pass = $sc['pass']; warn = $sc['warn']; fail = $sc['fail']; info = $sc['info']; unknown = $sc['unknown'] }
-    attention = $attention.ToArray(); sections = $sections.ToArray(); programs = $programs; changes = $changes; history = $hist.ToArray()
+    attention = $attention.ToArray(); optional = $optional.ToArray(); sections = $sections.ToArray(); programs = $programs; changes = $changes; history = $hist.ToArray()
   }
 }
 

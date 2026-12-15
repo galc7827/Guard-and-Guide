@@ -937,6 +937,8 @@
   // How much each check counts. Security-critical ones count most.
   const WEIGHTS = { 'os-support': 5, antivirus: 4, 'disk-health': 4, firewall: 3, 'updates-auto': 3, 'updates-recent': 3, backup: 3, browsers: 3,
     gatekeeper: 3, sip: 3, 'web-redirect': 3, 'updates-pending': 2, uac: 2, smb1: 2, 'auto-login': 2, 'disk-space': 2, 'remote-tools': 1.5 };
+  // Optional extras: shown, with what to do, but never counted in the score either way.
+  const UNSCORED = { encryption: true };
   // Serious problems limit the score however much else is fine: [highest score, in plain words].
   // For os-support the key is the support state, and checks() gives the words.
   const CAPS = {
@@ -1129,11 +1131,12 @@
     const encTitle = 'Disk encryption (' + (mac ? 'FileVault' : 'BitLocker') + ')';
     const winHome = !mac && /\bhome\b|^core/i.test((s.os.edition || '') + ' ' + (s.os.name || ''));
     if (e.enabled === true) add('encryption', 'security', encTitle, 'pass', 'On');
-    else if (/progress|encrypting/i.test(e.status || '')) add('encryption', 'security', encTitle, 'warn', 'Encrypting now');
+    // Optional: most people never turn it on, so off is not a problem and it is not scored (UNSCORED).
+    else if (/progress|encrypting/i.test(e.status || '')) add('encryption', 'security', encTitle, 'info', 'Encrypting now');
     else if (/suspend/i.test(e.status || '') || (lc(e.protection) === 'off' && /fullyencrypted/i.test(e.status || ''))) add('encryption', 'security', encTitle, 'warn', 'Suspended (not protecting)');
     else if (e.enabled === false) {
       if (winHome && !num(e.shellValue)) add('encryption', 'security', encTitle, 'info', 'Off (not available on this Windows Home PC)');
-      else add('encryption', 'security', encTitle, laptop ? 'warn' : 'info', 'Off');
+      else add('encryption', 'security', encTitle, 'info', 'Off');
     } else add('encryption', 'security', encTitle, 'unknown', mac ? 'Unknown' : 'Not checked (needs administrator)');
 
     if (!mac) {
@@ -1350,6 +1353,7 @@
     list.forEach((c) => {
       counts[c.status] = (counts[c.status] || 0) + 1;
       if (c.status !== 'pass' && c.status !== 'warn' && c.status !== 'fail') return;
+      if (UNSCORED[c.id]) return;
       const w = WEIGHTS[c.id] || 1;
       max += w;
       got += c.status === 'pass' ? w : c.status === 'warn' ? w / 2 : 0;
@@ -1836,7 +1840,7 @@
       todo.push({ program: p, text: 'Could not ' + verb + ' ' + p.name + (msg ? ': ' + lcFirst(msg) : ''), note: 'I could not ' + verb + ' ' + p.name + ' automatically' + (msg ? ': ' + lcFirst(msg) : '.') });
     });
     steps.forEach((st) => {
-      if (st.resolved || st.state === 'done' || st.key === 'restore-point') return;
+      if (st.resolved || st.state === 'done') return;
       const msg = sentence(st.message);
       let text = st.label;
       if (st.state === 'started') {
@@ -2146,7 +2150,7 @@
         steps: [mac ? (settings13 ? 'System Settings > Network > Firewall: turn it on.' : 'System Preferences > Security & Privacy > Firewall > Turn On Firewall.') : 'Windows Security > Firewall & network protection: turn it on for all networks.'] });
     }
     if (c.encryption && c.encryption.status === 'warn' && /off|suspend/i.test(c.encryption.value) || (c.encryption && c.encryption.status === 'info' && /^off$/i.test(c.encryption.value))) {
-      add({ id: 'encryption', priority: laptop ? 'soon' : 'optional', title: 'Turn on disk encryption (' + (mac ? 'FileVault' : 'BitLocker / Device encryption') + ')',
+      add({ id: 'encryption', priority: /suspend/i.test(c.encryption.value) ? 'soon' : 'optional', title: 'Turn on disk encryption (' + (mac ? 'FileVault' : 'BitLocker / Device encryption') + ')',
         body: 'Encryption keeps your files private if the computer is lost or stolen. Write down the recovery key and keep it somewhere safe, or save it to your ' + (mac ? 'Apple' : 'Microsoft') + ' account: without it, files cannot be recovered if the password is forgotten.',
         steps: [mac ? (settings13 ? 'System Settings > Privacy & Security > FileVault > Turn On.' : 'System Preferences > Security & Privacy > FileVault > Turn On FileVault.') : 'Settings > Privacy & security > Device encryption (or Control Panel > BitLocker Drive Encryption).'] });
     }
@@ -2919,6 +2923,8 @@
     if (removed) parts.push('removed ' + plural(removed, 'program'));
     steps.forEach((x) => parts.push('installed ' + x + ' updates'));
     const text = parts.join(', ');
+    // No restore point, so nothing else ran.
+    if (!text && arr(run.steps).some((st) => st && st.key === 'restore-point' && st.state === 'failed')) return { summary: 'Nothing was updated: no restore point could be made', updated: lines, failed: 1 };
     return { summary: (text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Ran the updater') + (failed ? ' (' + plural(failed, 'thing') + ' could not be finished)' : ''), updated: lines, failed };
   }
 
@@ -2949,7 +2955,7 @@
     history.forEach((h, i) => { h.i = i; });
     history.sort((a, b) => b.t - a.t || a.rank - b.rank || a.i - b.i);
     const hist = history.map((h) => (h.kind === 'check' ? { kind: 'check', at: h.at, score: h.score, grade: h.grade, summary: h.summary } : { kind: 'update', at: h.at, summary: h.summary }));
-    if (!done.length) return { version: 1, platform: '', score: null, grade: '', headline: 'No check yet', condition: '', heldDownBy: [], lastChecked: null, computer: null, counts: null, attention: [], sections: [], programs: null, changes: null, history: hist };
+    if (!done.length) return { version: 1, platform: '', score: null, grade: '', headline: 'No check yet', condition: '', heldDownBy: [], lastChecked: null, computer: null, counts: null, attention: [], optional: [], sections: [], programs: null, changes: null, history: hist };
 
     const cur = done[done.length - 1];
     const prev = done.length > 1 ? done[done.length - 2] : null;
@@ -2967,6 +2973,11 @@
     const order = cur.cks.map((k, i) => ({ k, i })).filter((x) => QAC_BAD(x.k.status))
       .sort((a, b) => (a.k.status === b.k.status ? 0 : a.k.status === 'fail' ? -1 : 1) || (WEIGHTS[b.k.id] || 1) - (WEIGHTS[a.k.id] || 1) || a.i - b.i);
     const attention = order.map((x) => ({ id: x.k.id, status: x.k.status, title: x.k.title, detail: x.k.value, explain: KB.checkHelp[x.k.id] || '', action: action(x.k) }));
+    // Extra steps that can be taken but are not expected (and not scored): encryption that is off.
+    const optional = cur.cks.filter((k) => UNSCORED[k.id] && k.status === 'info' && /^off$/i.test(k.value)).map((k) => {
+      const a = KB.qacActions[k.id];
+      return { id: k.id, title: k.title, detail: k.value, explain: KB.checkHelp[k.id] || '', action: !a ? '' : typeof a === 'string' ? a : a[s.isMac ? 'mac' : 'windows'] || '' };
+    });
     const sections = [];
     AREAS.forEach((a) => {
       const items = cur.cks.filter((k) => k.area === a[0]).map((k) => ({ id: k.id, status: k.status, title: k.title, detail: k.value, explain: KB.checkHelp[k.id] || '', action: action(k) }));
@@ -3002,7 +3013,7 @@
       heldDownBy: cur.sc.holds, lastChecked: cur.at,
       computer: { name: dev.name, model: dev.modelId, os: os.label },
       counts: { pass: cur.sc.pass, warn: cur.sc.warn, fail: cur.sc.fail, info: cur.sc.info, unknown: cur.sc.unknown },
-      attention, sections, programs, changes, history: hist
+      attention, optional, sections, programs, changes, history: hist
     };
   }
 

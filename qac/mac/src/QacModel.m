@@ -207,6 +207,15 @@ static NSString *IsoOf(NSDate *d) {
       [h appendString:@"</div>"];
     }
   }
+  NSArray *opt = m[@"optional"];
+  if ([opt isKindOfClass:[NSArray class]] && opt.count) {
+    [h appendString:@"<h2>Optional extra steps</h2><div class=\"sub\">Doesn't affect your score. Do them if you like.</div>"];
+    for (NSDictionary *a in opt) {
+      [h appendFormat:@"<div class=\"card\"><div class=\"k info\">%@</div><div class=\"d\">%@</div><div>%@</div>", QHTML(QStr(a[@"title"])), QHTML(QStr(a[@"detail"])), QHTML(QStr(a[@"explain"]))];
+      if ([QStr(a[@"action"]) length]) [h appendFormat:@"<div class=\"todo\">%@</div>", QHTML(QStr(a[@"action"]))];
+      [h appendString:@"</div>"];
+    }
+  }
   [h appendString:@"<h2>Everything that was checked</h2>"];
   for (NSDictionary *s in m[@"sections"]) {
     [h appendFormat:@"<div class=\"card\"><div class=\"k\">%@</div>", QHTML(QStr(s[@"title"]))];

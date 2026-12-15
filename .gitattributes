@@ -5,3 +5,7 @@
 *.pdf binary
 # The Mac update window's files are checked as plain ASCII with LF line endings.
 collect/mac-update/* text eol=lf
+# The Mac app: its launcher is a bash script and its Info.plist is read as is (LF); the icon is binary.
+*.app/** text eol=lf
+*.icns binary
+*.applescript text eol=lf

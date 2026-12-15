@@ -302,10 +302,12 @@
     'Saving': 'Saving the check-up'
   };
 
-  var HOST = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.checkup);
+  // window.js gives the page script messages; start-window.applescript (for Macs where JavaScript
+  // for Automation cannot start) reads the page title only, and says so before the page loads.
+  var HOST = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.checkup) || window.CK_TITLE_HOST === true;
   var D = null;
   var S = { mode: 'choose', phase: 'pre', seq: 0, demo: !HOST, resultPhase: '', retryPhase: 'pre', dialog: null, sel: '', tick: null,
-    scan: null, groups: [], groupIndex: -1, bar: 0, restoredShown: false, closeAsked: false };
+    scan: null, groups: [], groupIndex: -1, bar: 0, restoredShown: false, closeAsked: false, sent: [] };
 
   function byId(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -351,13 +353,16 @@
   }
 
   // ------------------------------------------------------------------ host
-  // Messages to window.js: ready, start (with the plan), stop, open, close.
+  // Messages to the window: ready, start (with the plan), stop, open, close.
   function send(msg) {
     msg.seq = ++S.seq;
     var ok = false;
     try { window.webkit.messageHandlers.checkup.postMessage(msg); ok = true; } catch (e) {}
-    // Also in the page title, which window.js reads if script messages do not arrive.
-    try { document.title = 'CKMSG ' + JSON.stringify(msg); } catch (e) {}
+    // Also in the page title, the last few together so that none is missed between two looks:
+    // window.js reads it if script messages do not arrive, start-window.applescript always.
+    S.sent.push(msg);
+    if (S.sent.length > 6) S.sent.shift();
+    try { document.title = 'CKMSG ' + JSON.stringify(S.sent); } catch (e) {}
     return ok;
   }
 
@@ -787,7 +792,7 @@
       showError('The check-up stopped before it finished', 'Try again. If it keeps happening, restart the Mac first.', sc ? sc.phase : 'pre');
     } else if (S.mode === 'update') {
       var u = S.update || {};
-      if (u.error) showError('The update step could not finish', u.error, 'update');
+      if (u.error) showError(u.started ? 'The update step could not finish' : 'The update step could not start', u.error, 'update');
       else if (!u.ended) showError('The update step stopped unexpectedly', 'Try again. If it keeps happening, restart the Mac first.', 'update');
       else showUpdateResult(u.started);
     }

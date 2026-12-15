@@ -281,6 +281,7 @@ function makeMac(opts) {
   const backup = path.join(dir, 'Shared', 'Check-Up Kit');
   write(path.join(stick, 'collect', 'assess-mac.sh'), fs.readFileSync(path.join(ROOT, 'collect', 'assess-mac.sh'), 'utf8'));
   write(path.join(stick, 'collect', 'mac-update', 'helper.js'), fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'helper.js'), 'utf8'));
+  write(path.join(stick, 'collect', 'mac-update', 'jxa-check.js'), fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'jxa-check.js'), 'utf8'));
   fs.mkdirSync(path.join(stick, 'app'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'app', 'open-report.html'), path.join(stick, 'app', 'open-report.html'));
   fs.copyFileSync(path.join(ROOT, 'Check-Up Reports.html'), path.join(stick, 'Check-Up Reports.html'));

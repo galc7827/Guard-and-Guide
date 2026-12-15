@@ -389,6 +389,7 @@
       'updates-pending': 'Updates that have downloaded but are not installed yet.',
       'updates-recent': 'When the last update went in. Regular updates keep the computer safe.',
       'updates-auto': 'Whether the computer installs updates by itself.',
+      'mac-parts': 'Parts of macOS that other programs rely on. One that is the wrong version can stop programs from working.',
       reboot: 'Some updates only finish after a restart.',
       activation: 'Whether this copy of Windows is properly licensed.',
       antivirus: 'Watches for viruses and other harmful programs.',

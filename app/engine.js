@@ -1023,6 +1023,13 @@
       if (String(a.check) === '0') add('updates-auto', 'system', 'Automatic updates', 'fail', 'Off');
       else if (String(a.installSecurity) === '0' || String(a.installConfigData) === '0') add('updates-auto', 'system', 'Automatic updates', 'warn', 'Partly on (security updates not installed automatically)');
       else add('updates-auto', 'system', 'Automatic updates', 'pass', 'On');
+      // The kit found out whether JavaScript for Automation starts, because it uses it: on some
+      // older macOS versions it cannot, when Apple's part for iPhones and iPads (MobileDevice) is
+      // a copy made for a newer macOS.
+      const sc = String(s.os.scripting || '');
+      if (sc === 'ok') add('mac-parts', 'system', 'Damaged parts of macOS', 'pass', 'None found');
+      else if (sc === 'mobiledevice') add('mac-parts', 'system', 'Damaged parts of macOS', 'warn', 'The part for iPhones and iPads (MobileDevice) does not match this macOS');
+      else if (sc === 'broken') add('mac-parts', 'system', 'Damaged parts of macOS', 'warn', 'JavaScript for Automation does not start');
     } else {
       const paused = toDate(u.pausedUntil);
       if (String(u.policyNoAutoUpdate) === '1' || lc(u.serviceStartMode) === 'disabled' || String(u.notificationLevel) === '1') add('updates-auto', 'system', 'Automatic updates', 'fail', 'Turned off');
@@ -1162,6 +1169,8 @@
       add('app-updates', 'software', 'Program updates', au.list.length ? 'warn' : 'pass',
         withDetail(au.list.length ? plural(au.list.length, 'program') + ' can be updated: ' + joinList(au.list.map((x) => x.name), 6)
           : au.tool === APP_UPD_TOOLS.winget ? 'All up to date' : 'All up to date (checked with ' + au.tool + ')', au.detail));
+    } else if (au && au.reason === 'parts') {
+      add('app-updates', 'software', 'Program updates', 'unknown', 'Not checked: a part of macOS that this check uses does not start (see Damaged parts of macOS)');
     } else if (au && (au.reason === 'timeout' || au.reason === 'failed')) {
       const winget = au.tool === APP_UPD_TOOLS.winget;
       add('app-updates', 'software', 'Program updates', 'unknown', au.reason === 'timeout' ? (winget ? 'Not checked: looking for newer versions took too long' : 'Not checked: ' + au.tool + ' did not answer in time')
@@ -1318,6 +1327,7 @@
     sip: 'Turned on System Integrity Protection',
     gatekeeper: 'Turned on Gatekeeper app checks',
     findmy: 'Turned on Find My Mac',
+    'mac-parts': 'Repaired a damaged part of macOS',
     'updates-pending': 'Installed all waiting updates'
   };
   const RANK = { fail: 0, warn: 1, info: 2, unknown: 2, pass: 3 };
@@ -2052,6 +2062,18 @@
     if (c.uac && c.uac.status !== 'pass') add({ id: 'uac', priority: 'urgent', title: 'Turn User Account Control back on', body: 'It asks before programs make system changes, which blocks a lot of malware.' });
     if (c.smb1 && c.smb1.status === 'fail') add({ id: 'smb1', priority: 'soon', title: 'Turn off SMBv1', body: 'This decades-old file-sharing protocol was used by the WannaCry ransomware. Nothing at home should need it.', steps: ['Windows Features: untick "SMB 1.0/CIFS File Sharing Support".'] });
     if (c.sip && c.sip.status !== 'pass') add({ id: 'sip', priority: 'urgent', title: 'Turn System Integrity Protection back on', body: 'It protects core macOS files from tampering. It is turned on from Recovery mode (csrutil enable).' });
+    if (mac && c['mac-parts'] && c['mac-parts'].status === 'warn') {
+      const md = String(s.os.scripting) === 'mobiledevice';
+      const said = updText(s.os.scriptingSaid, 200);
+      add({ id: 'mac-parts', priority: 'soon', title: 'Repair a damaged part of macOS',
+        body: (md ? 'This Mac\'s part for connecting iPhones and iPads (MobileDevice) is a copy made for a newer macOS, most likely put there by a program that works with iPhones. ' +
+          'It stops some parts of macOS from starting, and programs that use them can fail.'
+          : 'A part of macOS (JavaScript for Automation) does not start on this Mac, so programs that use it can fail.') +
+          ' Because of it, this check-up could not read browser extensions or look for program updates, and the update step could not run.',
+        steps: ['Install the newest macOS this Mac can run: it brings matching parts.',
+          'If it already has the newest: start the Mac from Recovery (hold Command and R while it starts) and choose Reinstall macOS. This keeps files, apps and settings.'],
+        tech: 'osascript -l JavaScript does not start' + (said ? ': ' + said : '') + (md ? ' (JavaScriptOSA loads WebInspector, which loads /System/Library/PrivateFrameworks/MobileDevice.framework).' : '.') });
+    }
     if (c.gatekeeper && c.gatekeeper.status === 'fail') add({ id: 'gatekeeper', priority: 'urgent', title: 'Turn Gatekeeper back on', body: 'Gatekeeper checks apps before they open. With it off, any downloaded app can run.', steps: ['In Terminal: sudo spctl --master-enable'] });
 
     // ---- Accounts & remote access

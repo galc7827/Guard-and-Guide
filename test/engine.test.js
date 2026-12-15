@@ -103,6 +103,39 @@ test('single snapshot produces checks and recommendations without a diff', () =>
   assert.ok(ids(m.recs).includes('mac-upgrade'));
 });
 
+test('a damaged part of macOS (JavaScript for Automation cannot start): a check, a repair to do, and work done once fixed', () => {
+  const pre = clone(sample('mac-2011-pre.json'));
+  const post = clone(sample('mac-2011-post.json'));
+  // Older scans did not look: no row at all.
+  assert.ok(!Engine.analyze(pre).checksPre.some((c) => c.id === 'mac-parts'));
+  pre.os.scripting = 'mobiledevice';
+  pre.os.scriptingSaid = 'dyld: Symbol not found: __os_crash_fmt';
+  pre.software.appUpdates = { tool: 'index', checked: false, reason: 'parts', detail: '', list: [] };
+  const m1 = Engine.analyze(pre);
+  const row = m1.checksPre.find((c) => c.id === 'mac-parts');
+  assert.deepEqual([row.area, row.title, row.status, row.value], ['system', 'Damaged parts of macOS', 'warn', 'The part for iPhones and iPads (MobileDevice) does not match this macOS']);
+  const rec = m1.recs.find((r) => r.id === 'mac-parts');
+  assert.equal(rec.title, 'Repair a damaged part of macOS');
+  assert.match(rec.body, /^This Mac's part for connecting iPhones and iPads \(MobileDevice\) is a copy made for a newer macOS/);
+  assert.match(rec.body, /could not read browser extensions or look for program updates, and the update step could not run\.$/);
+  assert.equal(rec.steps.length, 2);
+  assert.match(rec.tech, /__os_crash_fmt .*MobileDevice\.framework/);
+  assert.equal(m1.checksPre.find((c) => c.id === 'app-updates').value, 'Not checked: a part of macOS that this check uses does not start (see Damaged parts of macOS)');
+  // Some other reason it does not start: said without naming MobileDevice.
+  pre.os.scripting = 'broken';
+  const m3 = Engine.analyze(pre);
+  assert.equal(m3.checksPre.find((c) => c.id === 'mac-parts').value, 'JavaScript for Automation does not start');
+  assert.ok(!/MobileDevice/.test(m3.recs.find((r) => r.id === 'mac-parts').body));
+  // Repaired by AFTER: a pass, no repair left, and listed as work done.
+  pre.os.scripting = 'mobiledevice';
+  post.os.scripting = 'ok';
+  const m2 = Engine.analyze(pre, post);
+  assert.equal(m2.checksPost.find((c) => c.id === 'mac-parts').status, 'pass');
+  assert.equal(m2.checksPost.find((c) => c.id === 'mac-parts').value, 'None found');
+  assert.ok(!m2.recs.some((r) => r.id === 'mac-parts'));
+  assert.match(texts(m2), /Repaired a damaged part of macOS/);
+});
+
 test('different computers produce a warning', () => {
   const m = Engine.analyze(sample('mac-2011-pre.json'), sample('windows10-post.json'));
   assert.ok(m.warnings.length >= 1);

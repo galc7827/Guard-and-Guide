@@ -810,7 +810,7 @@
     if (S.end.lost) {
       byId('bigIcon').innerHTML = statusSvg('failed', 54);
       byId('wTitle').textContent = 'The update step stopped';
-      byId('wSub').textContent = 'Terminal was closed before it finished. What was done so far was saved. Run Start Check-Up again and choose UPDATE to finish.';
+      byId('wSub').textContent = 'It was closed before it finished. What was done so far was saved. Open Start Check-Up again and choose UPDATE to finish.';
     } else if (skipped) {
       byId('bigIcon').innerHTML = statusSvg('attention', 54);
       byId('wTitle').textContent = 'Stopped' + (bad ? ', with ' + plural(bad, 'thing', 'things') + ' to check' : '');

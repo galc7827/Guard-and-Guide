@@ -83,8 +83,20 @@ UPDATE_TIMEOUT="${CHECKUP_UPDATE_TIMEOUT:-240}"
 BACKUP_DIR="${CHECKUP_BACKUP_DIR:-/Users/Shared/Check-Up Kit}"
 # A local copy of Homebrew's public app list instead of downloading it ("none" skips it).
 INDEX_FILE="${CHECKUP_INDEX_FILE:-}"
+# The page asked whether there is internet: Apple's own "are you online" page says "Success".
+NET_URL="${CHECKUP_NET_URL:-http://captive.apple.com/hotspot-detect.html}"
 
 # ----------------------------------------------------------------- helpers --
+
+# Whether the internet can be reached (5 seconds at most). Without curl, say yes.
+net_ok() {
+  command -v curl >/dev/null 2>&1 || return 0
+  curl -fsS --max-time 5 "$NET_URL" 2>/dev/null < /dev/null | grep -q Success
+}
+NET_TITLE="This Mac is not connected to the internet"
+NET_FIX="Connect to Wi-Fi first (click the Wi-Fi icon at the top right of the screen), then press Check again."
+NET_SCAN_TEXT="The check-up still works, but without the internet it can't look for system and program updates. $NET_FIX"
+NET_UPDATE_TEXT="Updates need the internet. $NET_FIX"
 
 BS='\'
 DQ='"'
@@ -541,16 +553,31 @@ sw_possible() {
 
 sp() { printf '%s\n' "$1" >> "$SW/progress.jsonl"; }
 
+# update_run VISIT: how the latest run of the update step went, as {"state":"done|problems|stopped",
+# "bad":N,"at":"..."}, or nothing when it cannot be read.
+update_run() {
+  local t
+  [ -f "$1/update.json" ] && command -v osascript >/dev/null 2>&1 && ! jxa_bad || return 0
+  t=$(osascript -l JavaScript "$SCRIPT_DIR/mac-update/helper.js" state "$1/update.json" 2>/dev/null < /dev/null)
+  case "$t" in "{"*"}") printf '%s' "$t" ;; esac
+}
+# Whether the update step is done: it ran, and its latest run had no problem and was not stopped.
+update_done() {
+  [ -f "$1/update.json" ] || return 1
+  case "$(update_run "$1")" in *'"state":"problems"'*|*'"state":"stopped"'*) return 1 ;; esac
+  return 0
+}
+
 # The latest visit as JSON: its folder name, and when the update step and AFTER were done.
 sw_visit_json() {
-  local v u a
+  local v u a r
   v=$(latest_visit)
   if [ -z "$v" ]; then printf 'null'; return; fi
-  u=""; a=""
-  [ -f "$v/update.json" ] && u=$(file_mtime "$v/update.json")
+  u=""; a=""; r=""
+  if [ -f "$v/update.json" ]; then u=$(file_mtime "$v/update.json"); r=$(update_run "$v"); fi
   [ -f "$v/after.json" ] && a=$(file_mtime "$v/after.json")
   _esc "${v##*/}"
-  printf '{"name":"%s","update":%s,"after":%s}' "$ESC" "${u:-null}" "${a:-null}"
+  printf '{"name":"%s","update":%s,"updateRun":%s,"after":%s}' "$ESC" "${u:-null}" "${r:-null}" "${a:-null}"
 }
 # What the page shows about this Mac (without the braces).
 sw_state_fields() {
@@ -787,6 +814,10 @@ start_window_mode() {
   [ -t 1 ] && printf '\033[2t'
   while ! sw_gone; do
     if [ -f "$SW/open" ]; then rm -f "$SW/open"; sw_open_report; fi
+    if [ -f "$SW/netcheck" ]; then
+      rm -f "$SW/netcheck"
+      if net_ok; then sp '{"t":"net","ok":true}'; else sp '{"t":"net","ok":false}'; fi
+    fi
     if [ -f "$SW/plan.txt" ]; then sw_run_plan; fi
     sleep 0.2
   done
@@ -823,6 +854,22 @@ gd_ask() {
 }
 # gd_last FILE: the last two lines a step said, joined, for a message.
 gd_last() { grep -v '^[[:space:]]*$' "$1" 2>/dev/null | tail -n 2 | sed 's/^[[:space:]]*//' | tr '\n' ' ' | sed -e 's/ *$//'; }
+
+# gd_net KIND: without internet, says so until it is back; false to give up (UPDATE: Cancel).
+# For BEFORE and AFTER (KIND "scan") the check-up may go on without it.
+gd_net() {
+  local b
+  while ! net_ok; do
+    if [ "$1" = "update" ]; then
+      b=$(gd_say "$NET_TITLE" "$NET_UPDATE_TEXT" '"Cancel", "Check again"' "Check again")
+    else
+      b=$(gd_say "$NET_TITLE" "$NET_SCAN_TEXT" '"Continue without internet", "Check again"' "Check again")
+      [ "$b" = "Continue without internet" ] && return 0
+    fi
+    [ "$b" = "Check again" ] || return 1
+  done
+  return 0
+}
 
 # gd_scan PHASE NOTES: BEFORE or AFTER, run by this script again, with a message and Stop while
 # it runs, then what came of it.
@@ -900,7 +947,7 @@ gui_dialogs() {
       vn=${VISIT##*/}; vt=${vn#* }; vt=${vt%% *}
       prompt="This Mac's BEFORE check-up is from ${vn%% *} at ${vt%??}:${vt#??}. What would you like to do?"
       item="Update and clean up"
-      { [ -f "$VISIT/update.json" ] || [ -f "$VISIT/after.json" ]; } && item="AFTER check-up"
+      { update_done "$VISIT" || [ -f "$VISIT/after.json" ]; } && item="AFTER check-up"
     else
       prompt="There is no check-up of this Mac on this stick yet. Start with BEFORE, before you change anything."
       item="BEFORE check-up"
@@ -912,6 +959,7 @@ gui_dialogs() {
           gd_say "Do the BEFORE check-up first" "AFTER compares this Mac with its BEFORE check-up, and there is none yet." > /dev/null
           continue
         fi
+        gd_net scan || continue
         OWNER=$(gd_ask "Owner's name (optional, for the report; kept on the stick for next time):" "$OWNER") || continue
         NICKNAME=$(gd_ask "A nickname for this Mac (optional), for example Pat's laptop:" "$NICKNAME") || continue
         notes=""
@@ -921,7 +969,7 @@ gui_dialogs() {
         if [ -z "$VISIT" ]; then
           gd_say "Do the BEFORE check-up first" "The update step uses what the BEFORE check-up found, and this Mac has none yet." > /dev/null
         else
-          gd_update
+          gd_net update && gd_update
         fi ;;
       *) exit 0 ;;
     esac
@@ -936,9 +984,11 @@ if [ -z "$PHASE" ]; then
     echo "  Found this Mac's BEFORE check-up from ${vn%% *} at ${vt%??}:${vt#??}."
     [ -n "$RESTORED" ] && echo "  (It was missing from the stick, so it was restored from the copy kept on this Mac.)"
     def=2
-    if [ -f "$VISIT/update.json" ]; then
+    if update_done "$VISIT"; then
       echo "  The update step has run on this visit."
       def=3
+    elif [ -f "$VISIT/update.json" ]; then
+      echo "  The update step did not finish everything."
     elif [ -f "$VISIT/after.json" ]; then
       def=3
     fi
@@ -1195,6 +1245,9 @@ jc
 section "Software updates"
 PEND_N=0
 PEND_ERR=""
+# Without internet, nothing online is asked (softwareupdate could answer "no new software").
+OFFLINE=0
+if [ "$QUICK" != "1" ] && ! net_ok; then OFFLINE=1; fi
 jo updates
 SU_CHECK=$(pref /Library/Preferences/com.apple.SoftwareUpdate AutomaticCheckEnabled)
 jo autoUpdate
@@ -1213,6 +1266,12 @@ if [ "$QUICK" = "1" ]; then
   js scanError "Skipped (--quick)"
   ja pending; jac
   PEND_ERR="skipped"
+elif [ "$OFFLINE" = "1" ]; then
+  ui_step "Waiting updates"
+  jb scanned false
+  js scanError "Not connected to the internet"
+  ja pending; jac
+  PEND_ERR="not connected to the internet"
 else
   ui_step "Waiting updates"
   printf '  - Asking Apple for waiting updates (can take a few minutes)'
@@ -1269,9 +1328,11 @@ EOF
     jac
   else
     jb scanned false
-    PEND_ERR=$(printf '%s\n' "$SU" | grep -v '^[[:space:]]*$' | tail -n 1)
+    # In plain words, never what the tool printed.
+    if printf '%s' "$SU" | grep -qiE 'offline|internet|network|connect|host|timed out'; then
+      PEND_ERR="could not reach Apple (check the internet connection)"
+    else PEND_ERR="Apple did not answer the update check"; fi
     js scanError "$PEND_ERR"
-    [ -n "$PEND_ERR" ] || PEND_ERR="no answer"
     ja pending; jac
   fi
 fi
@@ -1853,8 +1914,8 @@ AU_BREW=none      # none, skipped, root, done, timeout
 AU_INDEX=failed   # skipped, ok, failed
 BREW_JSON="-"
 IDX_JSON="-"
-if [ "$QUICK" = "1" ] || jxa_bad; then
-  # (Where JavaScript for Automation cannot start, nothing could read the answers.)
+if [ "$QUICK" = "1" ] || jxa_bad || [ "$OFFLINE" = "1" ]; then
+  # (Without internet there is nothing to ask. Where JavaScript for Automation cannot start, nothing could read the answers.)
   [ -n "$BREW" ] && AU_BREW=skipped
   AU_INDEX=skipped
 elif [ -n "$TMPD" ] && [ -d "$TMPD" ]; then
@@ -1912,6 +1973,7 @@ AU_WHY=""; AU_DETAIL=""
 if [ "$AU_B" != "1" ] && [ "$AU_I" != "1" ]; then
   if [ "$QUICK" = "1" ]; then AU_WHY=skipped
   elif jxa_bad; then AU_WHY=parts
+  elif [ "$OFFLINE" = "1" ]; then AU_WHY=failed
   elif [ "$AU_BREW" = "timeout" ]; then AU_WHY=timeout
   else AU_WHY=failed; fi
 else

@@ -6,7 +6,8 @@
 # BEFORE check-up), flags the ones the report would question, and says which can be updated
 # and how; each gets a choice (Update, Remove or Keep). macOS and App Store updates have a
 # switch each. Then it does what was chosen, shows each step as it goes, and saves what
-# happened in the visit's update.json for the report.
+# happened in the visit's update.json for the report. A program can also be ignored (not
+# suggested again) or, while the work runs, skipped. Without internet it says so and waits.
 #
 #   Updates   with Homebrew, for programs Homebrew installed, and with Microsoft AutoUpdate,
 #             for Office, Teams, Edge and other Microsoft apps. For every other app the window
@@ -16,7 +17,8 @@
 #   macOS     Software Update and the App Store are opened, to install there.
 #
 # It never restarts the Mac, never types or stores a password, never closes an open app (it
-# waits for you to quit it), and never touches Apple's own apps.
+# waits for you to quit it, or for you to press "Quit it for me"), and never touches Apple's
+# own apps.
 #
 # Start Check-Up runs this when you choose UPDATE.
 #
@@ -30,7 +32,7 @@
 #                        remove: kind cask (id = Homebrew name) or app (path = the app from before.json)
 #   --list-only          print the suggested choices as JSON and stop
 #   --preview FILE       save a picture of one screen of the window and stop (changes nothing);
-#                        --preview-screen checking|choose|confirm|work|done picks the screen
+#                        --preview-screen checking|choose|confirm|work|done|offline picks the screen
 #   --status-file FILE   for the start window: add a line to FILE when the update window is open
 #                        ("open") and when the plan is chosen and the work begins ("started")
 #   --check-path PATH    for tests: say whether an app at PATH may be removed
@@ -65,7 +67,7 @@ while [ $# -gt 0 ]; do
   [ $# -gt 0 ] && shift
 done
 [ -n "$PREVIEW" ] && DRY_RUN=1
-case "$PREVIEW_SCREEN" in checking|choose|confirm|work|done) ;; *) PREVIEW_SCREEN=choose ;; esac
+case "$PREVIEW_SCREEN" in checking|choose|confirm|work|done|offline) ;; *) PREVIEW_SCREEN=choose ;; esac
 
 # Test hooks (leave unset in real use): a root folder for the Applications folders, Homebrew
 # and Microsoft AutoUpdate; the signed-in user's name; time limits; a local copy of Homebrew's
@@ -80,6 +82,7 @@ case "$SU_TIMEOUT" in ''|*[!0-9]*) SU_TIMEOUT=60 ;; esac
 case "$OPEN_WAIT" in ''|*[!0-9]*) OPEN_WAIT=120 ;; esac
 case "$TIME_LIMIT" in ''|*[!0-9]*) TIME_LIMIT="" ;; esac
 INDEX_URL="https://formulae.brew.sh/api/cask.json"
+NET_URL="${CHECKUP_NET_URL:-http://captive.apple.com/hotspot-detect.html}"
 MSUPDATE="$R/Library/Application Support/Microsoft/MAU2.0/Microsoft AutoUpdate.app/Contents/MacOS/msupdate"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -158,21 +161,37 @@ tree_pids() {
   for k in $(child_pids "$1"); do [ "$k" != "$1" ] && tree_pids "$k"; done
   echo "$1"
 }
+# Whether the internet can be reached (5 seconds at most). Without curl, say yes.
+net_ok() {
+  command -v curl >/dev/null 2>&1 || return 0
+  curl -fsS --max-time 5 "$NET_URL" 2>/dev/null < /dev/null | grep -q Success
+}
+
 # Stops processes and everything they started: a function run in the background is a
 # subshell, and brew, msupdate or Finder run under it. The whole tree is listed first, so a
-# process that outlives its parent is still found; what is left after a second is killed.
+# process that outlives its parent is still found; what is left after STOP_GRACE seconds
+# (1; more when a program is skipped, so it can tidy up) is killed.
+STOP_GRACE=1
 stop_tree() {
-  local p pids=""
+  local p pids="" n=0 alive
   for p in "$@"; do pids="$pids $(tree_pids "$p")"; done
   for p in $pids; do kill -TERM "$p" 2>/dev/null; done
-  for p in $pids; do if kill -0 "$p" 2>/dev/null; then sleep 1; break; fi; done
+  while [ "$n" -lt "$STOP_GRACE" ]; do
+    alive=""
+    for p in $pids; do if kill -0 "$p" 2>/dev/null; then alive=1; break; fi; done
+    [ -n "$alive" ] || break
+    sleep 1
+    n=$((n + 1))
+  done
   for p in $pids; do pids="$pids $(tree_pids "$p")"; done
   for p in $pids; do kill -KILL "$p" 2>/dev/null; done
 }
 
 # Run a command with a time limit: run_limited SECS OUT ERR CMD... sends its output to OUT and
 # its errors to ERR ("+" for OUT). Returns the command's exit code, or 124 on timeout, after
-# stopping the command and everything it started.
+# stopping the command and everything it started. For the program being worked on (CUR), 126
+# when it was skipped, and its output is watched so the window can say how far it is.
+CUR=""
 run_limited() {
   local secs="$1" out="$2" err="$3" n=0 pid
   shift 3
@@ -186,10 +205,37 @@ run_limited() {
       wait "$pid" 2>/dev/null
       return 124
     fi
+    if [ -n "$CUR" ]; then
+      if skip_asked; then
+        STOP_GRACE=5; stop_tree "$pid"; STOP_GRACE=1
+        wait "$pid" 2>/dev/null
+        return 126
+      fi
+      [ $((n % 5)) -eq 0 ] && news "$out"
+    fi
     sleep 0.2
     n=$((n + 1))
   done
   wait "$pid"
+}
+
+# Skip was chosen in the window for the program being worked on.
+skip_asked() { [ -n "$CUR" ] && [ -f "$STATE/skip-$CUR" ]; }
+
+# Tells the window when the command's output grows, and whether it downloads or installs.
+NEWS_SIZE=""
+NEWS_DETAIL=""
+news() {
+  local size stage
+  [ -f "$1" ] || return 0
+  size=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
+  [ "$size" != "$NEWS_SIZE" ] || return 0
+  NEWS_SIZE=$size
+  stage=$(tr '\r' '\n' < "$1" 2>/dev/null | awk '{ l = tolower($0) }
+    l ~ /downloading|fetching/ { s = "Download" }
+    l ~ /==> (upgrading [a-z]|pouring|moving|uninstalling|purging|removing)|installing/ { s = "Install" }
+    END { print s }')
+  set_task "$CUR" running "$NEWS_DETAIL" "$stage"
 }
 
 # The last line of a command's output that says what went wrong, for the report (cleaned).
@@ -295,10 +341,20 @@ token_ok() {
   return 0
 }
 
-# Whether an app is running: a process started from inside it (Mac Care apply.py is_running,
-# which matches "^<app>/Contents/MacOS/").
+# Whether an app itself is running: its own program (CFBundleExecutable), not the helpers,
+# login items or launch agents that come with it.
 app_open() {
-  ps -axww -o command= 2>/dev/null | P="$1/Contents/MacOS/" awk 'index($0, ENVIRON["P"]) == 1 { f = 1 } END { exit f ? 0 : 1 }'
+  local exe
+  exe=$("$PLISTBUDDY" -c "Print :CFBundleExecutable" "$1/Contents/Info.plist" 2>/dev/null)
+  [ -n "$exe" ] || { exe=${1##*/}; exe=${exe%.app}; }
+  # (A launch agent's process is not the app, even when it runs the app's program.)
+  local agents=" "
+  command -v launchctl >/dev/null 2>&1 && agents=" $(launchctl list 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $3 !~ /^application\./ { printf "%s ", $1 }')"
+  ps -axww -o pid= -o command= 2>/dev/null | P="$1/Contents/MacOS/$exe" A="$agents" awk '
+    { pid = ""; if (match($0, /^ *[0-9]+ /)) { pid = $1; $0 = substr($0, RLENGTH + 1) } }
+    pid != "" && index(ENVIRON["A"], " " pid " ") { next }
+    $0 == ENVIRON["P"] || index($0, ENVIRON["P"] " -") == 1 { f = 1 }
+    END { exit f ? 0 : 1 }'
 }
 
 # --------------------------------------------------------------------- setup --
@@ -405,6 +461,21 @@ if [ -z "$PLAN_FILE" ] && [ "$LIST_ONLY" = "0" ] && [ -z "$PREVIEW" ]; then
   : > "$PROG"
   start_window -
   say "  The update window is open."
+  # Without internet the window says so and waits: Check again, or close it (Cancel).
+  if ! net_ok; then
+    say "  Waiting for the internet."
+    prog '{"t":"net","ok":false}'
+    while :; do
+      window_gone
+      if [ -f "$STATE/netcheck" ]; then
+        rm -f "$STATE/netcheck"
+        net_ok && break
+        prog '{"t":"net","ok":false}'
+      fi
+      sleep 0.2
+    done
+    prog '{"t":"net","ok":true}'
+  fi
 fi
 
 # ------------------------------------------------- what can be updated now --
@@ -487,7 +558,7 @@ while :; do
     elif [ "$rc" = "124" ]; then BREW_STATE=timeout
     else BREW_STATE=failed; fi
     [ "$(cat "$TMPD/casks.rc" 2>/dev/null)" = "0" ] && [ -s "$TMPD/casks.json" ] && CASKS="$TMPD/casks.json"
-    check brew "$BREW_STATE"
+    if [ "$BREW_STATE" = "ok" ] || [ -n "$PLAN_FILE" ] || [ "$LIST_ONLY" = "1" ] || net_ok; then check brew "$BREW_STATE"; else check brew offline; fi
   fi
   if [ -n "$MAU_PID" ] && ! kill -0 "$MAU_PID" 2>/dev/null; then
     wait "$MAU_PID" 2>/dev/null; MAU_PID=""
@@ -508,7 +579,9 @@ while :; do
   fi
   if [ -n "$SU_PID" ] && ! kill -0 "$SU_PID" 2>/dev/null; then
     wait "$SU_PID" 2>/dev/null; SU_PID=""
-    if [ "$(cat "$TMPD/su.rc" 2>/dev/null)" = "0" ]; then SU_FILE="$TMPD/su.txt"; check macos done; else check macos failed; fi
+    if [ "$(cat "$TMPD/su.rc" 2>/dev/null)" = "0" ]; then SU_FILE="$TMPD/su.txt"; check macos done
+    elif [ -n "$PLAN_FILE" ] || [ "$LIST_ONLY" = "1" ] || net_ok; then check macos failed
+    else check macos offline; fi
   fi
   for p in $BREW_PID $MAU_PID $IDX_PID $SU_PID; do left=$((left + 1)); done
   [ "$left" -eq 0 ] && break
@@ -525,7 +598,10 @@ jc
 printf '%s\n' "$OUT" > "$TMPD/inputs.json"
 
 CHOICES="$TMPD/choices.json"
-helper "$CHOICES" choices "${R:--}" "$TMPD/inputs.json" "$VISIT/before.json" "$RULES" "$OUTDATED" "$CASKS" "$SU_FILE" "$MAU_FILE" "$INDEX"
+# The update logs of this computer's check-ups (oldest first): programs ignored there stay so.
+EARLIER=()
+for f in "$(dirname "$VISIT")"/*/update.json; do [ -f "$f" ] && EARLIER[${#EARLIER[@]}]="$f"; done
+helper "$CHOICES" choices "${R:--}" "$TMPD/inputs.json" "$VISIT/before.json" "$RULES" "$OUTDATED" "$CASKS" "$SU_FILE" "$MAU_FILE" "$INDEX" ${EARLIER[@]+"${EARLIER[@]}"}
 if [ "$(head -c 1 "$CHOICES" 2>/dev/null)" != "{" ]; then
   echo "  Could not read the BEFORE check-up ($VISIT/before.json)."
   sed 's/^/    /' "$TMPD/helper.err" 2>/dev/null | tail -n 3
@@ -556,6 +632,10 @@ else
     while kill -0 "$UI_PID" 2>/dev/null; do
       [ -f "$STATE/plan.json" ] && break
       window_up
+      if [ -f "$STATE/netcheck" ]; then
+        rm -f "$STATE/netcheck"
+        if net_ok; then prog '{"t":"net","ok":true}'; else prog '{"t":"net","ok":false}'; fi
+      fi
       sleep 0.2
     done
     [ -f "$STATE/plan.json" ] && break
@@ -576,7 +656,14 @@ fi
 # One task per line: P (do it) or X (refused, with the reason), then S for the steps.
 helper "$TMPD/tasks.txt" tasks "$CHOICES" "$PLAN"
 N=0
+NI=0
 while IFS="$US" read -r t_type t_action t_kind t_name t_id t_path t_ver t_avail t_text t_extra t_waits; do
+  # Programs to ignore: nothing to run, only recorded.
+  if [ "$t_type:$t_action" = "I:ignore" ]; then
+    I_NAME[$NI]=$t_name; I_ID[$NI]=$t_id; I_VER[$NI]=$t_ver; I_AVAIL[$NI]=$t_avail
+    NI=$((NI + 1))
+    continue
+  fi
   # Only the tasks this step knows are kept; any other line is left out, never run.
   case "$t_type:$t_action:$t_kind" in
     P:update:formula|P:update:cask|P:update:msupdate|P:remove:cask|P:remove:app) ;;
@@ -621,9 +708,42 @@ case "$HOST_APP" in *[!A-Za-z0-9\ .-]*|'') HOST_APP=Terminal ;; esac
 BLOCKED="macOS stopped $HOST_APP from changing this app. Allow $HOST_APP under System Settings > Privacy & Security > App Management, then try again."
 OPEN_SKIP="It was open, so it was skipped. Quit it, then run UPDATE again."
 
+# set_task I STATE DETAIL [STAGE] [OPEN_APP]: a line for the window. STAGE is Download or
+# Install; OPEN_APP names an app that is open (the window then offers to quit it).
 set_task() {
+  local extra=""
+  [ -n "${4:-}" ] && extra=",\"stage\":\"$4\""
+  if [ -n "${5:-}" ]; then _esc "$5"; extra="$extra,\"open\":\"$ESC\""; fi
   _esc "$3"
-  prog "{\"t\":\"task\",\"i\":$1,\"state\":\"$2\",\"detail\":\"$ESC\"}"
+  prog "{\"t\":\"task\",\"i\":$1,\"state\":\"$2\",\"detail\":\"$ESC\"$extra}"
+}
+# run_text I DETAIL: what is being done now (also repeated with each piece of news).
+run_text() { NEWS_DETAIL="$2"; NEWS_SIZE=""; set_task "$1" running "$2"; }
+
+# record NAME ID ACTION VERSION AVAILABLE RESULT CODE MESSAGE: a program entry for update.json.
+record() {
+  OUT=""; SEP=""
+  jo ""
+  js name "$1"; js id "$2"; js action "$3"
+  js version "$4"; js available "$5"
+  js result "$6"; jn code "$7"; js message "$8"
+  jc
+  PROGS="${PROGS:+$PROGS,}$OUT"
+}
+record_ignore() { record "$1" "$2" ignore "$3" "$4" done "" "Ignored: not suggested again"; }
+
+# finish_skip I [NOTE]: the program was skipped (and ignored, if that was chosen).
+finish_skip() {
+  local i="$1" note="${2:-}" msg="Skipped"
+  if [ "$(head -n 1 "$STATE/skip-$i" 2>/dev/null)" = "ignore" ]; then
+    msg="Ignored: not suggested again"
+    [ "$DRY_RUN" = "1" ] || record_ignore "${T_NAME[$i]}" "${T_ID[$i]}" "${T_VER[$i]}" "${T_AVAIL[$i]}"
+  else
+    [ "$DRY_RUN" = "1" ] || record "${T_NAME[$i]}" "${T_ID[$i]}" "${T_ACTION[$i]}" "${T_VER[$i]}" "${T_AVAIL[$i]}" skipped "" "Skipped"
+  fi
+  SKIPPED=$((SKIPPED + 1))
+  set_task "$i" skipped "$msg${note:+. $note}"
+  say "    $msg"
 }
 dry_pause() { [ -n "$UI_PID" ] && sleep 1; }
 stop_asked() { [ -n "$STOP_REQ" ] || [ -f "$STATE/stop" ]; }
@@ -667,26 +787,49 @@ finish_step() {
   say "    $msg"
 }
 
-# Waits for an open app to be quit; never closes it (Mac Care apply.py: open apps are skipped,
-# never closed). Returns 1 if it is still open after OPEN_WAIT seconds or Stop was pressed.
+# "Quit it for me": asks the app, politely, to quit (it may first ask about unsaved work).
+quit_app() {
+  local bid
+  bid=$("$PLISTBUDDY" -c "Print :CFBundleIdentifier" "$2/Contents/Info.plist" 2>/dev/null)
+  case "$bid" in ''|com.apple.*|*[!A-Za-z0-9._-]*) return 1 ;; esac
+  in_session osascript -e 'on run argv' -e 'tell application id (item 1 of argv) to quit' -e 'end run' "$bid" > "$TMPD/quit-$1.txt" 2>&1 < /dev/null &
+}
+
+# Waits for an open app to be quit; never closes it by itself (Mac Care apply.py: open apps are
+# skipped, never closed). Returns 1 if it is still open after OPEN_WAIT seconds or Stop was
+# pressed, and 2 if it was skipped.
 wait_closed() {
-  local i="$1" real="$2" name="$3" n=0
+  local i="$1" real="$2" n=0 app text
   [ "$DRY_RUN" = "1" ] && return 0
   app_open "$real" || return 0
-  set_task "$i" running "$name is open. Quit it to go on (it is skipped if it stays open)."
-  say "    $name is open. Quit it to go on."
+  app=${real##*/}; app=${app%.app}
+  text="$app is open. Quit it to go on (it is skipped if it stays open). No window? It may be only in the menu bar, at the top right of the screen."
+  set_task "$i" running "$text" "" "$app"
+  say "    $app is open. Quit it to go on."
   while app_open "$real"; do
+    skip_asked && return 2
     if [ "$n" -ge "$OPEN_WAIT" ] || stop_asked; then return 1; fi
-    sleep 2
-    n=$((n + 2))
+    if [ -f "$STATE/quit-$i" ]; then
+      rm -f "$STATE/quit-$i"
+      if quit_app "$i" "$real"; then set_task "$i" running "Asked $app to quit. If it asks about unsaved work, answer it there." "" "$app"
+      else set_task "$i" running "$app could not be asked to quit. Quit it yourself to go on." "" "$app"; fi
+    fi
+    sleep 1
+    n=$((n + 1))
   done
+  set_task "$i" running "$app is closed."
   return 0
+}
+# What came of waiting: the program is skipped, or was left because it stayed open.
+still_open() {
+  if [ "$2" = "2" ]; then finish_skip "$1"; else finish_program "$1" failed "" "$OPEN_SKIP" attention; fi
 }
 
 # A Homebrew command that did not work (Mac Care apply.py PLAIN_FAILURES): FAIL_MSG in plain
 # words for the report, FAIL_DETAIL for the window (what to run, what Homebrew said).
 brew_failure() {
   local f="$1" verb="$2" args="$3" rc="$4" e
+  local offline="This Mac is not connected to the internet. Connect to Wi-Fi, then try again."
   FAIL_DETAIL=""
   if grep -q 'App Management' "$f" 2>/dev/null; then FAIL_MSG="$BLOCKED"; return; fi
   if grep -qiE 'sudo|password|a terminal is required' "$f" 2>/dev/null; then
@@ -695,12 +838,14 @@ brew_failure() {
     return
   fi
   if grep -qiE 'not enough (free )?(disk )?space|no space left' "$f" 2>/dev/null; then FAIL_MSG="Not enough storage space. Free up some space, then try again."; return; fi
-  if grep -qiE 'curl: \([0-9]+\)|failed to download|download failed|could not resolve host' "$f" 2>/dev/null; then
+  if grep -qiE 'curl: \([0-9]+\)|failed to download|download failed|could not resolve host|failed to connect|couldn.t connect|network is unreachable|appears to be offline|unable to access' "$f" 2>/dev/null; then
     FAIL_MSG="Could not download it. Check the internet connection, then try again."
+    net_ok || FAIL_MSG="$offline"
     return
   fi
   if grep -qiE 'sha256 mismatch|checksum' "$f" 2>/dev/null; then FAIL_MSG="The download was not what Homebrew expected, so it was not installed. Try again later."; return; fi
   e=$(error_line "$f")
+  if ! net_ok; then FAIL_MSG="$offline"; return; fi
   FAIL_MSG="Homebrew could not $verb it. Try again later."
   FAIL_DETAIL="(brew $args stopped with code $rc.${e:+ It said: $e})"
 }
@@ -724,14 +869,14 @@ task_waits() {
     [ -n "$p" ] && [ -z "$(path_problem "$p")" ] && [ -d "$R$p" ] && printf '%s\n' "$R$p"
   done
 }
-# Waits for each of them to be quit; returns 1 if one stays open.
+# Waits for each of them to be quit; returns 1 if one stays open, 2 if skipped.
 wait_all() {
   local i="$1" p saved="$IFS"
   IFS="$NL"; set -f
   # shellcheck disable=SC2086
   set -- $2
   IFS="$saved"; set +f
-  for p in "$@"; do wait_closed "$i" "$p" "${T_NAME[$i]}" || return 1; done
+  for p in "$@"; do wait_closed "$i" "$p" || return $?; done
   return 0
 }
 NO_APP="its app was not found, so it could not be checked that it is closed."
@@ -757,16 +902,21 @@ do_update_brew() {
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would run brew $args"; return; fi
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   real=$(task_app "$i")
-  if ! wait_all "$i" "$waits"; then finish_program "$i" failed "" "$OPEN_SKIP" attention; return; fi
+  wait_all "$i" "$waits" || { still_open "$i" $?; return; }
   was=""; [ -n "$real" ] && was=$(app_version "$real")
   [ -n "$was" ] || was="${T_VER[$i]}"
-  if [ -n "$avail" ]; then set_task "$i" running "Downloading and installing version $avail..."
-  else set_task "$i" running "Downloading and installing..."; fi
+  if [ -n "$avail" ]; then run_text "$i" "Downloading and installing version $avail..."
+  else run_text "$i" "Downloading and installing..."; fi
   out="$TMPD/brew-$i.txt"
   # Mac Care apply.py brew_commands: a cask Homebrew manages is updated with --greedy.
   if [ "$kind" = "cask" ]; then run_limited 3600 "$out" + brew_work upgrade --cask --greedy "$id"
   else run_limited 3600 "$out" + brew_work upgrade "$id"; fi
   rc=$?
+  if [ "$rc" = "126" ]; then
+    if [ -n "$real" ] && [ ! -d "$real" ]; then finish_program "$i" failed "" "It was stopped while installing, and the app is not there any more. Install it again from its maker's website."
+    else finish_skip "$i"; fi
+    return
+  fi
   # macOS App Management can stop Homebrew changing an app with only a popup, and brew may
   # still exit 0 (Mac Care apply.py update_with_brew).
   if grep -q 'App Management' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "$BLOCKED"; return; fi
@@ -795,15 +945,17 @@ do_update_mau() {
   if [ ! -x "$MSUPDATE" ]; then finish_program "$i" failed "" "Microsoft AutoUpdate is not on this Mac any more."; return; fi
   real=$(task_app "$i")
   waits=$(task_waits "$i")
-  if ! wait_all "$i" "$waits"; then finish_program "$i" failed "" "$OPEN_SKIP" attention; return; fi
+  wait_all "$i" "$waits" || { still_open "$i" $?; return; }
   was=""; [ -n "$real" ] && was=$(app_version "$real")
   [ -n "$was" ] || was="${T_VER[$i]}"
-  set_task "$i" running "Microsoft AutoUpdate is downloading and installing it..."
+  run_text "$i" "Microsoft AutoUpdate is downloading and installing it..."
   out="$TMPD/mau-$i.txt"
   if [ -n "$extra" ]; then run_limited 3600 "$out" + mau_cmd --install --apps "$extra" "$id"
   else run_limited 3600 "$out" + mau_cmd --install --apps "$id"; fi
   rc=$?
-  if grep -q 'Timeout while waiting' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "Microsoft AutoUpdate did not answer. Open any Office app once, then try again."
+  if [ "$rc" = "126" ]; then finish_skip "$i" "Microsoft AutoUpdate may still finish it on its own"; return; fi
+  if [ "$rc" != "0" ] && ! net_ok; then finish_program "$i" failed "$rc" "This Mac is not connected to the internet. Connect to Wi-Fi, then try again."
+  elif grep -q 'Timeout while waiting' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "Microsoft AutoUpdate did not answer. Open any Office app once, then try again."
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing."
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Microsoft AutoUpdate as."
   elif [ "$rc" != "0" ]; then finish_program "$i" failed "$rc" "Microsoft AutoUpdate could not update it. Open the app and choose Help > Check for Updates." "" "(msupdate stopped with code $rc.)"
@@ -825,12 +977,13 @@ do_remove_cask() {
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would run brew uninstall --cask $id"; return; fi
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   # Homebrew would quit the app itself; it is left to you instead.
-  if ! wait_all "$i" "$waits"; then finish_program "$i" failed "" "$OPEN_SKIP" attention; return; fi
-  set_task "$i" running "Removing it with Homebrew..."
+  wait_all "$i" "$waits" || { still_open "$i" $?; return; }
+  run_text "$i" "Removing it with Homebrew..."
   out="$TMPD/brew-$i.txt"
   run_limited 900 "$out" + brew_work uninstall --cask "$id"
   rc=$?
-  if [ "$rc" = "0" ]; then finish_program "$i" done 0 "Removed with Homebrew"
+  if [ "$rc" = "126" ]; then finish_skip "$i"
+  elif [ "$rc" = "0" ]; then finish_program "$i" done 0 "Removed with Homebrew"
   elif grep -qi 'is not installed' "$out" 2>/dev/null; then finish_program "$i" not-needed "$rc" "Already removed"
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after 15 minutes without finishing."
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as."
@@ -860,17 +1013,18 @@ do_remove_app() {
   bid=$("$PLISTBUDDY" -c "Print :CFBundleIdentifier" "$real/Contents/Info.plist" 2>/dev/null)
   case "$bid" in com.apple.*) finish_program "$i" failed "" "Not removed: it is part of macOS."; return ;; esac
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would move $p to the Trash"; return; fi
-  if ! wait_closed "$i" "$real" "${T_NAME[$i]}"; then finish_program "$i" failed "" "$OPEN_SKIP" attention; return; fi
+  wait_closed "$i" "$real" || { still_open "$i" $?; return; }
   # An app installed by an installer package belongs to the system: Finder then asks for the
   # Mac's password itself. That is for you (or the owner) to type; this step never does.
   owner=$(stat -f %Su "$real" 2>/dev/null)
   # The first time, macOS asks whether this kit's app may control Finder; without an answer Finder
   # waits two minutes, then the app is moved to the Trash folder directly.
-  if [ -n "$CUSER" ] && [ "$owner" = "$CUSER" ]; then set_task "$i" running "Moving it to the Trash... If macOS asks to let $HOST_APP control Finder, click OK."
-  else set_task "$i" running "Moving it to the Trash. Finder may ask for the Mac's password; type it yourself if it should go."; fi
+  if [ -n "$CUSER" ] && [ "$owner" = "$CUSER" ]; then run_text "$i" "Moving it to the Trash... If macOS asks to let $HOST_APP control Finder, click OK."
+  else run_text "$i" "Moving it to the Trash. Finder may ask for the Mac's password; type it yourself if it should go."; fi
   run_limited 300 "$TMPD/trash-$i.txt" + in_session osascript \
     -e 'on run argv' -e 'set f to (POSIX file (item 1 of argv)) as alias' -e 'tell application "Finder" to delete f' -e 'end run' "$real"
   rc=$?
+  if [ "$rc" = "126" ] && [ -e "$real" ]; then finish_skip "$i"; return; fi
   if [ -e "$real" ] && grep -qE '\(-128\)|User canceled' "$TMPD/trash-$i.txt" 2>/dev/null; then
     finish_program "$i" failed "$rc" "Not removed: the password request was cancelled. Drag it to the Trash in Finder if it should go."
     return
@@ -922,7 +1076,7 @@ do_step() {
   else finish_step "$i" "$key" failed "$fail"; fi
 }
 
-if [ "$N" -eq 0 ]; then
+if [ "$N" -eq 0 ] && [ "$NI" -eq 0 ]; then
   say "  Nothing was chosen."
 else
   say ""
@@ -930,9 +1084,18 @@ fi
 WORKING=1
 i=0
 while [ "$i" -lt "$N" ]; do
+  CUR=""; [ "${T_TYPE[$i]}" = "P" ] && CUR=$i
+  # Skipped before its turn (the row's menu in the window).
+  if skip_asked; then
+    say "  ${T_TITLE[$i]}"
+    finish_skip "$i"
+    i=$((i + 1))
+    continue
+  fi
   # Stop (in the window, or Control-C): what is running finishes, the rest is skipped.
   if stop_asked; then
     set_task "$i" skipped "Skipped: stopped by you"
+    [ "${T_TYPE[$i]}" = "P" ] && [ "$DRY_RUN" = "0" ] && record "${T_NAME[$i]}" "${T_ID[$i]}" "${T_ACTION[$i]}" "${T_VER[$i]}" "${T_AVAIL[$i]}" skipped "" "Skipped"
     SKIPPED=$((SKIPPED + 1))
     i=$((i + 1))
     continue
@@ -951,6 +1114,14 @@ while [ "$i" -lt "$N" ]; do
       esac ;;
     S) do_step "$i" ;;
   esac
+  i=$((i + 1))
+done
+CUR=""
+# The programs to ignore from now on.
+i=0
+while [ "$i" -lt "$NI" ]; do
+  [ "$DRY_RUN" = "1" ] || record_ignore "${I_NAME[$i]}" "${I_ID[$i]}" "${I_VER[$i]}" "${I_AVAIL[$i]}"
+  say "  ${I_NAME[$i]}: ignored from now on"
   i=$((i + 1))
 done
 FINISHED_AT=$(date -u "+%Y-%m-%dT%H:%M:%SZ")

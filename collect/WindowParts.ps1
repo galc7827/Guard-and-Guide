@@ -84,8 +84,30 @@ function New-StatusIcon([string]$State, [double]$Size = 22) {
     return $g
 }
 
-# The kit's icon for the title bar and taskbar: a blue tile with a white check-up line.
+# The kit's own place on the taskbar. Without it Windows shows these windows as PowerShell, with
+# PowerShell's icon. Set when this file is loaded, before any window is made.
+$script:KitAppId = 'ComputerCheckUpKit.CheckUp'
+function Set-KitTaskbarId {
+    try {
+        if (-not ('CheckupKit.Taskbar' -as [type])) {
+            Add-Type -Namespace CheckupKit -Name Taskbar -ErrorAction Stop -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id); [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int GetCurrentProcessExplicitAppUserModelID(out string id);'
+        }
+        [void][CheckupKit.Taskbar]::SetCurrentProcessExplicitAppUserModelID($script:KitAppId)
+    } catch {}
+}
+Set-KitTaskbarId
+
+# The kit's icon for the title bar and taskbar: the launcher's icon file, read whole so the stick
+# is not held open. Without the file, a blue tile with a white check-up line is drawn.
 function New-KitIcon {
+    try {
+        $ico = [IO.Path]::Combine([IO.Path]::GetDirectoryName($PSScriptRoot), 'tools\launcher\app.ico')
+        if ([IO.File]::Exists($ico)) {
+            $ms = New-Object IO.MemoryStream(, [IO.File]::ReadAllBytes($ico))
+            $decoder = [Windows.Media.Imaging.BitmapDecoder]::Create($ms, 'None', 'OnLoad')
+            return $decoder.Frames[0]
+        }
+    } catch {}
     $dv = New-Object Windows.Media.DrawingVisual
     $dc = $dv.RenderOpen()
     $top = [Windows.Media.Color]::FromRgb(0x3B, 0x82, 0xF6)

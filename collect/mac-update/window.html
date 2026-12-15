@@ -8,8 +8,8 @@
 <!--
   Computer Check-Up Kit: the update window on a Mac. window.js shows this page in a WebKit
   view and gives it the choices from update-mac.sh (CK.load), or CK_DATA at once for pictures.
-  Opened in a browser on its own, it shows sample data (add ?screen=checking, confirm, work or
-  done to see the other screens). Every name shown comes from the Mac and is set as text,
+  Opened in a browser on its own, it shows sample data (add ?screen=checking, confirm, work,
+  done or offline to see the other screens). Every name shown comes from the Mac and is set as text,
   never as HTML.
 -->
 <style>
@@ -137,12 +137,26 @@
   .b-blue { background: var(--accent-bg); color: #175CD3; }
   .meta { flex: 1; min-width: 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .seg { flex: none; display: flex; padding: 3px; border-radius: 8px; background: #F2F4F7; }
-  .seg button { min-width: 72px; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+  .seg button { min-width: 56px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; }
   .seg button:hover { color: var(--text2); }
   .seg button[aria-checked="true"] { background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .1), 0 0 0 .5px rgba(16, 24, 40, .08); }
   .seg button.s-update[aria-checked="true"] { color: var(--accent-d); }
   .seg button.s-remove[aria-checked="true"] { color: var(--remove-d); }
-  .seg button.s-keep[aria-checked="true"] { color: var(--text); }
+  .seg button.s-keep[aria-checked="true"], .seg button.s-ignore[aria-checked="true"] { color: var(--text); }
+  .row.act-ignore .info { opacity: .55; }
+
+  /* ------------------------------------------- no internet, and the row menu */
+  .netbar { flex: none; display: flex; align-items: center; padding: 10px 28px; background: #FFFAEB; border-bottom: 1px solid #FEDF89; color: #93370D; font-size: 13px; }
+  .netbar span { flex: 1; min-width: 0; margin-right: 14px; }
+  .netbar b { display: block; }
+  .task .tm { margin-top: 2px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .task .tm.stalled { color: #B54708; font-weight: 600; }
+  .task .quit { margin-top: 8px; height: 30px; }
+  .more { flex: none; width: 28px; height: 24px; margin-left: 10px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 16px; line-height: 20px; }
+  .more:hover { background: #E4E7EC; color: var(--text); }
+  .menu { position: fixed; z-index: 9; min-width: 220px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: 0 12px 24px -6px rgba(16, 24, 40, .2); }
+  .menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+  .menu button:hover { background: var(--accent-bg); }
   .by-hand { flex: none; color: var(--faint); font-size: 12px; font-weight: 600; padding-right: 6px; }
 
   .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; }
@@ -223,6 +237,11 @@
   <ol class="stepper" id="stepper"></ol>
 </header>
 
+<div class="netbar" id="netbar" hidden>
+  <span><b>This Mac is not connected to the internet</b>Updates need the internet. Connect to Wi-Fi first (click the Wi-Fi icon at the top right of the screen), then press Check again.</span>
+  <button class="btn" id="netAgain" type="button">Check again</button>
+</div>
+
 <main class="checking" id="checking" hidden>
   <div class="card ccard">
     <div class="chead">
@@ -276,6 +295,11 @@
   <button class="btn" id="b2" type="button">Cancel</button>
   <button class="btn primary" id="b1" type="button">Start</button>
 </footer>
+
+<div class="menu" id="menu" role="menu" hidden>
+  <button type="button" role="menuitem" id="mSkip">Skip this one</button>
+  <button type="button" role="menuitem" id="mIgnore">Skip and ignore from now on</button>
+</div>
 
 <div class="overlay" id="overlay" hidden>
   <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dTitle">
@@ -336,7 +360,7 @@
 
   var HOST = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.checkup);
   var D = null;
-  var S = { filter: 'suggested', q: '', rows: [], sys: {}, tasks: [], plan: null, started: false, ended: false, end: null, dialog: null, seq: 0, stopping: false, checks: {}, demo: !HOST };
+  var S = { menuFor: -1, filter: 'suggested', q: '', rows: [], sys: {}, tasks: [], plan: null, started: false, ended: false, end: null, dialog: null, seq: 0, stopping: false, checks: {}, demo: !HOST };
 
   function byId(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -418,7 +442,7 @@
   }
 
   // ------------------------------------------------------------------ host
-  // Messages to window.js: ready, start (with the plan), cancel, stop, close.
+  // Messages to window.js: ready, start (with the plan), cancel, stop, close, netcheck, skip, quit.
   function send(msg) {
     msg.seq = ++S.seq;
     var ok = false;
@@ -563,8 +587,9 @@
     var opts = [];
     if (r.canUpdate) opts.push(['update', 'Update']);
     if (r.canRemove) opts.push(['remove', 'Remove']);
-    if (opts.length) {
+    if (opts.length || r.suggested || r.ignored) {
       opts.push(['keep', 'Keep']);
+      opts.push(['ignore', 'Ignore']);
       var seg = el('div', 'seg');
       seg.setAttribute('role', 'radiogroup');
       seg.setAttribute('aria-label', 'What to do with ' + str(r.name));
@@ -580,19 +605,20 @@
     } else {
       row.appendChild(el('span', 'by-hand', 'By hand'));
     }
+    if (r.ignored) line.appendChild(el('span', 'meta', 'Ignored before'));
     showRow(entry);
     return entry;
   }
   function showRow(e) {
     var a = e.r.action;
-    e.el.className = 'row' + (a === 'update' ? ' act-update' : a === 'remove' ? ' act-remove' : '');
+    e.el.className = 'row' + (a === 'update' ? ' act-update' : a === 'remove' ? ' act-remove' : a === 'ignore' ? ' act-ignore' : '');
     e.buttons.forEach(function (p) { p[1].setAttribute('aria-checked', p[0] === a ? 'true' : 'false'); });
   }
   function hasUpdate(r) { return !!(r.canUpdate || r.newer); }
   function buildPrograms() {
     var list = byId('plist');
     D.programs.forEach(function (r) {
-      if (r.action !== 'update' && r.action !== 'remove') r.action = 'keep';
+      if (r.action !== 'update' && r.action !== 'remove' && r.action !== 'ignore') r.action = 'keep';
       if (r.action === 'update' && !r.canUpdate) r.action = 'keep';
       if (r.action === 'remove' && !r.canRemove) r.action = 'keep';
       var e = makeRow(r);
@@ -634,7 +660,7 @@
   function applyFilter() {
     var shown = 0;
     S.rows.forEach(function (e) {
-      var ok = S.filter === 'suggested' ? (e.r.suggested || e.r.action !== 'keep') : S.filter === 'updates' ? hasUpdate(e.r) : true;
+      var ok = S.filter === 'suggested' ? (!e.r.ignored && (e.r.suggested || e.r.action !== 'keep')) || (e.r.ignored && e.r.action !== 'ignore') : S.filter === 'updates' ? hasUpdate(e.r) : true;
       if (ok && S.q) ok = e.search.indexOf(S.q) >= 0;
       e.el.style.display = ok ? '' : 'none';
       if (ok) shown++;
@@ -659,9 +685,10 @@
 
   // ---------------------------------------------------------------- choices
   function selection() {
-    var sel = { updates: [], removals: [], system: [] };
+    var sel = { updates: [], removals: [], ignores: [], system: [] };
     D.programs.forEach(function (r) {
-      if (r.action === 'update' && r.canUpdate) sel.updates.push(r);
+      if (r.action === 'ignore') sel.ignores.push(r);
+      else if (r.action === 'update' && r.canUpdate) sel.updates.push(r);
       else if (r.action === 'remove' && r.canRemove) sel.removals.push(r);
     });
     if (S.sys.store && S.sys.store.on) sel.system.push('App Store apps');
@@ -674,6 +701,7 @@
     if (sel.updates.length) parts.push(plural(sel.updates.length, 'program to update', 'programs to update'));
     if (sel.removals.length) parts.push(plural(sel.removals.length, 'program to remove', 'programs to remove'));
     parts = parts.concat(sel.system);
+    if (sel.ignores.length) parts.push(plural(sel.ignores.length, 'program to ignore', 'programs to ignore'));
     byId('summary').className = 'summary';
     byId('summary').textContent = parts.length ? joinWords(parts) + '.' : 'Nothing chosen yet.';
     byId('b1').disabled = !parts.length;
@@ -691,6 +719,9 @@
       if (r.updater === 'msupdate') progs.push({ name: r.name, id: r.mauId, action: 'update', kind: 'msupdate', path: r.path || '' });
       else progs.push({ name: r.name, id: r.brewId, action: 'update', kind: r.brewKind, path: r.path || '' });
     });
+    D.programs.forEach(function (r) {
+      if (r.action === 'ignore') progs.push({ name: r.name, id: r.bundleId || r.brewId || r.caskId || r.mauId || '', action: 'ignore', path: r.path || '' });
+    });
     return { programs: progs, macosUpdates: !!(S.sys.macos && S.sys.macos.on), appStore: !!(S.sys.store && S.sys.store.on) };
   }
   function softwareUpdateName() {
@@ -705,6 +736,7 @@
     plan.programs.forEach(function (p) { if (p.action === 'update' && p.kind !== 'msupdate') t.push({ title: 'Update ' + p.name, kind: 'program', p: p }); });
     plan.programs.forEach(function (p) { if (p.action === 'update' && p.kind === 'msupdate') t.push({ title: 'Update ' + p.name, kind: 'program', p: p }); });
     if (plan.appStore) t.push({ title: 'Open the App Store’s updates', kind: 'step', key: 'app-store' });
+    // (Ignored programs have no step of their own.)
     if (plan.macosUpdates) t.push({ title: softwareUpdateName(), kind: 'step', key: 'macos-updates' });
     t.forEach(function (x) { x.state = 'pending'; x.detail = ''; });
     return t;
@@ -738,6 +770,7 @@
     // Every program is named (the box scrolls when the list is long).
     if (sel.removals.length) lines.push(confirmLine('#E31B54', 'Remove ' + plural(sel.removals.length, 'program:', 'programs:'), joinWords(sel.removals.map(function (r) { return r.name; })) + '.'));
     if (sel.updates.length) lines.push(confirmLine('#2563EB', 'Update ' + plural(sel.updates.length, 'program:', 'programs:'), joinWords(sel.updates.map(function (r) { return r.name; })) + '.'));
+    if (sel.ignores.length) lines.push(confirmLine('#98A2B3', 'Ignore ' + plural(sel.ignores.length, 'program:', 'programs:'), joinWords(sel.ignores.map(function (r) { return r.name; })) + '. They are not suggested again.'));
     if (S.sys.store && S.sys.store.on) lines.push(confirmLine('#0BA5EC', 'Open the App Store’s updates.', 'Click Update All there.'));
     if (S.sys.macos && S.sys.macos.on) {
       lines.push(confirmLine('#1D4ED8', w === 'appstore' ? 'Then open the App Store’s updates for macOS.' : 'Then open Software Update.',
@@ -752,6 +785,38 @@
   }
 
   // ------------------------------------------------------------ work screen
+  // Before Start: is there internet? The answer comes as a "net" line.
+  function checkStart() {
+    if (S.demo) { openConfirm(); return; }
+    S.starting = true;
+    byId('b1').disabled = true;
+    byId('summary').className = 'summary';
+    byId('summary').textContent = 'Checking the internet connection...';
+    send({ type: 'netcheck' });
+  }
+  function netDialog() {
+    showDialog('This Mac is not connected to the internet', ['Updates need the internet. Connect to Wi-Fi first (click the Wi-Fi icon at the top right of the screen), then press Check again.'], 'Check again', 'Cancel', 'net');
+  }
+  function netAgain() {
+    hideDialog();
+    byId('summary').className = 'summary';
+    byId('summary').textContent = 'Checking the internet connection...';
+    if (S.demo) { onLine('{"t":"net","ok":true}'); return; }
+    send({ type: 'netcheck' });
+  }
+  function netAnswer(ok) {
+    byId('netbar').hidden = ok;
+    if (ok) {
+      if (S.dialog === 'net') hideDialog();
+      if (D && !S.started) { updateSummary(); if (S.starting) { S.starting = false; openConfirm(); } }
+      else if (!D) byId('summary').textContent = 'Looking for updates…';
+      return;
+    }
+    if (D && !S.started) updateSummary();
+    byId('summary').textContent = 'This Mac is not connected to the internet.';
+    netDialog();
+  }
+
   function startWork() {
     var plan = buildPlan();
     S.plan = plan;
@@ -774,17 +839,91 @@
     byId('b2').textContent = S.stopping ? 'Stopping…' : 'Stop after this one';
     renderTasks();
   }
+  function elapsedText(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    if (sec < 60) return sec + ' s';
+    return Math.floor(sec / 60) + ' min ' + (sec % 60 < 10 ? '0' : '') + (sec % 60) + ' s';
+  }
+  // The time line under a running task: the stage, how long, and whether there is news.
+  function timeText(t) {
+    var now = new Date().getTime(), quiet = now - (t.news || now), parts = [];
+    var stalled = !t.open && quiet >= 180000;
+    if (t.skipAsked) parts.push('Skipping…');
+    else if (stalled) parts.push('Still working (no news for ' + Math.floor(quiet / 60000) + ' min)');
+    else if (t.stage) parts.push(t.stage);
+    parts.push(elapsedText((now - (t.since || now)) / 1000));
+    return { text: parts.join(' · '), stalled: stalled };
+  }
+  function tickTimes() {
+    if (S.ended) return;
+    S.tasks.forEach(function (t) {
+      if (t.state !== 'running' || !t.timeEl) return;
+      var x = timeText(t);
+      t.timeEl.textContent = x.text;
+      t.timeEl.className = 'tm' + (x.stalled ? ' stalled' : '');
+    });
+  }
+  function hideMenu() { byId('menu').hidden = true; S.menuFor = -1; }
+  function showMenu(i, button) {
+    var m = byId('menu'), r = button.getBoundingClientRect();
+    if (!m.hidden && S.menuFor === i) { hideMenu(); return; }
+    S.menuFor = i;
+    m.hidden = false;
+    m.style.top = Math.min(window.innerHeight - m.offsetHeight - 8, r.bottom + 4) + 'px';
+    m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
+    byId('mSkip').focus();
+  }
+  function skipTask(ignore) {
+    var i = S.menuFor, t = S.tasks[i];
+    hideMenu();
+    if (!t || S.ended || (t.state !== 'pending' && t.state !== 'running')) return;
+    t.skipAsked = true;
+    send({ type: 'skip', i: i, ignore: ignore });
+    renderTasks();
+  }
+  function askQuit(i) {
+    var t = S.tasks[i];
+    if (!t || !t.open) return;
+    S.quitFor = i;
+    showDialog('Quit ' + t.open + '?', [t.open + ' is asked to quit, the same as choosing Quit in its menu. If it has unsaved work, it may ask you to save it first.'], 'Quit it', 'Go back', 'quit');
+  }
+  function quitTask() {
+    var i = S.quitFor, t = S.tasks[i];
+    if (!t || t.state !== 'running') return;
+    send({ type: 'quit', i: i });
+  }
   function renderTasks() {
     var box = byId('tasks'), done = 0, current = 0;
     box.textContent = '';
+    if (S.menuFor >= 0 && (!S.tasks[S.menuFor] || S.ended || (S.tasks[S.menuFor].state !== 'pending' && S.tasks[S.menuFor].state !== 'running'))) hideMenu();
     S.tasks.forEach(function (t, i) {
       var st = t.state || 'pending';
       var row = el('div', 'task ' + st), icon = el('span', 'st'), tt = el('div', 'tt');
       icon.innerHTML = statusSvg(st, 24);
       row.appendChild(icon);
       tt.appendChild(el('div', 'tn', t.title));
-      tt.appendChild(el('div', 'td', st === 'pending' ? 'Waiting' : (t.detail || (st === 'running' ? 'Working…' : ''))));
+      tt.appendChild(el('div', 'td', st === 'pending' ? (t.skipAsked ? 'Will be skipped' : 'Waiting') : (t.detail || (st === 'running' ? 'Working…' : ''))));
+      t.timeEl = null;
+      if (st === 'running' && !S.ended) {
+        var x = timeText(t);
+        t.timeEl = el('div', 'tm' + (x.stalled ? ' stalled' : ''), x.text);
+        tt.appendChild(t.timeEl);
+        if (t.open) {
+          var q = el('button', 'btn quit', 'Quit it for me');
+          q.type = 'button';
+          q.addEventListener('click', function () { askQuit(i); });
+          tt.appendChild(q);
+        }
+      }
       row.appendChild(tt);
+      if (!S.ended && !t.skipAsked && t.kind === 'program' && (st === 'running' || st === 'pending')) {
+        var more = el('button', 'more', '⋯');
+        more.type = 'button';
+        more.title = 'Skip';
+        more.setAttribute('aria-label', 'Skip ' + t.title);
+        more.addEventListener('click', function (e) { e.stopPropagation(); showMenu(i, more); });
+        row.appendChild(more);
+      }
       box.appendChild(row);
       if (st === 'running' && !current) current = i + 1;
       if (st !== 'pending' && st !== 'running') done++;
@@ -807,11 +946,14 @@
     setStepper(3);
     var bad = S.tasks.filter(function (t) { return t.state === 'failed' || t.state === 'attention'; }).length;
     var skipped = S.tasks.filter(function (t) { return t.state === 'skipped'; }).length;
+    var stopped = S.stopping && skipped > 0;
+    hideMenu();
+    if (S.dialog === 'quit') hideDialog();
     if (S.end.lost) {
       byId('bigIcon').innerHTML = statusSvg('failed', 54);
       byId('wTitle').textContent = 'The update step stopped';
       byId('wSub').textContent = 'It was closed before it finished. What was done so far was saved. Open Start Check-Up again and choose UPDATE to finish.';
-    } else if (skipped) {
+    } else if (stopped) {
       byId('bigIcon').innerHTML = statusSvg('attention', 54);
       byId('wTitle').textContent = 'Stopped' + (bad ? ', with ' + plural(bad, 'thing', 'things') + ' to check' : '');
       byId('wSub').textContent = plural(skipped, 'item was', 'items were') + ' skipped. Run UPDATE again to do ' + (skipped === 1 ? 'it' : 'them') + '.';
@@ -822,7 +964,7 @@
     } else {
       byId('bigIcon').innerHTML = statusSvg('done', 54);
       byId('wTitle').textContent = 'All done';
-      byId('wSub').textContent = 'Everything you chose has finished.';
+      byId('wSub').textContent = skipped ? plural(skipped, 'program was', 'programs were') + ' skipped. Everything else has finished.' : 'Everything you chose has finished.';
     }
     var now = new Date(), h = now.getHours(), m = now.getMinutes();
     byId('overall').textContent = 'Finished ' + ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' AM' : ' PM');
@@ -856,6 +998,8 @@
     if (m.t === 'check' && typeof m.key === 'string' && CHECK_TEXT[m.state]) {
       S.checks[m.key] = m.state;
       if (!D) renderChecks();
+    } else if (m.t === 'net') {
+      netAnswer(m.ok === true);
     } else if (m.t === 'tasks' && m.tasks && m.tasks.length !== undefined && D) {
       var old = S.tasks;
       S.tasks = [];
@@ -865,9 +1009,18 @@
       }
       if (!S.started) { S.started = true; showWork(S.tasks); } else renderTasks();
     } else if (m.t === 'task' && S.tasks[m.i]) {
-      S.tasks[m.i].state = /^(running|done|attention|failed|started|skipped)$/.test(m.state) ? m.state : 'done';
-      S.tasks[m.i].detail = str(m.detail);
-      renderTasks();
+      var task = S.tasks[m.i], now = new Date().getTime();
+      var state = /^(running|done|attention|failed|started|skipped)$/.test(m.state) ? m.state : 'done';
+      var detail = str(m.detail), open = str(m.open);
+      var changed = task.state !== state || task.detail !== detail || (task.open || '') !== open;
+      if (state === 'running' && task.state !== 'running') task.since = now;
+      // Any line about it is news, also one that only says its output grew.
+      task.news = now;
+      if (m.stage === 'Download' || m.stage === 'Install') task.stage = m.stage;
+      task.state = state;
+      task.detail = detail;
+      task.open = open;
+      if (changed) renderTasks(); else tickTimes();
     } else if (m.t === 'end' && D) {
       showDone({ saved: m.saved === true, dryRun: m.dryRun === true, error: str(m.error), lost: m.lost === true });
     }
@@ -876,7 +1029,7 @@
   // --------------------------------------------------------- buttons, keys
   function mainButton() {
     if (S.ended) { if (!send({ type: 'close' }) && S.demo) location.reload(); return; }
-    if (!S.started && D) openConfirm();
+    if (!S.started && D && !S.starting) checkStart();
   }
   function secondButton() {
     if (!S.started) { send({ type: 'cancel' }); return; }
@@ -888,17 +1041,40 @@
       send({ type: 'stop' });
     }
   }
+  // "Cancel" on the no-internet message: while still looking, the window closes; after that
+  // the choices stay.
+  function dialogNo() {
+    var mode = S.dialog;
+    hideDialog();
+    if (mode !== 'net') return;
+    S.starting = false;
+    if (!D) send({ type: 'cancel' });
+    else updateSummary();
+  }
   function bindKeys() {
     byId('b1').addEventListener('click', mainButton);
     byId('b2').addEventListener('click', secondButton);
-    byId('dNo').addEventListener('click', hideDialog);
-    byId('dYes').addEventListener('click', function () { var mode = S.dialog; hideDialog(); if (mode === 'start') startWork(); });
+    byId('dNo').addEventListener('click', dialogNo);
+    byId('dYes').addEventListener('click', function () {
+      var mode = S.dialog;
+      hideDialog();
+      if (mode === 'start') startWork();
+      else if (mode === 'net') netAgain();
+      else if (mode === 'quit') quitTask();
+    });
+    byId('netAgain').addEventListener('click', netAgain);
+    byId('mSkip').addEventListener('click', function () { skipTask(false); });
+    byId('mIgnore').addEventListener('click', function () { skipTask(true); });
+    document.addEventListener('click', function (e) { if (!byId('menu').hidden && !byId('menu').contains(e.target)) hideMenu(); });
+    byId('tasks').parentNode.parentNode.addEventListener('scroll', hideMenu);
+    setInterval(tickTimes, 1000);
     document.addEventListener('keydown', function (e) {
       if (S.dialog) {
-        if (e.keyCode === 27) { hideDialog(); e.preventDefault(); }
+        if (e.keyCode === 27) { dialogNo(); e.preventDefault(); }
         else if (e.keyCode === 13) { byId('dYes').click(); e.preventDefault(); }
         return;
       }
+      if (e.keyCode === 27 && !byId('menu').hidden) { hideMenu(); return; }
       if (!D || S.started) return;
       if ((e.metaKey || e.ctrlKey) && (e.key === 'f' || e.keyCode === 70)) { byId('q').focus(); byId('q').select(); e.preventDefault(); }
       else if (e.keyCode === 27 && document.activeElement === byId('q') && byId('q').value) { byId('q').value = ''; S.q = ''; applyFilter(); }
@@ -940,6 +1116,7 @@
       D = keep;
       return;
     }
+    if (screen === 'offline') { netAnswer(false); return; }
     if (!D) return;
     if (screen === 'confirm') { openConfirm(); return; }
     if (screen !== 'work' && screen !== 'done') return;
@@ -950,6 +1127,9 @@
       if (screen === 'done' || i < half) { t.state = demoState(t); t.detail = demoDetail(t); }
       else if (i === half) {
         t.state = 'running';
+        t.since = new Date().getTime() - 65000;
+        t.news = new Date().getTime();
+        t.stage = 'Download';
         t.detail = !t.p ? 'Opening it…' : t.p.action === 'update' ? 'Downloading and installing version ' + availableFor(t.p.id) + '…' : 'Moving it to the Trash…';
       }
     });

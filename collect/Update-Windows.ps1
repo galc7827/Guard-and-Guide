@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Opens the update window: it lists every program with a newer version (from winget) and
-    every program the check-up would question, each with a choice (Update, Remove or Keep),
+    every program the check-up would question, each with a choice (Update, Remove, Keep or Ignore),
     plus Windows updates, Office, Dell/HP/Lenovo drivers and firmware, and the Windows 11
     upgrade on Windows 10. Then it does what was chosen, shows each step as it goes, and saves
     what happened in the visit's update.json for the report. It never restarts the PC without
@@ -40,7 +40,11 @@
     uninstall, quiet or msi entry; account for a program of another account}).
 
 .PARAMETER Preview
-    For development: save a picture of one screen (PreviewScreen: choose, confirm, work or done) and stop.
+    For development: save a picture of one screen (PreviewScreen: choose, confirm, work, done,
+    offline, open or risk) and stop.
+
+.PARAMETER PretendCpu
+    For tests: the processor's name as Windows would give it.
 
 .PARAMETER PretendMaker
     For tests: the PC's maker as Windows would give it (e.g. "ASUSTeK COMPUTER INC.").
@@ -55,8 +59,9 @@ param(
     [string]$AppUpdatesFile = '',
     [string]$AppsFile = '',
     [string]$Preview = '',
-    [ValidateSet('choose', 'confirm', 'work', 'done')]
+    [ValidateSet('choose', 'confirm', 'work', 'done', 'offline', 'open', 'risk')]
     [string]$PreviewScreen = 'choose',
+    [string]$PretendCpu = '',
     [switch]$PretendWindows10,
     [string]$PretendMaker = ''
 )
@@ -71,7 +76,7 @@ $CorePath = [IO.Path]::Combine($ScriptDir, 'UpdateCore.ps1')
 if (($AppsFile -or $AppUpdatesFile) -and -not $ListOnly -and -not $Preview) { $DryRun = [switch]$true }
 Initialize-Upd @{
     ScriptDir = $ScriptDir; KitRoot = $KitRoot; Visit = $Visit; DryRun = [bool]($DryRun -or $Preview); Quiet = [bool]$ListOnly
-    AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; PretendMaker = $PretendMaker; Windowed = $false; Winget = $null
+    AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; PretendMaker = $PretendMaker; PretendCpu = $PretendCpu; Windowed = $false; Winget = $null
 }
 
 # For the start window (Start Check-Up): a line it reads, "@@CHECKUP@@" and a JSON object.
@@ -125,12 +130,13 @@ else {
 $hasWinget = [bool]$global:CheckupUpd.Winget
 $apps = @(Get-InstalledPrograms)
 $updates = Get-WingetUpdates
+$global:CheckupUpd.CheckOk = [bool]$updates.ok
 $review = Get-ProgramReview $apps
 $rows = Get-Choices $apps $updates.list $review
 $facts = Get-Facts
 
 if ($ListOnly) {
-    $out = @{ facts = @{ windows10 = $facts.windows10; office = $facts.office; vendor = $facts.vendor; win11Block = $facts.win11Block; winget = $hasWinget }; programs = @($rows) }
+    $out = @{ facts = @{ windows10 = $facts.windows10; office = $facts.office; vendor = $facts.vendor; win11Block = $facts.win11Block; win11Verdict = $facts.win11Verdict; winget = $hasWinget }; programs = @($rows) }
     ConvertTo-Json -InputObject $out -Depth 6
     exit 0
 }
@@ -140,12 +146,14 @@ if ($PlanFile) {
     # Each program in the plan is looked up in this PC's list by name: what is run comes from
     # this PC's own entries, never from the plan.
     $progs = @()
+    $ignores = @()
     foreach ($x in @($pj.programs)) {
         if (-not $x) { continue }
         $n = "$($x.name)".Trim()
         $act = "$($x.action)"
-        if ($act -ne 'update' -and $act -ne 'remove') { continue }
         $row = $rows | Where-Object { $_.name -ieq $n } | Select-Object -First 1
+        if ($act -eq 'ignore' -and $row) { $ignores += @{ name = $row.name; id = $row.id; version = $row.version; available = $row.available }; continue }
+        if ($act -ne 'update' -and $act -ne 'remove') { continue }
         if ($row -and (($act -eq 'remove' -and $row.canRemove) -or ($act -eq 'update' -and $row.canUpdate))) {
             $p = @{}
             foreach ($k in $row.Keys) { $p[$k] = $row[$k] }
@@ -163,6 +171,7 @@ if ($PlanFile) {
     # Only true itself turns a step on ("false" as text does not).
     $on = { param($v) ($v -is [bool]) -and $v }
     $plan = @{ restorePoint = (& $on $pj.restorePoint); windowsUpdates = (& $on $pj.windowsUpdates); includeDrivers = (& $on $pj.includeDrivers); office = (& $on $pj.office); vendor = (& $on $pj.vendor); win11 = (& $on $pj.win11); programs = $progs }
+    $global:CheckupUpd.Ignores = $ignores
     $tasks = Get-PlanTasks $plan $facts
     $run = Invoke-Plan $tasks $facts $null
     $bad = @($tasks | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'attention' }).Count

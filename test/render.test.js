@@ -215,7 +215,7 @@ test('updates and clean-up: everything from the file is escaped', () => {
 });
 
 test('the short version: honest when nothing, or everything, was fixed', () => {
-  // AFTER run with no work done in between: not "better", no score "raised" from 56 to 56.
+  // AFTER run with no work done in between: not "better", no score "raised" from 10 to 10.
   const same = build(sample('windows10-pre.json'), sample('windows10-pre.json'));
   assert.match(same, />Some important problems remain</);
   assert.doesNotMatch(same, /Better, but/);
@@ -224,6 +224,31 @@ test('the short version: honest when nothing, or everything, was fixed', () => {
   assert.doesNotMatch(m.summary, /raising|%/);
   // Real work: the score goes up, in the same "out of 100" the score boxes use.
   const done = Engine.analyze(sample('windows10-pre.json'), sample('windows10-post.json'));
-  assert.match(done.summary, /found 24 things that needed attention\. I fixed 16 of them, raising its check-up score from 56 to 87 out of 100\. 8 items still need attention/, '16 + 8 = 24: the extension turned off counts as fixed');
+  assert.match(done.summary, /found 24 things that needed attention\. I fixed 16 of them, raising its check-up score from 10 to 69 out of 100\. 8 items still need attention/, '16 + 8 = 24: the extension turned off counts as fixed');
   assert.match(build(sample('windows10-pre.json'), sample('windows10-post.json')), />Better, but some important problems remain</);
+});
+
+// The report page itself (app/builder.js), with a small stand-in for the browser.
+test('report page: notes from AFTER show even after an earlier blank auto-save', async () => {
+  const vm = require('node:vm');
+  const els = {};
+  const el = () => ({ value: '', checked: true, hidden: false, innerHTML: '', textContent: '', style: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, removeAttribute() {}, querySelector: () => el(), appendChild() {} });
+  const before = sample('windows10-pre.json');
+  const after = sample('windows10-post.json');
+  before.visit = { owner: '', nickname: '', notes: [] };
+  after.visit = { owner: 'Robin Lee', nickname: 'Den laptop', notes: ['Cleaned the fan'] };
+  const store = { 'checkup.work.pc/visit': JSON.stringify({ kind: 'checkup-work', fields: { client: '', nickname: '', otherWork: '' } }) };
+  const window = { CheckupEngine: Engine, CheckupRender: Render, CheckupKB: require('../app/kb.js'), addEventListener() {} };
+  const document = {
+    getElementById: (id) => (els[id] = els[id] || el()), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {},
+    createElement: () => el(),
+    body: { appendChild(s) { s.parentNode = { removeChild() {} }; if (/index\.js/.test(s.src)) window.CHECKUP_INDEX = []; else window.CHECKUP_CASE = { before, after }; setImmediate(s.onload); } }
+  };
+  const context = { window, document, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
+    location: { hash: '#case=pc%2Fvisit' }, history: { replaceState() {} }, setTimeout, clearTimeout };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'builder.js'), 'utf8'), context);
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual([els.client.value, els.nickname.value, els.otherWork.value], ['Robin Lee', 'Den laptop', 'Cleaned the fan']);
+  assert.match(els.frame.srcdoc, /What I did[\s\S]*Cleaned the fan/);
 });

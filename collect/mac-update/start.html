@@ -13,7 +13,7 @@
   per event (CK.onLine); the page asks for things by messages to window.js (send). It reads and
   changes nothing on the Mac. Everything shown that comes from the Mac is set as text, never as
   HTML. Opened in a browser on its own it shows sample data (add ?screen=after, update, scan,
-  done, updated, error, updating, stop or first to see the other screens).
+  done, updated, error, updating, stop, offline, problems or first to see the other screens).
 -->
 <style>
   :root {
@@ -87,6 +87,7 @@
   .cnote { display: flex; align-items: flex-start; margin-top: 12px; font-size: 12.5px; font-weight: 600; color: #067647; }
   .cnote svg { flex: none; margin: 2px 7px 0 0; }
   .cnote.blocked { color: #B54708; }
+  .cnote.quiet { color: var(--muted); }
 
   .details { margin-top: 16px; padding: 18px 22px 20px; }
   .details h2 .hint { margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--muted); }
@@ -353,7 +354,7 @@
   }
 
   // ------------------------------------------------------------------ host
-  // Messages to the window: ready, start (with the plan), stop, open, close.
+  // Messages to the window: ready, start (with the plan), stop, open, close, netcheck.
   function send(msg) {
     msg.seq = ++S.seq;
     var ok = false;
@@ -458,16 +459,23 @@
     n.textContent = '';
     if (!text) { n.hidden = true; return; }
     n.hidden = false;
-    n.className = 'cnote' + (kind === 'blocked' ? ' blocked' : '');
-    n.appendChild(setIcon(el('span'), kind === 'blocked' ? 'warn' : 'check', 13, kind === 'blocked' ? '#B54708' : '#067647', 2.4));
+    var warn = kind === 'blocked', quiet = kind === 'quiet';
+    n.className = 'cnote' + (warn ? ' blocked' : quiet ? ' quiet' : '');
+    n.appendChild(setIcon(el('span'), warn ? 'warn' : quiet ? 'info' : 'check', 13, warn ? '#B54708' : quiet ? '#667085' : '#067647', 2.4));
     n.appendChild(el('span', '', text));
   }
 
   function visitFacts() {
     var v = D.visit;
     if (!v) return null;
-    return { before: visitDate(v.name), update: epochDate(v.update), after: epochDate(v.after) };
+    var run = v.updateRun && typeof v.updateRun === 'object' ? v.updateRun : null;
+    var at = run && run.at ? new Date(run.at) : null;
+    var update = at && !isNaN(at.getTime()) ? at : epochDate(v.update);
+    // done, problems or stopped ('' when the update step has not run).
+    var state = !update ? '' : run && (run.state === 'problems' || run.state === 'stopped') ? run.state : 'done';
+    return { before: visitDate(v.name), update: update, after: epochDate(v.after), state: state, bad: run ? +run.bad || 0 : 0 };
   }
+  function things(n) { return n + (n === 1 ? ' thing did not work' : ' things did not work'); }
 
   function showScreen(which) {
     byId('choose').hidden = which !== 'choose';
@@ -482,7 +490,8 @@
     if (f) {
       line = who + ' has a BEFORE check-up from ' + when(f.before, true) + '.';
       if (f.after) line += ' AFTER was last done ' + when(f.after) + '.';
-      else if (f.update) line += ' The update step has been done.';
+      else if (f.state === 'done') line += ' The update step has been done.';
+      else if (f.state) line += ' The update step did not finish everything.';
       if (D.restored && !S.restoredShown) line += ' (It was missing from the stick, so it was put back from the copy kept on this Mac.)';
       byId('status').textContent = line;
     } else {
@@ -502,11 +511,13 @@
     cardEl('post').disabled = !f;
     setNote('pre', 'done', f ? 'Done ' + when(f.before) : '');
     if (!f) setNote('update', 'blocked', 'Do BEFORE first');
-    else setNote('update', 'done', f.update ? 'Done ' + when(f.update) : '');
+    else if (f.state === 'problems') setNote('update', 'blocked', 'Finished ' + when(f.update) + ': ' + things(f.bad));
+    else if (f.state === 'stopped') setNote('update', 'quiet', 'Stopped ' + when(f.update) + ': nothing was changed');
+    else setNote('update', 'done', f.state ? 'Done ' + when(f.update) : '');
     if (!f) setNote('post', 'blocked', 'Do BEFORE first');
     else setNote('post', 'done', f.after ? 'Done ' + when(f.after) : '');
     var next = 'pre';
-    if (f) { next = 'post'; if (!f.update && !f.after) next = 'update'; }
+    if (f) { next = 'post'; if (!f.after && f.state !== 'done') next = 'update'; }
     for (i = 0; i < CARDS.length; i++) cardEl(CARDS[i].key).querySelector('.badge').hidden = CARDS[i].key !== next;
     if (!select || cardEl(select).disabled) select = next;
     S.sel = select;
@@ -524,7 +535,7 @@
     byId('bMain').disabled = false;
     if (phase === 'update') {
       byId('summary').textContent = 'Nothing changes until you press Start in the update window.';
-      byId('bMain').textContent = 'Open the update window';
+      byId('bMain').textContent = f && f.state === 'problems' ? 'Try the update step again' : 'Open the update window';
       return;
     }
     byId('notesPanel').hidden = phase !== 'post';
@@ -592,6 +603,43 @@
   function stopTick() { if (S.tick) { clearInterval(S.tick); S.tick = null; } }
 
   // ------------------------------------------------------------- BEFORE and AFTER
+  // Before BEFORE, AFTER and UPDATE: is there internet? go() runs when there is, or when
+  // BEFORE or AFTER goes on without it.
+  var NET_TITLE = 'This Mac is not connected to the internet';
+  var NET_FIX = 'Connect to Wi-Fi first (click the Wi-Fi icon at the top right of the screen), then press Check again.';
+  function needNet(kind, go) {
+    if (S.demo && !S.demoOffline) { go(); return; }
+    S.net = { kind: kind, go: go };
+    askNet();
+  }
+  function askNet() {
+    byId('summary').textContent = 'Checking the internet connection...';
+    byId('bMain').disabled = true;
+    byId('bSecond').disabled = true;
+    if (S.demo) setTimeout(function () { onLine('{"t":"net","ok":false}'); }, 400);
+    else send({ type: 'netcheck' });
+  }
+  function netAnswer(ok) {
+    var n = S.net;
+    if (!n) return;
+    if (ok) { S.net = null; closeDialog(); n.go(); return; }
+    byId('summary').textContent = 'This Mac is not connected to the internet.';
+    byId('bMain').disabled = false;
+    byId('bSecond').disabled = false;
+    if (n.kind === 'update') openDialog(NET_TITLE, 'Updates need the internet. ' + NET_FIX, 'Check again', 'Cancel', 'net');
+    else openDialog(NET_TITLE, 'The check-up still works, but without the internet it can\u2019t look for system and program updates. ' + NET_FIX,
+      'Check again', 'Continue without internet', 'net');
+  }
+  function netDialog(yes) {
+    var n = S.net;
+    if (!n) return;
+    if (yes) { askNet(); return; }
+    S.net = null;
+    if (n.kind !== 'update') { n.go(); return; }
+    if (S.mode === 'choose') showDetails();
+    else { byId('bMain').disabled = false; byId('bSecond').disabled = false; byId('summary').textContent = ''; }
+  }
+
   function startScan() {
     var phase = S.phase, notes = [], i, lines;
     if (phase === 'post') {
@@ -717,13 +765,20 @@
     byId('wSub').textContent = 'Choose what to update or remove there, then press Start. When the update window closes, this window shows the next step.';
   }
   function showUpdateResult(started) {
+    var f = visitFacts();
     workLayout();
     S.mode = 'result';
     S.resultPhase = 'update';
     byId('listCard').hidden = true;
     byId('barPanel').hidden = true;
     byId('summary').textContent = '';
-    if (started) {
+    if (started && f && (f.state === 'problems' || f.state === 'stopped')) {
+      var bad = f.state === 'problems';
+      bigIcon(bad ? 'attention' : '', bad ? '' : 'info', '#1D4ED8', '#EFF4FF');
+      byId('wTitle').textContent = bad ? 'Update step finished: ' + things(f.bad) : 'The update step was stopped';
+      byId('wSub').textContent = bad ? 'The report lists what did not work. You can try the update step again.' : 'Nothing was changed.';
+      buttons('Try the update step again', 'Go to AFTER check-up', true);
+    } else if (started) {
       bigIcon('done');
       byId('wTitle').textContent = 'Update step finished';
       byId('wSub').textContent = 'What was done is saved with this check-up, and the report lists it.';
@@ -767,6 +822,7 @@
       case 'done': if (sc) sc.done = m; break;
       case 'fatal': if (sc) sc.fatal = str(m.message); break;
       case 'warn': if (sc) sc.warns.push(str(m.message)); break;
+      case 'net': netAnswer(m.ok === true); break;
       case 'update-open': updateOpen(); break;
       case 'update-end': if (S.update) { S.update.ended = true; S.update.started = !!m.started; S.update.error = str(m.message); } break;
       case 'notice': openDialog(str(m.title) || 'Note', str(m.message), 'OK', '', 'info'); break;
@@ -813,6 +869,7 @@
   function dialogAnswer(yes) {
     var mode = S.dialog;
     closeDialog();
+    if (mode === 'net') { netDialog(yes); return; }
     if (!yes) return;
     if (mode === 'stop') { if (S.scan) S.scan.stopped = true; if (S.demo) demoStop(); else send({ type: 'stop' }); }
     else if (mode === 'close') { if (S.scan) S.scan.stopped = true; if (S.demo) demoStop(); else send({ type: 'stop', quit: true }); }
@@ -828,8 +885,10 @@
 
   // ------------------------------------------------------------------ buttons
   function onMain() {
-    if (S.mode === 'choose') { if (S.phase === 'update') startUpdate(); else startScan(); }
+    if (S.net) return;
+    if (S.mode === 'choose') { if (S.phase === 'update') needNet('update', startUpdate); else needNet('scan', startScan); }
     else if (S.mode === 'result') {
+      if (S.resultPhase === 'update' && byId('bMain').textContent === 'Try the update step again') { S.sel = 'update'; S.phase = 'update'; needNet('update', startUpdate); return; }
       if (S.resultPhase === 'pre' || S.resultPhase === 'post') send({ type: 'open' });
       else if (S.resultPhase === 'update') showChoose(byId('bMain').textContent === 'Back to start' ? '' : 'post');
       else showChoose(S.retryPhase);
@@ -837,7 +896,9 @@
   }
   function onSecond() {
     if (S.mode === 'scan') openDialog('Stop the check-up?', 'Nothing has been saved yet. You can start it again later.', 'Stop', 'Keep going', 'stop');
-    else if (S.mode === 'result' && S.resultPhase === 'pre') { S.sel = 'update'; S.phase = 'update'; startUpdate(); }
+    else if (S.net) return;
+    else if (S.mode === 'result' && S.resultPhase === 'pre') { S.sel = 'update'; S.phase = 'update'; needNet('update', startUpdate); }
+    else if (S.mode === 'result' && S.resultPhase === 'update') showChoose('post');
   }
   function onClose() { send({ type: 'close' }); if (S.demo) byId('summary').textContent = 'Close (not in a preview).'; }
 
@@ -859,6 +920,8 @@
     var names = ['Computer', 'macOS version', 'Storage', 'Battery', 'Software updates', 'Waiting updates'], i;
     S.scan = { phase: 'pre', steps: 0, total: 14, started: new Date().getTime() - 74000, done: null, fatal: '', warns: [], stopped: false, saving: false };
     if (screen === 'first') { D.visit = null; showChoose(); return; }
+    if (screen === 'offline') { showChoose(); S.net = { kind: 'scan', go: function () {} }; netAnswer(false); return; }
+    if (screen === 'problems') { D.visit = { name: D.visit ? D.visit.name : '2026-12-14 0941', update: null, after: null, updateRun: { state: 'problems', bad: 2, at: new Date().toISOString() } }; showChoose(); return; }
     if (screen === 'after') { showChoose('post'); byId('notes').value = 'Cleaned the fans\nShowed Pat how to spot scam calls'; return; }
     if (screen === 'update') { showChoose('update'); return; }
     if (screen === 'scan' || screen === 'stop') {

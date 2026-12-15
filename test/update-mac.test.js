@@ -180,7 +180,7 @@ function makeMac(opts) {
   S('ps', 'case "$*" in *ppid=*) awk \'/^PPid:/ { f = FILENAME; gsub(/[^0-9]/, "", f); print f, $2; nextfile }\' /proc/[0-9]*/status 2>/dev/null; exit 0 ;; esac\n' +
     'cat "' + D + '/ps.txt"');
   S('open', 'echo "$*" >> "' + D + '/open.log"');
-  S('curl', 'echo "curl $*" >> "' + D + '/net.log"; exit 6');
+  S('curl', 'case "$*" in *"$CHECKUP_NET_URL"*) [ -f "' + D + '/offline" ] && exit 6; echo Success; exit 0 ;; esac\necho "curl $*" >> "' + D + '/net.log"; exit 6');
   S('PlistBuddy', 'k="${2#Print :}"; f="$3"; [ -f "$f" ] || exit 1\n' +
     'v=$(tr -d "\\n" < "$f" | sed -n "s/.*<key>$k<\\/key>[[:space:]]*<string>\\([^<]*\\)<\\/string>.*/\\1/p")\n[ -n "$v" ] || exit 1\necho "$v"');
 
@@ -191,7 +191,7 @@ function makeMac(opts) {
   const baseEnv = Object.assign({}, process.env, {
     CK_BIN: posix(bin), CK_STUB: D, CHECKUP_ROOT: posix(root), CHECKUP_USER: 'pat',
     CHECKUP_PLISTBUDDY: posix(path.join(bin, 'PlistBuddy')), CHECKUP_INDEX_FILE: posix(path.join(stub, 'index.json')),
-    CHECKUP_OPEN_WAIT: '0', CHECKUP_SU_TIMEOUT: '20', CHECKUP_BACKUP_DIR: posix(path.join(dir, 'Shared')), TZ: 'UTC', LC_ALL: 'C'
+    CHECKUP_NET_URL: 'http://net.test/check', CHECKUP_OPEN_WAIT: '0', CHECKUP_SU_TIMEOUT: '20', CHECKUP_BACKUP_DIR: posix(path.join(dir, 'Shared')), TZ: 'UTC', LC_ALL: 'C'
   });
   const run = (script, args, input, env) => spawnSync(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
     { env: Object.assign({}, baseEnv, { CK_SCRIPT: posix(path.join(kit, 'collect', script)) }, env || {}), encoding: 'utf8', timeout: 120000, input: input || '' });
@@ -713,6 +713,68 @@ test('assess-mac.sh: 2 = UPDATE in the menu, then its log is in the report data;
     assert.equal(r8.status, 1);
     assert.match(r8.stdout, /Run the BEFORE check-up now\? \[Y\/n\]: +Nothing was changed\. Run Start Check-Up again and choose 1 = BEFORE first\./);
     assert.deepEqual(fs.existsSync(path.join(mac.dir, 'empty')) ? fs.readdirSync(path.join(mac.dir, 'empty')) : [], []);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh: an ignored program is recorded, stays ignored in a later visit, and helpers do not count as the app being open', { skip }, () => {
+  const mac = makeMac({
+    setup: ({ stub, root }) => {
+      // Only Chrome's helpers and a login item run, not Chrome itself.
+      const app = posix(path.join(root, 'Applications', 'Google Chrome.app')) + '/Contents/';
+      write(path.join(stub, 'ps.txt'), app + 'Frameworks/Helper.app/Contents/MacOS/Google Chrome Helper\n' + app + 'MacOS/Google Chrome Updater --agent\n');
+    }
+  });
+  try {
+    const r = mac.update(['--plan-file', mac.plan({ programs: [FULL_PLAN.programs[0], { name: 'MacKeeper', action: 'ignore', path: '/Applications/MacKeeper.app' },
+      { name: 'Not listed', action: 'ignore', path: '/Applications/Nope.app' }] })]);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const run = readJson(path.join(mac.visit, 'update.json')).runs[0];
+    assert.deepEqual(run.programs.map((p) => [p.name, p.action, p.result, p.message]), [
+      ['Google Chrome', 'update', 'done', 'Updated to 131.0.2'], ['MacKeeper', 'ignore', 'done', 'Ignored: not suggested again']]);
+    assert.ok(fs.existsSync(path.join(mac.root, 'Applications', 'MacKeeper.app')), 'ignoring changes nothing');
+    // A later visit of the same Mac: Ignore is preselected and it is not suggested.
+    const visit2 = path.join(path.dirname(mac.visit), '2026-12-14 0900');
+    write(path.join(visit2, 'before.json'), fs.readFileSync(path.join(mac.visit, 'before.json'), 'utf8'));
+    const l = mac.run('update-mac.sh', ['--visit', posix(visit2), '--list-only']);
+    assert.equal(l.status, 0, l.stderr + l.stdout);
+    assert.ok(!JSON.parse(l.stdout).programs.some((p) => p.name === 'MacKeeper'), l.stdout);
+    const state = (runs) => {
+      const f = path.join(mac.dir, 'state.json');
+      write(f, JSON.stringify({ version: 1, runs }));
+      return JSON.parse(spawnSync(process.execPath, [HELPER, 'state', f], { encoding: 'utf8' }).stdout);
+    };
+    const run1 = (...results) => ({ finishedAt: '2026-12-14T19:53:00Z', steps: [], programs: results.map((x) => ({ action: 'update', result: x })) });
+    assert.deepEqual(state([run1('failed'), run1('done', 'skipped')]), { state: 'done', bad: 0, at: '2026-12-14T19:53:00Z' });
+    assert.deepEqual([state([run1('done', 'failed', 'failed')]).state, state([run1('done', 'failed', 'failed')]).bad], ['problems', 2]);
+    assert.equal(state([run1('skipped', 'skipped')]).state, 'stopped');
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh: a program can be skipped while it runs (and ignored), and "Quit it for me" closes the open app', { skip }, () => {
+  const mac = makeMac({
+    setup: ({ stub, root }) => {
+      // git hangs; Skip (and ignore) is chosen for it while it runs.
+      write(path.join(stub, 'upgrade-git.sh'), 'for d in "$TMPDIR"/checkup-update.*/window; do echo ignore > "$d/skip-1"; done\nsleep 30');
+      write(path.join(stub, 'ps.txt'), posix(path.join(root, 'Applications', 'Google Chrome.app')) + '/Contents/MacOS/Google Chrome\n');
+    }
+  });
+  try {
+    fs.mkdirSync(path.join(mac.dir, 'tmp'));
+    // "ps" also presses the button; the polite quit (osascript -e) then closes the app.
+    write(path.join(mac.dir, 'bin', 'ps'), '#!/bin/bash\ncase "$*" in *ppid=*) exit 0 ;; esac\nfor d in "$TMPDIR"/checkup-update.*/window; do [ -f "$CK_STUB/asked" ] || echo quit > "$d/quit-0"; done\ncat "$CK_STUB/ps.txt"\n', 0o755);
+    write(path.join(mac.dir, 'bin', 'osascript'), fs.readFileSync(path.join(mac.dir, 'bin', 'osascript'), 'utf8')
+      .replace('if [ "$1" = -e ]; then\n', 'if [ "$1" = -e ]; then\n  case "$*" in *"to quit"*) for a; do last="$a"; done; echo "$last" >> "$CK_STUB/asked"; : > "$CK_STUB/ps.txt"; exit 0 ;; esac\n'), 0o755);
+    const t0 = Date.now();
+    const r = mac.update(['--plan-file', mac.plan({ programs: FULL_PLAN.programs.slice(0, 2) })], { TMPDIR: posix(path.join(mac.dir, 'tmp')), CHECKUP_OPEN_WAIT: '30' });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(Date.now() - t0 < 60000, 'the hung update was stopped');
+    assert.deepEqual(lines(path.join(mac.stub, 'asked')), ['com.google.Chrome']);
+    assert.deepEqual(readJson(path.join(mac.visit, 'update.json')).runs[0].programs.map((p) => [p.name, p.action, p.result, p.message]), [
+      ['Google Chrome', 'update', 'done', 'Updated to 131.0.2'], ['git', 'ignore', 'done', 'Ignored: not suggested again']]);
   } finally {
     mac.cleanup();
   }

@@ -250,6 +250,8 @@ on onMessage(m)
       my writeFile(stateDir & "/plan.txt.tmp", pt)
       current application's NSFileManager's defaultManager()'s moveItemAtPath:(stateDir & "/plan.txt.tmp") toPath:(stateDir & "/plan.txt") |error|:(missing value)
       my setClosable(false)
+    else if msgType is "netcheck" and previewPath is "" then
+      my writeFile(stateDir & "/netcheck", "")
     else if msgType is "open" and previewPath is "" then
       my writeFile(stateDir & "/open", "")
     else if msgType is "stop" and working and (not ended) then

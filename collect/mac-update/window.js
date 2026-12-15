@@ -12,6 +12,9 @@
 //   ready           the page is showing (written here)
 //   plan.json       what to do, written here when Start is confirmed
 //   stop            "Stop after this one" was pressed (written here)
+//   netcheck        the page asks whether there is internet (written here; also in start mode)
+//   skip-N          skip task N ("ignore": and do not suggest it again) (written here)
+//   quit-N          "Quit it for me" was confirmed for task N (written here)
 //   progress.jsonl  one JSON line per event, written by update-mac.sh and passed to the page
 // PREVIEW is a PNG file to save a picture of SCREEN (checking, choose, confirm, work or done)
 // to, then quit; "-" for the real thing. Nothing here runs a command other than screencapture
@@ -104,7 +107,7 @@ function run(argv) {
     return true;
   }
 
-  // Messages from the page: ready, start (with the plan), cancel, stop, close. They come as
+  // Messages from the page: ready, start (with the plan), cancel, stop, close, netcheck, skip, quit. They come as
   // script messages, and also in the page title for WebKit versions that do not deliver them.
   function onMessage(m) {
     if (!m || typeof m !== 'object') return;
@@ -123,6 +126,11 @@ function run(argv) {
       writeFile(STATE + '/plan.txt.tmp', lines.join('\n') + '\n');
       $.NSFileManager.defaultManager.moveItemAtPathToPathError($(STATE + '/plan.txt.tmp'), $(STATE + '/plan.txt'), $());
       try { win.standardWindowButton($.NSWindowCloseButton).enabled = false; } catch (e) {}
+    } else if (m.type === 'netcheck' && !PREVIEW) {
+      writeFile(STATE + '/netcheck', '');
+    } else if (!START && (m.type === 'skip' || m.type === 'quit') && working && !PREVIEW) {
+      var n = Number(m.i);
+      if (n >= 0 && n < 1000 && n === Math.floor(n)) writeFile(STATE + '/' + m.type + '-' + n, m.type === 'skip' && m.ignore === true ? 'ignore\n' : m.type + '\n');
     } else if (START && m.type === 'open' && !PREVIEW) {
       writeFile(STATE + '/open', '');
     } else if (START && m.type === 'stop' && working && !ended) {

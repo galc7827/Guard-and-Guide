@@ -12,7 +12,7 @@
     Run it BEFORE you work on the PC (phase "pre"), then optionally UPDATE (phase
     "update": opens the update window, Update-Windows.ps1, which updates and removes
     the programs you choose and installs Windows, Office and driver updates), then
-    AFTER (phase "post"). Easiest: double-click "Start Check-Up (Windows).cmd" at the
+    AFTER (phase "post"). Easiest: double-click "Start Check-Up (Windows).exe" at the
     top of the stick, which asks for administrator rights so every check can run.
 
     Written for Windows PowerShell 2.0 and later (Windows 7 to 11).
@@ -41,8 +41,8 @@
     For tests only: a text file of winget output, read instead of running winget.
 
 .PARAMETER Start
-    Open the start window (StartWindow.ps1): "Start Check-Up (Windows).cmd" uses this. Where
-    the window cannot open (PowerShell 2), this window's menu is shown instead.
+    Open the start window (StartWindow.ps1): "Start Check-Up (Windows).exe" uses this. Where
+    the window cannot open (PowerShell 2), message boxes run a simple check-up instead.
 
 .PARAMETER Ui
     For the start window: report each step as a line "@@CHECKUP@@" and a JSON object.
@@ -56,7 +56,8 @@
 
 .PARAMETER Preview
     For development and tests, with -Start: save a picture of one screen of the start window
-    (PreviewScreen: choose, after, update, scan, done, updated or error) and stop.
+    (PreviewScreen: choose, after, update, scan, done, updated, error, offline, offline-update or
+    offline-banner) and stop.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Assess-Windows.ps1 -Phase pre
@@ -213,22 +214,12 @@ function Send-Ui($Message) {
     [Console]::Out.Flush()
 }
 
-# Start Check-Up starts this with its window hidden; the menu below needs it shown.
-function Show-ConsoleWindow {
-    try {
-        Add-Type -Namespace CheckupKit -Name ConsoleWin -ErrorAction Stop -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);'
-        $h = [CheckupKit.ConsoleWin]::GetConsoleWindow()
-        if ($h -ne [IntPtr]::Zero) { [void][CheckupKit.ConsoleWin]::ShowWindow($h, 5) }
-    } catch {}
+# Start Check-Up runs this with no console window, so what it has to say there is a message box.
+function Show-Box([string]$Text, [string]$Buttons = 'OK') {
+    Add-Type -AssemblyName System.Windows.Forms
+    return "$([Windows.Forms.MessageBox]::Show($Text, 'Computer Check-Up', $Buttons, 'Information'))"
 }
-
-# Leaves the script; when the menu was shown in place of the start window, the window stays
-# open until Enter is pressed, so its last lines can be read.
-$script:StartConsole = $false
-function Exit-Kit([int]$Code) {
-    if ($script:StartConsole) { Write-Host ''; [void](Read-Host '  Press Enter to close this window') }
-    exit $Code
-}
+$script:SimpleCheckup = $false
 
 # ------------------------------------------------------------------ setup --
 
@@ -415,7 +406,7 @@ if ($Answers) {
 }
 
 # Start Check-Up: the start window, which runs each step in a second PowerShell (-Ui). It needs
-# PowerShell 3 and .NET 4.5; without them (or if it cannot open), the menu below is used.
+# PowerShell 3 and .NET 4.5; without them (or if it cannot open), message boxes are used.
 if ($Start -and -not $Phase) {
     $startProblem = ''
     if ($PSVersionTable.PSVersion.Major -ge 3 -and [IO.StreamReader].GetMethod('ReadLineAsync')) {
@@ -437,9 +428,13 @@ if ($Start -and -not $Phase) {
         } catch { $startProblem = $_.Exception.Message }
     }
     if ($Preview) { Write-Host ('The start window could not open: ' + $startProblem); exit 1 }
-    $script:StartConsole = $true
-    Show-ConsoleWindow
-    if ($startProblem) { Write-Host ''; Write-Host ('  (The check-up window could not open, so this menu is used: ' + $startProblem + ')') -ForegroundColor Gray }
+    $choice = Show-Box "The check-up window cannot open on this PC, so a simple check-up runs instead. It only looks; nothing is changed.`n`nHave you already worked on this PC today?`n`nYes: run the AFTER check-up.`nNo: run the BEFORE check-up." 'YesNoCancel'
+    if ($choice -ne 'Yes' -and $choice -ne 'No') { exit 0 }
+    $Phase = 'pre'
+    if ($choice -eq 'Yes') { $Phase = 'post' }
+    $Interactive = $false
+    $script:SimpleCheckup = $true
+    [void](Show-Box 'The check-up starts when you press OK. It takes about 1 to 5 minutes; a message appears when it is done.')
 }
 
 Write-Host ''
@@ -483,13 +478,13 @@ if ($Phase -eq 'update') {
         Send-Ui @{ t = 'refused'; message = 'Do the BEFORE check-up first: the update step uses what it found.' }
         Write-Host ''
         Write-Host '  Run the BEFORE check-up first (1): the update step uses what it found.' -ForegroundColor Yellow
-        Exit-Kit 1
+        exit 1
     }
     if ($PSVersionTable.PSVersion.Major -lt 5) {
         Send-Ui @{ t = 'refused'; message = 'The update step needs Windows 10 or 11. Update this PC by hand, then do the AFTER check-up.' }
         Write-Host ''
         Write-Host '  The update step needs Windows 10 or 11 (PowerShell 5). Update this PC by hand, then run AFTER.' -ForegroundColor Yellow
-        Exit-Kit 1
+        exit 1
     }
     $label = $Nickname
     if (-not $label) { $label = $ComputerLabel }
@@ -506,7 +501,7 @@ if ($Phase -eq 'update') {
         Send-Ui @{ t = 'warn'; message = ('What was done could not be added to the report (' + $_.Exception.Message + ').') }
     }
     # Not started (no administrator rights, or no BEFORE data): no "next" step to suggest.
-    if ($updExit -eq 1) { Write-Host ''; Exit-Kit 1 }
+    if ($updExit -eq 1) { Write-Host ''; exit 1 }
     Send-Ui @{ t = 'update-end'; code = [int]$updExit; started = [bool]$global:CheckupUpdateStarted; restartNeeded = [bool]$global:CheckupRestartNeeded }
     Write-Host ''
     Write-Host '  Next: when your work is done, run Start Check-Up again and choose 3 = AFTER.' -ForegroundColor Gray
@@ -517,7 +512,7 @@ if ($Phase -eq 'update') {
         Write-Host '  Restarting... (a program with unsaved work may ask first)'
         & ([IO.Path]::Combine($env:SystemRoot, 'System32\shutdown.exe')) /r /t 0
     }
-    Exit-Kit 0
+    exit 0
 }
 
 if ($Interactive) {
@@ -547,7 +542,7 @@ $Nickname = "$Nickname" -replace '[\r\n]', ''
 if (-not $IsAdmin) {
     Write-Host ''
     Write-Host '  Not running as administrator: some checks (BitLocker, TPM, disk health,' -ForegroundColor Yellow
-    Write-Host '  restore points) will be skipped. Use "Start Check-Up (Windows).cmd" for all checks.' -ForegroundColor Yellow
+    Write-Host '  restore points) will be skipped. Use "Start Check-Up (Windows).exe" for all checks.' -ForegroundColor Yellow
 }
 Write-Host ''
 $phaseWord = 'BEFORE'
@@ -842,7 +837,7 @@ if ($SkipUpdateScan) {
                 $code = "$($failed[1])"
                 if (-not $code -and ($failed -join ' ') -match '0x([0-9A-Fa-f]{8})') { $code = '0x' + $Matches[1].ToUpper() }
                 $updates.scanDetail = (("$code " + ($failed[2..($failed.Count - 1)] -join ' ')).Trim())
-                if ($code -match '^0x(8024402C|80072EE7|80072EFD|80072EFE|80072F8F|8024401C|8024402F|80244022|8024401B|80244007)$') { $updates.scanError = 'Windows Update could not be reached; is the internet connected?' }
+                if ($code -match '^0x(8024402C|80072EE7|80072EFD|80072EFE|80072F8F|8024401C|8024402F|80244022|8024401B|80244007)$') { $updates.scanError = 'This PC is not connected to the internet' }
                 elseif ($code -match '^0x(80070422|8024A000)$') { $updates.scanError = 'The Windows Update service is turned off' }
                 else { $updates.scanError = 'Windows Update gave an error' }
             } else {
@@ -1947,14 +1942,16 @@ try {
         try { [IO.File]::Move($file, $rp) } catch {
             Send-Ui @{ t = 'fatal'; message = ('The earlier ' + $name.ToUpper() + ' scan could not be kept (' + $_.Exception.Message + '). Close any program that has it open, then try again.') }
             Write-Host ('  Could not keep the earlier scan (' + $_.Exception.Message + '). Close any program that has it open, then run this again.') -ForegroundColor Red
-            Exit-Kit 1
+            if ($script:SimpleCheckup) { [void](Show-Box 'The check-up could not be saved. Check that the USB stick is not locked or full, then try again.') }
+            exit 1
         }
     }
     [IO.File]::WriteAllText($file, (ConvertTo-CheckupJson $result), $Utf8)
 } catch {
     Send-Ui @{ t = 'fatal'; message = ('It could not be written to ' + $file + ' (' + $_.Exception.Message + ').') }
     Write-Host ('  Could not save the file: ' + $_.Exception.Message) -ForegroundColor Red
-    Exit-Kit 1
+    if ($script:SimpleCheckup) { [void](Show-Box 'The check-up could not be saved. Check that the USB stick is not locked or full, then try again.') }
+    exit 1
 }
 try { [IO.File]::WriteAllText([IO.Path]::Combine($Case, 'owner.txt'), ("owner={0}`nnickname={1}`n" -f $Owner, $Nickname), $Utf8) } catch {}
 
@@ -2089,4 +2086,7 @@ if ($Interactive -and -not $NoOpen) {
     }
     Write-Host ''
 }
-if ($script:StartConsole) { Exit-Kit 0 }
+if ($script:SimpleCheckup) {
+    try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + [IO.Path]::Combine($Visit, 'Open report.html') + '"') } catch {}
+    [void](Show-Box ('The check-up is saved, and the report opens in the web browser. If it does not, open this file: ' + [IO.Path]::Combine($Visit, 'Open report.html')))
+}

@@ -155,6 +155,7 @@
     s.win11 = obj(s.win11);
     s.win11.indicators = arr(s.win11.indicators);
     s.errors = arr(s.errors);
+    s.ignored = []; // set by analyze() from the update step's log only, never from a scan file
     s.isMac = s.platform === 'macos';
 
     const st = s.storage.system;
@@ -228,8 +229,10 @@
     if (anyMatch(plug, /flash player/i) && !found.some((f) => /flash/i.test(f.name))) found.push({ name: 'Adobe Flash Player', app: 'Flash Player browser plug-in', why: 'discontinued in 2020 and no longer safe' });
     if (anyMatch(plug, /silverlight/i) && !found.some((f) => /silverlight/i.test(f.name))) found.push({ name: 'Microsoft Silverlight', app: 'Silverlight browser plug-in', why: 'support ended in October 2021' });
     if (anyMatch(plug, /javaappletplugin/i)) found.push({ name: 'Java browser plug-in', app: 'JavaAppletPlugin', why: 'browser Java plug-ins are a common attack route and no browser supports them' });
-    return found;
+    return found.filter((o) => !isIgnored(s, { name: o.app }) && !isIgnored(s, { name: o.name }));
   }
+  // Programs the owner chose to leave as they are ("Ignore" in the update window).
+  function isIgnored(s, x) { return arr(s.ignored).some((i) => sameProgram(x, i)); }
 
   function backupApps(s) {
     const names = s.software.apps.map((a) => a.name);
@@ -285,7 +288,7 @@
       else if (s.isMac && a.signer === 'Developer build') push(a, a.name, 'unknown', 'ask', 'a test version, not a normal release');
       else if (!s.isMac && !String(a.publisher || '').trim() && !/^microsoft\b/i.test(a.name)) push(a, a.name, 'unknown', 'ask', 'no maker is listed, so it is not clear where it came from');
     });
-    return items;
+    return items.filter((x) => !isIgnored(s, x));
   }
   const isUnwanted = (x) => x.kind === 'pup' || (x.kind === 'flag' && x.verdict === 'remove');
   const isUnusual = (x) => x.kind === 'unknown' || (x.kind === 'flag' && x.verdict === 'ask');
@@ -346,7 +349,7 @@
     const list = arr(u.list).filter((x) => x && typeof x === 'object' && x.name).map((x) => ({
       name: String(x.name).replace(/\u2026$/, '...'), id: String(x.id || x.name), version: String(x.version || ''), available: String(x.available || ''),
       kind: ['formula', 'cask', 'app'].indexOf(x.kind) >= 0 ? x.kind : (mac && u.tool === 'homebrew' ? 'cask' : null)
-    }));
+    })).filter((x) => !isIgnored(s, x));
     const tool = APP_UPD_TOOLS[u.tool] || (mac ? APP_UPD_TOOLS.homebrew : APP_UPD_TOOLS.winget);
     // What was left out of a check that did answer (a Mac where only one of its two sources
     // answered), cleaned and cut short.
@@ -894,7 +897,7 @@
     return list.find((x) => isBrowserEntry(b, x) && x.available && /^\d/.test(x.available) && cmpVer(x.available, b.version.split(' ')[0]) > 0) || null;
   }
   function browserReview(s, ref, os) {
-    const au = appUpdateReview(s);
+    const au = appUpdateReview(Object.assign({}, s, { ignored: [] })); // "Ignore" does not make a browser up to date
     return s.software.browsers.map((b) => {
       const out = browserStatus(s, b, ref, os);
       const up = out.state === 'ok' && au && au.checked ? browserUpdate(out, au.list) : null;
@@ -931,7 +934,28 @@
     ['health', 'Hardware health'],
     ['backup', 'Backups']
   ];
-  const WEIGHTS = { 'os-support': 3, 'updates-pending': 2, antivirus: 2, firewall: 2, backup: 2, 'disk-health': 2, browsers: 2, 'remote-tools': 1.5 };
+  // How much each check counts. Security-critical ones count most.
+  const WEIGHTS = { 'os-support': 5, antivirus: 4, 'disk-health': 4, firewall: 3, 'updates-auto': 3, 'updates-recent': 3, backup: 3, browsers: 3,
+    gatekeeper: 3, sip: 3, 'web-redirect': 3, 'updates-pending': 2, uac: 2, smb1: 2, 'auto-login': 2, 'disk-space': 2, 'remote-tools': 1.5 };
+  // Serious problems limit the score however much else is fine: [highest score, in plain words].
+  // For os-support the key is the support state, and checks() gives the words.
+  const CAPS = {
+    'os-support': { no: [35], esu: [69], ending: [84] },
+    antivirus: { fail: [39, 'there is no working virus protection'], warn: [64, 'virus protection is out of date'] },
+    firewall: { fail: [59, 'the firewall is off'] },
+    'disk-health': { fail: [39, 'the drive is failing'], warn: [69, 'the drive is showing signs of trouble'] },
+    'updates-auto': { fail: [59, 'automatic updates are turned off'] },
+    'updates-recent': { fail: [59, 'no system updates have been installed for months'] },
+    backup: { fail: [74, 'there is no backup'] },
+    uac: { fail: [59, 'a Windows safety prompt (User Account Control) is off'] },
+    gatekeeper: { fail: [59, 'the Mac\'s app safety check is off'] },
+    sip: { fail: [59, 'the Mac\'s system protection is off'] },
+    'auto-login': { fail: [64, 'the sign-in password is stored where others can read it'] },
+    browsers: { fail: [64, 'the web browser is out of date'] },
+    'web-redirect': { warn: [64, 'internet traffic is being sent somewhere else'] },
+    'disk-space': { fail: [69, 'the drive is almost full'] },
+    smb1: { fail: [74, 'an old, unsafe kind of file sharing is on'] }
+  };
 
   // Administrator accounts and when each was last used: the later of its last sign-in and
   // (Windows) its profile's last use. One unused for about six months is suggested for
@@ -986,6 +1010,11 @@
     add('os-support', 'system', 'System still gets security fixes',
       { yes: 'pass', ending: 'warn', esu: 'warn', no: 'fail' }[os.support.state] || 'unknown',
       os.label + ': ' + supportText(os));
+    const sysName = (os.rel && os.rel.product) || os.short || os.label;
+    out[out.length - 1].level = os.support.state;
+    out[out.length - 1].hold = os.support.state === 'no' ? sysName + ' no longer gets security fixes'
+      : os.support.state === 'esu' ? sysName + ' only gets extended security fixes, until ' + os.support.esuText
+        : os.support.state === 'ending' ? sysName + ' stops getting security fixes on ' + os.support.text : '';
 
     if (mac) {
       const up = os.upgrade;
@@ -1009,7 +1038,10 @@
       const n = u.pending.length;
       add('updates-pending', 'system', 'Updates waiting to install', n ? 'warn' : 'pass', n ? plural(n, 'update') + ' waiting' : 'None');
     } else {
-      add('updates-pending', 'system', 'Updates waiting to install', 'unknown', 'Not checked' + (u.scanError ? ' (' + u.scanError + ')' : ''));
+      const err = String(u.scanError || '');
+      const offline = /could not be reached|internet|not connected|offline/i.test(err) || (err.match(/0x[0-9a-f]{8}|-214\d{7}/gi) || []).some(offlineCode);
+      add('updates-pending', 'system', 'Updates waiting to install', 'unknown',
+        offline ? 'Not checked: the ' + (mac ? 'Mac' : 'PC') + ' was not connected to the internet' : 'Not checked' + (err ? ' (' + err + ')' : ''));
     }
 
     const last = toDate(u.lastInstalled);
@@ -1058,13 +1090,22 @@
       const stale = avs.filter((a) => a.enabled && !a.upToDate);
       const off = avs.filter((a) => !a.enabled && !/defender/i.test(a.name));
       const offText = off.length ? ' (also installed but off/expired: ' + joinList(off.map((a) => a.name)) + ')' : '';
+      // Defender's own report counts too: Security Center can list it as off or not at all.
+      const defOn = !!(def.antivirusEnabled && def.realtime);
+      const age = num(def.signatureAgeDays);
+      const isDefender = (a) => /defender/i.test(a.name);
+      // Defender on with an old virus list is not the same as no protection: it only needs to update.
+      const oldList = () => {
+        add('antivirus', 'security', 'Antivirus', 'warn', 'Microsoft Defender is on, but ' + (age > 1 ? 'its virus list is ' + age + ' days old' : 'its virus list is out of date') + offText);
+        out[out.length - 1].defender = true;
+      };
       if (good.length) {
-        const isDef = good.every((a) => /defender/i.test(a.name));
-        const age = num(def.signatureAgeDays);
-        if (isDef && age != null && age > 7) add('antivirus', 'security', 'Antivirus', 'warn', 'Microsoft Defender on, but definitions are ' + age + ' days old' + offText);
+        if (good.every(isDefender) && age != null && age > 7) oldList();
         else add('antivirus', 'security', 'Antivirus', 'pass', joinList(good.map((a) => a.name.replace(/^Windows Defender$/, 'Microsoft Defender'))) + ' (on, up to date)' + offText);
-      } else if (stale.length) add('antivirus', 'security', 'Antivirus', 'warn', joinList(stale.map((a) => a.name)) + ' is on but out of date' + offText);
-      else if (!avs.length && def.antivirusEnabled && def.realtime) add('antivirus', 'security', 'Antivirus', 'pass', 'Microsoft Defender (on)');
+      } else if (stale.length && stale.every(isDefender)) oldList();
+      else if (stale.length) add('antivirus', 'security', 'Antivirus', 'warn', joinList(stale.map((a) => a.name)) + ' is on but out of date' + offText);
+      else if (defOn && age != null && age > 7) oldList();
+      else if (defOn) add('antivirus', 'security', 'Antivirus', 'pass', 'Microsoft Defender (on)' + offText);
       else if (!avs.length && def.antivirusEnabled == null) add('antivirus', 'security', 'Antivirus', 'unknown', 'Could not read antivirus status');
       else add('antivirus', 'security', 'Antivirus', 'fail', 'No active antivirus' + offText);
     }
@@ -1158,17 +1199,26 @@
       add('browsers', 'software', 'Web browsers up to date', !ok.length ? 'fail' : bad.length ? 'warn' : 'pass', value);
     } else add('browsers', 'software', 'Web browsers up to date', 'unknown', 'None found');
     const review = appReview(s);
+    // What these lists would also name without the owner's "Ignore".
+    const all = Object.assign({}, s, { ignored: [] });
+    const allReview = appReview(all);
+    const found = (list, without) => {
+      if (list.length) return joinList(list.map((x) => x.name));
+      const left = without.filter((x) => isIgnored(s, x) || isIgnored(s, { name: x.app }));
+      return left.length ? 'Nothing to do (left as they are, by choice: ' + joinList(left.map((x) => x.name)) + ')' : 'None found';
+    };
     const unwanted = review.filter(isUnwanted);
-    add('pups', 'software', 'Unwanted programs', unwanted.length ? 'warn' : 'pass', unwanted.length ? joinList(unwanted.map((x) => x.name)) : 'None found');
+    add('pups', 'software', 'Unwanted programs', unwanted.length ? 'warn' : 'pass', found(unwanted, allReview.filter(isUnwanted)));
     const unusual = review.filter(isUnusual);
-    add('unusual-apps', 'software', 'Unusual programs to ask about', unusual.length ? 'warn' : 'pass', unusual.length ? joinList(unusual.map((x) => x.name)) : 'None found');
+    add('unusual-apps', 'software', 'Unusual programs to ask about', unusual.length ? 'warn' : 'pass', found(unusual, allReview.filter(isUnusual)));
     const old = oldSoftware(s);
-    add('old-software', 'software', 'Outdated, unsafe software', old.length ? 'warn' : 'pass', old.length ? joinList(old.map((o) => o.name)) : 'None found');
+    add('old-software', 'software', 'Outdated, unsafe software', old.length ? 'warn' : 'pass', found(old, oldSoftware(all)));
     const au = appUpdateReview(s);
     if (au && au.checked) {
       add('app-updates', 'software', 'Program updates', au.list.length ? 'warn' : 'pass',
         withDetail(au.list.length ? plural(au.list.length, 'program') + ' can be updated: ' + joinList(au.list.map((x) => x.name), 6)
-          : au.tool === APP_UPD_TOOLS.winget ? 'All up to date' : 'All up to date (checked with ' + au.tool + ')', au.detail));
+          : appUpdateReview(all).list.length ? 'Nothing to do (left as they are, by choice: ' + joinList(appUpdateReview(all).list.map((x) => x.name), 6) + ')'
+            : au.tool === APP_UPD_TOOLS.winget ? 'All up to date' : 'All up to date (checked with ' + au.tool + ')', au.detail));
     } else if (au && au.reason === 'parts') {
       add('app-updates', 'software', 'Program updates', 'unknown', 'Not checked: a part of macOS that this check uses does not start (see Damaged parts of macOS)');
     } else if (au && (au.reason === 'timeout' || au.reason === 'failed')) {
@@ -1304,9 +1354,17 @@
       max += w;
       got += c.status === 'pass' ? w : c.status === 'warn' ? w / 2 : 0;
     });
-    const pct = max ? Math.round((got / max) * 100) : null;
+    const caps = [];
+    list.forEach((c) => {
+      const hit = (CAPS[c.id] || {})[c.id === 'os-support' ? c.level : c.status];
+      if (hit && (c.status === 'warn' || c.status === 'fail')) caps.push({ cap: hit[0], text: hit[1] || c.hold });
+    });
+    caps.sort((a, b) => a.cap - b.cap);
+    let pct = max ? Math.round((got / max) * 100) : null;
+    // The lowest limit applies, and each further serious problem takes 5 more off it.
+    if (pct != null && caps.length) pct = Math.min(pct, Math.max(0, caps[0].cap - 5 * (caps.length - 1)));
     const grade = pct == null ? '-' : pct >= 90 ? 'A' : pct >= 80 ? 'B' : pct >= 65 ? 'C' : pct >= 50 ? 'D' : 'F';
-    return Object.assign({ pct, grade, issues: counts.warn + counts.fail }, counts);
+    return Object.assign({ pct, grade, issues: counts.warn + counts.fail, holds: caps.map((x) => x.text).filter(Boolean) }, counts);
   }
 
   // ------------------------------------------------------------------ diff
@@ -1609,7 +1667,8 @@
   // sane length, and the lists are capped. Dry runs are ignored.
   const UPD_STEPS = ['winget', 'restore-point', 'office', 'windows-updates', 'drivers', 'win11', 'macos-updates', 'app-store'];
   const UPD_STEP_STATES = ['done', 'attention', 'failed', 'started'];
-  const UPD_RESULTS = ['done', 'not-needed', 'failed'];
+  const UPD_RESULTS = ['done', 'not-needed', 'failed', 'skipped'];
+  const UPD_ACTIONS = ['update', 'remove', 'ignore'];
   function updText(v, max) {
     max = max || 300;
     if (typeof v !== 'string' && !(typeof v === 'number' && Number.isFinite(v))) return '';
@@ -1649,8 +1708,18 @@
   // A message from the update step in plain words for the report: no error codes (update.json
   // keeps them), "update(s)" agrees with its number, and PC Care's "run setup again" names the
   // kit's own update step.
+  // Error codes (hex, or winget's negative decimals) that mean the internet could not be reached.
+  const OFFLINE_CODES = /^(8024402c|80072ee7|80072efd|80072ee2|80072efe|80072f8f|80240438|80244007|80244010|80244016|80244017|8024401b|8024401c|80244022|8024402f)$/;
+  const OFFLINE_TEXT = 'the PC was not connected to the internet';
+  function offlineCode(tok) {
+    const n = /^0x/i.test(tok) ? parseInt(tok, 16) : Number(tok) >>> 0;
+    return OFFLINE_CODES.test(n.toString(16));
+  }
   function plainMsg(s) {
+    const offline = (m, code) => (offlineCode(code) ? OFFLINE_TEXT : m);
     return String(s || '')
+      .replace(/\((?:(?:exit code|error code|exit|code|error|Windows servicing error)\s+)?(0x[0-9a-f]{8}|-214\d{7})\)/gi, (m, code) => (offlineCode(code) ? '(' + OFFLINE_TEXT + ')' : m))
+      .replace(/(?:\b(?:exit code|error code|error|code)\s+)?(?<![\w(])(0x[0-9a-f]{8}|-214\d{7})\b(?!\))/gi, offline)
       .replace(/\s*\((?:code|exit code|exit|error code|error|Windows servicing error)\s+(?:0x[0-9a-f]+|-?\d+)\)/gi, '')
       .replace(/\s*\(0x[0-9a-f]{8}\)/gi, '')
       .replace(/\(check the network, proxy or WSUS\)/gi, '(check the internet connection)')
@@ -1674,11 +1743,14 @@
         run.steps.push({ key: x.key, state: x.state, message: plainMsg(updText(x.message)) });
       });
       arr(r.programs).slice(0, 500).forEach((x) => {
-        if (!x || typeof x !== 'object' || (x.action !== 'update' && x.action !== 'remove') || UPD_RESULTS.indexOf(x.result) < 0) return;
+        if (!x || typeof x !== 'object' || UPD_ACTIONS.indexOf(x.action) < 0 || UPD_RESULTS.indexOf(x.result) < 0) return;
         const name = updText(x.name, 200);
         if (!name) return;
         run.programs.push({ name, id: updText(x.id, 200), action: x.action, version: updText(x.version, 60), available: updText(x.available, 60),
           result: x.result, code: Number.isSafeInteger(x.code) ? x.code : null, message: plainMsg(updText(x.message)) });
+        const p = run.programs[run.programs.length - 1];
+        const lost = p.message.indexOf(OFFLINE_TEXT) >= 0 && /^could not (remove|update|uninstall) it\b/i.test(p.message);
+        if (p.result === 'failed' && (lost || (p.code != null && p.code < 0 && offlineCode(String(p.code))))) p.message = sentence(OFFLINE_TEXT.charAt(0).toUpperCase() + OFFLINE_TEXT.slice(1));
       });
       if (run.steps.length || run.programs.length) runs.push(run);
     });
@@ -1687,7 +1759,20 @@
     // Across runs, a program is the same when its id matches (or, without ids, its name).
     const programs = [];
     const same = (q, p) => (q.id && p.id ? lc(q.id) === lc(p.id) : appKey(q) === appKey(p));
+    const ignored = [];
     runs.forEach((run, ri) => run.programs.forEach((p) => {
+      const was = ignored.findIndex((q) => same(q, p));
+      if (p.action === 'ignore') {
+        if (p.result !== 'done') return;
+        if (was < 0 && ignored.length < 300) ignored.push({ name: p.name, id: p.id });
+        // Left as it is, by choice: an earlier failure is no longer something to finish.
+        const f = programs.findIndex((q) => same(q, p) && q.result !== 'done');
+        if (f >= 0) programs.splice(f, 1);
+        return;
+      }
+      // Skipped: not done and not a failure, so it changes nothing.
+      if (p.result === 'skipped') return;
+      if (was >= 0) ignored.splice(was, 1);
       const i = programs.findIndex((q) => q.run < ri && same(q, p));
       let next = Object.assign({}, p, { run: ri });
       if (i >= 0) {
@@ -1775,7 +1860,7 @@
       restartPending: last.restartNeeded && !after,
       afterScan: !!after,
       win11Started: steps.some((st) => st.key === 'win11' && (st.state === 'started' || st.state === 'done')),
-      programs, steps, todo
+      programs, steps, todo, ignored
     };
   }
 
@@ -2035,7 +2120,14 @@
     if (c.reboot && c.reboot.status === 'warn') add({ id: 'reboot', priority: 'soon', title: 'Restart to finish installing updates', body: 'Some updates only take effect after a restart. Restarting once a week is a good habit.' });
 
     // ---- Protection
-    if (c.antivirus && (c.antivirus.status === 'fail' || c.antivirus.status === 'warn') && !mac) {
+    if (c.antivirus && c.antivirus.defender) {
+      const age = num(s.security.defender.signatureAgeDays);
+      add({ id: 'antivirus', priority: 'urgent', title: 'Update Microsoft Defender\'s virus list',
+        body: 'Microsoft Defender is on, but its virus list is ' + (age > 1 ? age + ' days old' : 'out of date') + '. Connect to the internet so it updates.',
+        steps: ['Windows Security > Virus & threat protection > Protection updates > "Check for updates".'] });
+      const off = s.security.antivirus.filter((a) => !a.enabled && !/defender/i.test(a.name)).map((a) => a.name);
+      if (off.length) add({ id: 'antivirus-leftover', priority: 'optional', title: 'Remove the expired antivirus (' + joinList(off) + ')', body: 'It is no longer protecting the PC and tends to show pop-ups asking for payment. Microsoft Defender is already on.' });
+    } else if (c.antivirus && (c.antivirus.status === 'fail' || c.antivirus.status === 'warn') && !mac) {
       const off = s.security.antivirus.filter((a) => (!a.enabled || !a.upToDate) && !/defender/i.test(a.name)).map((a) => a.name);
       add({ id: 'antivirus', priority: 'urgent', title: 'Get virus protection working',
         body: off.length ? joinList(off) + ' looks expired or out of date, so it is not really protecting the PC. Uninstall it so the built-in, free Microsoft Defender takes over automatically.' : 'No up-to-date antivirus was found. Microsoft Defender is built in and free; turn it on in Windows Security.',
@@ -2504,7 +2596,9 @@
   function condition(m) {
     const two = !!(m.pre && m.post);
     const now = ((two ? m.checksPost : m.checksPre || m.checksPost) || []).filter((c) => c.status === 'warn' || c.status === 'fail');
-    const overall = now.some((c) => c.status === 'fail') ? 'fail' : now.length ? 'warn' : 'pass';
+    // The words agree with the grade: D or F is always "important problems", A or B never.
+    const g = ((two ? m.scorePost : m.scorePre || m.scorePost) || {}).grade;
+    const overall = g === 'D' || g === 'F' || (g !== 'A' && g !== 'B' && now.some((c) => c.status === 'fail')) ? 'fail' : now.length ? 'warn' : 'pass';
     // "Better" only when something that needed attention was fixed (as the report counts it).
     const post = {};
     (m.checksPost || []).forEach((c) => { post[c.id] = c; });
@@ -2629,6 +2723,26 @@
     return out;
   }
 
+  // The owner, nickname and notes typed in the check-up window, the newest scan's first.
+  function visitAnswers(pre, post) {
+    const v = [post, pre].map((s) => obj(s && s.visit));
+    const first = (get) => v.map(get).map((x) => String(x || '').trim()).find(Boolean) || '';
+    return { client: first((x) => x.owner), nickname: first((x) => x.nickname), otherWork: first((x) => arr(x.notes).join('\n')) };
+  }
+  // The form's saved fields, brought up to date with those answers. work.seen holds what had
+  // been typed when the form was saved: an answer typed since then (in a newer scan) replaces
+  // the saved field, otherwise your own edit stays, even a cleared one. Work saved without
+  // work.seen never blanks an answer.
+  function savedFields(work, answers) {
+    const f = Object.assign({}, obj(obj(work).fields));
+    const seen = obj(work).seen;
+    Object.keys(answers).forEach((k) => {
+      const a = answers[k];
+      if (a && (f[k] == null || (seen ? a !== seen[k] : !String(f[k]).trim()))) f[k] = a;
+    });
+    return f;
+  }
+
   // What a report shows, from the technician's choices in the Report Builder. work is the
   // builder's saved form: { fields, changeSel, taskSel, recSel, recPri, custom, pw }. Choices
   // not made take the builder's defaults: every change except ones that got worse, every
@@ -2638,13 +2752,12 @@
   function reportInput(model, work, opts) {
     work = obj(work);
     opts = obj(opts);
-    const f = obj(work.fields);
     const m = withPassword(model, work.pw);
-    const visit = obj((m.post && m.post.visit) || (m.pre && m.pre.visit));
+    const f = savedFields(work, visitAnswers(m.pre, m.post));
     const str = (v) => (v == null ? '' : String(v).trim());
     const meta = {
-      client: f.client != null ? str(f.client) : str(visit.owner),
-      deviceNickname: f.nickname != null ? str(f.nickname) : str(visit.nickname),
+      client: str(f.client),
+      deviceNickname: str(f.nickname),
       technician: str(f.tech) || str(opts.tech),
       contact: str(f.contact) || str(opts.contact),
       reportDate: str(f.reportDate) || str(opts.reportDate),
@@ -2658,7 +2771,7 @@
     m.changes.forEach((c) => { if (c.id in sel ? sel[c.id] : c.kind !== 'worse') actions.push(c.text); });
     if (m.password && m.password.action) actions.push(m.password.action);
     KB.commonTasks.forEach((t, i) => { if (tasks[i]) actions.push(t); });
-    const other = f.otherWork != null ? String(f.otherWork) : arr(visit.notes).join('\n');
+    const other = String(f.otherWork || '');
     other.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).forEach((x) => actions.push(x));
     const recs = m.recs.filter((r) => (r.id in recSel ? recSel[r.id] : true))
       .map((r) => Object.assign({}, r, { priority: recPri[r.id] || r.priority }));
@@ -2684,6 +2797,10 @@
     const ref = toDate(opts.refDate) || toDate(latest.collectedAt) || new Date();
     const refPre = pre ? toDate(pre.collectedAt) || ref : null;
     if (pre && post) post.newAccounts = post.accounts.filter((a) => !pre.accounts.some((b) => lc(b.name) === lc(a.name))).map((a) => lc(a.name));
+    // What the update step did (opts.updates: the visit's update log). Programs the owner chose
+    // to leave as they are don't count as needing attention in either scan.
+    const log = updateLogReview(opts.updates, { pre, post });
+    if (log) [pre, post].forEach((s) => { if (s) s.ignored = log.ignored; });
     const checksPre = pre ? checks(pre, refPre) : null;
     const checksPost = post ? checks(post, ref) : null;
     const warnings = [];
@@ -2692,10 +2809,8 @@
       else if (pre.device.serial && post.device.serial && pre.device.serial !== post.device.serial) warnings.push('The before and after files have different serial numbers, so they may be from different computers.');
       if (toDate(pre.collectedAt) && toDate(post.collectedAt) && toDate(pre.collectedAt) > toDate(post.collectedAt)) warnings.push('The "before" file is newer than the "after" file. Are they swapped?');
     }
-    // What the update step did (opts.updates: the visit's update log), merged into the changes
-    // and recommendations. With no scan after it, the recommendations start from the computer
+    // The update log is merged into the changes and recommendations. With no scan after it, the recommendations start from the computer
     // as the update step left it, so they do not ask for what it already did.
-    const log = updateLogReview(opts.updates, { pre, post });
     let changes = pre && post ? diff(pre, post, checksPre, checksPost, log) : [];
     if (log && !(pre && post)) programChanges(latest, null, log, (id, text, kind) => changes.push({ id, text, kind: kind || 'improved' }));
     changes = updateStepLines(log, changes, latest);
@@ -2733,6 +2848,7 @@
     model.updates = updateReview(model);
     model.programs = programReview(pre, post);
     model.updateLog = log;
+    model.ignored = log ? log.ignored.map((x) => x.name) : [];
     // With no scan after the update step, what it removed or updated is marked so in "Programs to look at".
     if (log && !log.afterScan) {
       model.programs.list = model.programs.list.map((x) => {
@@ -2750,7 +2866,7 @@
   return {
     analyze,
     appUpdateReview, prepare, checks, diff, recommend, score, osInfo, supportText, summaryText, adminReview, passwordReview, withPassword,
-    appReview, programReview, updateReview, updateLogReview, safeIcon, reportInput,
+    appReview, programReview, updateReview, updateLogReview, safeIcon, reportInput, visitAnswers, savedFields,
     addonReview, notifyReview, searchReview, redirectReview, nextCheckup, emailText, condition, networkReview, scanDiff, dnsName,
     win11Eligibility, cpuWin11, browserStatus, batteryHealth, macKey, macModel, cmpVer,
     fmtDay, fmtEnd, localDay, AREAS

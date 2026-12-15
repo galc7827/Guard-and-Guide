@@ -477,6 +477,7 @@ test('report input: builder defaults, saved choices, and the owner typed at the 
   assert.deepEqual(d.options, { tips: true, appendix: true, serial: true, next: true, since: true });
   const first = m.recs[0].id;
   const w = Engine.reportInput(m, {
+    seen: Engine.visitAnswers(pre, post),
     fields: { client: '', nickname: 'Robin\'s laptop', otherWork: 'Cleaned the fan', optSerial: false },
     changeSel: { [m.changes[0].id]: false }, taskSel: { 1: true }, recSel: { [first]: false }, recPri: { [m.recs[1].id]: 'optional' },
     custom: [{ title: 'Buy a surge protector', body: '', priority: 'optional', on: true }, { title: 'Off', on: false }],
@@ -607,7 +608,7 @@ test('email text: what was done, what to do next, and the next check-up', () => 
   assert.match(both.body, /^Hi Pat,\n\nHere is the report from the check-up of your 2 computers on December 13, 2026\. In short:\n\n- Pat's MacBook Pro: .+ Most important next step: .+\n- Robin's Dell laptop: /);
   assert.match(both.body, /a bit sooner than usual/);
   assert.ok(both.body.includes('Most important next step: Windows 10 updates end'), 'names keep their capital letter');
-  // Nothing fixed (the same scan twice): not "better", and no score "going from 87 to 87".
+  // Nothing fixed (the same scan twice): not "better", and no score "going from 69 to 69".
   const same = Engine.reportInput(Engine.analyze(sample('windows10-pre.json'), sample('windows10-pre.json')), { fields: { client: 'Robin Lee' } });
   const s = Engine.emailText([same]).body;
   assert.match(s, /In short, some important problems remain\. Its check-up score is still \d+ out of 100\./);
@@ -1101,4 +1102,126 @@ test('update log: Homebrew\'s own words are left out of the report', () => {
   const u = Engine.updateLogReview({ runs: [{ startedAt: '2026-12-10T10:00:00Z', steps: [], programs: [
     { name: 'Google Chrome', action: 'update', result: 'failed', message: 'Could not update it (Homebrew stopped with code 1). Homebrew said: Error: Download failed' }] }] }, {});
   assert.equal(u.programs[0].message, 'Could not update it.');
+});
+
+// ------------------------------------------------------------- the score
+
+const check = (id, status, extra) => Object.assign({ id, status }, extra);
+const passes = ['memory', 'storage-type', 'encryption', 'secure-boot', 'tpm', 'guest', 'activation', 'reboot', 'accounts-ok', 'backup', 'firewall', 'browsers', 'disk-health', 'updates-recent', 'updates-auto', 'uac', 'smb1', 'disk-space', 'updates-pending', 'auto-login', 'dns', 'shares'];
+
+test('score: serious problems limit it, each further one takes 5 more off', () => {
+  const rest = passes.map((id) => check(id, 'pass'));
+  const s = (...bad) => Engine.score(bad.concat(rest.filter((r) => !bad.some((b) => b.id === r.id))));
+  assert.equal(s().pct, 100);
+  assert.equal(s(check('os-support', 'warn', { level: 'ending', hold: 'x' })).pct, 84);
+  assert.equal(s(check('os-support', 'warn', { level: 'esu', hold: 'x' })).pct, 69);
+  assert.equal(s(check('os-support', 'fail', { level: 'no', hold: 'x' })).pct, 35);
+  assert.equal(s(check('antivirus', 'fail')).grade, 'F');
+  assert.equal(s(check('disk-health', 'warn')).pct, 69);
+  assert.equal(s(check('antivirus', 'warn'), check('os-support', 'warn', { level: 'esu', hold: 'x' })).pct, 59);
+  assert.equal(s(check('antivirus', 'fail'), check('firewall', 'fail'), check('backup', 'fail')).pct, 29);
+  assert.deepEqual(s(check('memory', 'warn')).holds, []);
+});
+
+// Windows 10 on extended updates that can't run Windows 11, antivirus out of date, 7 warnings.
+function esuPc() {
+  const s = sample('windows10-post.json');
+  s.security.antivirus = [{ name: 'Norton', enabled: true, upToDate: false }];
+  return s;
+}
+
+test('score: an extended-updates PC with stale antivirus is a D, and says why', () => {
+  const m = Engine.analyze(esuPc());
+  assert.equal(m.scorePre.grade, 'D');
+  assert.equal(m.scorePre.pct, 59);
+  assert.deepEqual(m.scorePre.holds, ['virus protection is out of date', 'Windows 10 only gets extended security fixes, until October 12, 2027']);
+  const html = Render.renderReport(m, { actions: [], recs: m.recs });
+  assert.match(html, /<b>Held down by:<\/b> virus protection is out of date; Windows 10 only gets extended security fixes, until October 12, 2027\./);
+  assert.match(html, />Some important problems remain<|>Has some important problems</);
+  assert.equal(Engine.condition(m).overall, 'fail');
+});
+
+// ------------------------------------------------------- ignore and skipped
+
+const upd = (programs) => ({ runs: [{ startedAt: '2026-12-13T19:00:00Z', finishedAt: '2026-12-13T19:30:00Z', steps: [], programs }] });
+const act = (name, action, result, message, code) => ({ name, id: '', action, version: '1', available: '2', result, code: code == null ? null : code, message });
+
+test('ignored programs need no attention and are listed; skipped ones are not work done', () => {
+  const s = sample('windows10-pre.json');
+  const plain = Engine.analyze(s);
+  const names = plain.programs.list.filter((x) => x.kind !== 'addon').map((x) => x.name);
+  const apps = plain.latest.software.appUpdates.list.map((x) => x.name);
+  const updates = upd(names.concat(apps).map((n) => act(n, 'ignore', 'done', 'Ignored: not suggested again')));
+  const m = Engine.analyze(s, null, { updates });
+  const c = Object.fromEntries(m.checksPre.map((x) => [x.id, x]));
+  for (const id of ['app-updates', 'pups', 'unusual-apps', 'old-software']) assert.equal(c[id].status, 'pass', id);
+  assert.match(c.pups.value, /left as they are, by choice/);
+  assert.ok(!m.recs.some((r) => ['app-updates', 'pups', 'unusual-apps', 'old-software', 'update-followup'].includes(r.id)));
+  assert.doesNotMatch(texts(m), /Removed|Updated/);
+  const html = Render.renderReport(m, { actions: [], recs: m.recs });
+  assert.match(html, /<b>Left as they are, by choice:<\/b> /);
+  assert.equal(m.updateLog.programs.length, 0);
+
+  const k = Engine.analyze(s, null, { updates: upd([act(apps[0], 'update', 'skipped', 'Skipped'), act(names[0], 'remove', 'skipped', 'Skipped')]) });
+  assert.equal(k.updateLog.programs.length, 0);
+  assert.equal(k.updateLog.todo.length, 0);
+  assert.equal(k.checksPre.find((x) => x.id === 'app-updates').status, 'warn');
+  assert.doesNotMatch(texts(k), /Removed|Updated/);
+});
+
+// ------------------------------------------------------------- no internet
+
+test('no internet: error codes and a failed update scan are said in plain words', () => {
+  const log = Engine.updateLogReview({ runs: [{ startedAt: '2026-12-13T19:00:00Z', steps: [{ key: 'windows-updates', state: 'failed', message: 'Windows Update failed (error 0x8024402C).' }, { key: 'winget', state: 'failed', message: 'winget stopped: -2147012889' }],
+    programs: [act('Zoom', 'update', 'failed', 'Could not update it (exit code -2147012889)', -2147012889), act('VLC', 'update', 'failed', 'Its installer failed', -2147012867), act('Git', 'update', 'failed', 'Disk full (0x80070070)')] }] });
+  const said = log.todo.map((t) => t.text).join('\n');
+  assert.equal((said.match(/the PC was not connected to the internet/gi) || []).length, 4, said);
+  assert.doesNotMatch(said, /0x|-214/);
+  assert.match(said, /Could not update Git: disk full\./i);
+
+  const s = sample('windows10-pre.json');
+  s.updates.scanned = false;
+  s.updates.scanError = 'Windows Update could not be reached; is the internet connected?';
+  const row = Engine.analyze(s).checksPre.find((x) => x.id === 'updates-pending');
+  assert.equal(row.value, 'Not checked: the PC was not connected to the internet');
+});
+
+
+// ------------------------------------------------- Defender on, old virus list
+
+test('Defender that is on is never reported as off; an old virus list says to update it', () => {
+  const run = (antivirus, defender) => {
+    const s = sample('windows10-post.json');
+    s.security.antivirus = antivirus;
+    s.security.defender = defender;
+    const m = Engine.analyze(s);
+    return { row: m.checksPre.find((x) => x.id === 'antivirus'), rec: m.recs.find((r) => r.id === 'antivirus'), m };
+  };
+  const on = { antivirusEnabled: true, realtime: true, signatureAgeDays: 124 };
+  // Offline: Security Center says on but out of date.
+  for (const list of [[{ name: 'Windows Defender', enabled: true, upToDate: false }], [{ name: 'Windows Defender', enabled: false, upToDate: false }], []]) {
+    const r = run(list, on);
+    assert.deepEqual([r.row.status, r.row.value], ['warn', 'Microsoft Defender is on, but its virus list is 124 days old']);
+    assert.equal(r.rec.body, 'Microsoft Defender is on, but its virus list is 124 days old. Connect to the internet so it updates.');
+    assert.doesNotMatch(JSON.stringify(r.m.recs) + r.m.summary, /turn it on|get virus protection working/i);
+  }
+  const fine = run([{ name: 'Windows Defender', enabled: false, upToDate: false }], { antivirusEnabled: true, realtime: true, signatureAgeDays: 1 });
+  assert.equal(fine.row.status, 'pass');
+  assert.equal(fine.rec, undefined);
+  const off = run([{ name: 'Windows Defender', enabled: false, upToDate: false }], { antivirusEnabled: true, realtime: false });
+  assert.equal(off.row.status, 'fail');
+  assert.equal(off.rec.title, 'Get virus protection working');
+});
+
+// ------------------------------------------------- answers typed at the computer
+
+test('typed answers: a newer scan wins over older saved form fields', () => {
+  const pre = { visit: { owner: 'Pat', nickname: '', notes: [] } };
+  const post = { visit: { owner: '', nickname: 'Den PC', notes: ['Cleaned the fan'] } };
+  const answers = Engine.visitAnswers(pre, post);
+  assert.deepEqual(answers, { client: 'Pat', nickname: 'Den PC', otherWork: 'Cleaned the fan' });
+  const blank = { client: '', nickname: '', otherWork: '' };
+  assert.deepEqual(Engine.savedFields({ fields: blank }, answers), answers);
+  assert.deepEqual(Engine.savedFields({ fields: blank, seen: { client: 'Pat', nickname: '', otherWork: '' } }, answers), { client: '', nickname: 'Den PC', otherWork: 'Cleaned the fan' }, 'a field you cleared stays cleared');
+  assert.equal(Engine.savedFields({ fields: { client: 'Patricia' }, seen: answers }, answers).client, 'Patricia');
 });

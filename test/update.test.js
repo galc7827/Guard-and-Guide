@@ -98,7 +98,15 @@ function fixtures() {
   fs.mkdirSync(path.join(tmp, 'kit', 'Windows 11'), { recursive: true });
   return { tmp, winget, apps, kit: path.join(tmp, 'kit') };
 }
-const ps = (args) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', UPDATE].concat(args), { encoding: 'utf8', timeout: 120000 });
+// The internet check reads a local file here: "online" without touching the network.
+const netDir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-net-'));
+const fileUrl = (p) => 'file:///' + p.replace(/\\/g, '/');
+fs.writeFileSync(path.join(netDir, 'ok.txt'), 'Microsoft Connect Test');
+const ONLINE = fileUrl(path.join(netDir, 'ok.txt'));
+const OFFLINE = fileUrl(path.join(netDir, 'not-there.txt'));
+process.env.CHECKUP_NET_URL = ONLINE;
+test.after(() => fs.rmSync(netDir, { recursive: true, force: true }));
+const ps = (args, net) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', UPDATE].concat(args), { encoding: 'utf8', timeout: 120000, env: Object.assign({}, process.env, { CHECKUP_NET_URL: net || ONLINE }) });
 
 test('update step: the choices offered, with the report\'s rules and winget\'s updates', { skip: !onWindows && 'Windows only', timeout: 150000 }, () => {
   const f = fixtures();
@@ -183,9 +191,9 @@ test('update window: every screen builds and renders', { skip: !onWindows && 'Wi
   const f = fixtures();
   try {
     fs.writeFileSync(path.join(f.kit, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
-    for (const screen of ['choose', 'confirm', 'work', 'done']) {
-      const png = path.join(f.tmp, screen + '.png');
-      const r = ps(['-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Nickname', 'Pat\'s laptop', '-PretendWindows10', '-Preview', png, '-PreviewScreen', screen]);
+    for (const [screen, net] of [['choose'], ['confirm'], ['work'], ['done'], ['open'], ['risk'], ['offline', OFFLINE]]) {
+      const png = path.join(process.env.CHECKUP_SHOTS || f.tmp, screen + '.png');
+      const r = ps(['-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Nickname', 'Pat\'s laptop', '-PretendWindows10', '-PretendCpu', 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz', '-Preview', png, '-PreviewScreen', screen], net);
       assert.equal(r.status, 0, screen + ': ' + r.stderr + r.stdout);
       assert.equal(r.stderr.trim(), '', screen + ' printed errors: ' + r.stderr);
       const b = fs.readFileSync(png);
@@ -272,4 +280,174 @@ test('update step: who made the PC (for its drivers card), and the Windows 11 fi
     }, 'a maker with its own tool is updated by it; any other is named plainly, or left blank when the PC does not say');
     assert.match(r.stdout, /W11\|folder\|Win11_26H2_English_x64\r?\n/, 'the unzipped files are used before an ISO');
   } finally { fs.rmSync(kit, { recursive: true, force: true }); }
+});
+
+// ------------------------------------------------------------ the fixes --
+
+// Runs PowerShell with the core loaded (a fresh folder as the visit); returns its lines.
+function core(lines, env) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-core-'));
+  const file = path.join(dir, 'run.ps1');
+  fs.writeFileSync(file, coreInit(dir) + "$dir = '" + dir + "'\r\n" + lines.join('\r\n'), 'utf8');
+  try {
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', timeout: 120000, env: Object.assign({}, process.env, env || {}) });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stderr.trim(), '', r.stderr);
+    return r.stdout.trim().split(/\r?\n/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const LOST = 'This PC lost its internet connection. Connect it and run the update step again.';
+const win = { skip: !onWindows && 'Windows only', timeout: 150000 };
+const RUN = "$U.Run = @{ id = 'r'; steps = @(); programs = @(); restartNeeded = $false; finishedAt = '' }";
+
+test('internet: checked with Windows\' test page, and connection error codes are said in words', win, () => {
+  assert.deepEqual(core(['Test-Internet', "$env:CHECKUP_NET_URL = '" + OFFLINE + "'", 'Test-Internet']), ['True', 'False']);
+  const codes = ['0x8024402C', '0x80072EE7', '0x80072EFD', '0x80072EE2', '0x80072F8F', '0x80240438', '0x80244010', '0x80244016', '0x80244017', '0x8024401C', '0x80244022', '-2147012889'];
+  const got = core(codes.map((c) => '(Get-ExitMeaning ([int]' + (c[0] === '-' ? c : "'" + c + "'") + ')).message'));
+  assert.deepEqual(got, codes.map(() => LOST));
+  // The Windows Update script says the same.
+  const wu = path.join(ROOT, 'collect', 'update', 'windows_update.ps1');
+  const said = core(["$ast = [Management.Automation.Language.Parser]::ParseFile('" + wu + "', [ref]$null, [ref]$null)",
+    "$fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-WuaFailureReason' }, $true)",
+    'Invoke-Expression $fn.Extent.Text',
+    "Get-WuaFailureReason @{ Exception = @{ HResult = [int]'0x80072EE7' } }"]);
+  assert.deepEqual(said, [LOST]);
+});
+
+test('progress: winget\'s output gives the stage and how far the download is; news is dated', win, () => {
+  const got = core([
+    "$t = @{ stage = 'Download'; percent = $null }",
+    "Read-WingetNews $t 'Downloading https://x/y.exe   5.00 MB / 20.0 MB'; '{0} {1}' -f $t.stage, $t.percent",
+    "Read-WingetNews $t 'Successfully verified installer hash'; '{0} [{1}]' -f $t.stage, $t.percent",
+    "Read-WingetNews $t 'Starting package install...'; '{0}' -f $t.stage",
+    // A real run of a stand-in: the output is read as it comes.
+    "Set-Content -Path (Join-Path $dir 'w.cmd') -Value '@echo off', 'echo Downloading x 1 MB / 4 MB', 'echo Starting package install...', 'exit /b 5' -Encoding ascii",
+    "$t = @{ stage = 'Download'; percent = $null; skip = ''; newsAt = $null }",
+    "$r = Invoke-Watched $t (Join-Path $dir 'w.cmd') '' 60",
+    "'{0} {1} {2}' -f $r.code, $t.stage, [bool]$t.newsAt"]);
+  assert.deepEqual(got, ['Download 0.25', 'Prepare []', 'Install', '5 Install True']);
+});
+
+test('skip: the running program is stopped with what it started; waiting ones are recorded as chosen', win, () => {
+  const got = core([
+    // Running: a stand-in that starts another process and waits.
+    "$t = @{ stage = ''; skip = ''; newsAt = $null }",
+    "$rs = [runspacefactory]::CreateRunspace(); $rs.Open(); $k = [powershell]::Create(); $k.Runspace = $rs",
+    "[void]$k.AddScript({ param($t) Start-Sleep -Seconds 4; $t.skip = 'skip' }).AddArgument($t); [void]$k.BeginInvoke()",
+    "$t0 = Get-Date",
+    "$r = Invoke-Watched $t (Join-Path $env:SystemRoot 'System32\\cmd.exe') '/c ping -n 87 127.0.0.1' 120",
+    "'skipped={0} quick={1}' -f $r.skipped, (((Get-Date) - $t0).TotalSeconds -lt 60)",
+    'Start-Sleep -Seconds 2',
+    "'left=' + @(Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object { $_.CommandLine -match '-n 87 ' }).Count",
+    // Waiting: skipped and ignored before their turn; "Ignore" chosen on the first screen.
+    "$U.Ignores = @(@{ name = 'Three'; id = 'x.Three'; version = '1'; available = '2' })",
+    "$plan = @{ programs = @(@{ name = 'One'; id = 'x.One'; action = 'update' }, @{ name = 'Two'; id = 'x.Two'; action = 'update' }) }",
+    '$tasks = Get-PlanTasks $plan @{}',
+    "$tasks[0].skip = 'skip'; $tasks[1].skip = 'ignore'",
+    '[void](Invoke-Plan $tasks @{} $null)',
+    "foreach ($x in $tasks) { $x.state + '|' + $x.detail }",
+    "(Get-Content (Join-Path $U.Visit 'update.json') -Raw | ConvertFrom-Json).runs[0].programs | ForEach-Object { $_.name + '|' + $_.action + '|' + $_.result + '|' + $_.message }",
+    "(New-Object Collections.ArrayList) | Out-Null"]);
+  assert.deepEqual(got, ['skipped=True quick=True', 'left=0', 'skipped|Skipped', 'skipped|Ignored: not suggested again',
+    'Three|ignore|done|Ignored: not suggested again', 'One|update|skipped|Skipped', 'Two|ignore|done|Ignored: not suggested again']);
+});
+
+test('skip menu: the two choices for a program, one for a system step', win, () => {
+  const got = core(['Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase',
+    ". '" + path.join(ROOT, 'collect', 'UpdateWindow.ps1') + "'",
+    "foreach ($k in 'program', 'office') { @((New-SkipMenu @{ kind = $k }).Items | ForEach-Object { $_.Header + '=' + $_.Tag.how }) -join ', ' }"]);
+  assert.deepEqual(got, ['Skip this one=skip, Skip and ignore from now on=ignore', 'Skip this one=skip']);
+});
+
+test('program check: a failed check is never "up to date"; parts of Windows are not offered for removal', win, () => {
+  const got = core([
+    "Set-Content -Path (Join-Path $dir 'bad.cmd') -Value '@echo Failed when searching source; results will not be included: winget', '@exit /b 0' -Encoding ascii",
+    "Set-Content -Path (Join-Path $dir 'err.cmd') -Value '@exit /b 1' -Encoding ascii",
+    "Set-Content -Path (Join-Path $dir 'none.cmd') -Value '@echo No installed package found matching input criteria.', '@exit /b 0' -Encoding ascii",
+    "foreach ($n in 'bad', 'err', 'none') { $U.Winget = Join-Path $dir ($n + '.cmd'); [string](Get-WingetUpdates).ok }",
+    "$apps = @(@{ name = 'Microsoft Windows Application Compatibility Fix Database'; publisher = ''; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Some Fix'; publisher = ''; canRemove = $true; scope = 'machine'; system = (Test-SystemPart '%windir%\\System32\\sdbinst.exe -u \"x.sdb\"' '{1}.sdb') })",
+    "foreach ($r in (Get-Choices $apps @() (Get-ProgramReview $apps))) { '{0}|{1}|{2}|{3}|{4}' -f $r.name, $r.canRemove, $r.suggested, $r.system, $r.lock }"]);
+  assert.deepEqual(got, ['False', 'False', 'True',
+    'Microsoft Windows Application Compatibility Fix Database|False|False|True|Windows and other programs need it.',
+    'Some Fix|False|False|True|Windows and other programs need it.']);
+});
+
+test('ignore: what an earlier visit ignored is preselected, and not suggested', win, () => {
+  const f = fixtures();
+  try {
+    const run = (programs) => JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs }] });
+    for (const [visit, programs] of [['2026-01-01 1000', [{ name: 'Git', id: 'Git.Git', action: 'ignore', result: 'done' }, { name: 'CCleaner', action: 'ignore', result: 'done' }]],
+      ['2026-02-01 1000', [{ name: 'CCleaner', action: 'remove', result: 'failed' }]], ['2026-03-01 1000', null]]) {
+      fs.mkdirSync(path.join(f.tmp, 'case', visit), { recursive: true });
+      if (programs) fs.writeFileSync(path.join(f.tmp, 'case', visit, 'update.json'), run(programs));
+    }
+    const r = ps(['-ListOnly', '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Visit', path.join(f.tmp, 'case', '2026-03-01 1000')]);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const all = Object.fromEntries(JSON.parse(r.stdout).programs.map((p) => [p.name, p]));
+    assert.deepEqual([all.Git.action, all.Git.suggested], ['ignore', false]);
+    assert.deepEqual([all.CCleaner.action, all.CCleaner.suggested], ['remove', true], 'chosen for removal later: no longer ignored');
+  } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
+});
+
+test('open programs: only the program\'s own processes count, and "Close it for me" closes them', win, () => {
+  const got = core([
+    "$mk = { param($id, $n, $s) [pscustomobject]@{ ProcessId = $id; Name = $n; SessionId = $s; ExecutablePath = 'C:\\Apps\\EA\\' + $n } }",
+    "$all = @((& $mk 11 'EADesktop.exe' 1), (& $mk 12 'EABackgroundService.exe' 0), (& $mk 13 'EACefSubProcess.exe' 1), (& $mk 14 'EALocalHostSvc.exe' 1), (& $mk 15 'Link2EA.exe' 0))",
+    "@(Select-AppProcesses $all 'C:\\Apps\\EA' @{ 12 = $true } | ForEach-Object { $_.Name }) -join ','",
+    // A real program in its own folder, with a helper beside it.
+    "$app = Join-Path $dir 'app'; [void](New-Item -ItemType Directory $app)",
+    "Copy-Item (Join-Path $env:SystemRoot 'System32\\PING.EXE') (Join-Path $app 'MyApp.exe')",
+    "Copy-Item (Join-Path $env:SystemRoot 'System32\\PING.EXE') (Join-Path $app 'MyAppHelper.exe')",
+    "$a = Start-Process (Join-Path $app 'MyApp.exe') '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru",
+    "$h = Start-Process (Join-Path $app 'MyAppHelper.exe') '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru",
+    'function Get-ProgramFolder($E) { $app }',
+    "$t = @{ skip = ''; canClose = $false; closeRequest = $true; detail = ''; percent = $null; newsAt = $null }",
+    "Wait-ProgramClosed $t @{} 'My app'",
+    "'{0} {1} {2}' -f $a.HasExited, $h.HasExited, $t.detail",
+    'Stop-Process -Id $h.Id -Force; $h.WaitForExit(5000) | Out-Null']);
+  assert.deepEqual(got, ['EADesktop.exe', 'True False Closing My app...']);
+});
+
+test('an installer that leaves the version unchanged asks for attention with a next step, not a restart', win, () => {
+  const got = core([
+    "Set-Content -Path (Join-Path $dir 'w.cmd') -Value '@exit /b 0' -Encoding ascii",
+    "$U.Winget = Join-Path $dir 'w.cmd'; $U.VersionWaitSec = 0",
+    "function Read-UninstallEntry($P) { @{ DisplayVersion = '13.841.0.6354'; InstallLocation = ''; DisplayIcon = ''; UninstallString = '' } }",
+    'function Get-InstalledPrograms { @() }',
+    'function Wait-InstallerIdle($a, $b) {}',
+    RUN,
+    "foreach ($n in 'EA app', 'Other Tool') {",
+    "  $task = (Get-PlanTasks @{ programs = @(@{ name = $n; id = 'x.y'; action = 'update'; scope = 'machine'; key = 'k'; available = '13.841.1.6356' }) } @{})[0]",
+    '  Invoke-ProgramAction $task',
+    "  $task.state + '|' + $task.detail",
+    '}']);
+  assert.deepEqual(got, ['attention|EA app updates itself: open it and let it finish updating.',
+    'attention|Its installer ran, but the version did not change. Open Other Tool and let it finish updating, or update it from inside the program.']);
+});
+
+test('Windows 11: the same answer as the report, and an unsupported PC is labelled', win, () => {
+  const E = require('../app/engine.js');
+  const cases = [['Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz', true, '2.0', 16, 500, false],
+    ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, false], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', false, '', 8, 250, false],
+    ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '1.2', 8, 250, false], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 2, 32, true],
+    ['AMD Ryzen 5 1600 Six-Core Processor', true, '2.0', 16, 500, false], ['AMD Ryzen 7 5800X', true, '2.0', 16, 500, false],
+    ['Intel(R) Xeon(R) CPU E5-1650', true, '2.0', 16, 500, false], ['Intel(R) Core(TM)2 Duo CPU E8400', true, '2.0', 8, 500, false]];
+  const want = cases.map(([cpu, present, version, ramGB, diskSizeGB, legacy]) => E.win11Eligibility({
+    win11: { indicators: [] }, security: { tpm: { present, version } }, device: { cpu, ramGB, firmwareMode: legacy ? 'Legacy BIOS' : 'UEFI' }, storage: { system: { diskSizeGB } } }).verdict);
+  const got = core(cases.map(([cpu, present, version, ram, disk, legacy]) => "(Get-Win11Eligibility '" + cpu + "' $" + present + " '" + version + "' " + ram + ' ' + disk + ' $' + legacy + ' @()).verdict'));
+  assert.deepEqual(got, want);
+  assert.equal(got[0], 'no', 'the 7th-generation laptop');
+  const titles = core(["foreach ($v in 'no', 'yes') { (Get-PlanTasks @{ win11 = $true; programs = @() } @{ windows10 = $true; win11 = @{ label = 'x' }; win11Verdict = $v })[0].title }"]);
+  assert.deepEqual(titles, ['Start the upgrade to Windows 11 (not supported on this PC)', 'Start the upgrade to Windows 11']);
+});
+
+test('no console window: a console program run as another account goes through a hidden start', win, () => {
+  const got = core([
+    "Test-ConsoleExe (Join-Path $env:SystemRoot 'System32\\cmd.exe')",
+    "Test-ConsoleExe (Join-Path $env:SystemRoot 'System32\\notepad.exe')",
+    "$h = Get-HiddenCommand (Join-Path $env:SystemRoot 'System32\\cmd.exe') '/c exit 7'",
+    "$p = Start-Process $h.exe $h.args -PassThru -Wait; $p.ExitCode",
+    'Remove-Item $h.dir -Recurse -Force']);
+  assert.deepEqual(got, ['True', 'False', '7']);
 });

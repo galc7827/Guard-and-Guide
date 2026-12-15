@@ -1464,7 +1464,7 @@ function Get-PlanTasks($Plan, $Facts) {
     if ($Plan.vendor -and $Facts.vendor) { & $add 'drivers' ('Update drivers and firmware (' + $VendorTool[$Facts.vendor] + ')') $null }
     if ($Plan.win11 -and $Facts.windows10 -and $Facts.win11 -and -not $Facts.win11Block) {
         $title = 'Start the upgrade to Windows 11'
-        if ($Facts.win11Verdict -eq 'no' -or $Facts.win11Verdict -eq 'fixable') { $title += ' (not officially supported on this PC)' }
+        if ($Facts.win11Verdict -eq 'no' -or $Facts.win11Verdict -eq 'fixable') { $title += ' (not officially supported on this PC, but it will be installed)' }
         & $add 'win11' $title $null
     }
     return ,$tasks

@@ -491,7 +491,7 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
         } elseif ($Facts.win11Verdict -eq 'no' -or $Facts.win11Verdict -eq 'fixable') {
             $S.win11Risk = @(('Microsoft does not support Windows 11 on this PC: ' + (Join-Words @($Facts.win11Reasons)) + '.'),
                 'The kit can tell setup to skip that check. The risk: this PC may stop getting updates, and some drivers or programs may stop working. Turn it on only if the owner agrees.')
-            $S.sys.win11 = Add-SystemCard 'E7F4' '#B54708' '#FFFAEB' 'Windows 11 (not officially supported on this PC)' $why10 $false $true ($S.win11Risk -join ' ') 'warn'
+            $S.sys.win11 = Add-SystemCard 'E7F4' '#B54708' '#FFFAEB' 'Windows 11 (not officially supported on this PC, but it will be installed)' $why10 $false $true ($S.win11Risk -join ' ') 'warn'
             $S.sys.win11.switch.Add_Checked({
                 Show-Dialog 'Upgrade a PC that Microsoft does not support?' $script:UW.win11Risk 'Turn it on' 'Go back' 'win11risk'
             })

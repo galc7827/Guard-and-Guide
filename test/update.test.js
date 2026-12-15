@@ -439,7 +439,7 @@ test('Windows 11: the same answer as the report, and an unsupported PC is labell
   assert.deepEqual(got, want);
   assert.equal(got[0], 'no', 'the 7th-generation laptop');
   const titles = core(["foreach ($v in 'no', 'yes') { (Get-PlanTasks @{ win11 = $true; programs = @() } @{ windows10 = $true; win11 = @{ label = 'x' }; win11Verdict = $v })[0].title }"]);
-  assert.deepEqual(titles, ['Start the upgrade to Windows 11 (not officially supported on this PC)', 'Start the upgrade to Windows 11']);
+  assert.deepEqual(titles, ['Start the upgrade to Windows 11 (not officially supported on this PC, but it will be installed)', 'Start the upgrade to Windows 11']);
 });
 
 test('no console window: a console program run as another account goes through a hidden start', win, () => {

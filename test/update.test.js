@@ -191,7 +191,7 @@ test('update window: every screen builds and renders', { skip: !onWindows && 'Wi
   const f = fixtures();
   try {
     fs.writeFileSync(path.join(f.kit, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
-    for (const [screen, net] of [['choose'], ['confirm'], ['work'], ['done'], ['open'], ['risk'], ['offline', OFFLINE]]) {
+    for (const [screen, net] of [['choose'], ['confirm'], ['work'], ['done'], ['open'], ['risk'], ['win11'], ['offline', OFFLINE]]) {
       const png = path.join(process.env.CHECKUP_SHOTS || f.tmp, screen + '.png');
       const r = ps(['-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Nickname', 'Pat\'s laptop', '-PretendWindows10', '-PretendCpu', 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz', '-Preview', png, '-PreviewScreen', screen], net);
       assert.equal(r.status, 0, screen + ': ' + r.stderr + r.stdout);
@@ -440,6 +440,18 @@ test('Windows 11: the same answer as the report, and an unsupported PC is labell
   assert.equal(got[0], 'no', 'the 7th-generation laptop');
   const titles = core(["foreach ($v in 'no', 'yes') { (Get-PlanTasks @{ win11 = $true; programs = @() } @{ windows10 = $true; win11 = @{ label = 'x' }; win11Verdict = $v })[0].title }"]);
   assert.deepEqual(titles, ['Start the upgrade to Windows 11 (not officially supported on this PC, but it will be installed)', 'Start the upgrade to Windows 11']);
+});
+
+test('Windows 11 setup opened: the window says it is still running, not "All done"', win, () => {
+  const [plain, server] = core(['Get-Win11OpenText $false', 'Get-Win11OpenText $true']);
+  assert.match(plain, /^Windows 11 setup is open in its own window\. Follow it to the end/);
+  assert.doesNotMatch(plain, /Server/);
+  assert.match(server, /called Windows Server Setup: this is normal here, and it installs Windows 11/, 'the unsupported route names the window it opens');
+  const ui = fs.readFileSync(path.join(ROOT, 'collect', 'UpdateWindow.ps1'), 'utf8');
+  assert.match(ui, /\$state -eq 'done' -and \$t\.opened\) \{ \$state = 'opened' \}/, 'its row is not shown as finished');
+  assert.match(ui, /WorkTitle\.Text = 'Windows 11 setup is still running'/);
+  const start = fs.readFileSync(path.join(ROOT, 'collect', 'UpdateCore.ps1'), 'utf8');
+  assert.match(start, /\$Task\.opened = \$true/, 'set only once setup.exe has really been started');
 });
 
 test('no console window: a console program run as another account goes through a hidden start', win, () => {

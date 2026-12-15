@@ -32,7 +32,8 @@ function New-Glyph([string]$Code, [double]$Size, [string]$Color) {
     return $t
 }
 
-# A status circle: pending, running (spinner), done, attention, failed.
+# A status circle: pending, running (spinner), done, attention, failed, skipped, or opened (handed
+# over to another window that is still running, such as Windows 11 setup).
 function New-StatusIcon([string]$State, [double]$Size = 22) {
     $g = New-Object Windows.Controls.Grid
     $g.Width = $Size + 2
@@ -73,6 +74,7 @@ function New-StatusIcon([string]$State, [double]$Size = 22) {
             if ($State -eq 'attention') { $fill = '#F79009'; $glyph = $null }
             if ($State -eq 'failed') { $fill = '#F04438'; $glyph = 'E711' }
             if ($State -eq 'skipped') { $fill = '#98A2B3'; $glyph = 'E738' }
+            if ($State -eq 'opened') { $fill = '#2563EB'; $glyph = 'E8A7' }
             $e = New-Object Windows.Shapes.Ellipse
             $e.Width = $Size; $e.Height = $Size
             $e.Fill = Get-Brush $fill

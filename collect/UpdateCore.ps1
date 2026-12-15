@@ -1633,6 +1633,14 @@ function Install-HpImageAssistant($Task) {
     if ($r.timedOut -or ($m.kind -ne 'ok' -and $m.kind -ne 'restart' -and $m.kind -ne 'nochange')) { Set-TaskProgress $Task 'HP Image Assistant could not be installed; checking anyway...' $null }
 }
 
+# What the update window says once Windows 11 setup is open. Setup started with /product server
+# calls its window "Windows Server Setup", which would worry anyone, so the text says why.
+function Get-Win11OpenText([bool]$SkipCheck) {
+    $text = 'Windows 11 setup is open in its own window. Follow it to the end: it can take an hour or more, and the PC restarts during it.'
+    if ($SkipCheck) { $text += ' That window is called Windows Server Setup: this is normal here, and it installs Windows 11, not Windows Server.' }
+    return $text
+}
+
 function Start-Windows11Setup($Task, $Source, [bool]$SkipCheck) {
     $U = $global:CheckupUpd
     $step = @{ key = 'win11'; state = 'failed'; message = '' }
@@ -1658,7 +1666,9 @@ function Start-Windows11Setup($Task, $Source, [bool]$SkipCheck) {
         if ($SkipCheck) { Start-Process -FilePath $setup -ArgumentList '/product server' -WorkingDirectory $root -ErrorAction Stop }
         else { Start-Process -FilePath $setup -WorkingDirectory $root -ErrorAction Stop }
         $step.state = 'started'
-        $step.message = 'Windows 11 setup is open. Follow it to the end; it restarts the PC.'
+        $step.message = Get-Win11OpenText $SkipCheck
+        $Task.opened = $true
+        $Task.serverSetup = $SkipCheck
         Set-Task $Task 'done' $step.message
     } catch {
         $step.message = 'Could not start Windows 11 setup: ' + $_.Exception.Message

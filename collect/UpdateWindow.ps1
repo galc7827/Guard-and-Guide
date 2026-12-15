@@ -1212,6 +1212,8 @@ function Update-TaskRows {
         $state = "$($t.state)"
         # Skipped while waiting: shown at once; the work passes over it when it gets there.
         if ($state -eq 'pending' -and $t.skip) { $state = 'skipped' }
+        # Windows 11 setup was opened and is still going in its own window: not shown as finished.
+        if ($state -eq 'done' -and $t.opened) { $state = 'opened' }
         if ($r.shown -ne $state) {
             $r.icon.Content = New-StatusIcon $state 22
             if ($state -eq 'running') {
@@ -1374,6 +1376,13 @@ function Show-DoneScreen {
     Set-Stepper 3
     $bad = @($S.tasks | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'attention' }).Count
     $win11 = @($S.tasks | Where-Object { $_.kind -eq 'win11' -and $_.state -eq 'done' }).Count -gt 0
+    $setup = @($S.tasks | Where-Object { $_.kind -eq 'win11' -and $_.state -eq 'done' -and $_.opened }) | Select-Object -First 1
+    $setupText = ''
+    if ($setup) {
+        $setupText = 'Windows 11 setup is open in its own window'
+        if ($setup.serverSetup) { $setupText += ' (called Windows Server Setup: this is normal here, and it installs Windows 11)' }
+        $setupText += '. Follow it to the end: it can take an hour or more, and the PC restarts during it.'
+    }
     $S.BigIcon.Children.Clear()
     if ($bad -gt 0) {
         [void]$S.BigIcon.Children.Add((New-StatusIcon 'attention' 54))
@@ -1384,6 +1393,11 @@ function Show-DoneScreen {
         $tail = 'Each is marked below with what to do, and the report lists them too.'
         if ($names.Count -eq 1) { $tail = 'It is marked below with what to do, and the report lists it too.' }
         $S.WorkSub.Text = 'Everything else finished. Needs a look: ' + $list + '. ' + $tail
+        if ($setup) { $S.WorkSub.Text += ' ' + $setupText }
+    } elseif ($setup) {
+        [void]$S.BigIcon.Children.Add((New-StatusIcon 'opened' 54))
+        $S.WorkTitle.Text = 'Windows 11 setup is still running'
+        $S.WorkSub.Text = 'Everything else you chose has finished. ' + $setupText
     } else {
         [void]$S.BigIcon.Children.Add((New-StatusIcon 'done' 54))
         $S.WorkTitle.Text = 'All done'
@@ -1391,9 +1405,10 @@ function Show-DoneScreen {
     }
     Set-OverallBar 1
     $S.OverallText.Text = 'Finished ' + (Get-Date).ToString('h:mm tt')
+    if ($setup) { $S.OverallText.Text = 'Everything else finished ' + (Get-Date).ToString('h:mm tt') + $script:Dot + 'Windows 11 setup is still running' }
     $S.NextBox.Visibility = 'Visible'
     if ($win11) {
-        $S.NextText.Text = 'Windows 11 setup is open. Follow it to the end; it restarts the PC. Then open Start Check-Up again and choose AFTER to check the PC and finish the report.'
+        $S.NextText.Text = 'When Windows 11 setup has finished and the PC has restarted, open Start Check-Up again and choose AFTER to check the PC and finish the report.'
     } elseif ($S.result.restart) {
         $S.NextText.Text = 'Restart the PC to finish installing the updates. Then open Start Check-Up again and choose AFTER to check the PC and finish the report.'
     } elseif ($global:CheckupUi) {
@@ -1421,7 +1436,8 @@ function Set-PreviewState([string]$Screen) {
     if (-not (Test-Internet)) { Set-ProgramCheck 'offline'; $S.NetBanner.Visibility = 'Visible'; Update-Filter }
     if ($Screen -eq 'confirm' -or $Screen -eq 'offline') { Invoke-MainButton; return }
     if ($Screen -eq 'risk') { if ($S.sys.win11) { $S.sys.win11.switch.IsChecked = $true }; return }
-    if ($Screen -ne 'work' -and $Screen -ne 'done' -and $Screen -ne 'open') { return }
+    if ($Screen -eq 'win11' -and $S.sys.win11) { $S.sys.win11.switch.IsChecked = $true; $S.Overlay.Visibility = 'Collapsed' }
+    if ($Screen -ne 'work' -and $Screen -ne 'done' -and $Screen -ne 'open' -and $Screen -ne 'win11') { return }
     $plan = Get-Plan
     $tasks = Get-PlanTasks $plan $S.facts
     Show-WorkScreen $tasks
@@ -1430,12 +1446,13 @@ function Set-PreviewState([string]$Screen) {
     for ($i = 0; $i -lt $n; $i++) { if ($tasks[$i].kind -eq 'program' -and $tasks[$i].item.action -eq 'update') { $at = $i; break } }
     for ($i = 0; $i -lt $n; $i++) {
         $t = $tasks[$i]
-        if ($Screen -eq 'done' -or $i -lt $at) {
+        if ($Screen -eq 'done' -or $Screen -eq 'win11' -or $i -lt $at) {
             $t.state = 'done'
             if ($t.kind -eq 'program' -and $t.item.action -eq 'update') { $t.detail = 'Updated to ' + $t.item.available }
             elseif ($t.kind -eq 'program') { $t.detail = 'Removed' }
             elseif ($t.kind -eq 'restore') { $t.detail = 'Made a restore point' }
             else { $t.detail = 'Finished' }
+            if ($t.kind -eq 'win11') { $t.opened = $true; $t.serverSetup = $S.facts.win11Verdict -ne 'yes'; $t.detail = Get-Win11OpenText $t.serverSetup }
             if ($Screen -eq 'done' -and $t.kind -eq 'windows') { $t.state = 'attention'; $t.detail = '2 updates installed; 1 could not install (0x800F0922). Try again after the restart.' }
         } elseif ($i -eq $at) {
             $t.state = 'running'
@@ -1448,7 +1465,7 @@ function Set-PreviewState([string]$Screen) {
         } elseif ($i -eq $at + 1 -and $Screen -eq 'work') { $t.skip = 'skip' }
     }
     Update-TaskRows
-    if ($Screen -eq 'done') {
+    if ($Screen -eq 'done' -or $Screen -eq 'win11') {
         $S.working = $false
         $S.result.restart = $true
         Show-DoneScreen

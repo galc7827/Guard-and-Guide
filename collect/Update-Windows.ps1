@@ -41,7 +41,7 @@
 
 .PARAMETER Preview
     For development: save a picture of one screen (PreviewScreen: choose, confirm, work, done,
-    offline, open or risk) and stop.
+    offline, open, risk or win11) and stop.
 
 .PARAMETER PretendCpu
     For tests: the processor's name as Windows would give it.
@@ -59,7 +59,7 @@ param(
     [string]$AppUpdatesFile = '',
     [string]$AppsFile = '',
     [string]$Preview = '',
-    [ValidateSet('choose', 'confirm', 'work', 'done', 'offline', 'open', 'risk')]
+    [ValidateSet('choose', 'confirm', 'work', 'done', 'offline', 'open', 'risk', 'win11')]
     [string]$PreviewScreen = 'choose',
     [string]$PretendCpu = '',
     [switch]$PretendWindows10,

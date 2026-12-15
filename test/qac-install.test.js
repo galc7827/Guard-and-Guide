@@ -1,0 +1,825 @@
+'use strict';
+// QAC installers (qac/install, qac/brand, tools/qac-installer, tools/qac-build): the icon, the
+// Windows installer exe and its scripts (install, upgrade, uninstall into test folders), the Mac
+// installer app and scripts (run with bash and a stand-in prebuilt app), and the stick folders.
+// Nothing here touches the real Program Files, ProgramData, Start menu, Apps & features, Task
+// Scheduler, /Applications or LaunchAgents: every test moves them with the QAC_* variables.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const INSTALL = path.join(ROOT, 'qac', 'install');
+const BRAND = path.join(ROOT, 'qac', 'brand');
+const onWindows = process.platform === 'win32';
+const psRaw = (cmd) => spawnSync('powershell.exe', ['-NoProfile', '-Command', cmd], { encoding: 'utf8', timeout: 60000 });
+const isAdmin = onWindows && psRaw('([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)').stdout.trim() === 'True';
+// An elevated installer ignores every QAC_* test override (on purpose), so these tests would touch
+// the real Program Files: they run only in a session that is not elevated.
+const winOnly = (!onWindows && 'Windows only') || (isAdmin && 'not in an elevated session: the installer ignores the test overrides there');
+const bashOk = (() => { try { return spawnSync('bash', ['-c', 'exit 0']).status === 0; } catch (e) { return false; } })();
+const bashOnly = !bashOk && 'needs bash';
+
+const read = (p) => fs.readFileSync(p);
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const tmpdir = (n) => fs.mkdtempSync(path.join(os.tmpdir(), n + '-'));
+const rm = (d) => fs.rmSync(d, { recursive: true, force: true });
+const ps = (args, env, extra) => spawnSync('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass'].concat(args),
+  Object.assign({ encoding: 'utf8', timeout: 240000, env: Object.assign({}, process.env, env) }, extra));
+const psCmd = (cmd, env) => ps(['-Command', cmd], env);
+
+// ---- Icon ---------------------------------------------------------------------------------------
+
+test('the icon: qac.ico has 16 to 256 px frames, qac-256.png is 256 px, QAC.icns is a Mac icon', () => {
+  const ico = read(path.join(BRAND, 'qac.ico'));
+  assert.equal(ico.readUInt16LE(0), 0);
+  assert.equal(ico.readUInt16LE(2), 1);
+  const n = ico.readUInt16LE(4);
+  const sizes = [];
+  for (let i = 0; i < n; i++) {
+    const e = 6 + 16 * i;
+    sizes.push(ico[e] === 0 ? 256 : ico[e]);
+    const len = ico.readUInt32LE(e + 8), off = ico.readUInt32LE(e + 12);
+    assert.equal(ico.slice(off, off + 8).toString('hex'), '89504e470d0a1a0a', 'a PNG frame');
+    assert.equal(ico.readUInt32BE(off + 16), sizes[i], 'frame width');
+    assert.ok(off + len <= ico.length);
+  }
+  for (const s of [16, 24, 32, 48, 64, 128, 256]) assert.ok(sizes.includes(s), s + ' px frame');
+  const png = read(path.join(BRAND, 'qac-256.png'));
+  assert.equal(png.slice(1, 4).toString(), 'PNG');
+  assert.equal(png.readUInt32BE(16), 256);
+  assert.equal(png.readUInt32BE(20), 256);
+  const icns = read(path.join(BRAND, 'QAC.icns'));
+  assert.equal(icns.slice(0, 4).toString(), 'icns');
+  assert.equal(icns.readUInt32BE(4), icns.length);
+  assert.ok(icns.length > 20000, 'has the large sizes');
+  assert.ok(fs.existsSync(path.join(BRAND, 'make-icon.ps1')), 'the script that redraws it is kept');
+});
+
+// ---- Windows files --------------------------------------------------------------------------------
+
+test('Windows install scripts are plain ASCII (Windows PowerShell reads files without a BOM as ANSI)', () => {
+  const files = [
+    ...fs.readdirSync(INSTALL).filter((f) => f.endsWith('.ps1')).map((f) => path.join(INSTALL, f)),
+    path.join(ROOT, 'tools', 'qac-installer', 'build.ps1'), path.join(ROOT, 'tools', 'qac-build', 'build.ps1'), path.join(BRAND, 'make-icon.ps1'),
+    path.join(ROOT, 'tools', 'qac-installer', 'Installer.cs'),
+  ];
+  assert.ok(files.length >= 7);
+  for (const f of files) assert.ok(!read(f).some((x) => x > 127), path.basename(f) + ' has non-ASCII bytes');
+});
+
+test('the built installer matches its source: after a change, run tools/qac-installer/build.ps1', () => {
+  const lines = read(path.join(ROOT, 'tools', 'qac-installer', 'built.sha256')).toString().trim().split(/\r?\n/);
+  assert.deepEqual(lines.map((l) => l.slice(66)), ['tools/qac-installer/Installer.cs', 'tools/qac-installer/app.manifest', 'qac/brand/qac.ico', 'qac/install/Install QAC Computer Updater.exe']);
+  for (const l of lines) {
+    const file = l.slice(66);
+    let b = read(path.join(ROOT, file));
+    if (/\.(cs|manifest)$/.test(file)) b = Buffer.from(b.filter((x) => x !== 13));
+    assert.equal(sha(b), l.slice(0, 64), file + ' changed: run tools/qac-installer/build.ps1');
+  }
+});
+
+test('the installer exe asks for permission, shows no console, and starts the install script hidden', () => {
+  const cs = read(path.join(ROOT, 'tools', 'qac-installer', 'Installer.cs')).toString();
+  assert.match(cs, /up\.Verb = "runas"/);
+  assert.match(cs, /psi\.UseShellExecute = false;\s*psi\.CreateNoWindow = true;/);
+  assert.match(cs, /Install-QacWindows\.ps1/);
+  assert.match(cs, /Uninstall-QacWindows\.ps1/);
+  assert.match(cs, /-STA/);
+  assert.match(read(path.join(ROOT, 'tools', 'qac-installer', 'app.manifest')).toString(), /level="asInvoker"/);
+  const exe = read(path.join(INSTALL, 'Install QAC Computer Updater.exe'));
+  assert.equal(exe.slice(0, 2).toString(), 'MZ');
+  const pe = exe.readUInt32LE(0x3c);
+  assert.equal(exe.readUInt16LE(pe + 24 + 68), 2, 'Windows GUI subsystem: no console window');
+  assert.ok(exe.includes(Buffer.from('QAC Computer Updater setup', 'utf16le')), 'the name Windows shows in the permission prompt');
+  assert.ok(exe.includes(Buffer.from('--uninstall', 'utf16le')));
+});
+
+// ---- Windows: stick folders, install, upgrade, uninstall in test folders ---------------------------------
+
+const BUILD = path.join(ROOT, 'tools', 'qac-build', 'build.ps1');
+let stickCache = null;
+function stick() {
+  if (stickCache) return stickCache;
+  const out = tmpdir('qac-stick');
+  const r = ps(['-File', BUILD, '-Out', out, '-AllowMissingApp']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  stickCache = { out, win: path.join(out, 'QAC Computer Updater'), mac: path.join(out, 'QAC Mac Updater'), log: r.stdout };
+  const app = path.join(stickCache.win, 'QAC Computer Updater.exe');
+  if (!fs.existsSync(app)) fs.copyFileSync(path.join(INSTALL, 'Install QAC Computer Updater.exe'), app);   // stand-in until the app is built
+  const kb = path.join(stickCache.win, 'qac', 'shared', 'kb.json');
+  if (!fs.existsSync(kb)) { fs.mkdirSync(path.dirname(kb), { recursive: true }); fs.writeFileSync(kb, '{}'); }   // stand-in until it is exported
+  return stickCache;
+}
+test.after(() => { if (stickCache) rm(stickCache.out); });
+
+test('the build makes both stick folders, with every copy matching its source', () => {
+  const s = stick();
+  assert.match(s.log, /every copy matches its source/);
+  const has = (base, rels) => { for (const r of rels) assert.ok(fs.existsSync(path.join(base, r)), 'missing ' + r); };
+  has(s.win, ['Install QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/WindowParts.ps1',
+    'collect/Update-Windows.ps1', 'collect/UpdateCore.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json', 'collect/update/windows_update.ps1',
+    'qac/shared/kb.json', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']);
+  for (const gone of ['app', 'lib', 'WebView2']) assert.ok(!fs.existsSync(path.join(s.win, gone)), gone + ' is not part of the native app');
+  has(s.mac, ['Install QAC Mac Updater.app/Contents/MacOS/Install QAC Mac Updater', 'Install QAC Mac Updater.app/Contents/Info.plist', 'Install QAC Mac Updater.app/Contents/Resources/AppIcon.icns',
+    'qac/install/install-qac-mac.sh', 'qac/install/uninstall-qac-mac.sh']);
+  assert.ok(!fs.existsSync(path.join(s.mac, 'collect')) && !fs.existsSync(path.join(s.mac, 'app')), 'the prebuilt app holds what it needs: nothing is built on the Mac');
+  if (fs.existsSync(path.join(ROOT, 'qac', 'mac', 'bin', 'QAC Mac Updater.app'))) assert.ok(fs.existsSync(path.join(s.mac, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents')), 'the prebuilt Mac app is on the stick');
+  assert.ok(!fs.existsSync(path.join(s.win, 'qac', 'windows', 'bin')), 'the built app is copied to the top, not into qac\\windows');
+  assert.ok(!fs.existsSync(path.join(s.win, 'collect', 'StartWindow.ps1')), 'the kit-only start window is not installed');
+  for (const f of ['Install QAC Computer Updater.exe', 'qac.ico']) assert.equal(sha(read(path.join(s.win, f))), sha(read(f.endsWith('.exe') ? path.join(INSTALL, f) : path.join(BRAND, f))));
+});
+
+test('the build leaves files it does not make (such as a note) alone and replaces old ones', { skip: winOnly }, () => {
+  const s = stick();
+  const out = tmpdir('qac-stick2');
+  try {
+    fs.mkdirSync(path.join(out, 'QAC Computer Updater'), { recursive: true });
+    fs.writeFileSync(path.join(out, 'QAC Computer Updater', 'note.txt'), 'stand-in');
+    fs.mkdirSync(path.join(out, 'QAC Computer Updater', 'app'), { recursive: true });
+    fs.writeFileSync(path.join(out, 'QAC Computer Updater', 'app', 'old-file.js'), 'old');
+    const r = ps(['-File', BUILD, '-Out', out, '-AllowMissingApp']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(path.join(out, 'QAC Computer Updater', 'note.txt'), 'utf8'), 'stand-in');
+    assert.ok(!fs.existsSync(path.join(out, 'QAC Computer Updater', 'app', 'old-file.js')));
+    assert.ok(s);
+  } finally { rm(out); }
+});
+
+// A set of test folders and the variables that point the installer at them.
+function sandbox() {
+  const dir = tmpdir('qac-win');
+  const id = crypto.randomBytes(4).toString('hex');
+  const env = {
+    QAC_INSTALL_DIR: path.join(dir, 'Program Files', 'QAC Computer Updater'),
+    QAC_DATA_DIR: path.join(dir, 'ProgramData', 'QAC Computer Updater'),
+    QAC_STARTMENU_DIR: path.join(dir, 'Programs'),
+    QAC_UNINSTALL_KEY: 'HKCU:\\Software\\QacTest' + id + '\\Uninstall\\QACComputerUpdater',
+    QAC_TASK_PREFIX: 'QACTEST-' + id + ' ',
+    QAC_NO_ELEVATE: '1',
+  };
+  const clean = () => {
+    psCmd("Remove-Item -Recurse -Force 'HKCU:\\Software\\QacTest" + id + "' -ErrorAction SilentlyContinue; Get-ScheduledTask -TaskName 'QACTEST-" + id + "*' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue");
+    rm(dir);
+  };
+  return { dir, env, id, clean, install: path.join(dir, 'Program Files', 'QAC Computer Updater'), data: path.join(dir, 'ProgramData', 'QAC Computer Updater') };
+}
+const runInstall = (sb, extra, env) => ps(['-File', path.join(stick().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'].concat(extra || []), Object.assign({}, sb.env, env));
+
+test('Windows: install lays out the files, data folder permissions, shortcut identity, uninstall entry', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  try {
+    const r = runInstall(sb);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /Installed\./);
+    const i = sb.install;
+    for (const f of ['QAC Computer Updater.exe', 'Uninstall QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json',
+      'collect/update/windows_update.ps1', 'qac/shared/kb.json', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']) assert.ok(fs.existsSync(path.join(i, f)), 'missing ' + f);
+    for (const gone of ['app', 'lib', 'WebView2']) assert.ok(!fs.existsSync(path.join(i, gone)), gone + ' is not part of the native app');
+    assert.ok(!fs.existsSync(path.join(i, 'Windows 11')), 'no Windows 11 files unless asked');
+    // The data folder: Administrators and SYSTEM full, Users read only.
+    assert.ok(fs.existsSync(path.join(sb.data, 'checks')));
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(sb.data, 'settings.json'), 'utf8')), { reminder: true, reminderDay: 1 });
+    // The data folder: Administrators and SYSTEM full control; ordinary users only list it.
+    const dump = (p) => psCmd("$a = Get-Acl -LiteralPath '" + p + "'; $a.AreAccessRulesProtected; $a.Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value + ' ' + $_.FileSystemRights + ' ' + $_.InheritanceFlags }").stdout.split(/\r?\n/).filter(Boolean);
+    for (const [dir, inh] of [[sb.data, 'None'], [path.join(sb.data, 'checks'), 'ContainerInherit']]) {
+      const acl = dump(dir);
+      assert.equal(acl[0], 'True', 'does not inherit from the parent: ' + dir);
+      assert.ok(acl.includes('S-1-5-32-544 FullControl ContainerInherit, ObjectInherit'), acl.join('|'));
+      assert.ok(acl.includes('S-1-5-18 FullControl ContainerInherit, ObjectInherit'), acl.join('|'));
+      const users = acl.filter((l) => l.startsWith('S-1-5-32-545'));
+      assert.equal(users.length, 1, 'one entry for Users');
+      assert.equal(users[0], 'S-1-5-32-545 ReadData, ReadAttributes, Synchronize ' + inh, 'Users may only list the folder' + (inh === 'None' ? '' : ' (and the folders made inside it, so the reminder can see a check)'));
+    }
+    // settings.json: Users may read it; nothing else in there is readable by them.
+    const st = dump(path.join(sb.data, 'settings.json'));
+    assert.equal(st[0], 'True');
+    assert.ok(st.some((l) => /^S-1-5-32-545 Read, Synchronize/.test(l)), st.join('|'));
+    assert.ok(!st.some((l) => /^S-1-5-32-545 .*(Write|Modify|FullControl)/.test(l)), 'Users cannot write');
+    fs.writeFileSync(path.join(sb.data, 'update.json'), '{}');
+    fs.mkdirSync(path.join(sb.data, 'checks', '2026-12-01 100000'));
+    fs.writeFileSync(path.join(sb.data, 'checks', '2026-12-01 100000', 'scan.json'), '{}');
+    for (const secret of ['update.json', 'checks/2026-12-01 100000/scan.json']) {
+      const a = dump(path.join(sb.data, ...secret.split('/')));
+      assert.ok(!a.some((l) => l.startsWith('S-1-5-32-545')), secret + ' is not readable by Users: ' + a.join('|'));
+    }
+    // A folder made inside checks\ inherits the list-only rule for Users (names, not contents).
+    const sub = dump(path.join(sb.data, 'checks', '2026-12-01 100000'));
+    assert.ok(sub.some((l) => /^S-1-5-32-545 ReadData, ReadAttributes, Synchronize/.test(l)), sub.join('|'));
+    assert.ok(!sub.some((l) => /^S-1-5-32-545 .*(Write|Modify|FullControl|Delete)/.test(l)));
+    // Start menu shortcut with the app's identity.
+    const lnk = path.join(sb.dir, 'Programs', 'QAC Computer Updater.lnk');
+    assert.ok(fs.existsSync(lnk));
+    const q = psCmd(". '" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'; Get-QacShortcutAppId; $s = (New-Object -ComObject WScript.Shell).CreateShortcut('" + lnk + "'); $s.TargetPath; $s.IconLocation", sb.env).stdout.split(/\r?\n/).filter(Boolean);
+    assert.equal(q[0], 'QAC.ComputerUpdater');
+    assert.equal(q[1], path.join(i, 'QAC Computer Updater.exe'));
+    assert.equal(q[2], path.join(i, 'qac.ico') + ',0');
+    // Apps & features entry.
+    const reg = JSON.parse(psCmd("Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "' | Select-Object DisplayName,DisplayVersion,Publisher,InstallLocation,UninstallString,NoModify,EstimatedSize | ConvertTo-Json -Compress").stdout);
+    assert.equal(reg.DisplayName, 'QAC Computer Updater');
+    assert.equal(reg.DisplayVersion, '1.0.0');
+    assert.equal(reg.UninstallString, '"' + path.join(i, 'Uninstall QAC Computer Updater.exe') + '" --uninstall');
+    assert.equal(reg.InstallLocation, i);
+    assert.ok(reg.EstimatedSize > 0);
+  } finally { sb.clean(); }
+});
+
+test('Windows: the monthly reminder task XML runs the app with --reminder, monthly, not elevated, for any user', { skip: winOnly }, () => {
+  const r = psCmd(". '" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'; Get-QacTaskXml 'C:\\Program Files\\A & B\\QAC Computer Updater.exe' 40");
+  const xml = r.stdout;
+  assert.match(xml, /<Command>C:\\Program Files\\A &amp; B\\QAC Computer Updater\.exe<\/Command>/);
+  assert.match(xml, /<Arguments>--reminder<\/Arguments>/);
+  assert.match(xml, /<ScheduleByMonth>\s*<DaysOfMonth><Day>28<\/Day><\/DaysOfMonth>/, 'the day is kept within 1-28');
+  assert.match(xml, /<January \/>.*<December \/>/);
+  assert.match(xml, /T10:00:00/);
+  assert.match(xml, /<StartWhenAvailable>true<\/StartWhenAvailable>/, 'runs if missed');
+  assert.match(xml, /<GroupId>S-1-5-32-545<\/GroupId>/, 'any signed-in user');
+  assert.match(xml, /<RunLevel>LeastPrivilege<\/RunLevel>/, 'not elevated');
+  const wf = psCmd("[xml]$x = @'\n" + xml + "\n'@; $x.Task.Triggers.CalendarTrigger.ScheduleByMonth.DaysOfMonth.Day");
+  assert.equal(wf.stdout.trim(), '28', 'well-formed XML');
+});
+
+test('Windows: upgrading in place keeps settings, past checks and the Windows 11 files, and replaces old program files', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  try {
+    assert.equal(runInstall(sb).status, 0);
+    fs.writeFileSync(path.join(sb.data, 'settings.json'), '{"reminder":false,"reminderDay":15}');
+    fs.mkdirSync(path.join(sb.data, 'checks', '2026-12-01 100000'));
+    fs.writeFileSync(path.join(sb.data, 'checks', '2026-12-01 100000', 'scan.json'), '{"x":1}');
+    fs.writeFileSync(path.join(sb.data, 'update.json'), '{"version":1,"runs":[]}');
+    fs.mkdirSync(path.join(sb.install, 'Windows 11'));
+    fs.writeFileSync(path.join(sb.install, 'Windows 11', 'setup.exe'), 'keep me');
+    fs.mkdirSync(path.join(sb.install, 'app'));   // left by an earlier build that had one
+    fs.writeFileSync(path.join(sb.install, 'app', 'old-file.js'), 'old');
+    fs.writeFileSync(path.join(sb.install, 'collect', 'Assess-Windows.ps1'), 'old');
+    const r = runInstall(sb);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(path.join(sb.data, 'settings.json'), 'utf8'), '{"reminder":false,"reminderDay":15}');
+    assert.equal(fs.readFileSync(path.join(sb.data, 'checks', '2026-12-01 100000', 'scan.json'), 'utf8'), '{"x":1}');
+    assert.ok(fs.existsSync(path.join(sb.data, 'update.json')));
+    assert.equal(fs.readFileSync(path.join(sb.install, 'Windows 11', 'setup.exe'), 'utf8'), 'keep me');
+    assert.ok(!fs.existsSync(path.join(sb.install, 'app', 'old-file.js')));
+    assert.equal(sha(read(path.join(sb.install, 'collect', 'Assess-Windows.ps1'))), sha(read(path.join(ROOT, 'collect', 'Assess-Windows.ps1'))));
+    assert.equal(psCmd("(Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "').DisplayVersion").stdout.trim(), '1.0.0');
+  } finally { sb.clean(); }
+});
+
+test('Windows: the installer says plainly when its files are missing or the app is open', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  const bad = tmpdir('qac-bad');
+  try {
+    fs.mkdirSync(path.join(bad, 'qac', 'install'), { recursive: true });
+    for (const f of ['Install-QacWindows.ps1', 'QacInstallCommon.ps1']) fs.copyFileSync(path.join(INSTALL, f), path.join(bad, 'qac', 'install', f));
+    const r = ps(['-File', path.join(bad, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'], sb.env);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /Some of the installer's files are missing/);
+    assert.ok(!fs.existsSync(sb.install), 'nothing was installed');
+  } finally { rm(bad); sb.clean(); }
+});
+
+test('Windows: on Windows 10 the Windows 11 files are copied only when asked and when there is room', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  const s = stick();
+  const w11 = path.join(s.out, 'Windows 11');
+  try {
+    fs.mkdirSync(path.join(w11, 'sources'), { recursive: true });
+    fs.writeFileSync(path.join(w11, 'README.txt'), 'note');
+    fs.writeFileSync(path.join(w11, 'setup.exe'), 'setup');
+    fs.writeFileSync(path.join(w11, 'sources', 'install.wim'), 'wim');
+    // Windows 11 already: nothing to copy.
+    let r = runInstall(sb, ['-CopyWindows11'], { QAC_FAKE_BUILD: '22631' });
+    assert.equal(r.status, 0, r.stdout);
+    assert.ok(!fs.existsSync(path.join(sb.install, 'Windows 11')));
+    // Windows 10, not asked: not copied.
+    r = runInstall(sb, [], { QAC_FAKE_BUILD: '19045' });
+    assert.ok(!fs.existsSync(path.join(sb.install, 'Windows 11')));
+    // Windows 10, no room: a plain warning.
+    r = runInstall(sb, ['-CopyWindows11'], { QAC_FAKE_BUILD: '19045', QAC_FAKE_FREE_BYTES: '1000' });
+    assert.equal(r.status, 0, r.stdout);
+    assert.match(r.stdout, /not enough room on this computer for the Windows 11 files/);
+    assert.ok(!fs.existsSync(path.join(sb.install, 'Windows 11')));
+    // Windows 10, asked, room: copied (without the note), and kept by the next upgrade.
+    r = runInstall(sb, ['-CopyWindows11'], { QAC_FAKE_BUILD: '19045' });
+    assert.equal(r.status, 0, r.stdout);
+    assert.equal(fs.readFileSync(path.join(sb.install, 'Windows 11', 'sources', 'install.wim'), 'utf8'), 'wim');
+    assert.ok(fs.existsSync(path.join(sb.install, 'Windows 11', 'setup.exe')));
+    assert.ok(!fs.existsSync(path.join(sb.install, 'Windows 11', 'README.txt')));
+  } finally { rm(w11); sb.clean(); }
+});
+
+test('Windows: the uninstaller exe removes everything and can keep the past checks', { skip: winOnly, timeout: 240000 }, () => {
+  for (const keep of [true, false]) {
+    const sb = sandbox();
+    try {
+      assert.equal(runInstall(sb).status, 0);
+      fs.mkdirSync(path.join(sb.data, 'checks', '2026-12-01 100000'));
+      fs.writeFileSync(path.join(sb.data, 'checks', '2026-12-01 100000', 'scan.json'), '{}');
+      // The way Apps & features starts it (one round without --uninstall: the file name alone means uninstall): the installed Uninstall exe, which carries on from a temporary copy.
+      const exe = path.join(sb.install, 'Uninstall QAC Computer Updater.exe');
+      const run = psCmd("$p = Start-Process -FilePath '" + exe + "' -ArgumentList " + (keep ? "'-KeepChecks'" : "'--uninstall','-RemoveChecks'") + ",'-Quiet' -PassThru -Wait; $p.ExitCode; Start-Sleep 1", sb.env);
+      assert.equal(run.stdout.trim().split(/\r?\n/)[0], '0', run.stdout + run.stderr);
+      for (let i = 0; i < 40 && fs.existsSync(sb.install); i++) spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep -Milliseconds 500']);
+      assert.ok(!fs.existsSync(sb.install), 'program folder removed');
+      assert.ok(!fs.existsSync(path.join(sb.dir, 'Programs', 'QAC Computer Updater.lnk')), 'shortcut removed');
+      assert.equal(psCmd("Test-Path -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "'").stdout.trim(), 'False', 'Apps and features entry removed');
+      assert.ok(!fs.existsSync(path.join(sb.data, 'settings.json')));
+      if (keep) assert.ok(fs.existsSync(path.join(sb.data, 'checks', '2026-12-01 100000', 'scan.json')), 'past checks kept');
+      else assert.ok(!fs.existsSync(sb.data), 'past checks removed too');
+    } finally { sb.clean(); }
+  }
+});
+
+const COMMON = "'" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'";
+
+test('Windows: a junction planted at the data folder path is not followed: the install replaces it and leaves the target alone', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  try {
+    const target = path.join(sb.dir, 'victim');
+    fs.mkdirSync(target);
+    fs.writeFileSync(path.join(target, 'precious.txt'), 'keep me');
+    const before = psCmd("(Get-Acl -LiteralPath '" + target + "').Sddl").stdout.trim();
+    fs.mkdirSync(path.dirname(sb.data), { recursive: true });
+    const j = psCmd("New-Item -ItemType Junction -Path '" + sb.data + "' -Target '" + target + "' | Out-Null; 'ok'");
+    assert.match(j.stdout, /ok/, j.stderr);
+    const r = runInstall(sb);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const attrs = fs.lstatSync(sb.data);
+    assert.ok(attrs.isDirectory() && !attrs.isSymbolicLink(), 'the data path is now a real folder');
+    assert.ok(fs.existsSync(path.join(sb.data, 'checks')) && fs.existsSync(path.join(sb.data, 'settings.json')));
+    assert.equal(fs.readFileSync(path.join(target, 'precious.txt'), 'utf8'), 'keep me');
+    assert.deepEqual(fs.readdirSync(target), ['precious.txt'], 'nothing was put in the target');
+    assert.equal(psCmd("(Get-Acl -LiteralPath '" + target + "').Sddl").stdout.trim(), before, 'the target permissions are untouched');
+    // Uninstalling with a junction inside the data folder does not delete what the junction points to.
+    const jin = path.join(sb.data, 'checks', 'link');
+    assert.match(psCmd("New-Item -ItemType Junction -Path '" + jin + "' -Target '" + target + "' | Out-Null; 'ok'").stdout, /ok/);
+    const u = ps(['-File', path.join(sb.install, 'qac', 'install', 'Uninstall-QacWindows.ps1'), '-RemoveChecks', '-Quiet'], sb.env);
+    assert.equal(u.status, 0, u.stdout + u.stderr);
+    assert.ok(!fs.existsSync(sb.data), 'data folder removed');
+    assert.equal(fs.readFileSync(path.join(target, 'precious.txt'), 'utf8'), 'keep me', 'the junction target survived the uninstall');
+  } finally { sb.clean(); }
+});
+
+test('Windows: a data folder owned by someone untrusted is set aside, not reused', { skip: winOnly, timeout: 120000 }, () => {
+  const tmp = tmpdir('qac-own');
+  try {
+    const r = psCmd(". " + COMMON + "; $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; " +
+      "$d = '" + tmp + "\\mine'; New-Item -ItemType Directory -Path $d | Out-Null; " +
+      "$t = Test-QacFolderTrusted $d @('S-1-5-32-544','S-1-5-18'); " +
+      "Clear-QacUntrusted $d $true @('S-1-5-32-544','S-1-5-18'); " +
+      "'trusted=' + $t; 'exists=' + (Test-Path -LiteralPath $d); 'aside=' + @(Get-ChildItem -LiteralPath '" + tmp + "' -Filter 'mine.rejected-*').Count; " +
+      "$d2 = '" + tmp + "\\ok'; New-Item -ItemType Directory -Path $d2 | Out-Null; Clear-QacUntrusted $d2 $true @($me, 'S-1-5-32-544'); 'kept=' + (Test-Path -LiteralPath $d2)");
+    assert.match(r.stdout, /trusted=False/, r.stdout + r.stderr);
+    assert.match(r.stdout, /exists=False/);
+    assert.match(r.stdout, /aside=1/);
+    assert.match(r.stdout, /kept=True/);
+  } finally { rm(tmp); }
+});
+
+test('Windows: when elevated, the test overrides are ignored (so they cannot redirect an installer that runs as administrator)', { skip: !onWindows && 'Windows only' }, () => {
+  const sb = sandbox();
+  const r = psCmd(". " + COMMON + "; $script:QacIsAdmin = $true; $p = Get-QacPaths; $p.Install; $p.Data; (Get-QacOverride 'QAC_INSTALL_DIR') -eq $null; Get-QacWindowsBuild", Object.assign({}, sb.env, { QAC_FAKE_WINDOWS_BUILD: '19045', QAC_FAKE_FREE_BYTES: '1' }));
+  const l = r.stdout.split(/\r?\n/).filter(Boolean);
+  assert.equal(l[0], path.join(process.env.ProgramFiles || 'C:\\Program Files', 'QAC Computer Updater'), r.stdout + r.stderr);
+  assert.ok(/ProgramData/i.test(l[1]), l[1]);
+  assert.equal(l[2], 'True');
+  assert.notEqual(l[3], '19045');
+  // Not elevated, the same overrides do apply.
+  const n = psCmd(". " + COMMON + "; $script:QacIsAdmin = $false; (Get-QacPaths).Install", sb.env);
+  assert.equal(n.stdout.trim(), sb.install);
+  rm(sb.dir);
+});
+
+test('Windows: the installer refuses to install from the folder it is already installed in', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  try {
+    assert.equal(runInstall(sb).status, 0);
+    const marker = path.join(sb.install, 'qac', 'shared', 'kb.json');
+    const before = sha(read(marker));
+    const r = ps(['-File', path.join(sb.install, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended', '-Source', sb.install], sb.env);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stdout + r.stderr, /already installed/);
+    assert.equal(sha(read(marker)), before, 'files left as they were');
+    assert.ok(fs.existsSync(path.join(sb.install, 'QAC Computer Updater.exe')));
+  } finally { sb.clean(); }
+});
+
+test('Windows: the installer exe works out "uninstall" from its own file name, and cleans up only its own temporary copy', () => {
+  const t = read(path.join(ROOT, 'tools', 'qac-installer', 'Installer.cs')).toString();
+  assert.match(t, /StartsWith\("Uninstall"/, 'a file named Uninstall... means uninstall');
+  assert.match(t, /IsOurTempCopy/, '--from-temp is honoured only for the exe\'s own temporary folder');
+  assert.match(t, /Directory\.CreateDirectory\(temp, LockedDown\(\)\)/, 'the temporary copy is made in one step with its final, locked-down permissions');
+  assert.doesNotMatch(t, /GetTempPath/, 'the temporary copy is not in a folder an ordinary user can write to');
+  assert.match(t, /Windows[\s\S]{0,80}Temp|SpecialFolder\.Windows/, 'the temporary copy is under the Windows folder');
+});
+
+test('Windows: --from-temp does nothing to an ordinary folder', { skip: winOnly, timeout: 120000 }, () => {
+  const sb = sandbox();
+  const scratch = tmpdir('qac-scratch');
+  try {
+    assert.equal(runInstall(sb).status, 0);
+    // A copy of the uninstaller exe in a scratch folder, started the way the temporary copy would be.
+    fs.copyFileSync(path.join(sb.install, 'Uninstall QAC Computer Updater.exe'), path.join(scratch, 'Uninstall QAC Computer Updater.exe'));
+    fs.mkdirSync(path.join(scratch, 'qac', 'install'), { recursive: true });
+    for (const f of fs.readdirSync(INSTALL).filter((x) => x.endsWith('.ps1'))) fs.copyFileSync(path.join(INSTALL, f), path.join(scratch, 'qac', 'install', f));
+    fs.writeFileSync(path.join(scratch, 'note.txt'), 'still here');
+    const run = psCmd("$p = Start-Process -FilePath '" + path.join(scratch, 'Uninstall QAC Computer Updater.exe') + "' -ArgumentList '--uninstall','--from-temp','-RemoveChecks','-Quiet' -PassThru -Wait; Start-Sleep 6; $p.ExitCode", sb.env);
+    assert.ok(fs.existsSync(path.join(scratch, 'note.txt')), 'the scratch folder was not deleted');
+    assert.ok(fs.existsSync(scratch));
+  } finally { rm(scratch); sb.clean(); }
+});
+
+test('Windows: a standard user (no special rights) can see that a check exists, but cannot read it', { skip: winOnly, timeout: 240000 }, () => {
+  // The person running the test is a member of Users; take away the rights the test mode gives them
+  // by name, so only what Users get remains. Then File.Exists must still work for the reminder.
+  const sb = sandbox();
+  try {
+    assert.equal(runInstall(sb).status, 0);
+    const t = path.join(sb.data, 'checks', '2026-12-01 100000');
+    fs.mkdirSync(t);
+    fs.writeFileSync(path.join(t, 'scan.json'), '{"secret":true}');
+    fs.writeFileSync(path.join(sb.data, 'update.json'), '{}');
+    const me = "[Security.Principal.WindowsIdentity]::GetCurrent().User";
+    const strip = psCmd("$me = " + me + "; foreach ($p in @('" + sb.data + "', '" + path.join(sb.data, 'checks') + "', '" + t + "', '" + path.join(t, 'scan.json') + "', '" + path.join(sb.data, 'update.json') + "', '" + path.join(sb.data, 'settings.json') + "')) { $i = Get-Item -LiteralPath $p; $a = $i.GetAccessControl('Access'); foreach ($r in @($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))) { if ($r.IdentityReference -eq $me) { [void]$a.RemoveAccessRuleSpecific($r) } }; $i.SetAccessControl($a) }; 'stripped'");
+    assert.match(strip.stdout, /stripped/, strip.stdout + strip.stderr);
+    try {
+      assert.ok(fs.existsSync(path.join(t, 'scan.json')), 'the reminder can see that the check is there');
+      assert.deepEqual(fs.readdirSync(path.join(sb.data, 'checks')), ['2026-12-01 100000']);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(sb.data, 'settings.json'), 'utf8')), { reminder: true, reminderDay: 1 }, 'settings are readable');
+      assert.throws(() => fs.readFileSync(path.join(t, 'scan.json')), /EPERM|EACCES/, 'the check itself is not readable');
+      assert.throws(() => fs.readFileSync(path.join(sb.data, 'update.json')), /EPERM|EACCES/, 'update.json is not readable');
+      assert.throws(() => fs.writeFileSync(path.join(sb.data, 'checks', 'x.txt'), 'x'), /EPERM|EACCES/, 'nothing can be written');
+    } finally {
+      // give the person running the test their rights back so the folder can be removed
+      psCmd("icacls '" + sb.data + "' /grant:r \"${env:USERNAME}:(OI)(CI)F\" /T /C | Out-Null");
+    }
+  } finally { sb.clean(); }
+});
+
+test('Windows: a stranger\'s folder or link that slips in while the data folder is set up is never adopted', { skip: winOnly, timeout: 120000 }, () => {
+  const tmp = tmpdir('qac-race');
+  try {
+    const target = path.join(tmp, 'victim');
+    fs.mkdirSync(target);
+    fs.writeFileSync(path.join(target, 'precious.txt'), 'keep me');
+    const sddl = () => psCmd("(Get-Acl -LiteralPath '" + target + "').Sddl").stdout.trim();
+    const before = sddl();
+    // The set-aside step is made to do nothing (as if the stranger re-created the path at once) and
+    // the person running the test is not a trusted owner: the folder, and a junction, must be refused.
+    const common = ". " + COMMON + "; function Get-QacTrustedOwners { @('S-1-5-32-544','S-1-5-18') }; function Clear-QacUntrusted { $false }; ";
+    const own = path.join(tmp, 'theirs');
+    fs.mkdirSync(own);
+    const mine = psCmd("(Get-Acl -LiteralPath '" + own + "').Sddl").stdout.trim();
+    let r = psCmd(common + "try { Initialize-QacFolder '" + own + "' 'list'; 'adopted' } catch { 'refused: ' + $_.Exception.Message }");
+    assert.match(r.stdout, /refused: .*could not be made safe/, r.stdout + r.stderr);
+    assert.equal(psCmd("(Get-Acl -LiteralPath '" + own + "').Sddl").stdout.trim(), mine, 'its owner and permissions were not touched');
+    const jn = path.join(tmp, 'junction');
+    assert.match(psCmd("New-Item -ItemType Junction -Path '" + jn + "' -Target '" + target + "' | Out-Null; 'ok'").stdout, /ok/);
+    r = psCmd(common + "try { Initialize-QacFolder '" + jn + "' 'list'; 'adopted' } catch { 'refused: ' + $_.Exception.Message }");
+    assert.match(r.stdout, /refused: /, r.stdout + r.stderr);
+    assert.equal(sddl(), before, 'the junction target was not touched');
+    assert.equal(fs.readFileSync(path.join(target, 'precious.txt'), 'utf8'), 'keep me');
+  } finally { rm(tmp); }
+});
+
+test('Windows: the uninstaller never empties a data folder that a stranger owns, and removes a link without following it', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  try {
+    assert.equal(runInstall(sb).status, 0);
+    fs.writeFileSync(path.join(sb.data, 'checks', 'mine.txt'), 'x');
+    // Pretend the current user is not a trusted owner: the data folder counts as a stranger's.
+    const r = psCmd(". " + COMMON + "; function Get-QacTrustedOwners { @('S-1-5-32-544','S-1-5-18') }; $x = Invoke-QacUninstall $false $null; $x.warnings -join '|'; 'data=' + (Test-Path -LiteralPath '" + sb.data + "\\checks\\mine.txt')", sb.env);
+    assert.match(r.stdout, /not owned by Administrators/, r.stdout + r.stderr);
+    assert.match(r.stdout, /data=True/, 'the stranger\'s folder was left alone');
+  } finally { sb.clean(); }
+  const sb2 = sandbox();
+  const tmp = tmpdir('qac-link');
+  try {
+    fs.mkdirSync(path.join(tmp, 'victim'));
+    fs.writeFileSync(path.join(tmp, 'victim', 'precious.txt'), 'keep me');
+    fs.mkdirSync(path.dirname(sb2.data), { recursive: true });
+    assert.match(psCmd("New-Item -ItemType Junction -Path '" + sb2.data + "' -Target '" + path.join(tmp, 'victim') + "' | Out-Null; 'ok'").stdout, /ok/);
+    const r = psCmd(". " + COMMON + "; $x = Invoke-QacUninstall $false $null; 'warn=' + ($x.warnings -join '|')", sb2.env);
+    assert.match(r.stdout, /warn=\s*$/m, r.stdout + r.stderr);
+    assert.ok(!fs.existsSync(sb2.data), 'the junction is gone');
+    assert.equal(fs.readFileSync(path.join(tmp, 'victim', 'precious.txt'), 'utf8'), 'keep me');
+  } finally { rm(tmp); sb2.clean(); }
+});
+
+test('Windows: when elevated, the install, data and Start menu folders do not come from environment variables', { skip: !onWindows && 'Windows only' }, () => {
+  const evil = { ProgramFiles: 'C:\\evil\\pf', ProgramW6432: 'C:\\evil\\pf64', ProgramData: 'C:\\evil\\pd' };
+  const r = psCmd(". " + COMMON + "; $script:QacIsAdmin = $true; $p = Get-QacPaths; $p.Install; $p.Data; $p.StartMenuDir", evil);
+  const l = r.stdout.split(/\r?\n/).filter(Boolean);
+  assert.ok(l.length === 3 && l.every((x) => !/evil/i.test(x)), r.stdout + r.stderr);
+  assert.match(l[0], /^[A-Za-z]:\\Program Files\\QAC Computer Updater$/);
+  assert.match(l[1], /ProgramData\\QAC Computer Updater$/i);
+  assert.match(l[2], /Start Menu\\Programs$/i);
+  const src = read(path.join(INSTALL, 'QacInstallCommon.ps1')).toString();
+  assert.doesNotMatch(src, /\$env:(ProgramFiles|ProgramW6432|ProgramData|SystemRoot|windir)/i, 'no environment variable for those folders');
+});
+
+test('Windows: the installer exe starts an elevated PowerShell with a clean environment', () => {
+  const t = read(path.join(ROOT, 'tools', 'qac-installer', 'Installer.cs')).toString();
+  assert.match(t, /CleanEnvironment\(psi\)/);
+  assert.match(t, /CleanEnvironment\(again\)/);
+  assert.match(t, /StartsWith\("QAC_"\)/, 'every QAC_ setting is dropped');
+  for (const v of ['SystemRoot', 'windir', 'ProgramFiles', 'ProgramData', 'Path', 'PSModulePath']) assert.match(t, new RegExp('env\\["' + v + '"\\]'), v);
+});
+
+test('Windows: the data folder is set up before the program is copied', () => {
+  const t = read(path.join(INSTALL, 'QacInstallCommon.ps1')).toString();
+  assert.ok(t.indexOf("Initialize-QacDataFolder $p.Data '") < t.indexOf('Copy-QacProgramFiles $Source $p.Install }'), 'data folder first');
+});
+
+test('Windows: the install window and uninstall window code have no console and no network', () => {
+  for (const f of ['Install-QacWindows.ps1', 'Uninstall-QacWindows.ps1', 'QacInstallCommon.ps1']) {
+    const t = read(path.join(INSTALL, f)).toString();
+    assert.doesNotMatch(t, /Invoke-WebRequest|Invoke-RestMethod|WebClient|curl |Read-Host|Write-Host/, f);
+  }
+  const w = read(path.join(INSTALL, 'Install-QacWindows.ps1')).toString();
+  assert.match(w, /WindowParts\.ps1/, 'uses the kit\'s look');
+  assert.match(w, /Open QAC Computer Updater/);
+});
+
+test('Windows: pictures of the installer window pages can be made', { skip: winOnly, timeout: 240000 }, () => {
+  const dir = tmpdir('qac-shot');
+  try {
+    for (const page of ['welcome', 'welcome-upgrade', 'working', 'done', 'done-warn', 'error']) {
+      const png = path.join(dir, page + '.png');
+      const r = ps(['-File', path.join(INSTALL, 'Install-QacWindows.ps1'), '-Source', ROOT, '-Preview', page, '-SavePng', png]);
+      assert.equal(r.status, 0, page + r.stdout + r.stderr);
+      const b = read(png);
+      assert.equal(b.slice(1, 4).toString(), 'PNG');
+      assert.ok(b.readUInt32BE(16) >= 500 && b.readUInt32BE(20) >= 250, page + ' size');
+    }
+  } finally { rm(dir); }
+});
+
+// ---- Mac ------------------------------------------------------------------------------------------------
+
+const MAC_FILES = ['install-qac-mac.sh', 'uninstall-qac-mac.sh'].map((f) => path.join(INSTALL, f))
+  .concat([path.join(INSTALL, 'Install QAC Mac Updater.app', 'Contents', 'MacOS', 'Install QAC Mac Updater'), path.join(INSTALL, 'Install QAC Mac Updater.app', 'Contents', 'Info.plist')]);
+
+test('Mac installer files are plain ASCII, LF line endings, no tabs', () => {
+  for (const f of MAC_FILES) {
+    const b = read(f);
+    assert.ok(!b.some((x) => x > 127), path.basename(f) + ' has non-ASCII bytes');
+    assert.ok(!b.includes(13), path.basename(f) + ' has carriage returns');
+    assert.ok(!b.includes(9), path.basename(f) + ' has tabs');
+  }
+});
+
+test('the Mac installer app opens with no Terminal and the right icon', () => {
+  const app = path.join(INSTALL, 'Install QAC Mac Updater.app', 'Contents');
+  assert.equal(sha(read(path.join(app, 'Resources', 'AppIcon.icns'))), sha(read(path.join(BRAND, 'QAC.icns'))));
+  const plist = read(path.join(app, 'Info.plist')).toString();
+  assert.match(plist, /<key>CFBundleExecutable<\/key>\s*<string>Install QAC Mac Updater<\/string>/);
+  assert.match(plist, /<key>CFBundleIconFile<\/key>\s*<string>AppIcon<\/string>/);
+  assert.match(plist, /com\.qac\.macupdater\.installer/);
+  const launcher = read(path.join(app, 'MacOS', 'Install QAC Mac Updater')).toString();
+  assert.match(launcher, /^#!\/bin\/bash/);
+  assert.match(launcher, /qac\/install\/install-qac-mac\.sh/);
+  assert.ok(!fs.existsSync(path.join(ROOT, 'qac', 'install', 'Install QAC Mac Updater.command')), 'no Terminal launcher');
+  const sh = read(path.join(INSTALL, 'install-qac-mac.sh')).toString();
+  assert.doesNotMatch(sh, /open -a Terminal|tell application "Terminal"/);
+  assert.match(sh, /qac\/mac\/bin\/\$APP_NAME/);
+  assert.match(sh, /ditto/);
+  assert.match(sh, /xattr -dr com\.apple\.quarantine/);
+  assert.doesNotMatch(sh, /build-app\.sh|osacompile/, 'nothing is built on the Mac');
+  assert.match(sh, /com\.qac\.macupdater\.reminder/);
+});
+
+test('Mac scripts have valid bash syntax', { skip: bashOnly }, () => {
+  for (const f of MAC_FILES.slice(0, 3)) {
+    const r = spawnSync('bash', ['-n', f], { encoding: 'utf8' });
+    assert.equal(r.status, 0, path.basename(f) + ': ' + r.stderr);
+  }
+});
+
+function macSandbox() {
+  const dir = tmpdir('qac-mac');
+  const src = path.join(dir, 'QAC Mac Updater');
+  fs.mkdirSync(path.join(src, 'qac', 'install'), { recursive: true });
+  for (const f of ['install-qac-mac.sh', 'uninstall-qac-mac.sh']) fs.copyFileSync(path.join(INSTALL, f), path.join(src, 'qac', 'install', f));
+  // A stand-in for the prebuilt app (qac/mac/bin/QAC Mac Updater.app).
+  const pre = path.join(src, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents');
+  fs.mkdirSync(path.join(pre, 'MacOS'), { recursive: true });
+  fs.mkdirSync(path.join(pre, 'Resources', 'collect'), { recursive: true });
+  fs.writeFileSync(path.join(pre, 'MacOS', 'QAC Mac Updater'), '#!/bin/bash\nexit 0\n');
+  fs.writeFileSync(path.join(pre, 'Resources', 'collect', 'assess-mac.sh'), '# stand-in\n');
+  fs.writeFileSync(path.join(pre, 'Info.plist'), '<plist/>\n');
+  const env = { QAC_APPS_DIR: path.join(dir, 'Applications'), QAC_AGENTS_DIR: path.join(dir, 'LaunchAgents'), QAC_DATA_DIR: path.join(dir, 'Support', 'QAC Mac Updater'), QAC_NO_GUI: '1' };
+  return { dir, src, pre: path.dirname(pre), env, app: path.join(dir, 'Applications', 'QAC Mac Updater.app'), plist: path.join(dir, 'LaunchAgents', 'com.qac.macupdater.reminder.plist'), uninstall: path.join(dir, 'Support', 'QAC Mac Updater', 'uninstall-qac-mac.sh') };
+}
+const bash = (script, args, env) => spawnSync('bash', [script].concat(args || []), { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, env) });
+
+test('Mac: install, upgrade and uninstall in test folders', { skip: bashOnly }, () => {
+  const m = macSandbox();
+  try {
+    const inst = path.join(m.src, 'qac', 'install', 'install-qac-mac.sh');
+    let r = bash(inst, [], m.env);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // The prebuilt app is copied as it is (nothing is built, nothing is added to it).
+    assert.equal(fs.readFileSync(path.join(m.app, 'Contents', 'Resources', 'collect', 'assess-mac.sh'), 'utf8'), '# stand-in\n');
+    assert.deepEqual(fs.readdirSync(path.join(m.app, 'Contents', 'Resources')), ['collect'], 'nothing was added inside the app');
+    assert.ok(!fs.readdirSync(m.env.QAC_APPS_DIR).some((n) => n.startsWith('.')), 'no half-copied leftovers');
+    assert.ok(fs.existsSync(m.uninstall), 'the uninstaller is in the data folder');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), 'utf8')), { reminder: true, reminderDay: 1 });
+    assert.ok(fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'checks')));
+    const plist = fs.readFileSync(m.plist, 'utf8');
+    assert.match(plist, /<string>com\.qac\.macupdater\.reminder<\/string>/);
+    assert.match(plist, /<string>--reminder<\/string>/);
+    assert.match(plist, /<key>Day<\/key>\s*<integer>1<\/integer>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
+    assert.match(plist, /<string>-a<\/string>\s*<string>[^<]*QAC Mac Updater\.app<\/string>/);
+
+    // Upgrade in place: old program replaced, settings and checks kept, reminder day honoured.
+    fs.writeFileSync(path.join(m.app, 'Contents', 'Resources', 'old-file'), 'old');
+    fs.writeFileSync(path.join(m.pre, 'Contents', 'Resources', 'collect', 'assess-mac.sh'), '# newer\n');
+    fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderDay":15}');
+    fs.mkdirSync(path.join(m.env.QAC_DATA_DIR, 'checks', '2026-12-01 100000'));
+    fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'checks', '2026-12-01 100000', 'scan.json'), '{}');
+    r = bash(inst, [], m.env);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!fs.existsSync(path.join(m.app, 'Contents', 'Resources', 'old-file')));
+    assert.equal(fs.readFileSync(path.join(m.app, 'Contents', 'Resources', 'collect', 'assess-mac.sh'), 'utf8'), '# newer\n');
+    assert.ok(fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'checks', '2026-12-01 100000', 'scan.json')));
+    assert.equal(fs.readFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), 'utf8'), '{"reminder":true,"reminderDay":15}');
+    assert.match(fs.readFileSync(m.plist, 'utf8'), /<key>Day<\/key>\s*<integer>15<\/integer>/);
+
+    // Reminder off in the settings: no agent after an upgrade.
+    fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":false,"reminderDay":15}');
+    assert.equal(bash(inst, [], m.env).status, 0);
+    assert.ok(!fs.existsSync(m.plist));
+    fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderDay":15}');
+    assert.equal(bash(inst, [], m.env).status, 0);
+    assert.ok(fs.existsSync(m.plist));
+
+    // Uninstall with the one in the data folder (as Settings does), keeping the checks.
+    r = bash(m.uninstall, ['--quiet', '--keep-checks'], m.env);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!fs.existsSync(m.app) && !fs.existsSync(m.plist));
+    assert.ok(fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'checks', '2026-12-01 100000', 'scan.json')), 'past checks kept');
+    assert.ok(!fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'settings.json')) && !fs.existsSync(m.uninstall));
+    // And once more, removing everything.
+    assert.equal(bash(inst, [], m.env).status, 0);
+    r = bash(m.uninstall, ['--quiet'], m.env);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!fs.existsSync(m.env.QAC_DATA_DIR), 'everything removed');
+    assert.deepEqual(fs.readdirSync(m.env.QAC_APPS_DIR), []);
+  } finally { rm(m.dir); }
+});
+
+// A stand-in "uname" and "mv" in front of PATH, to act like a Mac and to make the final move fail.
+function fakeTools(dir, mvFailsFor) {
+  const bin = path.join(dir, 'fakebin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/bash\necho Darwin\n');
+  fs.writeFileSync(path.join(bin, 'mv'), '#!/bin/bash\ncase "$1" in *"' + mvFailsFor + '"*) exit 1 ;; esac\nexec /usr/bin/mv "$@"\n');
+  for (const t of ['uname', 'mv']) fs.chmodSync(path.join(bin, t), 0o755);
+  return { PATH: bin + path.delimiter + process.env.PATH };
+}
+
+test('Mac: if the new app cannot be moved into place, the old app stays', { skip: bashOnly }, () => {
+  const m = macSandbox();
+  try {
+    assert.equal(bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], m.env).status, 0);
+    fs.writeFileSync(path.join(m.app, 'Contents', 'old-marker'), 'old');
+    const r = bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], Object.assign({}, m.env, fakeTools(m.dir, '.installing')));
+    assert.notEqual(r.status, 0, 'the install reports failure');
+    assert.equal(fs.readFileSync(path.join(m.app, 'Contents', 'old-marker'), 'utf8'), 'old', 'the old app is back where it was');
+    assert.ok(!fs.existsSync(path.join(m.dir, 'Applications', '.QAC Mac Updater.installing.app')), 'no half-made copy left');
+  } finally { rm(m.dir); }
+});
+
+test('Mac: test folder variables that point outside a temporary folder are refused, and nothing is touched', { skip: bashOnly }, () => {
+  const m = macSandbox();
+  try {
+    const victim = path.join(m.dir, 'victim');
+    fs.mkdirSync(victim);
+    fs.writeFileSync(path.join(victim, 'keep.txt'), 'keep');
+    const tools = fakeTools(m.dir, 'nothing-matches-this');
+    for (const name of ['QAC_APPS_DIR', 'QAC_AGENTS_DIR', 'QAC_DATA_DIR']) {
+      for (const script of ['install-qac-mac.sh', 'uninstall-qac-mac.sh']) {
+        const env = Object.assign({}, m.env, tools, { [name]: '/Users/someone/Documents' });
+        const r = bash(path.join(m.src, 'qac', 'install', script), ['--quiet'], env);
+        assert.notEqual(r.status, 0, name + ' ' + script);
+        assert.match(r.stderr, /Refusing/, r.stderr);
+      }
+    }
+    assert.ok(!fs.existsSync(m.app));
+    assert.equal(fs.readFileSync(path.join(victim, 'keep.txt'), 'utf8'), 'keep');
+  } finally { rm(m.dir); }
+});
+
+test('Mac: an uninstall copy variable is believed only for the real temporary copy, so it cannot delete another folder', { skip: bashOnly }, () => {
+  const m = macSandbox();
+  try {
+    assert.equal(bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], m.env).status, 0);
+    const victim = path.join(m.dir, 'victim');
+    fs.mkdirSync(victim);
+    fs.writeFileSync(path.join(victim, 'keep.txt'), 'keep');
+    const r = bash(m.uninstall, ['--quiet'], Object.assign({}, m.env, { QAC_UNINSTALL_COPY: victim }));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(path.join(victim, 'keep.txt'), 'utf8'), 'keep');
+    assert.ok(!fs.existsSync(m.app), 'the uninstall itself still worked');
+  } finally { rm(m.dir); }
+});
+
+test('Mac: a missing prebuilt app says so and installs nothing', { skip: bashOnly }, () => {
+  const m = macSandbox();
+  try {
+    const inst = path.join(m.src, 'qac', 'install', 'install-qac-mac.sh');
+    rm(path.join(m.src, 'qac', 'mac'));
+    const r = bash(inst, [], m.env);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /installer's files are missing/);
+    assert.ok(!fs.existsSync(m.plist) && !fs.existsSync(m.app));
+  } finally { rm(m.dir); }
+});
+
+test('Mac: the installer app launcher finds its script on the stick', { skip: bashOnly }, () => {
+  const m = macSandbox();
+  try {
+    // Stick layout: the app sits in the QAC Mac Updater folder, next to qac/.
+    const appDir = path.join(m.src, 'Install QAC Mac Updater.app', 'Contents', 'MacOS');
+    fs.mkdirSync(appDir, { recursive: true });
+    fs.copyFileSync(path.join(INSTALL, 'Install QAC Mac Updater.app', 'Contents', 'MacOS', 'Install QAC Mac Updater'), path.join(appDir, 'Install QAC Mac Updater'));
+    const r = bash(path.join(appDir, 'Install QAC Mac Updater'), [], Object.assign({ TMPDIR: m.dir }, m.env));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(fs.existsSync(m.app));
+    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), /Installed 1\.0\.0/);
+  } finally { rm(m.dir); }
+});
+
+test('Windows: the installer window itself installs (Install pressed by -AutoStart) into test folders', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  try {
+    const r = ps(['-File', path.join(stick().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-AutoStart'], sb.env);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(fs.existsSync(path.join(sb.install, 'QAC Computer Updater.exe')));
+    assert.ok(fs.existsSync(path.join(sb.dir, 'Programs', 'QAC Computer Updater.lnk')));
+    assert.ok(fs.existsSync(path.join(sb.data, 'settings.json')));
+    // And when it cannot install (files missing) the window says so and exits 3.
+    const bad = tmpdir('qac-bad');
+    try {
+      fs.mkdirSync(path.join(bad, 'qac', 'install'), { recursive: true });
+      for (const f of ['Install-QacWindows.ps1', 'QacInstallCommon.ps1']) fs.copyFileSync(path.join(INSTALL, f), path.join(bad, 'qac', 'install', f));
+      const e = ps(['-File', path.join(bad, 'qac', 'install', 'Install-QacWindows.ps1'), '-AutoStart'], sb.env);
+      assert.equal(e.status, 3, e.stdout + e.stderr);
+    } finally { rm(bad); }
+  } finally { sb.clean(); }
+});
+
+test('Windows: the install copies every file the app needs, identical to the repository', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  try {
+    const r = runInstall(sb);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const want = [];
+    for (const f of fs.readdirSync(path.join(ROOT, 'qac', 'windows'))) if (fs.statSync(path.join(ROOT, 'qac', 'windows', f)).isFile()) want.push(['qac/windows/' + f, 'qac/windows/' + f]);
+    want.push(['qac/shared/kb.json', 'qac/shared/kb.json'], ['qac/brand/qac.ico', 'qac.ico']);
+    for (const f of ['Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json']) want.push(['collect/' + f, 'collect/' + f]);
+    for (const f of fs.readdirSync(path.join(ROOT, 'collect', 'update'))) want.push(['collect/update/' + f, 'collect/update/' + f]);
+    if (fs.existsSync(path.join(ROOT, 'qac', 'windows', 'bin', 'QAC Computer Updater.exe'))) want.push(['qac/windows/bin/QAC Computer Updater.exe', 'QAC Computer Updater.exe']);
+    assert.ok(want.some((w) => /QacEngine\.ps1$/.test(w[0])) || !fs.existsSync(path.join(ROOT, 'qac', 'windows', 'QacEngine.ps1')));
+    for (const [from, to] of want) {
+      const dest = path.join(sb.install, to);
+      if (!fs.existsSync(path.join(ROOT, from))) continue;
+      assert.ok(fs.existsSync(dest), 'not installed: ' + to);
+      assert.equal(sha(read(dest)), sha(read(path.join(ROOT, from))), to + ' differs from ' + from);
+    }
+    assert.ok(want.length >= 15);
+    // Nothing else is installed besides the uninstaller and the install scripts.
+    const all = [];
+    (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else all.push(path.relative(sb.install, p).split(path.sep).join('/')); } })(sb.install);
+    const allowed = new Set(want.map((w) => w[1]).concat(['Uninstall QAC Computer Updater.exe', 'QAC Computer Updater.exe', 'qac/install/QacInstallCommon.ps1', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1']));
+    for (const f of all) assert.ok(allowed.has(f), 'unexpected file installed: ' + f);
+  } finally { sb.clean(); }
+});
+
+test('Windows: install and uninstall refuse while the app window is open (its PowerShell runs from the install folder)', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  let child = null;
+  try {
+    assert.equal(runInstall(sb).status, 0);
+    const hold = path.join(sb.install, 'qac', 'windows', 'hold.ps1');
+    fs.writeFileSync(hold, 'Start-Sleep 120\r\n');
+    const { spawn } = require('child_process');
+    child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', hold], { stdio: 'ignore', windowsHide: true });
+    spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep 3']);
+    let r = runInstall(sb);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /QAC Computer Updater is open/);
+    r = ps(['-File', path.join(sb.install, 'qac', 'install', 'Uninstall-QacWindows.ps1'), '-Quiet'], sb.env);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /is open/);
+    assert.ok(fs.existsSync(sb.install), 'nothing was removed');
+    child.kill();
+    spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep 2']);
+    r = runInstall(sb);
+    assert.equal(r.status, 0, r.stdout);
+  } finally { if (child) child.kill(); sb.clean(); }
+});

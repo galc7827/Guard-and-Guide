@@ -463,3 +463,153 @@ test('no console window: a console program run as another account goes through a
     'Remove-Item $h.dir -Recurse -Force']);
   assert.deepEqual(got, ['True', 'False', '7']);
 });
+
+// ---- embedded mode: the update UI inside another WPF window (the QAC Computer Updater) ----
+const EMBED_HOST = `
+param([string]$Update, [string]$Apps, [string]$Winget, [string]$Kit, [string]$Visit, [string]$Out, [string]$Mode)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+$app = New-Object Windows.Application
+$app.ShutdownMode = 'OnExplicitShutdown'
+$w = New-Object Windows.Window
+$w.Width = 1100; $w.Height = 760; $w.WindowStartupLocation = 'Manual'; $w.Left = -20000; $w.Top = -20000; $w.ShowInTaskbar = $false
+$cc = New-Object Windows.Controls.ContentControl
+$w.Content = $cc
+$w.Show()
+function Pump([double]$Sec) {
+    $end = (Get-Date).AddSeconds($Sec)
+    do {
+        $f = New-Object Windows.Threading.DispatcherFrame
+        [void]$w.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{ $f.Continue = $false }.GetNewClosure())
+        [Windows.Threading.Dispatcher]::PushFrame($f)
+        Start-Sleep -Milliseconds 40
+    } while ((Get-Date) -lt $end)
+}
+function WaitFor([scriptblock]$Cond, [double]$Sec) {
+    $end = (Get-Date).AddSeconds($Sec)
+    while (-not (& $Cond) -and (Get-Date) -lt $end) { Pump 0.15 }
+    return [bool](& $Cond)
+}
+function Check([string]$Name, [bool]$Ok, [string]$Detail = '') { [Console]::Out.WriteLine('CHECK|' + $Name + '|' + $Ok + '|' + $Detail) }
+function Shot([string]$Name) {
+    Pump 0.4
+    $w.UpdateLayout()
+    $root = $cc
+    $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap([int]$root.ActualWidth, [int]$root.ActualHeight, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
+    $bmp.Render($root)
+    $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder
+    $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+    $fs = [IO.File]::Create([IO.Path]::Combine($Out, 'embed-' + $Name + '.png'))
+    try { $enc.Save($fs) } finally { $fs.Dispose() }
+}
+function Collect($El, $List) {
+    if ($null -eq $El) { return }
+    if ($El -is [string]) { [void]$List.Add($El); return }
+    if ($El -isnot [Windows.DependencyObject]) { return }
+    if ($El -is [Windows.Controls.TextBlock]) { [void]$List.Add($El.Text) }
+    if ($El -is [Windows.FrameworkElement] -and $El.ToolTip -is [string]) { [void]$List.Add($El.ToolTip) }
+    foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($El)) { Collect $c $List }
+}
+# Every text a screen can show: none may speak of a kit, a stick, an owner or Start Check-Up.
+function Scan([string]$Name) {
+    $list = New-Object System.Collections.ArrayList
+    Collect $S.win $list
+    foreach ($t in @($S.tasks)) { [void]$list.Add("$($t.title)"); [void]$list.Add("$($t.detail)") }
+    foreach ($r in @($S.rows)) { [void]$list.Add("$($r.data.why)"); [void]$list.Add("$($r.data.lock)") }
+    $bad = @($list | Where-Object { $_ -imatch '(^|[^a-z])(owner|kit|stick|usb|technician)([^a-z]|$)' -or $_ -cmatch 'AFTER|Start Check-Up' })
+    Check ('personal words only: ' + $Name) ($bad.Count -eq 0) (($bad | Select-Object -First 3) -join ' // ')
+    Check ('texts were found: ' + $Name) ($list.Count -gt 20) ('' + $list.Count)
+}
+function Click($Button) { $Button.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
+$script:busyLog = @()
+$script:finished = $null
+$t0 = Get-Date
+. $Update -EmbedIn $cc -Owner $w -Visit $Visit -KitRoot $Kit -Nickname "Pat's laptop" -AppUpdatesFile $Winget -AppsFile $Apps -PretendWindows10 -PretendCpu 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz' -DryRun -SaveDryRun -OnFinished { param($r) $script:finished = $r } -OnBusy { param([bool]$b) $script:busyLog += $b }
+$back = ((Get-Date) - $t0).TotalSeconds
+Check 'returns at once' ($back -lt 3) ('' + [int]$back + ' s')
+Pump 0.3
+$txt = ''
+if ($cc.Content -is [Windows.Controls.Grid]) { foreach ($c in $cc.Content.Children) { foreach ($d in $c.Children) { if ($d -is [Windows.Controls.TextBlock]) { $txt += $d.Text + ' ' } } } }
+Check 'shows Looking for updates while gathering' ($txt -match 'Looking for updates') $txt
+Shot 'loading'
+Check 'gathers in the background' (WaitFor { $script:UW -and $script:UW.rows.Count -gt 0 } 120)
+$S = $script:UW
+if ($Mode -eq 'flow') {
+    $git = @($S.rows | Where-Object { $_.data.name -eq 'Git' })[0]
+    $cc2 = @($S.rows | Where-Object { $_.data.name -eq 'CCleaner' })[0]
+    Check 'update chosen for Git' ($git.data.action -eq 'update')
+    Check 'earlier ignore preselected (CCleaner)' ($cc2.data.action -eq 'ignore')
+    Shot 'choose'
+    Scan 'choose'
+    Click $S.BtnMain
+    Check 'confirm dialog opens in the page' (WaitFor { $S.Overlay.Visibility -eq 'Visible' } 30) $S.dialogMode
+    Shot 'confirm'
+    Scan 'confirm'
+    Click $S.DlgYes
+    Check 'OnBusy true at work start' (WaitFor { $script:busyLog.Count -ge 1 -and $script:busyLog[0] -eq $true } 20)
+    Pump 0.5
+    Shot 'work'
+    Scan 'work'
+    Check 'work finishes' (WaitFor { $S.finished -and $script:busyLog.Count -ge 2 } 240)
+    Check 'OnBusy false at the end' ($script:busyLog[-1] -eq $false) ($script:busyLog -join ',')
+    Shot 'done'
+    Scan 'done'
+    Check 'OnFinished not called yet' ($null -eq $script:finished)
+    Click $S.BtnMain
+    Pump 0.3
+    if ($S.BtnMain.Content -eq 'Restart now') { Click $S.BtnSecond; Pump 0.3 }
+    Check 'OnFinished with run and restart' ($script:finished -and $script:finished.run -and $script:finished.ContainsKey('restart')) ($script:finished.Keys -join ',')
+    $file = [IO.Path]::Combine($Visit, 'update.json')
+    $doc = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+    Check 'update.json in the visit folder' ([IO.File]::Exists($file) -and @($doc.runs).Count -eq 2) ('runs=' + @($doc.runs).Count)
+    Check 'no top-level window besides the host' ($app.Windows.Count -eq 1) (@($app.Windows | ForEach-Object { $_.GetType().Name + ':' + $_.Title + ':' + $_.Content }) -join ';')
+    Check 'done text names the app, not Start Check-Up' ($S.NextText.Text -notmatch 'Start Check-Up|AFTER' -and $S.NextText.Text -match 'checks your computer') $S.NextText.Text
+} else {
+    Set-PreviewState $Mode
+    Pump 0.5
+    Check 'no top-level window besides the host' ($app.Windows.Count -eq 1) (@($app.Windows | ForEach-Object { $_.GetType().Name + ':' + $_.Title + ':' + $_.Content }) -join ';')
+    Shot $Mode
+    Scan $Mode
+}
+$app.Shutdown()
+[Console]::Out.WriteLine('DONE')
+`;
+
+test('embedded mode: the update screens run inside another window (choose, confirm, work, done), nothing opens on its own', { skip: !onWindows && 'Windows only', timeout: 400000 }, () => {
+  const f = fixtures();
+  try {
+    fs.writeFileSync(path.join(f.kit, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
+    const dir = path.join(f.tmp, 'host');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'host.ps1'), EMBED_HOST, 'utf8');
+    const shots = process.env.CHECKUP_SHOTS || f.tmp;
+    const run = (mode, visit, net, kit) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-Update', UPDATE, '-Apps', f.apps, '-Winget', f.winget, '-Kit', kit || f.kit, '-Visit', visit, '-Out', shots, '-Mode', mode],
+      { encoding: 'utf8', timeout: 200000, env: Object.assign({}, process.env, { CHECKUP_NET_URL: net || ONLINE }) });
+    const visit = path.join(f.tmp, 'data');
+    fs.mkdirSync(visit);
+    fs.writeFileSync(path.join(visit, 'update.json'), JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs: [{ name: 'CCleaner', id: 'Piriform.CCleaner', action: 'ignore', result: 'done' }] }] }));
+    const check = (r, mode) => {
+      assert.equal(r.status, 0, mode + ': ' + r.stderr + r.stdout);
+      assert.equal(r.stderr.trim(), '', mode + ' printed errors: ' + r.stderr);
+      const lines = r.stdout.split(/\r?\n/).filter((l) => l.startsWith('CHECK|'));
+      assert.ok(lines.length >= 3, mode + ' ran its checks: ' + r.stdout);
+      for (const l of lines) { const p = l.split('|'); assert.equal(p[2], 'True', mode + ': ' + p[1] + ' ' + (p[3] || '')); }
+      assert.match(r.stdout, /DONE/);
+    };
+    check(run('flow', visit), 'flow');
+    for (const [screen, net] of [['risk'], ['win11'], ['open'], ['offline', OFFLINE]]) {
+      const v = path.join(f.tmp, 'data-' + screen);
+      fs.mkdirSync(v);
+      check(run(screen, v, net), screen);
+    }
+    // No Windows 11 files installed: the card says so in the app's words.
+    fs.mkdirSync(path.join(f.tmp, 'data-nofiles'));
+    fs.mkdirSync(path.join(f.tmp, 'kit2', 'Windows 11'), { recursive: true });
+    check(run('choose', path.join(f.tmp, 'data-nofiles'), ONLINE, path.join(f.tmp, 'kit2')), 'no Windows 11 files');
+    for (const n of ['loading', 'choose', 'confirm', 'work', 'done', 'risk', 'win11', 'open', 'offline']) {
+      const b = fs.readFileSync(path.join(shots, 'embed-' + n + '.png'));
+      assert.equal(b.subarray(1, 4).toString(), 'PNG', n);
+      assert.ok(b.length > 8000, n + ' picture is not blank');
+    }
+  } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
+});

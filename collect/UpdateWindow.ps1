@@ -416,9 +416,9 @@ function Get-Plural([int]$N, [string]$One, [string]$Many) { if ($N -eq 1) { retu
 
 # Shows the window and runs the whole step. Returns @{ started; restart; run }.
 # PreviewFile/PreviewScreen (choose|confirm|work|done): save a picture of that screen and close.
-function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWinget, [string]$CorePath, [string]$PreviewFile = '', [string]$PreviewScreen = '') {
+function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWinget, [string]$CorePath, [string]$PreviewFile = '', [string]$PreviewScreen = '', $Embed = $null) {
     $win = [Windows.Markup.XamlReader]::Parse($script:WindowXaml)
-    try { $win.Icon = New-KitIcon } catch {}
+    if (-not $Embed) { try { $win.Icon = New-KitIcon } catch {} }
     # Fit small laptop screens: never taller or wider than the work area.
     $wa = [Windows.SystemParameters]::WorkArea
     $maxW = $wa.Width - 24; $maxH = $wa.Height - 24
@@ -431,6 +431,19 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     foreach ($n in @('HeadSub', 'Stepper', 'ChooseScreen', 'SystemList', 'Search', 'TabSuggested', 'TabUpdates', 'TabAll', 'WingetNote', 'WingetText', 'EmptyRing', 'EmptyGlyph', 'ProgramScroll', 'ProgramList', 'EmptyState', 'EmptyTitle', 'EmptyText',
             'NetBanner', 'NetTitle', 'NetText', 'BtnNet', 'WorkScreen', 'BigIcon', 'WorkTitle', 'WorkSub', 'OverallBox', 'OverallFill', 'OverallText', 'TaskList', 'NextBox', 'NextText', 'Summary', 'BtnSecond', 'BtnMain', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgBody', 'DlgNo', 'DlgYes')) {
         $S[$n] = & $find $n
+    }
+    if ($Embed) {
+        # Inside the app's window: the same screens, without a window of their own.
+        $root = $win.Content
+        $win.Content = $null
+        $dict = $win.Resources
+        $win.Resources = New-Object Windows.ResourceDictionary
+        $root.Resources = $dict
+        # The parsed window itself is never shown: dispose it so the app has no stray window.
+        try { $win.Close() } catch {}
+        $win = $root
+        $S.win = $root
+        $S.embed = $Embed
     }
     $S.label = $Label
     $S.frac = 0.0
@@ -475,7 +488,7 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
         } elseif ($Facts.maker -eq 'Microsoft') {
             $mTitle = 'Surface drivers and firmware'; $mDesc = 'Microsoft sends these through Windows Update.'; $mNote = 'Keep "Include driver updates" above turned on.'
         } elseif ($Facts.maker) {
-            $mTitle = $Facts.maker + ' drivers and BIOS'; $mDesc = 'Not updated here: the kit has the makers'' own update tools only for Dell, HP and Lenovo.'
+            $mTitle = $Facts.maker + ' drivers and BIOS'; $mDesc = $(if ($S.embed) { 'Not updated here: this app has the makers'' own update tools only for Dell, HP and Lenovo.' } else { 'Not updated here: the kit has the makers'' own update tools only for Dell, HP and Lenovo.' })
             $mNote = $wuNote + ' For a BIOS update, use ' + $Facts.maker + '''s support website or app.'
         } else {
             $mTitle = 'Drivers and BIOS'; $mDesc = 'Not updated here: this PC does not say who made it (it may be home-built).'
@@ -490,15 +503,16 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
             $S.sys.win11 = Add-SystemCard 'E7F4' '#026AA2' '#F0F9FF' 'Upgrade to Windows 11' $why10 $false $false $Facts.win11Block 'warn'
         } elseif ($Facts.win11Verdict -eq 'no' -or $Facts.win11Verdict -eq 'fixable') {
             $S.win11Risk = @(('Microsoft does not support Windows 11 on this PC: ' + (Join-Words @($Facts.win11Reasons)) + '.'),
-                'The kit can tell setup to skip that check. The risk: this PC may stop getting updates, and some drivers or programs may stop working. Turn it on only if the owner agrees.')
+                $(if ($S.embed) { 'The app can tell setup to skip that check. The risk: this PC may stop getting updates, and some drivers or programs may stop working. Turn it on only if you accept that risk.' }
+                  else { 'The kit can tell setup to skip that check. The risk: this PC may stop getting updates, and some drivers or programs may stop working. Turn it on only if the owner agrees.' }))
             $S.sys.win11 = Add-SystemCard 'E7F4' '#B54708' '#FFFAEB' 'Windows 11 (not officially supported on this PC, but it will be installed)' $why10 $false $true ($S.win11Risk -join ' ') 'warn'
             $S.sys.win11.switch.Add_Checked({
                 Show-Dialog 'Upgrade a PC that Microsoft does not support?' $script:UW.win11Risk 'Turn it on' 'Go back' 'win11risk'
             })
         } elseif ($Facts.win11Verdict -eq 'yes') {
-            $S.sys.win11 = Add-SystemCard 'E7F4' '#026AA2' '#F0F9FF' 'Upgrade to Windows 11' ($why10 + ' Runs last, from the stick; you click through setup.') $false $true ('Uses ' + $Facts.win11.label + '.') 'info'
+            $S.sys.win11 = Add-SystemCard 'E7F4' '#026AA2' '#F0F9FF' 'Upgrade to Windows 11' ($why10 + $(if ($S.embed) { ' Runs last; you click through setup.' } else { ' Runs last, from the stick; you click through setup.' })) $false $true ('Uses ' + $Facts.win11.label + '.') 'info'
         } else {
-            $S.sys.win11 = Add-SystemCard 'E7F4' '#026AA2' '#F0F9FF' 'Upgrade to Windows 11' ($why10 + ' Runs last, from the stick; you click through setup.') $false $true ('Uses ' + $Facts.win11.label + '. It could not be confirmed that this PC supports Windows 11, so setup skips its hardware check: the PC may not get every future update.') 'warn'
+            $S.sys.win11 = Add-SystemCard 'E7F4' '#026AA2' '#F0F9FF' 'Upgrade to Windows 11' ($why10 + $(if ($S.embed) { ' Runs last; you click through setup.' } else { ' Runs last, from the stick; you click through setup.' })) $false $true ('Uses ' + $Facts.win11.label + '. It could not be confirmed that this PC supports Windows 11, so setup skips its hardware check: the PC may not get every future update.') 'warn'
         }
     }
     foreach ($k in @('restore', 'office', 'vendor', 'win11')) { if ($S.sys[$k]) { $S.sys[$k].switch.Add_Click({ Update-Summary }) } }
@@ -538,6 +552,15 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
         if ($script:UW.dialogMode -eq 'win11risk') { $script:UW.sys.win11.switch.IsChecked = $false; Update-Summary }
     })
     $S.DlgYes.Add_Click({ Invoke-DialogYes })
+    if ($Embed) {
+        # The app has no Cancel here; its own pages are the way out. Restart later and Continue come with the done screen.
+        $S.BtnSecond.Visibility = 'Collapsed'
+        $S.preview = $false
+        $S.loadedOnce = $false
+        $win.Add_Loaded({ if (-not $script:UW.loadedOnce) { $script:UW.loadedOnce = $true; Start-BannerCheck } })
+        $Embed.host.Content = $win
+        return $S
+    }
     $win.Add_Closing({
         param($sender, $e)
         if ($script:UW.working) {
@@ -847,7 +870,7 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
         'old' { $badge = New-Badge 'Outdated' '#FFFAEB' '#B54708' }
         'unknown' { $badge = New-Badge 'Unknown maker' '#F2F4F7' '#344054' }
         'needed' { $badge = New-Badge 'System' '#F2F4F7' '#344054' }
-        'flag' { if ($R.verdict -eq 'remove') { $badge = New-Badge 'Not needed' '#FEF3F2' '#B42318' } else { $badge = New-Badge 'Ask the owner' '#FFFAEB' '#B54708' } }
+        'flag' { if ($R.verdict -eq 'remove') { $badge = New-Badge 'Not needed' '#FEF3F2' '#B42318' } else { $badge = New-Badge $(if ($S.embed) { 'Up to you' } else { 'Ask the owner' }) '#FFFAEB' '#B54708' } }
     }
     if (-not $badge -and $R.canUpdate) { $badge = New-Badge 'Update available' '#EFF4FF' '#175CD3' }
     if ($badge) { $badge.VerticalAlignment = 'Top'; $badge.Margin = '0,1,8,2'; [void]$line.Children.Add($badge) }
@@ -1031,6 +1054,7 @@ function New-ConfirmLine([string]$Color, [string]$Lead, [string]$Rest) {
 function Invoke-MainButton {
     $S = $script:UW
     if ($S.finished) {
+        if ($S.embed) { Complete-Embedded ($S.BtnMain.Content -eq 'Restart now'); return }
         if ($S.result.restart) { $S.restartNow = $true }
         $S.win.Close()
         return
@@ -1075,6 +1099,7 @@ function Show-StartDialog {
 
 function Invoke-SecondButton {
     $S = $script:UW
+    if ($S.embed) { Complete-Embedded $false; return }
     $S.win.Close()
 }
 
@@ -1321,6 +1346,7 @@ function Start-Work {
     Show-WorkScreen $tasks
     $S.working = $true
     $S.result.started = $true
+    if ($S.embed) { Send-EmbedBusy $true }
     $sync = [hashtable]::Synchronized(@{ done = $false; restartNeeded = $false })
     $S.sync = $sync
     $settings = @{}
@@ -1367,6 +1393,7 @@ function Watch-Work {
     $S.result.run = $S.settings.Run
     $S.result.restart = [bool]$S.sync.restartNeeded
     Show-DoneScreen
+    if ($S.embed) { Send-EmbedBusy $false }
 }
 
 function Show-DoneScreen {
@@ -1407,7 +1434,11 @@ function Show-DoneScreen {
     $S.OverallText.Text = 'Finished ' + (Get-Date).ToString('h:mm tt')
     if ($setup) { $S.OverallText.Text = 'Everything else finished ' + (Get-Date).ToString('h:mm tt') + $script:Dot + 'Windows 11 setup is still running' }
     $S.NextBox.Visibility = 'Visible'
-    if ($win11) {
+    if ($S.embed) {
+        if ($win11) { $S.NextText.Text = 'When Windows 11 setup has finished and the PC has restarted, open this app again: it checks your computer by itself. Press Continue to check it now.' }
+        elseif ($S.result.restart) { $S.NextText.Text = 'Restart the PC to finish installing the updates. This app then checks your computer again by itself and shows what changed.' }
+        else { $S.NextText.Text = 'Press Continue. This app checks your computer again by itself and shows what changed.' }
+    } elseif ($win11) {
         $S.NextText.Text = 'When Windows 11 setup has finished and the PC has restarted, open Start Check-Up again and choose AFTER to check the PC and finish the report.'
     } elseif ($S.result.restart) {
         $S.NextText.Text = 'Restart the PC to finish installing the updates. Then open Start Check-Up again and choose AFTER to check the PC and finish the report.'
@@ -1417,7 +1448,7 @@ function Show-DoneScreen {
         $S.NextText.Text = 'Open Start Check-Up again and choose AFTER. It checks the PC again and adds what changed to the report.'
     }
     $S.WorkScreen.ScrollToTop()
-    $S.Summary.Text = 'Saved with this check-up.'
+    $S.Summary.Text = $(if ($S.embed) { 'Saved in your history.' } else { 'Saved with this check-up.' })
     if ($global:CheckupUpd.DryRun) { $S.Summary.Text = 'Dry run: nothing was changed.' }
     $S.BtnMain.Visibility = 'Visible'
     if ($S.result.restart -and -not $win11) {
@@ -1425,7 +1456,7 @@ function Show-DoneScreen {
         $S.BtnSecond.Content = 'Restart later'
         $S.BtnSecond.Visibility = 'Visible'
     } else {
-        $S.BtnMain.Content = 'Close'
+        $S.BtnMain.Content = $(if ($S.embed) { 'Continue' } else { 'Close' })
         $S.BtnSecond.Visibility = 'Collapsed'
     }
 }
@@ -1469,5 +1500,119 @@ function Set-PreviewState([string]$Screen) {
         $S.working = $false
         $S.result.restart = $true
         Show-DoneScreen
+    }
+}
+
+# ------------------------------------------------------------------ inside the QAC app --
+
+function Send-EmbedBusy([bool]$Busy) {
+    $S = $script:UW
+    if (-not $S.embed -or -not $S.embed.onBusy) { return }
+    try { & $S.embed.onBusy $Busy } catch {}
+}
+
+# The done screen's button: tell the app (it checks the computer again), or restart the PC.
+function Complete-Embedded([bool]$RestartNow) {
+    $S = $script:UW
+    if ($S.completed) { return }
+    if ($RestartNow -and -not $global:CheckupUpd.DryRun) { Restart-CheckupPC; return }
+    $S.completed = $true
+    if ($S.embed.onFinished) {
+        $r = @{ run = $S.result.run; restart = [bool]$S.result.restart }
+        try { & $S.embed.onFinished $r } catch {}
+    }
+}
+
+# Shows "Looking for updates" in the app's ContentControl, gathers what the update screens need
+# in a background runspace (the window never freezes), then builds the screens there.
+function Start-EmbeddedUpdate($Embed) {
+    $E = @{ embed = $Embed; tries = 0 }
+    $script:UWE = $E
+    Show-EmbedLoading $true ''
+    $settings = @{}
+    foreach ($k in $global:CheckupUpd.Keys) { $settings[$k] = $global:CheckupUpd[$k] }
+    $settings.Windowed = $true
+    $rs = [runspacefactory]::CreateRunspace()
+    $rs.Open()
+    $ps = [powershell]::Create()
+    $ps.Runspace = $rs
+    [void]$ps.AddScript({
+        param($Core, $Settings)
+        . $Core
+        Initialize-Upd $Settings
+        $U = $global:CheckupUpd
+        $U.MySid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $U.SignedIn = Get-SignedInSids
+        if ($U.AppUpdatesFile) { $U.Winget = 'winget.exe' }
+        else {
+            $w = Find-Winget
+            if (-not (Test-WingetWorks $w)) { $w = $null }
+            $U.Winget = $w
+        }
+        $apps = @(Get-InstalledPrograms)
+        $updates = Get-WingetUpdates
+        $U.CheckOk = [bool]$updates.ok
+        $rows = Get-Choices $apps $updates.list (Get-ProgramReview $apps)
+        $facts = Get-Facts
+        @{ rows = @($rows); facts = $facts; icons = (Get-SavedIcons); winget = $U.Winget; mySid = $U.MySid; signedIn = $U.SignedIn; checkOk = [bool]$updates.ok }
+    }).AddArgument($Embed.corePath).AddArgument($settings)
+    $E.ps = $ps
+    $E.async = $ps.BeginInvoke()
+    $t = New-Object Windows.Threading.DispatcherTimer
+    $t.Interval = [TimeSpan]::FromMilliseconds(250)
+    $E.timer = $t
+    $t.Add_Tick({ Watch-EmbedGather })
+    $t.Start()
+}
+
+function Show-EmbedLoading([bool]$Busy, [string]$Problem) {
+    $E = $script:UWE
+    $g = New-Object Windows.Controls.Grid
+    $g.Background = Get-Brush '#F4F5F7'
+    $sp = New-Object Windows.Controls.StackPanel
+    $sp.VerticalAlignment = 'Center'
+    $sp.HorizontalAlignment = 'Center'
+    $sp.MaxWidth = 460
+    $title = 'Looking for updates'
+    if ($Problem) { $title = 'Could not look for updates' }
+    $tt = New-Text $title 22 '#101828' 'SemiBold'
+    $tt.HorizontalAlignment = 'Center'
+    [void]$sp.Children.Add($tt)
+    $sub = 'Checking your programs, Windows and drivers. This takes a minute or so.'
+    if ($Problem) { $sub = $Problem }
+    $st = New-Text $sub 13.5 '#667085'
+    $st.TextWrapping = 'Wrap'; $st.TextAlignment = 'Center'; $st.Margin = '0,8,0,0'
+    [void]$sp.Children.Add($st)
+    if ($Busy) {
+        $pb = New-Object Windows.Controls.ProgressBar
+        $pb.IsIndeterminate = $true; $pb.Height = 5; $pb.Width = 320; $pb.Margin = '0,22,0,0'; $pb.BorderThickness = 0
+        $pb.Foreground = Get-Brush '#2563EB'; $pb.Background = Get-Brush '#DCE6FB'
+        [void]$sp.Children.Add($pb)
+    }
+    [void]$g.Children.Add($sp)
+    $E.embed.host.Content = $g
+    $E.loading = $g
+}
+
+function Watch-EmbedGather {
+    $E = $script:UWE
+    if (-not $E.async.IsCompleted) { return }
+    $E.timer.Stop()
+    $found = $null
+    $err = ''
+    try { $found = @($E.ps.EndInvoke($E.async))[-1] } catch { $err = $_.Exception.Message }
+    if (-not $err -and $E.ps.Streams.Error.Count -gt 0 -and -not $found) { $err = "$($E.ps.Streams.Error[0])" }
+    try { $E.ps.Runspace.Dispose(); $E.ps.Dispose() } catch {}
+    if (-not $found -or -not $found.facts) {
+        if (-not $err) { $err = 'No answer came back.' }
+        Show-EmbedLoading $false ('Something went wrong (' + (Format-CleanText $err) + '). Open this page again to try once more.')
+        return
+    }
+    $U = $global:CheckupUpd
+    $U.MySid = $found.mySid; $U.SignedIn = $found.signedIn; $U.Winget = $found.winget; $U.CheckOk = $found.checkOk
+    try {
+        [void](Show-UpdateWindow @($found.rows) $found.facts $found.icons $E.embed.label ([bool]$found.winget) $E.embed.corePath '' '' $E.embed)
+    } catch {
+        Show-EmbedLoading $false ('Something went wrong (' + (Format-CleanText $_.Exception.Message) + ').')
     }
 }

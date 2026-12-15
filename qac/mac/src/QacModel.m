@@ -1,0 +1,230 @@
+// QAC Mac Updater: files, dates and the report (the kit's engine, run by JavaScriptCore).
+#import "Qac.h"
+
+NSString *QStr(id v) {
+  if (!v || v == [NSNull null]) return @"";
+  if ([v isKindOfClass:[NSString class]]) return v;
+  if ([v isKindOfClass:[NSNumber class]]) return [v stringValue];
+  return @"";
+}
+NSString *QJoin(NSArray *a) {
+  NSMutableArray *x = [NSMutableArray array];
+  for (id s in a) if ([QStr(s) length]) [x addObject:QStr(s)];
+  if (x.count <= 1) return x.count ? x[0] : @"";
+  NSString *last = [x lastObject];
+  [x removeLastObject];
+  return [NSString stringWithFormat:@"%@ and %@", [x componentsJoinedByString:@", "], last];
+}
+NSString *QPlural(NSInteger n, NSString *one, NSString *many) {
+  return [NSString stringWithFormat:@"%ld %@", (long)n, n == 1 ? one : many];
+}
+NSString *QReadFile(NSString *p) {
+  return [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:nil];
+}
+BOOL QWriteFile(NSString *p, NSString *t) {
+  return [t writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+BOOL QExists(NSString *p) { return [[NSFileManager defaultManager] fileExistsAtPath:p]; }
+id QParseJSON(NSString *t) {
+  if (!t) return nil;
+  NSData *d = [t dataUsingEncoding:NSUTF8StringEncoding];
+  if (!d) return nil;
+  return [NSJSONSerialization JSONObjectWithData:d options:NSJSONReadingMutableContainers error:nil];
+}
+NSString *QJSON(id obj) {
+  if (!obj || ![NSJSONSerialization isValidJSONObject:obj]) return @"null";
+  NSData *d = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
+  return d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : @"null";
+}
+NSString *QHTML(NSString *s) {
+  s = [s stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
+  s = [s stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
+  s = [s stringByReplacingOccurrencesOfString:@">" withString:@"&gt;"];
+  return [s stringByReplacingOccurrencesOfString:@"\"" withString:@"&quot;"];
+}
+
+static NSDate *IsoDate(NSString *iso) {
+  if (![iso length]) return nil;
+  static NSDateFormatter *f1, *f2;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    f1 = [[NSDateFormatter alloc] init];
+    f1.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    f1.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    f1.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss'Z'";
+    f2 = [[NSDateFormatter alloc] init];
+    f2.locale = f1.locale;
+    f2.timeZone = f1.timeZone;
+    f2.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
+  });
+  NSDate *d = [f1 dateFromString:iso];
+  if (!d) d = [f2 dateFromString:iso];
+  if (!d && iso.length >= 19) d = [f1 dateFromString:[[iso substringToIndex:19] stringByAppendingString:@"Z"]];
+  return d;
+}
+NSString *QNiceDate(NSString *iso) {
+  NSDate *d = IsoDate(iso);
+  if (!d) return @"";
+  NSDateFormatter *f = [[NSDateFormatter alloc] init];
+  f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US"];
+  f.dateFormat = @"d MMM yyyy 'at' h:mm a";
+  return [f stringFromDate:d];
+}
+NSString *QAgo(NSString *iso) {
+  NSDate *d = IsoDate(iso);
+  if (!d) return @"";
+  NSCalendar *cal = [NSCalendar currentCalendar];
+  NSInteger days = [cal components:NSCalendarUnitDay fromDate:[cal startOfDayForDate:d] toDate:[cal startOfDayForDate:[NSDate date]] options:0].day;
+  if (days <= 0) return @"today";
+  if (days == 1) return @"yesterday";
+  return [NSString stringWithFormat:@"%ld days ago", (long)days];
+}
+
+@implementation QApp (Model)
+
+- (NSArray *)checkFolders {
+  NSArray *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:[self.dataDir stringByAppendingPathComponent:@"checks"] error:nil];
+  NSMutableArray *out = [NSMutableArray array];
+  for (NSString *n in [names sortedArrayUsingSelector:@selector(compare:)]) {
+    if (QExists([NSString stringWithFormat:@"%@/checks/%@/scan.json", self.dataDir, n])) [out addObject:n];
+  }
+  return out;
+}
+
+// "2026-12-15 103000" or "2026-12-15 103000 (2)" as a date (the Mac's own time zone).
+static NSDate *StampDate(NSString *s) {
+  if (s.length < 17) return nil;
+  NSDateFormatter *f = [[NSDateFormatter alloc] init];
+  f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+  f.dateFormat = @"yyyy-MM-dd HHmmss";
+  return [f dateFromString:[s substringToIndex:17]];
+}
+static NSString *IsoOf(NSDate *d) {
+  NSDateFormatter *f = [[NSDateFormatter alloc] init];
+  f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+  f.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+  f.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss'Z'";
+  return [f stringFromDate:d];
+}
+
+- (double)daysSinceCheck {
+  NSArray *fl = [self checkFolders];
+  if (!fl.count) return 99999;
+  NSDate *d = StampDate([fl lastObject]);
+  if (!d) return 99999;
+  return [[NSDate date] timeIntervalSinceDate:d] / 86400.0;
+}
+
+- (NSDictionary *)settingsDict {
+  BOOL rem = YES;
+  int day = 1;
+  id d = QParseJSON(QReadFile([self.dataDir stringByAppendingPathComponent:@"settings.json"]));
+  if ([d isKindOfClass:[NSDictionary class]]) {
+    id r = d[@"reminder"];
+    if (r) rem = [r respondsToSelector:@selector(boolValue)] ? [r boolValue] : YES;
+    int v = [d[@"reminderDay"] intValue];
+    if (v >= 1 && v <= 28) day = v;
+  }
+  return @{@"reminder": @(rem), @"reminderDay": @(day)};
+}
+
+// The kit's engine and rules, loaded once into JavaScriptCore (no page, nothing visible).
+- (BOOL)loadEngine {
+  if (self.ctx) return YES;
+  NSString *kb = QReadFile([self.resDir stringByAppendingPathComponent:@"app/kb.js"]);
+  NSString *eng = QReadFile([self.resDir stringByAppendingPathComponent:@"app/engine.js"]);
+  if (!kb || !eng) return NO;
+  JSContext *c = [[JSContext alloc] init];
+  c.exceptionHandler = ^(JSContext *cx, JSValue *ex) { NSLog(@"engine: %@", ex); };
+  [c evaluateScript:kb];
+  [c evaluateScript:eng];
+  if (![[c evaluateScript:@"typeof CheckupEngine === 'object' && typeof CheckupEngine.reportModel === 'function'"] toBool]) return NO;
+  self.ctx = c;
+  return YES;
+}
+
+// The report model (qac/shared/MODEL.md) from the saved checks and update runs.
+- (void)loadModel {
+  NSMutableArray *parts = [NSMutableArray array];
+  for (NSString *f in [self checkFolders]) {
+    NSString *s = QReadFile([NSString stringWithFormat:@"%@/checks/%@/scan.json", self.dataDir, f]);
+    NSDate *d = StampDate(f);
+    if (!s || !d) continue;
+    if (![QParseJSON(s) isKindOfClass:[NSDictionary class]]) continue;
+    [parts addObject:@{@"at": IsoOf(d), @"json": [NSString stringWithFormat:@"{\"at\":\"%@\",\"scan\":%@}", IsoOf(d), s]}];
+  }
+  self.checkParts = parts;
+  NSString *upd = QReadFile([self.dataDir stringByAppendingPathComponent:@"update.json"]);
+  if (![QParseJSON(upd) isKindOfClass:[NSDictionary class]]) upd = @"{\"version\":1,\"runs\":[]}";
+  self.updJsonText = upd;
+  self.model = [self modelWithChecksUpTo:nil];
+}
+
+// The model as it was at the check made at AT (ISO), or now when AT is nil.
+- (NSDictionary *)modelWithChecksUpTo:(NSString *)at {
+  NSMutableArray *js = [NSMutableArray array];
+  for (NSDictionary *p in self.checkParts) if (!at || [p[@"at"] compare:at] != NSOrderedDescending) [js addObject:p[@"json"]];
+  if (![self loadEngine]) return nil;
+  self.ctx[@"qacChecksJson"] = [NSString stringWithFormat:@"[%@]", [js componentsJoinedByString:@","]];
+  self.ctx[@"qacUpdatesJson"] = self.updJsonText ?: @"{\"runs\":[]}";
+  JSValue *v = [self.ctx evaluateScript:@"JSON.stringify(CheckupEngine.reportModel(JSON.parse(qacChecksJson), JSON.parse(qacUpdatesJson), {}))"];
+  id o = QParseJSON([v isString] ? [v toString] : nil);
+  return [o isKindOfClass:[NSDictionary class]] ? o : nil;
+}
+
+// The report as one file (opens in any browser; nothing in it runs).
+- (NSString *)reportHTML {
+  NSDictionary *m = self.model;
+  if (![m[@"score"] isKindOfClass:[NSNumber class]]) return @"";
+  NSMutableString *h = [NSMutableString string];
+  NSDictionary *cmp = [m[@"computer"] isKindOfClass:[NSDictionary class]] ? m[@"computer"] : @{};
+  NSString *cond = QStr(m[@"condition"]);
+  NSString *tint = [cond isEqualToString:@"good"] ? @"#067647" : [cond isEqualToString:@"fair"] ? @"#B54708" : @"#B42318";
+  [h appendString:@"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Computer check-up</title><style>"
+    "body{font:15px/1.5 -apple-system,Helvetica,Arial,sans-serif;color:#101828;max-width:760px;margin:32px auto;padding:0 20px}"
+    "h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px}.sub{color:#667085}"
+    ".card{border:1px solid #EAECF0;border-radius:12px;padding:14px 18px;margin:10px 0}"
+    ".score{font-size:44px;font-weight:700}.row{padding:6px 0;border-top:1px solid #F2F4F7}.row:first-child{border-top:0}"
+    ".k{font-weight:600}.d{color:#667085}.todo{background:#EFF4FF;border-radius:8px;padding:8px 12px;margin-top:6px}"
+    ".pass{color:#067647}.warn{color:#B54708}.fail{color:#B42318}.info,.unknown{color:#667085}"
+    "</style></head><body>"];
+  [h appendFormat:@"<h1>%@</h1><div class=\"sub\">%@ &middot; %@ &middot; checked %@</div>",
+    QHTML(QStr(cmp[@"name"]).length ? QStr(cmp[@"name"]) : @"Your computer"), QHTML(QStr(cmp[@"os"])), QHTML(QStr(cmp[@"model"])), QHTML(QNiceDate(QStr(m[@"lastChecked"])))];
+  [h appendFormat:@"<div class=\"card\"><span class=\"score\" style=\"color:%@\">%@ &nbsp;%@</span> <span class=\"sub\">out of 100</span><div><b>%@</b></div>", tint, QHTML(QStr(m[@"grade"])), QHTML(QStr(m[@"score"])), QHTML(QStr(m[@"headline"]))];
+  NSArray *held = m[@"heldDownBy"];
+  if ([held isKindOfClass:[NSArray class]] && held.count) {
+    [h appendString:@"<div class=\"sub\">What holds it back:</div><ul>"];
+    for (id x in held) [h appendFormat:@"<li>%@</li>", QHTML(QStr(x))];
+    [h appendString:@"</ul>"];
+  }
+  [h appendString:@"</div>"];
+  NSArray *att = m[@"attention"];
+  if ([att isKindOfClass:[NSArray class]] && att.count) {
+    [h appendString:@"<h2>What needs attention</h2>"];
+    for (NSDictionary *a in att) {
+      [h appendFormat:@"<div class=\"card\"><div class=\"k %@\">%@</div><div class=\"d\">%@</div><div>%@</div>", QHTML(QStr(a[@"status"])), QHTML(QStr(a[@"title"])), QHTML(QStr(a[@"detail"])), QHTML(QStr(a[@"explain"]))];
+      if ([QStr(a[@"action"]) length]) [h appendFormat:@"<div class=\"todo\">%@</div>", QHTML(QStr(a[@"action"]))];
+      [h appendString:@"</div>"];
+    }
+  }
+  [h appendString:@"<h2>Everything that was checked</h2>"];
+  for (NSDictionary *s in m[@"sections"]) {
+    [h appendFormat:@"<div class=\"card\"><div class=\"k\">%@</div>", QHTML(QStr(s[@"title"]))];
+    for (NSDictionary *it in s[@"items"]) {
+      [h appendFormat:@"<div class=\"row\"><span class=\"%@\">&#9679;</span> <span class=\"k\">%@</span> <span class=\"d\">%@</span></div>", QHTML(QStr(it[@"status"])), QHTML(QStr(it[@"title"])), QHTML(QStr(it[@"detail"]))];
+    }
+    [h appendString:@"</div>"];
+  }
+  NSDictionary *pr = [m[@"programs"] isKindOfClass:[NSDictionary class]] ? m[@"programs"] : nil;
+  if ([pr[@"flagged"] count]) {
+    [h appendString:@"<h2>Programs to look at</h2><div class=\"card\">"];
+    for (NSDictionary *p in pr[@"flagged"]) {
+      [h appendFormat:@"<div class=\"row\"><span class=\"k\">%@</span> <span class=\"d\">%@ %@</span></div>", QHTML(QStr(p[@"name"])), QHTML(QStr(p[@"version"])), QHTML(QStr(p[@"why"]))];
+    }
+    [h appendString:@"</div>"];
+  }
+  [h appendString:@"<p class=\"sub\">Made by QAC Mac Updater. Nothing on this Mac was changed by the check.</p></body></html>"];
+  return h;
+}
+
+@end

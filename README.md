@@ -17,6 +17,8 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
 | `Check-Ups/` | Saved check-ups, one folder per computer (created on first run) |
 | `Windows 11/` | Optional: the Windows 11 ISO, or its files unzipped, for upgrading Windows 10 PCs (see the note inside) |
 | `app/`, `collect/` | The report page's code, the check-up scripts and the update step |
+| `QAC Computer Updater/` | The app to install on a Windows PC for its owner to use later: double-click **Install QAC Computer Updater** (see [QAC updater apps](#qac-updater-apps)) |
+| `QAC Mac Updater/` | The same for a Mac: open **Install QAC Mac Updater** |
 | `samples/` | Two worked examples (a 2011 MacBook Pro on Sierra, a Windows 10 laptop), with finished reports, and a combined report for both |
 | `tools/` | Command-line report maker and the sample generator |
 
@@ -131,6 +133,21 @@ npm test
 
 `--pdf` uses Edge or Chrome in the background to save the PDF. Run `node tools/make-report.js --help` for every option.
 
+## QAC updater apps
+
+For the people you help, to keep their own computer up to date and safe between visits: **QAC Computer Updater** (Windows 10 and 11, 64-bit) and **QAC Mac Updater** (macOS 10.13 or newer, Intel and Apple silicon). They are the check-up and update steps of this kit, made into an installed app with one window:
+
+- **Overview:** the score and grade, what needs attention and what to do, buttons **Check my computer** and **Update now**, and the full report of the latest check.
+- **Updates:** the same update step as the kit (programs Update, Remove, Keep or Ignore; Windows or macOS updates; Office; drivers; Windows 11). When it finishes, the app checks the computer again by itself and shows what changed.
+- **History:** every check and update run, each with its report and what changed since the one before.
+- **Settings:** the monthly reminder (on or off, which day), **Save report** (a file they can send you themselves), about, and how to uninstall.
+
+**Installing it during a visit:** on Windows, open the stick's `QAC Computer Updater` folder and double-click **Install QAC Computer Updater**, then click **Yes** when Windows asks. It installs to Program Files with a Start menu entry, an entry in Apps & features to uninstall it, and the monthly reminder; on a Windows 10 PC it offers to copy the stick's Windows 11 files so the upgrade can be done later. On a Mac, open `QAC Mac Updater` and then **Install QAC Mac Updater**; the app goes into Applications, with the monthly reminder. Installing again updates it and keeps its checks and settings.
+
+**Privacy:** nothing leaves the computer. Checks are kept on the computer (`C:\ProgramData\QAC Computer Updater` on Windows, `~/Library/Application Support/QAC Mac Updater` on a Mac). The app reads the same things as the kit's check-up and nothing more.
+
+**How it is built:** both windows are native (WPF on Windows, AppKit on the Mac), with no web pages. The score and report come from the same rules as this kit's report: `app/engine.js` `reportModel()` (run on the Mac by Apple's built-in JavaScriptCore) and its PowerShell copy `qac/windows/QacEngine.ps1`, which a test checks gives exactly the same result on every sample. The design is in `qac/DESIGN.md`, the report model in `qac/shared/MODEL.md`. After changing `app/kb.js`, run `node tools/export-kb.js`; after changing the Windows app's or installer's C# code, run `tools/qac-launcher/build.ps1` or `tools/qac-installer/build.ps1`; the Mac app is rebuilt on a Mac with `qac/mac/build-app.sh`. `tools/qac-build/build.ps1 -Out <folder>` puts both apps' folders together for the stick.
+
 ## Privacy
 
 - Everything stays local. Nothing about the computer or its owner is sent anywhere, by the check-up scripts, the update step or the report page. The update step downloads updates the way updating by hand does: from Microsoft, the program makers (through winget or Homebrew) and Dell, HP or Lenovo.
@@ -154,6 +171,7 @@ Support dates (which macOS and Windows versions still get fixes, the last browse
 - the Windows script for real on the current PC, BEFORE then AFTER, into a temporary folder, with an update log carried into the report data and a tampered one left out (Windows only)
 - the Windows update step (Windows only): the choices offered from simulated winget output and installed programs, Ignore remembered from an earlier visit, skipping, open programs, the internet check and offline messages, a dry run of a plan (what winget would run, in a safe order, saving nothing), and pictures of every screen of the update window; plus, on any system, that `collect/rules.json` matches `app/kb.js` (run `node tools/make-rules.js` after changing the program lists)
 - the Windows check-up window: the launcher (`Start Check-Up (Windows).exe`, which must match its source in `tools/launcher`; run `tools/launcher/build.ps1` after changing it), the internet check, the update step's result (done, things that did not work, or stopped), that every step of the check-up has a group and plain words in the window, and (Windows only) the progress lines the check-up writes for the window, a name with accents typed in the window, and pictures of every screen. With `CHECKUP_UI_TESTS=1` set, it also drives the real window with clicks (`tools/drive-start-window.ps1`, which opens windows on the screen): BEFORE, AFTER, Stop, closing while it checks, and opening and closing the update window
+- the QAC apps: the report model and its PowerShell copy giving exactly the same result on every sample and edge case (Windows, or Linux with PowerShell), `qac/shared/kb.json` matching `app/kb.js`, the Windows app's pages, check and embedded update step (pictures of every page; the built `QAC Computer Updater.exe` and installer must match their sources), the update step working inside another window, the installers into test folders (install, upgrade, uninstall), and on a Mac the prebuilt universal app matching its source, its checks and updates
 
 GitHub Actions runs the same tests on every pull request (Linux, so the Windows script test is skipped there; run `npm test` on a Windows PC before pushing).
 

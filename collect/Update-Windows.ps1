@@ -43,6 +43,16 @@
     For development: save a picture of one screen (PreviewScreen: choose, confirm, work, done,
     offline, open, risk or win11) and stop.
 
+.PARAMETER EmbedIn
+    For the QAC Computer Updater window: a Windows.Controls.ContentControl to build the whole
+    update UI in. Dot-source this script with it; it returns at once and the UI gathers in the
+    background. Also give -Owner (the window), -Visit (the data folder; update.json is
+    $Visit\update.json), -KitRoot, -OnFinished { param($result) } (called with @{ run; restart }
+    when the done screen's main button is pressed) and -OnBusy { param([bool]$busy) }.
+
+.PARAMETER SaveDryRun
+    For tests: save update.json even in a dry run (the run is marked dryRun).
+
 .PARAMETER PretendCpu
     For tests: the processor's name as Windows would give it.
 
@@ -63,7 +73,12 @@ param(
     [string]$PreviewScreen = 'choose',
     [string]$PretendCpu = '',
     [switch]$PretendWindows10,
-    [string]$PretendMaker = ''
+    [string]$PretendMaker = '',
+    [object]$EmbedIn = $null,
+    [object]$Owner = $null,
+    [scriptblock]$OnFinished = $null,
+    [scriptblock]$OnBusy = $null,
+    [switch]$SaveDryRun
 )
 
 $ErrorActionPreference = 'Continue'
@@ -75,8 +90,18 @@ $CorePath = [IO.Path]::Combine($ScriptDir, 'UpdateCore.ps1')
 # The test files stand in for this PC's programs and winget: nothing is ever run with them.
 if (($AppsFile -or $AppUpdatesFile) -and -not $ListOnly -and -not $Preview) { $DryRun = [switch]$true }
 Initialize-Upd @{
-    ScriptDir = $ScriptDir; KitRoot = $KitRoot; Visit = $Visit; DryRun = [bool]($DryRun -or $Preview); Quiet = [bool]$ListOnly
-    AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; PretendMaker = $PretendMaker; PretendCpu = $PretendCpu; Windowed = $false; Winget = $null
+    ScriptDir = $ScriptDir; KitRoot = $KitRoot; Visit = $Visit; DryRun = [bool]($DryRun -or $Preview); Quiet = [bool]$ListOnly; SaveDryRun = [bool]$SaveDryRun; IgnoreFileOnly = [bool]$EmbedIn; Personal = [bool]$EmbedIn
+    AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; PretendMaker = $PretendMaker; PretendCpu = $PretendCpu; Windowed = [bool]$EmbedIn; Winget = $null
+}
+
+# Inside the QAC Computer Updater window: build the update UI in its ContentControl and return
+# at once (this script must be dot-sourced so the window's handlers can find the functions).
+if ($EmbedIn) {
+    . ([IO.Path]::Combine($ScriptDir, 'UpdateWindow.ps1'))
+    $embedLabel = $Nickname
+    if (-not $embedLabel) { $embedLabel = $env:COMPUTERNAME }
+    Start-EmbeddedUpdate @{ host = $EmbedIn; owner = $Owner; onFinished = $OnFinished; onBusy = $OnBusy; corePath = $CorePath; label = $embedLabel }
+    return
 }
 
 # For the start window (Start Check-Up): a line it reads, "@@CHECKUP@@" and a JSON object.

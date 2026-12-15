@@ -409,7 +409,7 @@
       accounts: 'The people who can sign in to this computer.',
       admins: 'Accounts that can change anything on the computer. Unused ones are a risk.',
       findmy: 'Helps find the Mac if it is lost, and stops a thief from using it.',
-      browsers: 'The programs used to go on the internet. They need the latest fixes most of all.',
+      browsers: 'The programs you use to go on the internet. They need the latest fixes most of all.',
       pups: 'Programs that slow the computer down, show ads or push paid upgrades.',
       'unusual-apps': 'Programs that are unusual on a home computer and worth asking about.',
       'old-software': 'Programs that no longer get security fixes.',
@@ -430,6 +430,52 @@
       shares: 'Folders that other computers on the network can open.'
     },
     // Antivirus apps on Mac (for display only).
-    macAntivirus: ['malwarebytes', 'intego', 'sophos', 'avast', 'avg', 'bitdefender', 'norton', 'mcafee', 'eset', 'kaspersky', 'trend micro', 'clamxav']
+    macAntivirus: ['malwarebytes', 'intego', 'sophos', 'avast', 'avg', 'bitdefender', 'norton', 'mcafee', 'eset', 'kaspersky', 'trend micro', 'clamxav'],
+    // What to do about a check that is not fine, in plain words (the QAC apps' "what needs attention"):
+    // text, or { windows, mac } where the steps differ.
+    qacActions: {
+      'os-support': 'Move to a version that still gets security fixes, or plan to replace the computer. If you are not sure, ask someone who knows computers.',
+      'os-latest': { windows: 'Install the newest Windows this computer can run (Start, then Settings, then Windows Update).', mac: 'Install the newest macOS this Mac can run (Apple menu, then System Settings or System Preferences, then Software Update).' },
+      'updates-pending': { windows: 'Install the waiting updates (Start, then Settings, then Windows Update), then restart if it asks.', mac: 'Install the waiting updates (Apple menu, then System Settings or System Preferences, then Software Update), then restart if it asks.' },
+      'updates-recent': { windows: 'Run the updater: no Windows updates have been installed for a long time.', mac: 'Run the updater: no macOS updates have been installed for a long time.' },
+      'updates-auto': { windows: 'Turn automatic updates back on (Start, then Settings, then Windows Update) so the computer keeps itself safe.', mac: 'Turn automatic updates back on (Apple menu, then System Settings or System Preferences, then Software Update) so the Mac keeps itself safe.' },
+      reboot: { windows: 'Restart the computer so the updates can finish.', mac: 'Restart the Mac so the updates can finish.' },
+      activation: 'Activate Windows (Start, then Settings, then Update and Security, then Activation).',
+      antivirus: { windows: 'Turn on virus protection and let it update. Windows Security (Microsoft Defender) is free and built in: open Start and type Windows Security.', mac: 'Keep macOS up to date: Apple\'s built-in protection (XProtect) updates with it. A free scanner such as Malwarebytes is an optional extra.' },
+      firewall: { windows: 'Turn the firewall on: open Start, type Windows Security, then Firewall and network protection.', mac: 'Turn the firewall on: Apple menu, then System Settings (or System Preferences), then Network (or Security & Privacy), then Firewall.' },
+      encryption: { windows: 'Turn on drive encryption (BitLocker or Device Encryption in Settings, under Privacy and security) so your files stay private if the computer is lost or stolen. Keep the recovery key somewhere safe.', mac: 'Turn on FileVault (Apple menu, then System Settings or System Preferences, then Privacy & Security or Security & Privacy, then FileVault) so your files stay private if the Mac is lost or stolen. Keep the recovery key somewhere safe.' },
+      'secure-boot': 'Turn on Secure Boot in the computer\'s startup (BIOS) settings. If you are not sure how, ask someone who knows computers.',
+      tpm: 'Turn on the security chip (TPM) in the computer\'s startup (BIOS) settings, or ask someone who knows computers.',
+      uac: 'Turn User Account Control back on (Start, type Change User Account Control settings) so Windows asks before big changes.',
+      smb1: 'Turn off the old SMBv1 file sharing (Start, type Turn Windows features on or off, then untick SMB 1.0).',
+      'auto-login': { windows: 'Make the computer ask for a password when it starts (Start, then Settings, then Accounts, then Sign-in options).', mac: 'Make the Mac ask for a password when it starts (Apple menu, then System Settings or System Preferences, then Users & Groups, then turn off automatic login).' },
+      guest: { windows: 'Turn off the guest account.', mac: 'Turn off the guest user (Apple menu, then System Settings or System Preferences, then Users & Groups).' },
+      'remote-services': { windows: 'Turn off remote access unless you use it (Start, then Settings, then System, then Remote Desktop).', mac: 'Turn off remote access unless you use it (Apple menu, then System Settings or System Preferences, then Sharing).' },
+      'remote-tools': { windows: 'If you do not use these remote-control programs, uninstall them (Start, then Settings, then Apps). Scammers use them to take over computers.', mac: 'If you do not use these remote-control apps, drag them to the Trash from the Applications folder. Scammers use them to take over computers.' },
+      accounts: '',
+      admins: { windows: 'Remove or downgrade administrator accounts that nobody uses (Start, then Settings, then Accounts, then Other users).', mac: 'Remove or downgrade administrator accounts that nobody uses (Apple menu, then System Settings or System Preferences, then Users & Groups).' },
+      browsers: { windows: 'Update your web browser (open it, then its menu, then Help or About).', mac: 'Update your web browser (open it, then its menu, then About). Safari updates with macOS.' },
+      pups: { windows: 'Uninstall these unwanted programs (Start, then Settings, then Apps).', mac: 'Remove these unwanted apps: drag them to the Trash from the Applications folder.' },
+      'unusual-apps': { windows: 'If nobody knows what these programs are or uses them, uninstall them (Start, then Settings, then Apps).', mac: 'If nobody knows what these apps are or uses them, drag them to the Trash from the Applications folder.' },
+      'old-software': { windows: 'Update these programs, or uninstall them if they are not needed: they no longer get security fixes.', mac: 'Update these apps, or drag them to the Trash if they are not needed: they no longer get security fixes.' },
+      'app-updates': { windows: 'Update these programs. The updater can do it for you.', mac: 'Update these apps (the App Store, or inside each app under its menu, then Check for Updates).' },
+      'browser-addons': 'Remove browser extensions that you do not use or do not recognise.',
+      'browser-notifications': 'Remove the websites you do not recognise from the allowed notifications list in your browser\'s settings.',
+      'browser-search': 'Set the browser\'s search engine back to a well-known one such as Google or Bing.',
+      'web-redirect': 'Remove the programs or browser extensions that send your internet traffic somewhere else, then check again.',
+      'wifi-security': 'Set a good password (WPA2 or WPA3) on your Wi-Fi in the router\'s settings.',
+      'wifi-signal': 'Move the router somewhere central and high, or use the computer closer to it.',
+      dns: 'Set the internet address lookup (DNS) back to automatic unless someone set it on purpose.',
+      shares: { windows: 'Stop sharing folders on the network that you do not need to share (File Explorer, right-click the folder, then Properties, then Sharing).', mac: 'Stop sharing folders on the network that you do not need to share (Apple menu, then System Settings or System Preferences, then Sharing, then File Sharing).' },
+      'disk-health': 'Back up your files now and have the drive checked or replaced soon.',
+      'disk-space': { windows: 'Free up space: delete files you do not need, empty the Recycle Bin, or move photos to an external drive.', mac: 'Free up space: delete files you do not need, empty the Trash, or move photos to an external drive.' },
+      'storage-type': 'A solid-state drive (SSD) would make this computer much faster.',
+      memory: 'More memory (RAM) would make the computer faster, if it can take more.',
+      battery: 'Replace the battery soon, or keep the computer plugged in.',
+      backup: { windows: 'Set up a backup (File History, or an online service such as OneDrive) and check it runs.', mac: 'Set up a backup (Time Machine, or an online service such as iCloud) and check it runs.' },
+      gatekeeper: 'Turn the Mac\'s app safety check (Gatekeeper) back on (Apple menu, then System Settings or System Preferences, then Privacy & Security or Security & Privacy).',
+      sip: 'Turn System Integrity Protection back on (from Recovery mode). Ask someone who knows Macs if unsure.',
+      findmy: 'Turn on Find My Mac (Apple menu, then System Settings or System Preferences, then Apple Account or iCloud) so you can find or lock it if it is lost.'
+    }
   };
 }));

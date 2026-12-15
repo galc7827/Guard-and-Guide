@@ -29,6 +29,14 @@
 // nothing here runs a command.
 var IS_NODE = (typeof process !== 'undefined') && !!process.versions && !!process.versions.node;
 var readText, exists, plistVersion, writeText;
+// The QAC Mac Updater app sets CHECKUP_QAC: the same steps, in its own plain words.
+function qacMode() {
+  try {
+    if (IS_NODE) return !!process.env.CHECKUP_QAC;
+    ObjC.import('Foundation');
+    return !!ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('CHECKUP_QAC'));
+  } catch (e) { return false; }
+}
 if (IS_NODE) {
   var fs = require('fs');
   readText = function (p, max) {
@@ -657,7 +665,7 @@ function choices(argv) {
       r.updater = null;
       r.suggested = false;
       r.action = 'keep';
-      r.how = 'Homebrew has a newer version, but its app was not found, so this step cannot check that it is closed. Quit it, then run brew upgrade --cask ' + token + ' in Terminal.';
+      r.how = qacMode() ? 'Homebrew has a newer version, but its app was not found, so it cannot be checked that it is closed. Update it from the program itself.' : 'Homebrew has a newer version, but its app was not found, so this step cannot check that it is closed. Quit it, then run brew upgrade --cask ' + token + ' in Terminal.';
     }
   });
   rows.forEach(function (r) {
@@ -781,7 +789,7 @@ function tasks(argv) {
         if (!safePath(path, user)) why = 'Not removed: only apps in the Applications folders can be removed here.';
         else {
           row = find(rows, function (r) { return r.canRemove && r.source === 'app' && r.path === path; });
-          if (!row) why = 'Not removed: it is not one of the apps the BEFORE check-up found.';
+          if (!row) why = qacMode() ? 'Not removed: it is not one of the apps your last check found.' : 'Not removed: it is not one of the apps the BEFORE check-up found.';
         }
       } else why = 'Not removed: unknown kind of program.';
     } else if (action === 'ignore') {

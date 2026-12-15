@@ -1,0 +1,98 @@
+#!/bin/bash
+#
+# QAC Mac Updater: builds the app. Run it on a Mac with the Xcode command line tools.
+#
+#   bash qac/mac/build-app.sh [DEST_DIR]
+#
+# Makes "QAC Mac Updater.app" in DEST_DIR (default: qac/mac/bin, the prebuilt app the installer
+# copies): a native app (Objective-C, AppKit; no web pages) for macOS 10.13 or later, Intel and
+# Apple Silicon in one program, signed ad hoc (codesign -s -). The kit's scripts it runs are put in
+# Contents/Resources: collect/ (assess-mac.sh, update-mac.sh, rules.json, mac-update/), app/
+# (kb.js, engine.js: the report is made by the kit's own engine, run by Apple's JavaScriptCore)
+# and qac/mac/ (qac-check.sh, qac-update.sh, reminder.sh).
+# Building into qac/mac/bin also writes bin/built.sha256 (the sources and the program), which a
+# test checks, so a changed source cannot be left with an old program.
+# The app's icon is qac/brand/QAC.icns (else the kit's Start Check-Up icon). Prints the app's path.
+
+set -e
+HERE="$(cd "$(dirname "$0")" && pwd)"
+KIT="$(cd "$HERE/../.." && pwd)"
+DEST="${1:-$HERE/bin}"
+NAME="QAC Mac Updater"
+APP="$DEST/$NAME.app"
+VERSION="1.0.0"
+
+mkdir -p "$DEST"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+# the program
+CFLAGS=(-fobjc-arc -O2 -mmacosx-version-min=10.13 -Wall -Wno-deprecated-declarations -framework Cocoa -framework JavaScriptCore)
+OUT="$APP/Contents/MacOS/$NAME"
+if ! clang "${CFLAGS[@]}" -arch x86_64 -arch arm64 "$HERE"/src/*.m -o "$OUT" 2> "$DEST/build.log"; then
+  # (no Apple Silicon support in these tools: Intel only)
+  clang "${CFLAGS[@]}" "$HERE"/src/*.m -o "$OUT" 2>> "$DEST/build.log" || { cat "$DEST/build.log" >&2; exit 1; }
+fi
+rm -f "$DEST/build.log"
+
+# the kit's scripts and engine
+R="$APP/Contents/Resources"
+mkdir -p "$R/collect" "$R/app" "$R/qac/mac"
+cp "$KIT/collect/assess-mac.sh" "$KIT/collect/update-mac.sh" "$KIT/collect/rules.json" "$R/collect/"
+cp -R "$KIT/collect/mac-update" "$R/collect/mac-update"
+# (the kit's own windows are not used: this app draws everything itself)
+rm -f "$R/collect/mac-update/start-window.applescript" "$R/collect/mac-update/start.html" "$R/collect/mac-update/window.js" "$R/collect/mac-update/window-app.sh" "$R/collect/mac-update/window.html"
+cp "$KIT/app/kb.js" "$KIT/app/engine.js" "$R/app/"
+cp "$HERE/qac-check.sh" "$HERE/qac-update.sh" "$HERE/reminder.sh" "$R/qac/mac/"
+chmod 755 "$R/collect/"*.sh "$R/qac/mac/"*.sh
+
+# the icon
+ICON="$KIT/qac/brand/QAC.icns"
+[ -f "$ICON" ] || ICON="$KIT/Start Check-Up (Mac).app/Contents/Resources/AppIcon.icns"
+ICONKEY=""
+if [ -f "$ICON" ]; then
+  cp "$ICON" "$R/AppIcon.icns"
+  ICONKEY="  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>"
+fi
+
+cat > "$APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>$NAME</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.qac.macupdater</string>
+  <key>CFBundleName</key>
+  <string>$NAME</string>
+  <key>CFBundleDisplayName</key>
+  <string>$NAME</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$VERSION</string>
+  <key>CFBundleVersion</key>
+  <string>$VERSION</string>
+$ICONKEY
+  <key>LSMinimumSystemVersion</key>
+  <string>10.13</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+</dict>
+</plist>
+EOF
+
+codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || { echo "codesign failed" >&2; exit 1; }
+
+# the record a test checks (only for the prebuilt app)
+if [ "$DEST" = "$HERE/bin" ]; then
+  {
+    for f in "$HERE"/src/*; do printf '%s  qac/mac/src/%s\n' "$(shasum -a 256 "$f" | cut -d' ' -f1)" "${f##*/}"; done
+    printf '%s  qac/mac/bin/%s.app/Contents/MacOS/%s\n' "$(shasum -a 256 "$OUT" | cut -d' ' -f1)" "$NAME" "$NAME"
+  } > "$DEST/built.sha256"
+fi
+echo "$APP"

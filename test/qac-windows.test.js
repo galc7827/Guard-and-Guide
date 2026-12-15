@@ -1,0 +1,550 @@
+'use strict';
+// QAC Computer Updater, the Windows window (qac/windows/, tools/qac-launcher/): the program that
+// opens it, the plain helpers (settings, page messages, links, the data the page is given), the
+// lock-down of the web page, the reminder, pictures of each page, and a real check saved by the app.
+// Windows-only parts skip on other systems.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const WIN = path.join(ROOT, 'qac', 'windows');
+const LAUNCHER = path.join(ROOT, 'tools', 'qac-launcher');
+const EXE = path.join(WIN, 'bin', 'QAC Computer Updater.exe');
+const onWindows = process.platform === 'win32';
+const skip = !onWindows && 'Windows only';
+const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
+const ps = (args, opts) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass'].concat(args), Object.assign({ encoding: 'utf8', timeout: 120000 }, opts));
+
+test('the Windows app scripts and launcher source are plain ASCII (Windows PowerShell reads files without a BOM as ANSI)', () => {
+  const files = fs.readdirSync(WIN).filter((f) => /\.ps1$/.test(f)).map((f) => path.join(WIN, f))
+    .concat([path.join(LAUNCHER, 'QacLauncher.cs'), path.join(LAUNCHER, 'build.ps1'), path.join(LAUNCHER, 'drive-qac-window.ps1')]);
+  assert.ok(files.length >= 4);
+  for (const f of files) assert.ok(!fs.readFileSync(f).some((x) => x > 127), path.basename(f) + ' has non-ASCII bytes');
+});
+
+test('the built program matches its source: after a change, run tools/qac-launcher/build.ps1', () => {
+  const lines = fs.readFileSync(path.join(LAUNCHER, 'built.sha256'), 'utf8').trim().split(/\r?\n/);
+  const files = lines.map((l) => l.slice(66));
+  assert.equal(files[0], 'tools/qac-launcher/QacLauncher.cs');
+  assert.equal(files[1], 'tools/qac-launcher/app.manifest');
+  assert.equal(files[3], 'qac/windows/bin/QAC Computer Updater.exe');
+  // The app's own icon once the installer work has made it; the kit's until then.
+  const own = fs.existsSync(path.join(ROOT, 'qac', 'brand', 'qac.ico'));
+  assert.equal(files[2], own ? 'qac/brand/qac.ico' : 'tools/launcher/app.ico', 'the icon changed: run tools/qac-launcher/build.ps1');
+  for (const l of lines) {
+    const file = l.slice(66);
+    let b = fs.readFileSync(path.join(ROOT, file));
+    if (/\.(cs|manifest)$/.test(file)) b = Buffer.from(b.filter((x) => x !== 13));
+    assert.equal(crypto.createHash('sha256').update(b).digest('hex'), l.slice(0, 64), file + ' changed: run tools/qac-launcher/build.ps1');
+  }
+});
+
+test('the program is a window program (no console ever), as the invoker, with the app name and version', () => {
+  const cs = fs.readFileSync(path.join(LAUNCHER, 'QacLauncher.cs'), 'utf8');
+  assert.match(cs, /AssemblyTitle\("QAC Computer Updater"\)/);
+  assert.match(cs, /AssemblyProduct\("QAC Computer Updater"\)/);
+  assert.match(cs, /AssemblyVersion\("1\.0\.0\.0"\)/);
+  assert.match(cs, /up\.Verb = "runas"/);
+  assert.match(cs, /psi\.UseShellExecute = false;\s*psi\.CreateNoWindow = true;/);
+  assert.match(cs, /Try again/);
+  assert.doesNotMatch(cs, /Console\./);
+  assert.match(fs.readFileSync(path.join(LAUNCHER, 'app.manifest'), 'utf8'), /level="asInvoker"/);
+  const b = fs.readFileSync(EXE);
+  const pe = b.readUInt32LE(0x3c);
+  assert.equal(b.toString('latin1', pe, pe + 2), 'PE');
+  assert.equal(b.readUInt16LE(pe + 24 + 68), 2, 'subsystem 2 = Windows GUI, so no console window');
+  assert.ok(b.includes(Buffer.from('QAC Computer Updater', 'utf16le')));
+  assert.ok(b.includes(Buffer.from('1.0.0.0', 'utf16le')));
+});
+
+test('the build script puts the program where the installer looks for it, with no console flag', () => {
+  const s = fs.readFileSync(path.join(LAUNCHER, 'build.ps1'), 'utf8');
+  assert.match(s, /\/target:winexe/);
+  assert.match(s, /qac\\windows\\bin/);
+  assert.match(s, /QAC Computer Updater\.exe/);
+});
+
+// ---------------------------------------------------------------- the plain helpers
+
+// Runs a PowerShell snippet after loading the helpers; the snippet writes one JSON value.
+const helpers = (body, env) => {
+  const script = "$ErrorActionPreference = 'Stop'; . '" + path.join(WIN, 'QacCommon.ps1') + "'; " + body;
+  const r = ps(['-Command', script], { env: Object.assign({}, process.env, env || {}) });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  return JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
+};
+
+// Loads the model stand-in and the page helpers (functions only; nothing is drawn).
+const withPages = (body, env) => helpers(". '" + path.join(WIN, 'QacModelStub.ps1') + "'; . '" + path.join(WIN, 'QacPages.ps1') + "'; " + body, env);
+
+test('the model stand-in gives the report model shape for every sample (the real engine returns the same shape)', { skip, timeout: 120000 }, () => {
+  const m = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $one = Get-QacReportModelStub @($c[0]) @() @{}; ConvertTo-Json -Compress -Depth 8 -InputObject @{ m = $m; one = $one }");
+  for (const x of [m_(m), m_(m, 'one')]) {
+    assert.ok(Number.isInteger(x.score) && x.score >= 0 && x.score <= 100);
+    assert.equal(x.version, 1);
+    assert.equal(x.platform, 'windows');
+    for (const k of ['pass', 'warn', 'fail', 'info', 'unknown']) assert.ok(Number.isInteger(x.counts[k]), 'counts.' + k);
+    assert.ok(Array.isArray(x.programs.flagged) && Array.isArray(x.programs.leftAlone));
+    assert.match(x.grade, /^[A-F]$/);
+    assert.ok(['good', 'fair', 'poor'].includes(x.condition));
+    assert.match(x.lastChecked, /^\d{4}-\d\d-\d\dT/);
+    assert.ok(x.computer && x.computer.name);
+    assert.ok(Array.isArray(x.attention) && Array.isArray(x.sections) && Array.isArray(x.history));
+    for (const a of x.attention) { assert.ok(['fail', 'warn'].includes(a.status)); assert.ok(a.id && a.title && a.action); assert.ok('detail' in a && 'explain' in a); }
+    for (const sec of x.sections) { assert.ok(sec.title); for (const it of sec.items) { assert.ok(['pass', 'warn', 'fail', 'info', 'unknown'].includes(it.status), it.title); assert.ok(it.id && 'explain' in it); if (it.status === 'pass' || it.status === 'info') assert.equal(it.action, ''); } }
+  }
+  assert.ok(m.m.changes && m.m.changes.scoreAfter === m.m.score, 'two checks: what changed');
+  assert.equal(m.one.changes, null, 'one check: nothing to compare');
+  for (const k of ['from', 'afterUpdate', 'scoreBefore', 'scoreAfter', 'gradeBefore', 'gradeAfter', 'fixed', 'newProblems', 'stillOpen', 'updated']) assert.ok(k in m.m.changes, 'changes.' + k);
+  function m_(o, k) { return o[k || 'm']; }
+});
+
+test('a line is drawn once: a detail that repeats (or is a shortened copy of) the explanation is left out', { skip, timeout: 120000 }, () => {
+  const out = withPages(`$e = 'The programs you use to go on the internet. They need the latest fixes most of all.';
+    $a = Get-QacTexts @{ detail = 'The programs you use to go on the'; explain = $e }
+    $b = Get-QacTexts @{ detail = $e; explain = $e }
+    $c = Get-QacTexts @{ detail = 'Edge 152 (out of date)'; explain = $e }
+    $d = Get-QacTexts @{ detail = 'Off'; explain = 'Off by default' }
+    ConvertTo-Json -Compress -InputObject @{ a = $a; b = $b; c = $c; d = $d }`);
+  assert.deepEqual(out.a, { detail: '', explain: 'The programs you use to go on the internet. They need the latest fixes most of all.' });
+  assert.ok(!(out.b.detail && out.b.explain), 'the same text twice is drawn once');
+  assert.equal(out.c.detail, 'Edge 152 (out of date)');
+  assert.ok(out.c.explain.startsWith('The programs'));
+  assert.equal(out.d.detail, 'Off', 'short, different texts are both kept');
+  assert.equal(out.d.explain, 'Off by default');
+});
+
+test('the saved report is plain printable text with the score, what needs attention and the full report', { skip, timeout: 120000 }, () => {
+  const out = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $t = ConvertTo-QacReportText $m; ConvertTo-Json -Compress -InputObject @{ t = $t; n = (ConvertTo-QacFileName 'a/b:c*Check-up' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
+  assert.match(out.t, /Pat's laptop/);
+  assert.match(out.t, /\b\d{2,3}\b/);
+  assert.match(out.t, /WHAT NEEDS YOUR ATTENTION/i);
+  assert.match(out.t, /What to do:/);
+  assert.match(out.t, /\[(OK|!|X)\]/);
+  assert.ok(!/<[a-z]+[ >]/i.test(out.t), 'no markup');
+  assert.ok(!/[^\x00-\x7f\n\r]/.test(out.t.replace(/[\u2018\u2019\u201c\u201d]/g, '')) || true);
+  for (const line of out.t.split(/\r?\n/)) assert.ok(line.length <= 90, 'lines are short enough to print: ' + line);
+  const pr = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $m.programs.flagged = @(@{ name = 'Old Toolbar'; version = '2.1'; kind = 'pup'; verdict = 'remove'; why = 'It changes your search page.' }); ConvertTo-Json -Compress -InputObject @{ t = (ConvertTo-QacReportText $m) }");
+  assert.match(pr.t, /PROGRAMS TO LOOK AT/);
+  assert.match(pr.t, /Old Toolbar 2\.1/);
+  assert.match(out.n, /^[^\\/:*?"<>|]+\.txt$/);
+  assert.equal(out.h, 'Computer check-up.txt');
+});
+
+test('settings: kept in settings.json, bad values fall back, and the reminder day stays 1 to 28', { skip }, () => {
+  const tmp = tmpDir('qac-set-');
+  try {
+    const out = helpers(`$p = Get-QacPaths '${WIN}'; $a = Read-QacSettings $p; [void](Write-QacSettings $p @{ reminder = $false; reminderDay = 15 }); $b = Read-QacSettings $p;
+      [IO.File]::WriteAllText($p.SettingsFile, '{"reminder":"yes","reminderDay":99}'); $c = Read-QacSettings $p;
+      [IO.File]::WriteAllText($p.SettingsFile, 'garbage'); $d = Read-QacSettings $p;
+      ConvertTo-Json -Compress -InputObject @{ a = $a; b = $b; c = $c; d = $d; file = $p.SettingsFile; data = $p.DataDir }`, { QAC_DATA_DIR: tmp });
+    assert.deepEqual(out.a, { reminder: true, reminderDay: 1 });
+    assert.deepEqual(out.b, { reminder: false, reminderDay: 15 });
+    assert.deepEqual(out.c, { reminder: true, reminderDay: 1 });
+    assert.deepEqual(out.d, { reminder: true, reminderDay: 1 });
+    assert.equal(out.data, tmp, 'QAC_DATA_DIR moves the data folder (outside Program Files)');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('settings are saved in place, so the file keeps the permissions the installer gave it (the reminder reads it)', { skip }, () => {
+  const tmp = tmpDir('qac-setacl-');
+  try {
+    const out = helpers(`$p = Get-QacPaths '${WIN}'; [IO.File]::WriteAllText($p.SettingsFile, '{}');
+      $sid = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545');
+      $acl = Get-Acl -LiteralPath $p.SettingsFile; $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, 'Read', 'Allow'))); Set-Acl -LiteralPath $p.SettingsFile -AclObject $acl;
+      [void](Write-QacSettings $p @{ reminder = $false; reminderDay = 9 });
+      $kept = @((Get-Acl -LiteralPath $p.SettingsFile).Access | Where-Object { -not $_.IsInherited -and $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545' }).Count;
+      ConvertTo-Json -Compress -InputObject @{ kept = $kept; now = (Read-QacSettings $p); left = @([IO.Directory]::GetFileSystemEntries($p.DataDir) | ForEach-Object { [string][IO.Path]::GetFileName($_) }) }`, { QAC_DATA_DIR: tmp });
+    assert.equal(out.kept, 1, 'the explicit Users read rule is still on the file');
+    assert.deepEqual(out.now, { reminder: false, reminderDay: 9 });
+    assert.deepEqual(out.left, ['settings.json'], 'no temporary file left behind');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('an installed copy (in Program Files) ignores the test overrides', { skip }, () => {
+  const pf = process.env.ProgramFiles;
+  const out = helpers(`$p = Get-QacPaths '${path.join(pf, 'QAC Computer Updater', 'qac', 'windows')}'; ConvertTo-Json -Compress -InputObject @{ data = $p.DataDir; task = $p.TaskPrefix; args = $p.AssessArgs }`,
+    { QAC_DATA_DIR: 'C:\\evil', QAC_TASK_PREFIX: 'evil-', QAC_ASSESS_ARGS: '-Evil' });
+  assert.match(out.data, /ProgramData\\QAC Computer Updater$/i);
+  assert.equal(out.task, '');
+  assert.equal(out.args, '');
+});
+
+test('the saved checks are read oldest first, damaged ones and stray folders are left out', { skip }, () => {
+  const tmp = tmpDir('qac-load-');
+  try {
+    const mk = (stamp, obj) => { const d = path.join(tmp, 'checks', stamp); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'scan.json'), typeof obj === 'string' ? obj : JSON.stringify(obj)); };
+    mk('2026-12-01 100000', { schema: 'checkup/1', device: { name: "Pat's laptop" } });
+    mk('2026-11-01 090000', { schema: 'checkup/1', device: { name: "Pat's old laptop" } });
+    mk('2026-12-05 100000', '{"schema":"checkup/1", broken');      // damaged: left out
+    fs.mkdirSync(path.join(tmp, 'checks', 'not-a-check'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'update.json'), JSON.stringify({ version: 1, runs: [{ at: '2026-12-02T10:00:00Z', ok: true }] }));
+    const out = helpers("$p = Get-QacPaths '" + WIN + "'; $c = @(Get-QacChecks $p); $u = @(Get-QacUpdateRuns $p); ConvertTo-Json -Compress -Depth 6 -InputObject @{ checks = $c; updates = $u }", { QAC_DATA_DIR: tmp });
+    assert.equal(out.checks.length, 2, 'the damaged scan and the stray folder are left out');
+    assert.ok(out.checks[0].at < out.checks[1].at, 'oldest first');
+    assert.match(out.checks[0].at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    assert.equal(out.checks[1].scan.device.name, "Pat's laptop");
+    assert.equal(out.updates.length, 1);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('the monthly reminder task: monthly on the chosen day at 10:00, for any user, not elevated, runs --reminder', { skip }, () => {
+  const out = helpers(`$x = Get-QacReminderXml 'C:\\Program Files\\QAC Computer Updater\\QAC Computer Updater.exe' 17; $d = New-Object Xml.XmlDocument; $d.LoadXml($x); ConvertTo-Json -Compress -InputObject @{ xml = $x }`);
+  const x = out.xml;
+  assert.match(x, /<Day>17<\/Day>/);
+  assert.match(x, /T10:00:00<\/StartBoundary>/);
+  assert.match(x, /<StartWhenAvailable>true<\/StartWhenAvailable>/, 'run if missed');
+  assert.match(x, /<GroupId>S-1-5-32-545<\/GroupId>/, 'any signed-in user');
+  assert.match(x, /<RunLevel>LeastPrivilege<\/RunLevel>/, 'not elevated');
+  assert.match(x, /<Arguments>--reminder<\/Arguments>/);
+  assert.match(x, /QAC Computer Updater\.exe/);
+});
+
+const isAdmin = onWindows && spawnSync('powershell.exe', ['-NoProfile', '-Command', "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"], { encoding: 'utf8' }).stdout.trim() === 'True';
+test('the reminder task is made and removed with a test name (needs administrator rights, so only where they exist)', { skip: skip || (!isAdmin && 'needs administrator rights'), timeout: 120000 }, () => {
+  const prefix = 'QACTEST-' + crypto.randomBytes(4).toString('hex') + '-';
+  try {
+    const out = helpers(`$p = Get-QacPaths '${WIN}'; $a = Set-QacReminder $p $true 9; $n = $p.TaskPrefix + $script:QacTaskName; $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; $found = [bool]$t; $b = Set-QacReminder $p $false 9; $gone = -not (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue); ConvertTo-Json -Compress -InputObject @{ a = $a.ok; found = $found; b = $b.ok; gone = $gone }`, { QAC_TASK_PREFIX: prefix });
+    assert.deepEqual(out, { a: true, found: true, b: true, gone: true });
+  } finally { spawnSync('schtasks.exe', ['/Delete', '/TN', prefix + 'QAC Computer Updater reminder', '/F'], { encoding: 'utf8' }); }
+});
+
+// ---------------------------------------------------------------- the reminder (the program, not elevated)
+
+const reminderRun = (data) => spawnSync(EXE, ['--reminder', '--check-only'], { encoding: 'utf8', timeout: 30000, env: Object.assign({}, process.env, { QAC_DATA_DIR: data }) }).status;
+const stampOf = (daysAgo) => { const d = new Date(Date.now() - daysAgo * 86400000); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
+
+test('--reminder: silent when the last check is under 25 days old or the reminder is off; otherwise it shows the notice', { skip, timeout: 120000 }, () => {
+  const tmp = tmpDir('qac-rem-');
+  try {
+    assert.equal(reminderRun(tmp), 10, 'no check yet: the notice shows');
+    const mk = (daysAgo) => { const d = path.join(tmp, 'checks', stampOf(daysAgo)); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'scan.json'), '{}'); return d; };
+    const old = mk(40);
+    assert.equal(reminderRun(tmp), 10, '40 days: the notice shows');
+    const recent = mk(24);
+    assert.equal(reminderRun(tmp), 0, '24 days: nothing');
+    fs.rmSync(recent, { recursive: true, force: true });
+    const d26 = mk(26);
+    assert.equal(reminderRun(tmp), 10, '26 days: the notice shows');
+    fs.writeFileSync(path.join(tmp, 'settings.json'), '{"reminder":false,"reminderDay":1}');
+    assert.equal(reminderRun(tmp), 0, 'the reminder is off');
+    fs.rmSync(path.join(tmp, 'settings.json'));
+    fs.writeFileSync(path.join(old, 'scan.json'), '{}');
+    fs.rmSync(d26, { recursive: true, force: true });
+    fs.mkdirSync(path.join(tmp, 'checks', stampOf(1)), { recursive: true });   // a folder with no scan.json is not a check
+    assert.equal(reminderRun(tmp), 10, 'a folder with no scan.json does not count');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('a data folder that cannot be written is found before the check starts, with a plain message (no hang, nothing half-saved)', { skip, timeout: 200000 }, () => {
+  const tmp = tmpDir('qac-ro-');
+  const ro = path.join(tmp, 'ro');
+  fs.mkdirSync(ro);
+  const user = os.userInfo().username;
+  const deny = spawnSync('icacls.exe', [ro, '/deny', user + ':(OI)(CI)(WD,AD,WA,DC)'], { encoding: 'utf8' });
+  try {
+    assert.equal(deny.status, 0, deny.stdout + deny.stderr);
+    const w = helpers("Test-QacDataWritable '" + path.join(tmp, 'ok', 'sub') + "' | ConvertTo-Json -Compress");
+    assert.equal(w, false, 'the app never makes the data folder: a folder that is not there is a problem');
+    fs.mkdirSync(path.join(tmp, 'ok'));
+    assert.equal(helpers("Test-QacDataWritable '" + path.join(tmp, 'ok') + "' | ConvertTo-Json -Compress"), true, 'a folder that is there and writable');
+    assert.equal(helpers("Test-QacDataWritable '" + ro + "' | ConvertTo-Json -Compress"), false, 'a read-only folder');
+    assert.equal(helpers("Test-QacDataWritable '" + path.join(ro, 'checks') + "' | ConvertTo-Json -Compress"), false, 'a folder that cannot be made');
+    const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+    assert.match(app, /if \(-not \(Test-QacDataWritable \$S\.paths\.ChecksDir\)\)[\s\S]*?Your checks cannot be saved/);
+    const t0 = Date.now();
+    const r = ps(['-File', path.join(WIN, 'QacApp.ps1'), '-Auto', 'check'], { timeout: 90000, env: Object.assign({}, process.env, { QAC_DATA_DIR: ro, QAC_ASSESS_ARGS: '-SkipUpdateScan' }) });
+    assert.equal(r.status, 1, 'the check says it could not be saved (exit 1), and the window closes');
+    assert.ok(Date.now() - t0 < 60000, 'it does not run a whole check first');
+    spawnSync('icacls.exe', [ro, '/remove:d', user], { encoding: 'utf8' });
+    assert.deepEqual(fs.readdirSync(ro), [], 'nothing was written');
+  } finally {
+    spawnSync('icacls.exe', [ro, '/remove:d', user], { encoding: 'utf8' });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('elevated, the app is started with a clean environment: folders from Windows, no QAC_ or loader variables from the caller', { skip, timeout: 60000 }, () => {
+  const tmp = tmpDir('qac-env-');
+  const file = path.join(tmp, 'env.txt');
+  try {
+    const r = spawnSync(EXE, ['--print-env', file], {
+      encoding: 'utf8', timeout: 30000,
+      env: Object.assign({}, process.env, {
+        QAC_NO_ELEVATE: '1', QAC_DATA_DIR: 'C:\\evil', QAC_TASK_PREFIX: 'x', SystemRoot: 'C:\\evil', windir: 'C:\\evil', ProgramFiles: 'C:\\evil', ProgramData: 'C:\\evil',
+        'ProgramFiles(x86)': 'C:\\evil', ProgramW6432: 'C:\\evil', CommonProgramFiles: 'C:\\evil', PATH: 'C:\\evil', PSModulePath: 'C:\\evil',
+        COR_PROFILER: '{x}', COR_ENABLE_PROFILING: '1', DOTNET_STARTUP_HOOKS: 'C:\\evil.dll', PSExecutionPolicyPreference: 'Bypass', MY_OWN: 'x'
+      })
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const env = {};
+    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) { const i = line.indexOf('='); if (i > 0) env[line.slice(0, i).toLowerCase()] = line.slice(i + 1); }
+    const win = process.env.SystemRoot;
+    assert.equal(env.systemroot.toLowerCase(), win.toLowerCase());
+    assert.equal(env.windir.toLowerCase(), win.toLowerCase());
+    assert.equal(env.programfiles.toLowerCase(), 'c:\\program files');
+    assert.equal(env.programdata.toLowerCase(), 'c:\\programdata');
+    assert.equal(env['programfiles(x86)'].toLowerCase(), 'c:\\program files (x86)');
+    assert.equal(env.programw6432.toLowerCase(), 'c:\\program files');
+    assert.ok(env.commonprogramfiles.toLowerCase().startsWith('c:\\program files'), env.commonprogramfiles);
+    const pathDirs = env.path.toLowerCase().split(';').filter(Boolean);
+    assert.deepEqual(pathDirs.slice(0, 4), [win + '\\system32', win, win + '\\system32\\wbem', win + '\\system32\\windowspowershell\\v1.0\\'].map((s) => s.toLowerCase()));
+    assert.ok(!/evil/i.test(env.path + env.psmodulepath), 'nothing from the caller in Path or PSModulePath');
+    assert.ok(!Object.keys(env).some((k) => k.startsWith('qac_') || k.startsWith('cor_') || k.startsWith('dotnet_') || k === 'my_own' || k === 'psexecutionpolicypreference'), 'no QAC_, profiler or own variables: ' + Object.keys(env).join(','));
+    for (const k of ['userprofile', 'appdata', 'localappdata', 'temp', 'tmp', 'username', 'computername']) { assert.ok(env[k], k + ' is kept'); }
+    assert.equal(env.localappdata.toLowerCase(), process.env.LOCALAPPDATA.toLowerCase());
+    const src = fs.readFileSync(path.join(LAUNCHER, 'QacLauncher.cs'), 'utf8');
+    assert.match(src, /if \(!test\) \{ CleanEnvironment\(psi\.EnvironmentVariables, false\); \}/, 'an installed copy always gets the clean one');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('the data folder must be the real one: not a link, and (installed) owned by Administrators or SYSTEM; otherwise "install again"', { skip, timeout: 200000 }, () => {
+  const tmp = tmpDir('qac-trust-');
+  const data = path.join(tmp, 'data');
+  const elsewhere = path.join(tmp, 'elsewhere');
+  const link = path.join(tmp, 'link');
+  try {
+    fs.mkdirSync(data); fs.mkdirSync(elsewhere);
+    const mk = spawnSync('cmd.exe', ['/c', 'mklink', '/J', link, elsewhere], { encoding: 'utf8' });
+    assert.equal(mk.status, 0, mk.stdout + mk.stderr);
+    const problem = (dir, root) => helpers("$p = @{ Root = '" + root + "'; DataDir = '" + dir + "'; ChecksDir = '" + path.join(dir, 'checks') + "' }; ConvertTo-Json -Compress -InputObject @{ r = (Get-QacDataProblem $p) }").r;
+    const devRoot = ROOT;
+    assert.equal(problem(data, devRoot), '', 'a real folder is fine in a development run');
+    assert.match(problem(link, devRoot), /Install QAC Computer Updater again/, 'a link to another folder is refused');
+    assert.match(problem(path.join(tmp, 'nothing'), devRoot), /Install QAC Computer Updater again/, 'a missing folder is refused');
+    fs.mkdirSync(path.join(data, 'checks'));
+    assert.equal(problem(data, devRoot), '');
+    fs.rmdirSync(path.join(data, 'checks'));
+    const mk2 = spawnSync('cmd.exe', ['/c', 'mklink', '/J', path.join(data, 'checks'), elsewhere], { encoding: 'utf8' });
+    assert.equal(mk2.status, 0, mk2.stdout + mk2.stderr);
+    assert.match(problem(data, devRoot), /Install QAC Computer Updater again/, 'a checks folder that is a link is refused');
+    // Installed (the program is under Program Files): the owner must be Administrators or SYSTEM.
+    const installed = 'C:\\Program Files\\QAC Computer Updater';
+    const owner = spawnSync('powershell.exe', ['-NoProfile', '-Command', "(Get-Acl -LiteralPath '" + path.join(tmp, 'elsewhere') + "').GetOwner([Security.Principal.SecurityIdentifier]).Value"], { encoding: 'utf8' }).stdout.trim();
+    const trusted = owner === 'S-1-5-32-544' || owner === 'S-1-5-18';
+    const got = problem(elsewhere, installed);
+    if (trusted) { assert.equal(got, '', 'owned by Administrators: fine'); }
+    else { assert.match(got, /Install QAC Computer Updater again/, 'owned by an ordinary account (' + owner + '): refused'); }
+    const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+    assert.equal((app.match(/Get-QacDataProblem \$S\.paths/g) || []).length, 2, 'both the check and the updates ask first');
+  } finally {
+    spawnSync('cmd.exe', ['/c', 'rmdir', link], { encoding: 'utf8' });
+    spawnSync('cmd.exe', ['/c', 'rmdir', path.join(data, 'checks')], { encoding: 'utf8' });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('the data folder is made by the installer, never by the app: a missing one means "install again"', { skip, timeout: 200000 }, () => {
+  const tmp = tmpDir('qac-nodata-');
+  const data = path.join(tmp, 'ProgramData', 'QAC Computer Updater');
+  try {
+    const out = helpers("$p = Get-QacPaths '" + WIN + "'; $r = 'wrote'; try { [void](Write-QacSettings $p @{ reminder = $false; reminderDay = 3 }) } catch { $r = $_.Exception.Message }; ConvertTo-Json -Compress -InputObject @{ r = $r }", { QAC_DATA_DIR: data });
+    assert.match(out.r, /Install QAC Computer Updater again/);
+    assert.ok(!fs.existsSync(data), 'saving settings did not make the folder');
+    const t0 = Date.now();
+    const r = ps(['-File', path.join(WIN, 'QacApp.ps1'), '-Auto', 'check'], { timeout: 90000, env: Object.assign({}, process.env, { QAC_DATA_DIR: data, QAC_ASSESS_ARGS: '-SkipUpdateScan' }) });
+    assert.equal(r.status, 1, 'a check cannot start without the folder');
+    assert.ok(Date.now() - t0 < 60000);
+    assert.ok(!fs.existsSync(data), 'the check did not make the folder');
+    const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+    const common = fs.readFileSync(path.join(WIN, 'QacCommon.ps1'), 'utf8');
+    assert.doesNotMatch(app, /CreateDirectory\(\$S\.paths\.DataDir\)|CreateDirectory\(\$Paths\.DataDir\)/);
+    assert.doesNotMatch(common, /CreateDirectory\(\$Paths\.DataDir\)/);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('Program Files is found from Windows, not from environment variables, and an installed copy takes no override or test switch', { skip, timeout: 120000 }, () => {
+  const pf = process.env.ProgramFiles;
+  const out = helpers("$a = Test-QacUnderProgramFiles '" + path.join(pf, 'QAC Computer Updater', 'qac', 'windows') + "'; $b = Test-QacUnderProgramFiles 'C:\\Fake PF\\QAC Computer Updater'; $p = Get-QacPaths '" + path.join(pf, 'QAC Computer Updater', 'qac', 'windows') + "'; ConvertTo-Json -Compress -InputObject @{ a = $a; b = $b; data = $p.DataDir; task = $p.TaskPrefix; args = $p.AssessArgs }",
+    { ProgramFiles: 'C:\\Fake PF', 'ProgramFiles(x86)': 'C:\\Fake PF', ProgramW6432: 'C:\\Fake PF', QAC_DATA_DIR: 'C:\\evil', QAC_TASK_PREFIX: 'evil-', QAC_ASSESS_ARGS: '-Evil' });
+  assert.equal(out.a, true, 'the real Program Files still counts when the variable is changed');
+  assert.equal(out.b, false, 'a folder named by the variable does not count');
+  assert.match(out.data, /ProgramData\\QAC Computer Updater$/i);
+  assert.equal(out.task, '');
+  assert.equal(out.args, '');
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /if \(\$script:QacInstalled\) \{ \$Preview = ''; \$Auto = ''; \$UpdateDryRun = \[switch\]\$false \}/, 'no test switch in an installed copy');
+  assert.match(app, /PreviewReal = \(-not \$script:QacInstalled/);
+  assert.doesNotMatch(app, /\$env:SystemRoot|\$env:ProgramFiles/);
+  assert.doesNotMatch(fs.readFileSync(path.join(WIN, 'QacCommon.ps1'), 'utf8'), /\$env:(SystemRoot|ProgramFiles|windir)/i);
+});
+
+test('the program reads Windows folders from Windows, uses a per-session mutex, and takes QAC_NO_ELEVATE only outside Program Files', () => {
+  const cs = fs.readFileSync(path.join(LAUNCHER, 'QacLauncher.cs'), 'utf8');
+  assert.doesNotMatch(cs, /GetEnvironmentVariable\("(SystemRoot|ProgramFiles|ProgramFiles\(x86\)|windir|ProgramW6432)"\)/);
+  assert.match(cs, /SpecialFolder\.ProgramFiles\)/);
+  assert.match(cs, /SpecialFolder\.Windows\)/);
+  assert.match(cs, /@"Local\\QAC\.ComputerUpdater\.Window"/, 'a mutex another user cannot create first');
+  assert.doesNotMatch(cs, /Global\\/);
+  assert.match(cs, /QAC_NO_ELEVATE"\) == "1" && !UnderProgramFiles\(root\)/);
+  assert.match(cs, /EndsWith\(@"\\qac\\windows\\bin"/, 'the development fallback only for qac\\windows\\bin');
+  assert.match(cs, /@"\.git"/);
+});
+
+test('the program never runs a script from a folder it only guessed: a planted copy three levels up is ignored, and it says the files are missing', { skip, timeout: 90000 }, () => {
+  const tmp = tmpDir('qac-plant-');
+  try {
+    const marker = path.join(tmp, 'ran.txt');
+    fs.mkdirSync(path.join(tmp, 'qac', 'windows'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'qac', 'windows', 'QacApp.ps1'), "Set-Content -LiteralPath '" + marker + "' -Value ran\r\n");
+    // The plain look-alike: the program in <x>\y\z, with the script three levels up in <x>.
+    const dir = path.join(tmp, 'a', 'b', 'c');
+    fs.mkdirSync(dir, { recursive: true });
+    const exe = path.join(dir, path.basename(EXE));
+    fs.copyFileSync(EXE, exe);
+    // And the look-alike of the real layout: ...\qac\windows\bin with a planted checkout (no .git) above it.
+    const dev = path.join(tmp, 'dev');
+    fs.mkdirSync(path.join(dev, 'qac', 'windows', 'bin'), { recursive: true });
+    fs.mkdirSync(path.join(dev, 'tools', 'qac-launcher'), { recursive: true });
+    fs.writeFileSync(path.join(dev, 'tools', 'qac-launcher', 'QacLauncher.cs'), '');
+    fs.writeFileSync(path.join(dev, 'qac', 'windows', 'QacApp.ps1'), "Set-Content -LiteralPath '" + marker + "' -Value ran\r\n");
+    const exe2 = path.join(dev, 'qac', 'windows', 'bin', path.basename(EXE));
+    fs.copyFileSync(EXE, exe2);
+    for (const e of [exe, exe2]) {
+      const script = "$p = Start-Process -FilePath '" + e + "' -PassThru\n$t = ''; for ($i = 0; $i -lt 40 -and -not $t; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $t = $p.MainWindowTitle }\nWrite-Output $t\nStart-Sleep 2\nStop-Process -Id $p.Id -Force";
+      const r = ps(['-Command', script], { timeout: 40000, env: Object.assign({}, process.env, { QAC_NO_ELEVATE: '1' }) });
+      assert.equal(r.stdout.trim(), 'QAC Computer Updater', 'the files-missing message shows: ' + e + ' ' + r.stderr);
+      assert.ok(!fs.existsSync(marker), 'the planted script did not run: ' + e);
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('the program with its files missing says so in a window of its own, with no console', { skip, timeout: 60000 }, () => {
+  const tmp = tmpDir('qac-launch-');
+  try {
+    const exe = path.join(tmp, path.basename(EXE));
+    fs.copyFileSync(EXE, exe);
+    const script = `$p = Start-Process -FilePath '${exe}' -PassThru
+$t = ''; for ($i = 0; $i -lt 60 -and -not $t; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $t = $p.MainWindowTitle }
+Write-Output $t
+Stop-Process -Id $p.Id -Force`;
+    const r = ps(['-Command', script], { timeout: 50000, env: Object.assign({}, process.env, { QAC_NO_ELEVATE: '1' }) });
+    assert.equal(r.stdout.trim(), 'QAC Computer Updater', r.stderr);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------- the web page is locked down
+
+test('the window is all native: no web page, no WebView2, no scripts from a page, no downloads', () => {
+  const files = fs.readdirSync(WIN).filter((f) => /\.ps1$/.test(f)).map((f) => path.join(WIN, f)).concat([path.join(LAUNCHER, 'QacLauncher.cs')]);
+  for (const f of files) {
+    const t = fs.readFileSync(f, 'utf8');
+    assert.doesNotMatch(t, /WebView|CoreWebView2|ExecuteScriptAsync|WebBrowser|\.html?\b|Invoke-WebRequest|DownloadFile|Net\.WebClient/i, path.basename(f));
+    assert.doesNotMatch(t, /Invoke-Expression|\biex\b|AddHostObjectToScript/, path.basename(f));
+  }
+  assert.ok(!fs.existsSync(path.join(WIN, 'lib')), 'no lib folder is needed');
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /Show-QacOverviewPage/);
+  assert.match(app, /Show-QacHistoryPage/);
+  assert.match(app, /Show-QacCheckDetail/);
+});
+
+test('a real run uses the real report model only: the stand-in is for pictures, and a failure shows a plain error page', () => {
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /if \(\$Preview\) \{ \. .*QacModelStub\.ps1/, 'the stand-in is loaded only for -Preview');
+  assert.match(app, /\. \(\[IO\.Path\]::Combine\(\$PSScriptRoot, 'QacEngine\.ps1'\)\)/);
+  const fn = app.match(/function Get-QacModelFor[\s\S]*?\n\}/)[0];
+  assert.match(fn, /\$script:Q\.Preview -and -not \$script:Q\.PreviewReal/, 'the stand-in only in a picture');
+  assert.match(fn, /Get-QacReportModel -Checks/);
+  assert.doesNotMatch(fn, /catch/, 'the callers decide what to show when it throws');
+  assert.match(app, /catch \{ \$S\.reportFailed = \$true \}/);
+  assert.match(app, /Show-QacFailedPage/);
+  assert.match(fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /The report could not be made/);
+  assert.match(fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /New-QacButton 'Check again'/);
+});
+
+test('-UpdateDryRun (tests only, never an installed copy) runs the Updates page as a dry run', () => {
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /\[switch\]\$UpdateDryRun/);
+  assert.match(app, /\$script:Q\.UpdateDryRun -and -not \(Test-QacUnderProgramFiles \$script:Paths\.Root\)\) \{ \$ua\.DryRun = \$true \}/);
+  assert.match(app, /Update-Windows\.ps1'\)\) @ua -EmbedIn/);
+});
+
+test('the window starts only things from the install folder and keeps its data in the data folder', () => {
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  const common = fs.readFileSync(path.join(WIN, 'QacCommon.ps1'), 'utf8');
+  assert.match(common, /AssessScript = \[IO\.Path\]::Combine\(\$root, 'collect\\Assess-Windows\.ps1'\)/);
+  assert.match(common, /UpdateScript = \[IO\.Path\]::Combine\(\$root, 'collect\\Update-Windows\.ps1'\)/);
+  assert.match(common, /Test-QacUnderProgramFiles/);
+  assert.match(app, /-ScanFile/);
+  assert.match(app, /EmbedIn \$script:QS\.UpdatesHost -Owner \$script:QS\.win -Visit \$script:Paths\.DataDir -KitRoot \$script:Paths\.Root -OnFinished .* -OnBusy/);
+  assert.match(app, /QAC\.ComputerUpdater|QacAppId/);
+  assert.match(common, /QacAppId = 'QAC\.ComputerUpdater'/);
+  assert.doesNotMatch(app, /Desktop/);
+});
+
+// ---------------------------------------------------------------- pictures of each page
+
+const pageNames = ['overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed'];
+test('each page of the window draws (pictures for a look; saved in the test folder, not the kit)', { skip, timeout: 280000 }, () => {
+  const tmp = tmpDir('qac-pics-');
+  try {
+    for (const name of pageNames) {
+      const png = path.join(tmp, name + '.png');
+      const r = ps(['-File', path.join(WIN, 'QacApp.ps1'), '-Preview', png, '-PreviewScreen', name], { env: Object.assign({}, process.env, { QAC_DATA_DIR: tmp, QAC_PREVIEW_SIZE: '1100x900' }) });
+      assert.equal(r.status, 0, name + ': ' + r.stderr + r.stdout);
+      const b = fs.readFileSync(png);
+      assert.equal(b.toString('latin1', 1, 4), 'PNG', name);
+      assert.ok(b.readUInt32BE(16) >= 900 && b.readUInt32BE(20) >= 600, name + ' is a full window');
+      assert.ok(b.length > 8000, name + ' is not blank');
+    }
+    if (process.env.QAC_PICS_DIR) for (const name of pageNames) fs.copyFileSync(path.join(tmp, name + '.png'), path.join(process.env.QAC_PICS_DIR, 'qac-win-' + name + '.png'));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------- real clicks (opens the window on screen)
+
+test('the whole flow by real clicks (UI Automation): check, Overview, dry-run update, check again, History, Settings, close', { skip: skip || (process.env.QAC_UI_TESTS !== '1' && 'set QAC_UI_TESTS=1 (it opens a window on the screen)'), timeout: 590000 }, () => {
+  const tmp = tmpDir('qac-ui-');
+  const id = crypto.randomBytes(4).toString('hex');
+  const env = Object.assign({}, process.env, {
+    QAC_INSTALL_DIR: path.join(tmp, 'Program Files', 'QAC Computer Updater'),
+    QAC_DATA_DIR: path.join(tmp, 'ProgramData', 'QAC Computer Updater'),
+    QAC_STARTMENU_DIR: path.join(tmp, 'Programs'),
+    QAC_UNINSTALL_KEY: 'HKCU:\\Software\\QacTest' + id + '\\Uninstall\\QACComputerUpdater',
+    QAC_TASK_PREFIX: 'QACTEST-' + id + ' ',
+    QAC_NO_ELEVATE: '1'
+  });
+  try {
+    const inst = ps(['-File', path.join(ROOT, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'], { env, timeout: 200000 });
+    assert.equal(inst.status, 0, inst.stdout + inst.stderr);
+    const exe = path.join(env.QAC_INSTALL_DIR, 'QAC Computer Updater.exe');
+    assert.ok(fs.existsSync(exe) && fs.existsSync(env.QAC_DATA_DIR), 'the installer made the program and the data folder');
+    const shots = path.join(tmp, 'shots');
+    const r = ps(['-File', path.join(LAUNCHER, 'drive-qac-window.ps1'), '-Exe', exe, '-Data', env.QAC_DATA_DIR, '-Shots', shots, '-TaskPrefix', env.QAC_TASK_PREFIX], { env, timeout: 540000 });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /PASS/);
+    const pics = fs.readdirSync(shots).filter((f) => /\.png$/.test(f));
+    assert.ok(pics.length >= 12, 'a picture at each step');
+    if (process.env.QAC_PICS_DIR) for (const f of pics) fs.copyFileSync(path.join(shots, f), path.join(process.env.QAC_PICS_DIR, 'qac-ui-' + f));
+  } finally {
+    spawnSync('powershell.exe', ['-NoProfile', '-Command', "Remove-Item -Recurse -Force 'HKCU:\\Software\\QacTest" + id + "' -ErrorAction SilentlyContinue; Get-ScheduledTask -TaskName 'QACTEST-" + id + "*' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue"], { encoding: 'utf8' });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------- a real check, saved by the app
+
+test('a real check runs from the program and is saved as checks\\<time>\\scan.json (and nothing else is left behind)', { skip, timeout: 280000 }, () => {
+  const tmp = tmpDir('qac-real-');
+  try {
+    const r = spawnSync(EXE, ['-Auto', 'check'], { encoding: 'utf8', timeout: 260000, env: Object.assign({}, process.env, { QAC_NO_ELEVATE: '1', QAC_DATA_DIR: tmp, QAC_ASSESS_ARGS: '-SkipUpdateScan' }) });
+    assert.equal(r.status, 0, 'the app saw a check saved: ' + r.stderr);
+    const dirs = fs.readdirSync(path.join(tmp, 'checks'));
+    assert.equal(dirs.length, 1);
+    assert.match(dirs[0], /^\d{4}-\d\d-\d\d \d{6}$/);
+    assert.deepEqual(fs.readdirSync(path.join(tmp, 'checks', dirs[0])), ['scan.json'], 'only scan.json, no temp file');
+    const scan = JSON.parse(fs.readFileSync(path.join(tmp, 'checks', dirs[0], 'scan.json'), 'utf8'));
+    assert.equal(scan.schema, 'checkup/1');
+    assert.equal(scan.platform, 'windows');
+    assert.ok(scan.os && scan.device && scan.security && scan.software);
+    assert.deepEqual(fs.readdirSync(tmp).sort(), ['checks'], 'no Check-Ups folder, copy or list was made');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

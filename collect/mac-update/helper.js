@@ -12,6 +12,7 @@
 //   tasks CHOICES PLAN    the plan, checked against the choices, one task per line
 //   merge UPDATEJSON RUN  update.json with the run added (fails if UPDATEJSON is unreadable)
 //   log UPDATEJSON        update.json on one line, safe inside a script, or null if unreadable
+//   state UPDATEJSON      how its latest run went: {"state":"done|problems|stopped","bad":N,"at":...}
 //   appupdates APPS INDEX OSVERSION [OUTDATED]
 //                         the check-ups' program updates (Homebrew's, then newer versions of
 //                         every other app from Homebrew's public cask index), one per line
@@ -441,8 +442,51 @@ function selfHow(row) {
   return 'It updates itself: open it and choose Check for Updates.';
 }
 
+// ------------------------------------------------------------- ignored
+// FILES: the update.json files of this computer's visits, oldest first (the arguments after
+// INDEX). A program is ignored when the latest thing done about it was "ignore".
+function ignoredPrograms(files) {
+  var out = {};
+  files.forEach(function (file) {
+    if (!file) return;
+    var d = parseJson(readText(file, 33554432));
+    arr(obj(d).runs).forEach(function (run) {
+      arr(obj(run).programs).forEach(function (p) {
+        if (!isObj(p)) return;
+        var on = p.action === 'ignore';
+        if (!on && p.result !== 'done') return;
+        if (p.name) out['n:' + lc(p.name)] = on;
+        if (p.id) out['i:' + lc(p.id)] = on;
+      });
+    });
+  });
+  return out;
+}
+
+// How the latest run in update.json went, for the start window.
+function runState(argv) {
+  var d = parseJson(readText(opt(argv[0]), 33554432));
+  var runs = arr(obj(d).runs).filter(function (r) { return isObj(r) && r.dryRun !== true; });
+  if (!runs.length) return 'null\n';
+  var run = runs[runs.length - 1], ok = 0, bad = 0, skipped = 0, ignored = 0;
+  arr(run.programs).forEach(function (p) {
+    if (!isObj(p)) return;
+    if (p.action === 'ignore') ignored++;
+    else if (p.result === 'failed') bad++;
+    else if (p.result === 'done' || p.result === 'not-needed') ok++;
+    else if (p.result === 'skipped') skipped++;
+  });
+  arr(run.steps).forEach(function (s) {
+    if (!isObj(s)) return;
+    if (s.state === 'failed' || s.state === 'attention') bad++;
+    else if (s.state === 'done' || s.state === 'started') ok++;
+  });
+  var state = bad ? 'problems' : ok ? 'done' : skipped ? 'stopped' : ignored ? 'done' : 'stopped';
+  return safeJson({ state: state, bad: bad, at: clean(run.finishedAt || run.startedAt, 40) }) + '\n';
+}
+
 // ------------------------------------------------------------- the choices
-// choices ROOT INPUTS BEFORE RULES OUTDATED CASKS SULIST MAULIST INDEX: files are given as
+// choices ROOT INPUTS BEFORE RULES OUTDATED CASKS SULIST MAULIST INDEX [UPDATEJSON...]: files are given as
 // arguments ("-" when missing); INPUTS holds the rest (user, os, nickname, dryRun and what each
 // check answered).
 function choices(argv) {
@@ -456,6 +500,7 @@ function choices(argv) {
   var suText = file(6, 1048576);
   var mauText = file(7, 1048576);
   var index = parseJson(file(8, 134217728));
+  var ignored = ignoredPrograms(argv.slice(9));
   var user = clean(inp.user, 255);
   if (!/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(user)) user = '';
   var os = osInfo(inp.os);
@@ -619,7 +664,15 @@ function choices(argv) {
     if (r.source === 'app' && !r.canUpdate && !r.how && (r.newer || r.store)) r.how = selfHow(r);
     if (r.verdict === 'update' && !r.canUpdate) r.why = r.why + ' Update it from the maker\'s website.';
   });
-  function rank(r) { return r.action === 'remove' ? 0 : (r.verdict === 'ask' || r.verdict === 'update') ? 1 : r.canUpdate ? 2 : r.newer ? 3 : 4; }
+  // Programs an earlier UPDATE of this computer was told to ignore: not suggested again.
+  rows.forEach(function (r) {
+    var ids = [r.bundleId, r.brewId, r.caskId, r.mauId].filter(Boolean);
+    if (!ignored['n:' + lc(r.name)] && !ids.some(function (id) { return ignored['i:' + lc(id)]; })) return;
+    r.action = 'ignore';
+    r.ignored = true;
+    r.suggested = false;
+  });
+  function rank(r) { return r.ignored ? 5 : r.action === 'remove' ? 0 : (r.verdict === 'ask' || r.verdict === 'update') ? 1 : r.canUpdate ? 2 : r.newer ? 3 : 4; }
   rows.sort(function (a, b) { return rank(a) - rank(b) || (lc(a.name) < lc(b.name) ? -1 : lc(a.name) > lc(b.name) ? 1 : 0); });
   for (i = 0; i < rows.length; i++) rows[i].key = 'p' + i;
 
@@ -687,7 +740,7 @@ function tasks(argv) {
   var c = obj(parseJson(readText(opt(argv[0]), 67108864)));
   var plan = obj(parseJson(readText(opt(argv[1]), 8388608)));
   var rows = arr(c.programs).filter(isObj), user = String(c.user || '');
-  var seen = {}, removes = [], brews = [], maus = [];
+  var seen = {}, removes = [], brews = [], maus = [], ignores = [];
   // Each field is cleaned (control characters, the separators among them, become spaces) or is
   // one of a few fixed words, so nothing from the plan can start a line of its own.
   function line(type, action, kind, name, id, path, version, available, text, extra, waits) {
@@ -731,6 +784,15 @@ function tasks(argv) {
           if (!row) why = 'Not removed: it is not one of the apps the BEFORE check-up found.';
         }
       } else why = 'Not removed: unknown kind of program.';
+    } else if (action === 'ignore') {
+      // Only a program that is in the list: recorded, nothing is done to it.
+      var known = find(rows, function (r) { return path ? r.path === path : r.name === p.name; });
+      if (known && !seen['i|' + known.key]) {
+        seen['i|' + known.key] = true;
+        ignores.push(['I', 'ignore', '', clean(known.name, 200), clean(known.bundleId || known.brewId || known.caskId || known.mauId || '', 200),
+          clean(known.path || '', 1000), clean(known.version, 60), clean(known.available, 60)].join(US));
+      }
+      return;
     } else return;
     var key = (row ? row.key : kind + '|' + id + '|' + path);
     if (seen[key]) return;
@@ -744,6 +806,7 @@ function tasks(argv) {
   var out = removes.concat(brews, maus);
   if (plan.appStore === true && obj(c.appStore).separate !== false) out.push(['S', 'app-store'].join(US));
   if (plan.macosUpdates === true) out.push(['S', 'macos-updates'].join(US));
+  out = out.concat(ignores);
   return out.join('\n') + '\n';
 }
 
@@ -777,6 +840,7 @@ function main(argv) {
   else if (mode === 'tasks') text = tasks(a);
   else if (mode === 'merge') text = merge(a);
   else if (mode === 'log') text = updateLog(a);
+  else if (mode === 'state') text = runState(a);
   else if (mode === 'appupdates') text = appUpdates(a);
   else throw new Error('unknown mode');
   if (!out) return text;

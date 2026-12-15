@@ -9,3 +9,6 @@ collect/mac-update/* text eol=lf
 *.app/** text eol=lf
 *.icns binary
 *.applescript text eol=lf
+# The Windows launcher: the built program and its icon are binary.
+*.exe binary
+*.ico binary

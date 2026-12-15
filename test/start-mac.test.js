@@ -87,6 +87,9 @@ const ends = (l) => l.filter((x) => x.indexOf('"t":"end"') > 0).length;
     } else if (step.open) {
       fs.writeFileSync(state + '/open', '');
       await until(() => !fs.existsSync(state + '/open'));
+    } else if (step.net) {
+      fs.writeFileSync(state + '/netcheck', '');
+      await until((l) => l.some((x) => x.indexOf('"t":"net"') > 0));
     } else if (step.close) break;
   }
   copy();
@@ -159,7 +162,9 @@ function makeMac(opts) {
     '  case "$n" in "Computer Check-Up.app") exec "' + posix(process.execPath) + '" "$CK_FAKE_WINDOW" "${a[@]:0:5}" start ;;\n' +
     '    *) exec "' + posix(process.execPath) + '" "$CK_FAKE_WINDOW" "${a[@]:0:6}" ;; esac\nfi\n' +
     'echo "$*" >> "' + D + '/open.log"');
-  S('curl', 'exit 6');
+  // Internet: the "are you online" page answers Success, unless the stub folder says offline.
+  // Anything else fails as with no connection.
+  S('curl', 'echo "curl $*" >> "' + D + '/curl.log"\ncase "$*" in *"$CHECKUP_NET_URL"*) [ -f "' + D + '/offline" ] && exit 6; echo "<BODY>Success</BODY>"; exit 0 ;; esac\nexit 6');
   S('netstat', 'exit 0');
   S('df', 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"; echo "/dev/disk1s1 487350920 274768008 212582912 56% /"');
   S('PlistBuddy', 'exit 1');
@@ -172,7 +177,7 @@ function makeMac(opts) {
   const baseEnv = Object.assign({}, process.env, {
     CK_BIN: posix(bin), CK_STUB: D, CK_FAKE_WINDOW: posix(path.join(dir, 'fake-window.js')), HOME: posix(path.join(dir, 'home')), TMPDIR: posix(path.join(dir, 'tmp')),
     CHECKUP_SOCKETFILTERFW: posix(path.join(bin, 'socketfilterfw')), CHECKUP_PLISTBUDDY: posix(path.join(bin, 'PlistBuddy')),
-    CHECKUP_INDEX_FILE: 'none', CHECKUP_BACKUP_DIR: posix(path.join(dir, 'Shared')), CHECKUP_UPDATE_TIMEOUT: '20', CHECKUP_SU_TIMEOUT: '20',
+    CHECKUP_NET_URL: 'http://net.test/check', CHECKUP_INDEX_FILE: 'none', CHECKUP_BACKUP_DIR: posix(path.join(dir, 'Shared')), CHECKUP_UPDATE_TIMEOUT: '20', CHECKUP_SU_TIMEOUT: '20',
     CHECKUP_OPEN_WAIT: '0', CHECKUP_USER: 'pat', TZ: 'UTC', LC_ALL: 'C',
     CK_ICON: posix(path.join(ROOT, APP, 'Contents', 'Resources', 'AppIcon.icns'))
   });
@@ -568,6 +573,29 @@ test('Mac dialogs: Stop keeps nothing, UPDATE and AFTER need a BEFORE first, Can
     assert.equal(a.status, 1);
     assert.equal(a.stdout + a.stderr, '');
     assert.deepEqual(mac.log('dialogs').map((l) => /Start Check-Up cannot find the rest of the kit\./.test(l)), [true]);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('no internet: the window is told, the dialogs offer Check again or going on without it, and nothing online is asked', { skip }, () => {
+  const mac = makeMac();
+  try {
+    mac.addApp();
+    write(path.join(mac.stub, 'offline'), '');
+    const w = mac.run(['--start', '--data', posix(mac.data)], '', { CK_FAKE_STEPS: JSON.stringify([{ net: true }, { close: true }]) });
+    assert.equal(w.status, 64, w.stderr + w.stdout);
+    assert.deepEqual(mac.seen('start').filter((m) => m.t === 'net'), [{ t: 'net', ok: false }]);
+
+    mac.dialogAnswers('BEFORE check-up', 'Continue without internet', '', '', 'Close', 'Update and clean up', 'CANCEL');
+    const r = mac.runApp({ CHECKUP_NO_WINDOW: '1' });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const d = mac.log('dialogs');
+    assert.ok(d.some((l) => /"This Mac is not connected to the internet".*without the internet it can.*buttons \{"Continue without internet", "Check again"\}/.test(l)), d.join('\n'));
+    assert.ok(d.some((l) => /"Updates need the internet\..*buttons \{"Cancel", "Check again"\}/.test(l)), d.join('\n'));
+    const before = JSON.parse(fs.readFileSync(path.join(mac.caseDir, mac.visits()[0], 'before.json'), 'utf8'));
+    assert.deepEqual([before.updates.scanned, before.updates.scanError], [false, 'Not connected to the internet']);
+    assert.ok(!fs.existsSync(path.join(mac.caseDir, mac.visits()[0], 'update.json')), 'UPDATE was cancelled');
   } finally {
     mac.cleanup();
   }

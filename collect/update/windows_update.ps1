@@ -99,7 +99,7 @@ function Get-WuaFailureReason {
     try { $code = [int]$ErrorRecord.Exception.HResult } catch {}
     $hex = '0x{0:X8}' -f $code
     $network = @('0x8024402C', '0x80244010', '0x80244016', '0x80244017', '0x8024401C', '0x80244022', '0x80072EE2', '0x80072EE7', '0x80072EFD', '0x80072EFE', '0x80072F8F', '0x80240438')
-    $cause = if ($hex -in $network) { 'the PC cannot reach its update server (check the network, proxy or WSUS)' }
+    $cause = if ($hex -in $network) { 'there is no internet connection' }
         elseif ($hex -eq '0x80070422') { 'the Windows Update service is switched off' }
         elseif ($hex -eq '0x80070005') { 'access was denied (run as administrator)' }
         elseif ($hex -in @('0x8024001E', '0x80246008')) { 'a Windows Update service is not running' }
@@ -110,6 +110,7 @@ function Get-WuaFailureReason {
     if ($hex -notin $network -and $null -ne (Get-Service -Name 'DF5Serv', 'DFServ' -ErrorAction SilentlyContinue)) {
         $deepFreeze = ' This PC has Deep Freeze: thaw it, then run Fix Deep Freeze update problem.'
     }
+    if ($hex -in $network) { return 'This PC lost its internet connection. Connect it and run the update step again.' }
     $text = "Windows Update could not search ($hex): $cause.$deepFreeze"
     if ($text.Length -gt 178) { $text = $text.Substring(0, 175).TrimEnd() + '...' }
     return $text

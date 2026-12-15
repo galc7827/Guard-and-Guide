@@ -131,7 +131,9 @@
     (model.checksPost || []).forEach((c) => { post[c.id] = c; });
     const fixed = two ? first.filter((c) => post[c.id] && (post[c.id].status === 'pass' || post[c.id].status === 'info')).length : 0;
     const now = (two ? model.checksPost : model.checksPre || model.checksPost || []).filter(bad);
-    const overall = now.some((c) => c.status === 'fail') ? 'fail' : now.length ? 'warn' : 'pass';
+    // The words agree with the grade: D or F is always "important problems", A or B never.
+    const g = ((two ? model.scorePost : model.scorePre || model.scorePost) || {}).grade;
+    const overall = g === 'D' || g === 'F' || (g !== 'A' && g !== 'B' && now.some((c) => c.status === 'fail')) ? 'fail' : now.length ? 'warn' : 'pass';
     return { two, found: first.length, fixed, left: now.length, overall };
   }
   function headline(t) {
@@ -142,6 +144,14 @@
   function grade(label, s) {
     if (!s || s.pct == null) return '';
     return '<div class="grade"><div class="grade-ring">' + esc(s.grade) + '</div><div><div class="grade-label">' + esc(label) + '</div><div class="grade-pct">' + s.pct + ' out of 100</div></div></div>';
+  }
+
+  // What limits the score, in plain words.
+  function heldDown(s) {
+    const holds = (s && s.holds) || [];
+    if (!holds.length) return '';
+    const more = holds.length - 3;
+    return '<p class="held"><b>Held down by:</b> ' + esc(holds.slice(0, 3).join('; ') + (more > 0 ? '; and ' + more + ' more' : '')) + '.</p>';
   }
 
   function shortVersion(model, input, t) {
@@ -156,6 +166,7 @@
       '<div class="short-head st-' + t.overall + '">' + icon(t.overall, 'big') + '<div><div class="short-kicker">The short version</div><div class="short-title">' + esc(headline(t)) + '</div></div></div>' +
       para(input.summary || model.summary) +
       '<div class="short-row"><div class="grades">' + grades + '</div><ul class="counts">' + counts + '</ul></div>' +
+      heldDown(model.scorePost || model.scorePre) +
       '<p class="grade-key">Scores: A (90 or more) is excellent, B is good, C is fair, D and F need work.</p>' +
       (input.next && (input.options || {}).next !== false ? '<p class="next">' + icon('calendar', 'mid') + '<span><b>Next check-up:</b> around ' + esc(input.next.label) + (input.next.soon ? ', a bit sooner than usual, to make sure the important steps are done' : '') + '.</span></p>' : '') +
       (meta.note ? '<blockquote><div class="q-label">A note' + (meta.technician ? ' from ' + esc(meta.technician) : '') + '</div>' + para(meta.note) + '</blockquote>' : '') +
@@ -259,8 +270,9 @@
     const p = model.programs;
     if (!p) return '';
     const two = !!(model.pre && model.post);
+    const ignored = (model.ignored || []).length ? '<p><b>Left as they are, by choice:</b> ' + esc(model.ignored.join(', ')) + '.</p>' : '';
     const intro = '<p>I looked through all ' + p.total + ' programs on this computer' + (p.addons != null ? ' and its web browser extensions' : '') + ' for ones that are unwanted, outdated, unusual or risky.</p>';
-    if (!p.list.length) return '<section>' + h2('software', 'Programs to look at') + intro + '<p class="all-good st-pass">' + icon('pass', 'mid') + '<b>None of them look unusual.</b></p></section>';
+    if (!p.list.length) return '<section>' + h2('software', 'Programs to look at') + intro + '<p class="all-good st-pass">' + icon('pass', 'mid') + '<b>' + (ignored ? 'Nothing else looks unusual.' : 'None of them look unusual.') + '</b></p>' + ignored + '</section>';
     const order = { removed: 0, updated: 1, off: 1, still: 2, new: 3, now: 2 };
     const list = p.list.slice().sort((a, b) => (order[a.state] - order[b.state]));
     const card = (x) => {
@@ -276,7 +288,7 @@
     };
     const removed = list.filter((x) => x.state === 'removed' || x.state === 'updated' || x.state === 'off').length;
     const summary = two ? '<p>' + (removed ? removed + ' of the ' + list.length + ' I flagged ' + (removed === 1 ? 'was' : 'were') + ' removed, updated or turned off.' : 'I flagged ' + list.length + '.') + '</p>' : '';
-    return '<section>' + h2('software', 'Programs to look at') + intro + summary + '<div class="progs">' + list.map(card).join('') + '</div></section>';
+    return '<section>' + h2('software', 'Programs to look at') + intro + summary + '<div class="progs">' + list.map(card).join('') + '</div>' + ignored + '</section>';
   }
 
   // "Updates and clean-up": what the update step did with each program (removed, updated, or
@@ -548,6 +560,7 @@
     '.grade{display:flex;align-items:center;gap:10px}',
     '.grade-ring{width:54px;height:54px;border:3px solid var(--ink);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800}',
     '.grade-label{font-size:14px;color:var(--soft-ink)}.grade-pct{font-weight:700}',
+    '.held{margin:10px 0 0}',
     '.grade-arrow{width:28px;height:28px}',
     '.counts{list-style:none;margin:0;padding:0}.counts li{margin:2px 0}.counts b{font-size:20px}',
     '.grade-key{font-size:13px;color:var(--soft-ink);margin:10px 0 0}.next{display:flex;align-items:center;gap:8px;margin:10px 0 0}',

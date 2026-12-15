@@ -1,4 +1,4 @@
-# Computer Check-Up Kit: the start window on Windows (WPF). "Start Check-Up (Windows).cmd" opens
+# Computer Check-Up Kit: the start window on Windows (WPF). "Start Check-Up (Windows).exe" opens
 # it. It offers BEFORE, UPDATE and AFTER; BEFORE and AFTER show the check-up's progress and a
 # quick look at what it found, and UPDATE opens the update window. The work itself runs in a
 # second PowerShell (Assess-Windows.ps1 -Ui), which reports each step as one line: @@CHECKUP@@
@@ -149,6 +149,16 @@ $script:StartXaml = @'
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#B54708" Margin="0,1,12,0"/>
               <TextBlock Grid.Column="1" TextWrapping="Wrap" Foreground="#93370D" Text="Windows did not give administrator permission, so a few checks will be skipped and Update and clean up is turned off. To fix this, close this window, open Start Check-Up again and click Yes when Windows asks."/>
+            </Grid>
+          </Border>
+          <Border x:Name="OfflineNote" Visibility="Collapsed" Background="#FFFAEB" BorderBrush="#FEDF89" BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,18">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#B54708" Margin="0,1,12,0"/>
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="This PC is not connected to the internet" FontWeight="SemiBold" Foreground="#93370D"/>
+                <TextBlock TextWrapping="Wrap" Foreground="#93370D" Margin="0,2,0,0" Text="Connect to Wi-Fi first (click the network icon at the bottom right of the screen)."/>
+              </StackPanel>
             </Grid>
           </Border>
           <TextBlock Text="What would you like to do?" FontSize="20" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"/>
@@ -439,6 +449,7 @@ function Set-ChoiceNote($Card, [string]$Kind, [string]$Text) {
     $Card.note.Visibility = 'Visible'
     $color = '#067647'; $glyph = 'E73E'
     if ($Kind -eq 'blocked') { $color = '#B54708'; $glyph = 'E72E' }
+    if ($Kind -eq 'warn') { $color = '#B54708'; $glyph = 'E7BA' }
     $i = New-Glyph $glyph 12 $color
     $i.Margin = '0,1,7,0'
     $i.VerticalAlignment = 'Top'
@@ -510,6 +521,163 @@ function New-ListRow([string]$State, [string]$Title, [string]$Detail, [bool]$Fir
     return $row
 }
 
+# ----------------------------------------------------------------- internet --
+
+# A 5-second request to Microsoft's connection test page (tests point CHECKUP_NET_URL elsewhere).
+function New-NetCheck {
+    $url = 'http://www.msftconnecttest.com/connecttest.txt'
+    if ($env:CHECKUP_NET_URL) { $url = $env:CHECKUP_NET_URL }
+    $job = @{ client = $null; task = $null; until = (Get-Date).AddSeconds(5) }
+    try {
+        $job.client = New-Object Net.WebClient
+        $job.task = $job.client.DownloadStringTaskAsync([Uri]$url)
+    } catch {}
+    return $job
+}
+
+# $null while still waiting; $true or $false once it is known.
+function Get-NetAnswer($Job) {
+    if (-not $Job.task) { return $false }
+    if (-not $Job.task.IsCompleted) {
+        if ((Get-Date) -lt $Job.until) { return $null }
+        try { $Job.client.CancelAsync() } catch {}
+        return $false
+    }
+    $ok = $false
+    try { $ok = (-not $Job.task.IsFaulted) -and (-not $Job.task.IsCanceled) -and ("$($Job.task.Result)".Trim() -eq 'Microsoft Connect Test') } catch {}
+    try { $Job.client.Dispose() } catch {}
+    return $ok
+}
+
+function Set-OfflineNote([bool]$Online) {
+    $S = $script:SW
+    if ($Online) { $S.OfflineNote.Visibility = 'Collapsed' } else { $S.OfflineNote.Visibility = 'Visible' }
+}
+
+# The banner on the first screen; while offline it looks again every few seconds.
+function Start-BannerCheck {
+    $S = $script:SW
+    if ($S.state.Preview -or $S.banner) { return }
+    $S.bannerNext = $null
+    $S.banner = New-NetCheck
+    $S.netTimer.Start()
+}
+
+# Before BEFORE, AFTER and UPDATE: is the internet there?
+function Request-Start([string]$Phase) {
+    $S = $script:SW
+    if ($S.netStart) { return }
+    $S.netStart = New-NetCheck
+    $S.netStart.phase = $Phase
+    $S.netStart.mode = $S.mode
+    $S.netStart.summary = $S.Summary.Text
+    $S.mode = 'netcheck'
+    $S.Summary.Text = 'Checking the internet connection...'
+    $S.ChooseScreen.IsEnabled = $false
+    $S.BtnMain.IsEnabled = $false
+    $S.BtnSecond.IsEnabled = $false
+    $S.netTimer.Start()
+}
+
+function Watch-Net {
+    $S = $script:SW
+    if ($S.netStart) {
+        $ok = Get-NetAnswer $S.netStart
+        if ($null -ne $ok) { Complete-NetStart $ok }
+    }
+    if ($S.banner) {
+        $ok = Get-NetAnswer $S.banner
+        if ($null -ne $ok) {
+            $S.banner = $null
+            Set-OfflineNote $ok
+            if (-not $ok) { $S.bannerNext = (Get-Date).AddSeconds(8) }
+        }
+    } elseif ($S.bannerNext -and (Get-Date) -ge $S.bannerNext -and $S.mode -eq 'choose') { Start-BannerCheck }
+    if (-not $S.netStart -and -not $S.banner -and -not $S.bannerNext) { $S.netTimer.Stop() }
+}
+
+function Complete-NetStart([bool]$Online) {
+    $S = $script:SW
+    $job = $S.netStart
+    $S.netStart = $null
+    $S.mode = $job.mode
+    $S.Summary.Text = $job.summary
+    $S.ChooseScreen.IsEnabled = $true
+    $S.BtnMain.IsEnabled = $true
+    $S.BtnSecond.IsEnabled = $true
+    Set-OfflineNote $Online
+    if ($Online) { Start-Phase $job.phase } else { Show-OfflineDialog $job.phase }
+}
+
+function Show-OfflineDialog([string]$Phase) {
+    $S = $script:SW
+    $S.offlinePhase = $Phase
+    $title = 'This PC is not connected to the internet'
+    if ($Phase -eq 'update') {
+        Show-Dialog $title 'Updates need the internet. Connect to Wi-Fi first (click the network icon at the bottom right of the screen), then press Check again.' 'Check again' 'Cancel' 'offline'
+    } else {
+        Show-Dialog $title 'The check-up still works, but without the internet it can''t look for system and program updates. Connect to Wi-Fi first (click the network icon at the bottom right of the screen), then press Check again.' 'Check again' 'Continue without internet' 'offline'
+    }
+}
+
+function Start-Phase([string]$Phase) {
+    $S = $script:SW
+    $S.phase = $Phase
+    if ($Phase -eq 'update') { Start-Update } else { Start-Scan }
+}
+
+# -------------------------------------------------------- how the update went --
+
+# The latest run in a visit's update.json, or $null. A run that only repaired winget, before
+# anything was chosen, is not an update step.
+function Read-UpdateRun([string]$Visit) {
+    $file = [IO.Path]::Combine($Visit, 'update.json')
+    if (-not [IO.File]::Exists($file)) { return $null }
+    $data = $null
+    try { $data = [IO.File]::ReadAllText($file) | ConvertFrom-Json } catch { return $null }
+    $runs = @(@($data.runs) | Where-Object {
+            $_ -and (@(@($_.programs) | Where-Object { $_ }).Count -gt 0 -or @(@($_.steps) | Where-Object { $_ -and $_.key -ne 'winget' }).Count -gt 0)
+        })
+    if ($runs.Count -eq 0) { return $null }
+    return $runs[$runs.Count - 1]
+}
+
+function ConvertFrom-RunTime($Value) {
+    if (-not $Value) { return $null }
+    if ($Value -is [DateTime]) { return $Value.ToLocalTime() }
+    try { return [DateTime]::Parse("$Value", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch { return $null }
+}
+
+# kind: 'done' (all worked), 'failed' (something did not work) or 'stopped' (nothing finished).
+# The restore point alone is a safety net, not a change.
+function Get-UpdateOutcome($Run) {
+    $names = @{ 'restore-point' = 'Restore point (the safety net)'; 'windows-updates' = 'Windows updates'; 'office' = 'Office updates'; 'drivers' = 'Driver and firmware updates'; 'win11' = 'Windows 11 setup'; 'winget' = 'Microsoft''s app installer' }
+    $failed = @()
+    $finished = 0
+    foreach ($s in @($Run.steps)) {
+        if (-not $s) { continue }
+        if ($s.state -eq 'failed' -or $s.state -eq 'attention') {
+            $t = $names["$($s.key)"]; if (-not $t) { $t = "$($s.key)" }
+            $failed += @{ title = $t; detail = "$($s.message)"; state = "$($s.state)" }
+        } elseif (($s.state -eq 'done' -or $s.state -eq 'started') -and $s.key -ne 'restore-point' -and $s.key -ne 'winget') { $finished++ }
+    }
+    foreach ($p in @($Run.programs)) {
+        if (-not $p) { continue }
+        if ($p.result -eq 'failed') {
+            $verb = 'Update '; if ($p.action -eq 'remove') { $verb = 'Remove ' } elseif ($p.action -eq 'ignore') { $verb = '' }
+            $failed += @{ title = $verb + "$($p.name)"; detail = "$($p.message)"; state = 'failed' }
+        } elseif (($p.result -eq 'done' -or $p.result -eq 'not-needed') -and $p.action -ne 'ignore') { $finished++ }
+    }
+    $kind = 'stopped'
+    if ($failed.Count -gt 0) { $kind = 'failed' } elseif ($finished -gt 0) { $kind = 'done' }
+    return @{ kind = $kind; failed = $failed }
+}
+
+function Get-FailedWords([int]$Count) {
+    if ($Count -eq 1) { return '1 thing did not work' }
+    return "$Count things did not work"
+}
+
 # ------------------------------------------------------------------- state --
 
 # What is on the stick for this PC now: the latest visit and what has been done in it.
@@ -523,12 +691,17 @@ function Update-VisitState {
         foreach ($v in $dirs) { if ([IO.File]::Exists([IO.Path]::Combine($v, 'before.json'))) { $visit = $v } }
     }
     $S.visit = $visit
-    $S.beforeAt = $null; $S.updateAt = $null; $S.afterAt = $null
+    $S.beforeAt = $null; $S.updateAt = $null; $S.afterAt = $null; $S.update = $null
     if ($visit) {
         $S.beforeAt = ConvertFrom-VisitName ([IO.Path]::GetFileName($visit))
         $u = [IO.Path]::Combine($visit, 'update.json')
         $a = [IO.Path]::Combine($visit, 'after.json')
-        if ([IO.File]::Exists($u)) { $S.updateAt = [IO.File]::GetLastWriteTime($u) }
+        $run = Read-UpdateRun $visit
+        if ($run) {
+            $S.update = Get-UpdateOutcome $run
+            $S.updateAt = ConvertFrom-RunTime $run.finishedAt
+            if (-not $S.updateAt) { $S.updateAt = [IO.File]::GetLastWriteTime($u) }
+        }
         if ([IO.File]::Exists($a)) { $S.afterAt = [IO.File]::GetLastWriteTime($a) }
     }
 }
@@ -542,13 +715,18 @@ function Show-ChooseScreen([string]$Select = '') {
     $S.ChooseScreen.Visibility = 'Visible'
     $S.ChooseScreen.ScrollToTop()
     if (-not $st.IsAdmin) { $S.AdminNote.Visibility = 'Visible' }
+    Start-BannerCheck
 
     $who = 'This PC'
     if ($S.NickBox.Text.Trim()) { $who = $S.NickBox.Text.Trim() }
     if ($S.visit) {
         $line = $who + ' has a BEFORE check-up from ' + (Format-When $S.beforeAt -Long) + '.'
-        if ($S.afterAt) { $line += ' AFTER was last done ' + (Format-When $S.afterAt) + '.' }
-        elseif ($S.updateAt) { $line += ' The update step has been done.' }
+        # The update step counts as the latest thing when it ran after the last AFTER check-up.
+        $updLatest = $S.update -and (-not $S.afterAt -or $S.updateAt -gt $S.afterAt)
+        if ($updLatest -and $S.update.kind -eq 'failed') { $line += ' The update step finished, but ' + (Get-FailedWords $S.update.failed.Count) + '.' }
+        elseif ($S.afterAt) { $line += ' AFTER was last done ' + (Format-When $S.afterAt) + '.' }
+        elseif ($S.update -and $S.update.kind -eq 'stopped') { $line += ' The update step was stopped: nothing was changed.' }
+        elseif ($S.update) { $line += ' The update step has been done.' }
         # Said once: after a new BEFORE it is no longer that visit.
         if ($st.Restored -and -not $S.restoredShown) { $line += ' (It was missing from the stick, so it was put back from the copy kept on this PC.)'; $S.restoredShown = $true }
         $S.StatusText.Text = $line
@@ -558,15 +736,17 @@ function Show-ChooseScreen([string]$Select = '') {
 
     # Which choices can be used now, and which one is next.
     $blockUpdate = ''
-    if (-not $S.visit) { $blockUpdate = 'Do BEFORE first' }
-    elseif (-not $st.IsAdmin) { $blockUpdate = 'Needs administrator permission' }
+    if (-not $st.IsAdmin) { $blockUpdate = 'Needs administrator permission. Close this window and open Start Check-Up again, then press Yes when Windows asks for permission.' }
+    elseif (-not $S.visit) { $blockUpdate = 'Do BEFORE first' }
     elseif (-not $st.CanUpdate) { $blockUpdate = 'Needs Windows 10 or 11' }
     $S.cards.pre.radio.IsEnabled = $true
     $S.cards.update.radio.IsEnabled = -not $blockUpdate
     $S.cards.post.radio.IsEnabled = [bool]$S.visit
     if ($S.visit) { Set-ChoiceNote $S.cards.pre 'done' ('Done ' + (Format-When $S.beforeAt)) } else { Set-ChoiceNote $S.cards.pre '' '' }
     if ($blockUpdate) { Set-ChoiceNote $S.cards.update 'blocked' $blockUpdate }
-    elseif ($S.updateAt) { Set-ChoiceNote $S.cards.update 'done' ('Done ' + (Format-When $S.updateAt)) }
+    elseif ($S.update -and $S.update.kind -eq 'failed') { Set-ChoiceNote $S.cards.update 'warn' ('Finished ' + (Format-When $S.updateAt) + ': ' + (Get-FailedWords $S.update.failed.Count)) }
+    elseif ($S.update -and $S.update.kind -eq 'stopped') { Set-ChoiceNote $S.cards.update 'warn' ('Stopped ' + (Format-When $S.updateAt) + ': nothing was changed') }
+    elseif ($S.update) { Set-ChoiceNote $S.cards.update 'done' ('Done ' + (Format-When $S.updateAt)) }
     else { Set-ChoiceNote $S.cards.update '' '' }
     if (-not $S.visit) { Set-ChoiceNote $S.cards.post 'blocked' 'Do BEFORE first' }
     elseif ($S.afterAt) { Set-ChoiceNote $S.cards.post 'done' ('Done ' + (Format-When $S.afterAt)) }
@@ -575,7 +755,9 @@ function Show-ChooseScreen([string]$Select = '') {
     $next = 'pre'
     if ($S.visit) {
         $next = 'post'
-        if (-not $S.updateAt -and -not $S.afterAt -and -not $blockUpdate) { $next = 'update' }
+        # An update step that failed or was stopped is still the next thing to do, unless AFTER came later.
+        $toDo = (-not $S.update -and -not $S.afterAt) -or ($S.update -and $S.update.kind -ne 'done' -and (-not $S.afterAt -or $S.updateAt -gt $S.afterAt))
+        if ($toDo -and -not $blockUpdate) { $next = 'update' }
     }
     foreach ($k in @('pre', 'update', 'post')) { if ($k -eq $next) { $S.cards[$k].badge.Visibility = 'Visible' } else { $S.cards[$k].badge.Visibility = 'Collapsed' } }
     if (-not $Select) { $Select = $next }
@@ -594,7 +776,7 @@ function Update-ChooseDetails {
         $S.DetailsCard.Visibility = 'Collapsed'
         $S.UpdateCard.Visibility = 'Visible'
         $S.Summary.Text = 'Nothing changes until you press Start in the update window.'
-        Set-Buttons 'Open the update window' ''
+        if ($S.update -and $S.update.kind -ne 'done') { Set-Buttons 'Try the update step again' '' } else { Set-Buttons 'Open the update window' '' }
     } else {
         $S.DetailsCard.Visibility = 'Visible'
         $S.UpdateCard.Visibility = 'Collapsed'
@@ -844,8 +1026,12 @@ function Show-ScanResult($Done, $Warn) {
     $S.NextBox.Visibility = 'Visible'
     if ($phase -eq 'post') {
         $S.NextText.Text = 'Open the report. It shows what changed since BEFORE and what is still recommended, ready to print or to copy into an email.'
-    } else {
+    } elseif ($S.state.IsAdmin -and $S.state.CanUpdate) {
         $S.NextText.Text = 'Open the report to see what needs attention. Then choose Update and clean up to update programs and Windows, and do any other work. When everything is finished, do the AFTER check-up.'
+    } else {
+        $next = 'Open the report to see what needs attention, and do your work on the PC. When everything is finished, do the AFTER check-up.'
+        if (-not $S.state.IsAdmin) { $next += ' To use Update and clean up, close this window and open Start Check-Up again, then press Yes when Windows asks for permission.' }
+        $S.NextText.Text = $next
     }
     $S.ListTitle.Text = 'At a glance'
     $S.ListTitle.Visibility = 'Visible'
@@ -885,32 +1071,69 @@ function Start-Update {
 
 function Show-UpdateResult($End, $Warn = @()) {
     $S = $script:SW
+    # What this run saved (nothing is saved in a dry run, or when the stick cannot be written).
+    Update-VisitState
+    $outcome = $null
+    if ($End.started -and $S.visit) {
+        $run = Read-UpdateRun $S.visit
+        if ($run) {
+            $at = ConvertFrom-RunTime $run.startedAt
+            if (-not $S.child -or -not $S.child.started -or ($at -and $at -ge $S.child.started.AddMinutes(-2))) { $outcome = Get-UpdateOutcome $run }
+        }
+    }
     Show-WorkLayout
     $S.mode = 'result'
     $S.resultPhase = 'update'
     $S.ListCard.Visibility = 'Collapsed'
     $S.BarPanel.Visibility = 'Collapsed'
-    if ($End.started) {
-        Set-BigIcon 'done'
-        $S.WorkTitle.Text = 'Update step finished'
-        $S.WorkSub.Text = 'What was done is saved with this check-up, and the report lists it.'
-        $S.NextBox.Visibility = 'Visible'
-        if ($End.restartNeeded) {
-            $S.NextText.Text = 'Restart the PC to finish installing the updates. Then open Start Check-Up again and do the AFTER check-up when all your work is done.'
-        } else {
-            $S.NextText.Text = 'When all your work is done, do the AFTER check-up. It checks the PC again and makes the before-and-after report.'
-        }
-        $S.Summary.Text = ''
-        Set-Buttons 'Go to AFTER check-up' ''
-        $w = @(@($Warn) | Where-Object { $_ })
-        if ($w.Count -gt 0) { Set-BigIcon 'attention'; $S.WarnText.Text = $w -join "`n`n"; $S.WarnBox.Visibility = 'Visible' }
-    } else {
+    $w = @(@($Warn) | Where-Object { $_ })
+    $restart = 'Restart the PC to finish installing the updates, then open Start Check-Up again. '
+    if (-not $End.started) {
         Set-BigIcon '' 'E946'
         $S.WorkTitle.Text = 'The update window was closed'
         $S.WorkSub.Text = 'Nothing was changed.'
         $S.Summary.Text = ''
         Set-Buttons 'Back to start' ''
+    } elseif ($outcome -and $outcome.kind -eq 'stopped') {
+        Set-BigIcon '' 'E946'
+        $S.WorkTitle.Text = 'The update step was stopped'
+        $S.WorkSub.Text = 'Nothing was changed.'
+        $S.Summary.Text = ''
+        Set-Buttons 'Try the update step again' 'Back to start'
+    } elseif ($outcome -and $outcome.kind -eq 'failed') {
+        Set-BigIcon 'attention'
+        $S.WorkTitle.Text = 'Finished: ' + (Get-FailedWords $outcome.failed.Count)
+        $S.WorkSub.Text = 'What was done is saved with this check-up, and the report lists it.'
+        $S.ListCard.Visibility = 'Visible'
+        $S.ListTitle.Text = 'What did not work'
+        $S.ListTitle.Visibility = 'Visible'
+        $first = $true
+        foreach ($f in $outcome.failed) {
+            $detail = "$($f.detail)"
+            if ($detail.Length -gt 220) { $detail = $detail.Substring(0, 220) + '...' }
+            [void]$S.ListRows.Children.Add((New-ListRow $f.state $f.title $detail $first))
+            $first = $false
+        }
+        $S.NextBox.Visibility = 'Visible'
+        $next = 'Make sure this PC is connected to the internet, then press Try the update step again. Or leave these and do the AFTER check-up when your work is done.'
+        if ($End.restartNeeded) { $next = $restart + $next }
+        $S.NextText.Text = $next
+        $S.Summary.Text = ''
+        Set-Buttons 'Try the update step again' 'Go to AFTER check-up'
+    } else {
+        Set-BigIcon 'done'
+        $S.WorkTitle.Text = 'Update step finished'
+        $S.WorkSub.Text = 'What was done is saved with this check-up, and the report lists it.'
+        $S.NextBox.Visibility = 'Visible'
+        if ($End.restartNeeded) {
+            $S.NextText.Text = $restart + 'Do the AFTER check-up when all your work is done.'
+        } else {
+            $S.NextText.Text = 'When all your work is done, do the AFTER check-up. It checks the PC again and makes the before-and-after report.'
+        }
+        $S.Summary.Text = ''
+        Set-Buttons 'Go to AFTER check-up' ''
     }
+    if ($End.started -and $w.Count -gt 0) { Set-BigIcon 'attention'; $S.WarnText.Text = $w -join "`n`n"; $S.WarnBox.Visibility = 'Visible' }
     try { $S.win.Activate() } catch {}
     [void]$S.BtnMain.Focus()
 }
@@ -949,7 +1172,7 @@ function Show-ErrorScreen([string]$Title, [string]$Text, [string]$Phase) {
 function Invoke-MainButton {
     $S = $script:SW
     switch ($S.mode) {
-        'choose' { if ($S.phase -eq 'update') { Start-Update } else { Start-Scan } }
+        'choose' { Request-Start $S.phase }
         'result' {
             if ($S.resultPhase -eq 'pre' -or $S.resultPhase -eq 'post') {
                 if ($S.lastPage) {
@@ -959,7 +1182,8 @@ function Invoke-MainButton {
                     }
                 }
             } elseif ($S.resultPhase -eq 'update') {
-                if ($S.BtnMain.Content -eq 'Back to start') { Show-ChooseScreen } else { Show-ChooseScreen 'post' }
+                if ($S.BtnMain.Content -eq 'Try the update step again') { Request-Start 'update' }
+                elseif ($S.BtnMain.Content -eq 'Back to start') { Show-ChooseScreen } else { Show-ChooseScreen 'post' }
             } else { Show-ChooseScreen $S.retryPhase }
         }
     }
@@ -972,7 +1196,9 @@ function Invoke-SecondButton {
     } elseif ($S.mode -eq 'result' -and $S.resultPhase -eq 'pre') {
         $S.cards.update.radio.IsChecked = $true
         $S.phase = 'update'
-        Start-Update
+        Request-Start 'update'
+    } elseif ($S.mode -eq 'result' -and $S.resultPhase -eq 'update') {
+        if ($S.BtnSecond.Content -eq 'Back to start') { Show-ChooseScreen } else { Show-ChooseScreen 'post' }
     }
 }
 
@@ -981,6 +1207,10 @@ function Invoke-DialogAnswer([bool]$Yes) {
     $S.Overlay.Visibility = 'Collapsed'
     switch ($S.dialogMode) {
         'stop' { if ($Yes) { Stop-Child } }
+        'offline' {
+            if ($Yes) { Request-Start $S.offlinePhase }
+            elseif ($S.offlinePhase -ne 'update') { Start-Phase $S.offlinePhase }
+        }
         'close' { if ($Yes) { Stop-Child; $S.closing = $true; $S.win.Close() } }
         'ask' {
             $answer = 'no'; if ($Yes) { $answer = 'yes' }
@@ -1001,9 +1231,9 @@ function Show-StartWindow($State) {
     if ($env:CHECKUP_PREVIEW_SIZE -match '^(\d+)x(\d+)$') { $maxW = [double]$Matches[1]; $maxH = [double]$Matches[2] }
     $win.MinWidth = [Math]::Min($win.MinWidth, $maxW); $win.MinHeight = [Math]::Min($win.MinHeight, $maxH)
     $win.Width = [Math]::Min($win.Width, $maxW); $win.Height = [Math]::Min($win.Height, $maxH)
-    $S = @{ win = $win; state = $State; mode = 'choose'; phase = 'pre'; child = $null; frac = 0.0; closing = $false; previewHold = $false }
+    $S = @{ win = $win; state = $State; mode = 'choose'; phase = 'pre'; child = $null; frac = 0.0; closing = $false; previewHold = $false; banner = $null; bannerNext = $null; netStart = $null }
     $script:SW = $S
-    foreach ($n in @('HeadSub', 'ChooseScreen', 'AdminNote', 'StatusText', 'ChoicePre', 'ChoiceUpdate', 'ChoicePost', 'DetailsCard', 'OwnerBox', 'NickBox', 'NotesPanel', 'NotesBox', 'AgainNote', 'AgainText',
+    foreach ($n in @('HeadSub', 'ChooseScreen', 'AdminNote', 'OfflineNote', 'StatusText', 'ChoicePre', 'ChoiceUpdate', 'ChoicePost', 'DetailsCard', 'OwnerBox', 'NickBox', 'NotesPanel', 'NotesBox', 'AgainNote', 'AgainText',
             'UpdateCard', 'UpdateSteps', 'WorkScreen', 'BigIcon', 'WorkTitle', 'WorkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'WarnBox', 'WarnText', 'NextBox', 'NextText',
             'ListCard', 'ListTitle', 'ListRows', 'SavedIn', 'Summary', 'BtnClose', 'BtnSecond', 'BtnMain', 'Overlay', 'DlgTitle', 'DlgText', 'DlgNo', 'DlgYes')) {
         $S[$n] = $win.FindName($n)
@@ -1052,6 +1282,10 @@ function Show-StartWindow($State) {
     $timer.Interval = [TimeSpan]::FromMilliseconds(150)
     $timer.Add_Tick({ Watch-Child })
     $S.timer = $timer
+    $netTimer = New-Object Windows.Threading.DispatcherTimer
+    $netTimer.Interval = [TimeSpan]::FromMilliseconds(150)
+    $netTimer.Add_Tick({ Watch-Net })
+    $S.netTimer = $netTimer
     $win.Add_Closing({
         param($sender, $e)
         $S = $script:SW
@@ -1075,7 +1309,7 @@ function Set-StartPreview([string]$Screen) {
     $S = $script:SW
     $S.previewHold = $true
     # Every screen but the first as with administrator permission (as Start Check-Up runs).
-    if ($Screen -ne 'choose') {
+    if ($Screen -ne 'choose' -and $Screen -ne 'done-noadmin') {
         $S.state.IsAdmin = $true
         $S.state.CanUpdate = $true
         $S.AdminNote.Visibility = 'Collapsed'
@@ -1097,7 +1331,8 @@ function Set-StartPreview([string]$Screen) {
             $S.Summary.Text = 'This only looks; nothing is changed.'
             Set-Buttons '' 'Stop' $false
         }
-        'done' {
+        { $_ -eq 'done' -or $_ -eq 'done-noadmin' } {
+            if ($Screen -eq 'done-noadmin') { $S.state.IsAdmin = $false }
             $q = @(
                 @{ label = 'Windows'; value = 'Windows 11 Pro 24H2'; tone = 'good' },
                 @{ label = 'Waiting updates'; value = '3 updates'; tone = 'warn' },
@@ -1109,6 +1344,9 @@ function Set-StartPreview([string]$Screen) {
             Show-ScanResult $d @()
         }
         'updated' { Show-UpdateResult (New-Object PSObject -Property @{ started = $true; restartNeeded = $false }) }
+        'offline' { Set-OfflineNote $false; Show-OfflineDialog 'pre' }
+        'offline-update' { Set-OfflineNote $false; $S.cards.update.radio.IsChecked = $true; Show-OfflineDialog 'update' }
+        'offline-banner' { Set-OfflineNote $false }
         'error' { Show-ErrorScreen 'The check-up stopped before it finished' 'Try again. If it keeps happening, restart the PC first.' 'pre' }
     }
     $win = $S.win

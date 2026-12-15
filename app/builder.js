@@ -63,6 +63,7 @@
       state.updates = null;
       state.scans = [state.pre, state.post].filter(Boolean);
       state.previous = null;
+      prefillFromVisit();
       restoreAutosave();
       afterLoad();
     } catch (e) {
@@ -91,7 +92,7 @@
     if (!snap) {
       el.classList.remove('loaded');
       el.querySelector('.dz-title').innerHTML = title + (slot === 'post' ? ' <span style="font-weight:400;color:#64748b">(optional)</span>' : '');
-      el.querySelector('.dz-body').innerHTML = 'Drop the <b>' + slot + '</b> file here, or click to choose';
+      el.querySelector('.dz-body').innerHTML = 'Drop the <b>' + (slot === 'pre' ? 'before' : 'after') + '</b> check-up file here, or click to choose';
       const old = el.querySelector('.dz-clear');
       if (old) old.remove();
       return;
@@ -272,6 +273,7 @@
     ['optTips', 'optAppendix', 'optSerial', 'optNext', 'optSince'].forEach((id) => { fields[id] = $(id).checked; });
     return {
       kind: 'checkup-work', version: 1, savedAt: new Date().toISOString(), caseId: state.caseId,
+      seen: Engine.visitAnswers(state.pre, state.post),
       pre: state.pre, post: state.post, preName: state.preName, postName: state.postName, updates: state.updates,
       fields, changeSel: state.changeSel, taskSel: state.taskSel, recSel: state.recSel, recPri: state.recPri, custom: state.custom, pw: state.pw
     };
@@ -301,7 +303,7 @@
     state.custom = Array.isArray(w.custom) ? w.custom : [];
     state.pw = cleanPw(w.pw);
     renderPw();
-    const f = w.fields || {};
+    const f = Engine.savedFields(w, Engine.visitAnswers(state.pre, state.post));
     ['client', 'nickname', 'reportDate', 'otherWork', 'note'].forEach((id) => { if (f[id] != null) $(id).value = f[id]; });
     ['tech', 'contact'].forEach((id) => { if (f[id]) $(id).value = f[id]; }); // blank keeps your usual name
     ['optTips', 'optAppendix', 'optSerial', 'optNext', 'optSince'].forEach((id) => { if (f[id] != null) $(id).checked = !!f[id]; });
@@ -469,12 +471,8 @@
   }
 
   function prefillFromVisit() {
-    const pv = (state.pre && state.pre.visit) || {};
-    const av = (state.post && state.post.visit) || {};
-    if (!$('client').value) $('client').value = av.owner || pv.owner || '';
-    if (!$('nickname').value) $('nickname').value = av.nickname || pv.nickname || '';
-    const notes = Array.isArray(av.notes) ? av.notes : [];
-    if (!$('otherWork').value && notes.length) $('otherWork').value = notes.join('\n');
+    const a = Engine.visitAnswers(state.pre, state.post);
+    Object.keys(a).forEach((id) => { if (!$(id).value) $(id).value = a[id]; });
   }
 
   function openCase(id) {
@@ -614,7 +612,7 @@
     setupDrop('dropPost', 'post');
     renderTasks();
     renderPw();
-    $('kbNote').textContent = 'Support dates and limits are as of ' + window.CheckupKB.dataDate + ' (edit app/kb.js to update).';
+    $('kbNote').textContent = 'The kit\'s list of support dates was last updated on ' + Engine.fmtDay(window.CheckupKB.dataDate + 'T12:00:00') + '.';
 
     ['tech', 'contact'].forEach((id) => {
       try { $(id).value = localStorage.getItem('checkup.' + id) || ''; } catch (e) { /* storage off */ }

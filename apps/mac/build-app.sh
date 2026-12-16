@@ -6,22 +6,20 @@
 #
 # Makes "QAC Mac Guardian.app" in DEST_DIR (default: apps/mac/bin, the prebuilt app the installer
 # copies): a native app (Objective-C, AppKit; no web pages) for macOS 10.12 or later, Intel and
-# Apple Silicon in one program, signed ad hoc (codesign -s -). The kit's scripts it runs are put in
-# Contents/Resources (laid out as the kit is): collect/ (assess-mac.sh, update-mac.sh, rules.json,
-# mac-update/), app/
-# (kb.js, engine.js: the report is made by the kit's own engine, run by Apple's JavaScriptCore;
-# password.js: the Passwords page's checker, run the same way; qac/shared/lessons.json (from
-# apps/shared): the words
-# of the Scam safety lessons)
-# and qac/mac/ (qac-check.sh, qac-update.sh, reminder.sh).
+# Apple Silicon in one program, signed ad hoc (codesign -s -). The shared scripts it runs (from
+# apps/core) are put in Contents/Resources: collect/ (assess-mac.sh, update-mac.sh, rules.json,
+# mac-update/), app/ (kb.js, engine.js: the report is made by the shared engine, run by Apple's
+# JavaScriptCore; password.js: the Passwords page's checker, run the same way),
+# qac/shared/lessons.json (from apps/shared: the words of the Scam safety lessons) and qac/mac/
+# (qac-check.sh, qac-update.sh, reminder.sh).
 # Building into apps/mac/bin also writes bin/built.sha256 (the sources and the program), which a
 # test checks, so a changed source cannot be left with an old program.
-# The app's icon is apps/brand/QAC.icns (else the kit's Start Check-Up icon). Prints the app's path.
+# The app's icon is apps/brand/QAC.icns. Prints the app's path.
 
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-KIT="$REPO/kit"
+CORE="$REPO/apps/core"
 DEST="${1:-$HERE/bin}"
 NAME="QAC Mac Guardian"
 APP="$DEST/$NAME.app"
@@ -41,14 +39,12 @@ if ! clang "${CFLAGS[@]}" -arch x86_64 -arch arm64 "$HERE"/src/*.m -o "$OUT" 2> 
 fi
 rm -f "$DEST/build.log"
 
-# the kit's scripts and engine
+# the shared scripts and engine
 R="$APP/Contents/Resources"
 mkdir -p "$R/collect" "$R/app" "$R/qac/mac" "$R/qac/shared"
-cp "$KIT/collect/assess-mac.sh" "$KIT/collect/update-mac.sh" "$KIT/collect/rules.json" "$R/collect/"
-cp -R "$KIT/collect/mac-update" "$R/collect/mac-update"
-# (the kit's own windows are not used: this app draws everything itself)
-rm -f "$R/collect/mac-update/start-window.applescript" "$R/collect/mac-update/start.html" "$R/collect/mac-update/window.js" "$R/collect/mac-update/window-app.sh" "$R/collect/mac-update/window.html"
-cp "$KIT/app/kb.js" "$KIT/app/engine.js" "$KIT/app/password.js" "$R/app/"
+cp "$CORE/collect/assess-mac.sh" "$CORE/collect/update-mac.sh" "$CORE/collect/rules.json" "$R/collect/"
+cp -R "$CORE/collect/mac-update" "$R/collect/mac-update"
+cp "$CORE/app/kb.js" "$CORE/app/engine.js" "$CORE/app/password.js" "$R/app/"
 # the Scam safety lessons' words: the page reads them from here (apps/shared/LESSONS.md)
 cp "$REPO/apps/shared/lessons.json" "$R/qac/shared/"
 cp "$HERE/qac-check.sh" "$HERE/qac-update.sh" "$HERE/reminder.sh" "$R/qac/mac/"
@@ -61,7 +57,6 @@ done
 
 # the icon
 ICON="$REPO/apps/brand/QAC.icns"
-[ -f "$ICON" ] || ICON="$KIT/Computer Check-Up/Start Check-Up (Mac).app/Contents/Resources/AppIcon.icns"
 ICONKEY=""
 if [ -f "$ICON" ]; then
   cp "$ICON" "$R/AppIcon.icns"

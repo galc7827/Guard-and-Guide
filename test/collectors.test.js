@@ -1,9 +1,9 @@
 'use strict';
 /*
  * Collector tests.
- *  - Mac: copies the kit to a fake USB stick and runs collect/assess-mac.sh under bash with stub
- *    versions of the macOS tools (system_profiler, defaults, diskutil, ...) and a fake file system:
- *    a BEFORE run, then AFTER runs, checking the saved files, the backup copy and the saved list.
+ *  - Mac: copies the scripts to a fake app folder and runs collect/assess-mac.sh under bash with stub
+ *    versions of the macOS tools (system_profiler, defaults, diskutil, ...) and a fake file system,
+ *    checking the saved check and the progress lines the app reads.
  *    On Windows this needs Git Bash. It proves the parsing and file handling, not real macOS behavior.
  *  - Windows: runs collect/Assess-Windows.ps1 for real on this PC, BEFORE then AFTER, into a temp
  *    folder (Windows only; it only reads system settings; no update scan).
@@ -285,57 +285,66 @@ function buildMacFixture(dir, opts) {
   return { bin, root, home, stub };
 }
 
-// A fake USB stick holding the kit, plus the stub Mac. run() runs the stick's Mac script.
+// The scripts in a fake app folder, plus the stub Mac. run() runs the Mac script; scan() runs a
+// check and returns the saved JSON.
 function makeMac(opts) {
   opts = opts || {};
   const bash = findBash();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-mac-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-mac-'));
   const fx = buildMacFixture(dir, opts);
-  const stick = path.join(dir, 'stick');
-  const backup = path.join(dir, 'Shared', 'Check-Up Kit');
-  write(path.join(stick, 'collect', 'assess-mac.sh'), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'assess-mac.sh'), 'utf8'));
-  write(path.join(stick, 'collect', 'mac-update', 'helper.js'), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', 'helper.js'), 'utf8'));
-  write(path.join(stick, 'collect', 'mac-update', 'jxa-check.js'), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', 'jxa-check.js'), 'utf8'));
-  write(path.join(stick, 'collect', 'mac-update', 'extensions.js'), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', 'extensions.js'), 'utf8'));
-  fs.mkdirSync(path.join(stick, 'app'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'apps', 'core', 'app', 'open-report.html'), path.join(stick, 'app', 'open-report.html'));
-  fs.copyFileSync(path.join(ROOT, 'kit', 'Check-Up Reports.html'), path.join(stick, 'Check-Up Reports.html'));
+  const res = path.join(dir, 'res');
+  write(path.join(res, 'collect', 'assess-mac.sh'), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'assess-mac.sh'), 'utf8'));
+  for (const n of ['helper.js', 'jxa-check.js', 'extensions.js']) {
+    write(path.join(res, 'collect', 'mac-update', n), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', n), 'utf8'));
+  }
   const env = Object.assign({}, process.env, {
-    CK_BIN: posix(fx.bin), CK_HOME: posix(fx.home), CK_SCRIPT: posix(path.join(stick, 'collect', 'assess-mac.sh')),
-    CHECKUP_ROOT: posix(fx.root), CHECKUP_PLISTBUDDY: posix(path.join(fx.bin, 'PlistBuddy')),
-    CHECKUP_SOCKETFILTERFW: posix(path.join(fx.bin, 'socketfilterfw')), CHECKUP_UPDATE_TIMEOUT: opts.timeout || '30',
-    CHECKUP_BACKUP_DIR: posix(backup), CHECKUP_USER: 'pat', TZ: 'UTC', LC_ALL: 'C',
+    CK_BIN: posix(fx.bin), CK_HOME: posix(fx.home), CK_SCRIPT: posix(path.join(res, 'collect', 'assess-mac.sh')),
+    QAC_ROOT: posix(fx.root), QAC_PLISTBUDDY: posix(path.join(fx.bin, 'PlistBuddy')),
+    QAC_SOCKETFILTERFW: posix(path.join(fx.bin, 'socketfilterfw')), QAC_UPDATE_TIMEOUT: opts.timeout || '30',
+    QAC_USER: 'pat', TZ: 'UTC', LC_ALL: 'C',
     // Never downloaded in tests.
-    CHECKUP_INDEX_FILE: posix(path.join(fx.stub, 'cask-index.json'))
+    QAC_INDEX_FILE: posix(path.join(fx.stub, 'cask-index.json'))
   });
   const run = (args, input, more) => spawnSync(bash, ['-c', 'export PATH="$CK_BIN:$PATH" HOME="$CK_HOME"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
     { env: Object.assign({}, env, more || {}), encoding: 'utf8', timeout: 120000, input: input || '' });
-  return { dir, fx, stick, data: path.join(stick, 'Check-Ups'), backup, run, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  let n = 0;
+  const scan = (more, args) => {
+    const file = path.join(dir, 'scan-' + (++n) + '.json');
+    const r = run(['--scan-file', posix(file)].concat(args || []), '', more);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    return readJson(file);
+  };
+  return { dir, fx, res, run, scan, scanFile: path.join(dir, 'scan-0.json'), cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 const bashPath = findBash();
 
-test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick', { skip: !bashPath && 'bash not found' }, () => {
+test('Mac collector: stubbed Sierra MacBook Pro, saved as one JSON file, with the progress lines the app reads', { skip: !bashPath && 'bash not found' }, () => {
   const mac = makeMac();
   try {
-    // ---- BEFORE
-    const r = mac.run(['pre', '--owner', 'Pat Smith', '--nickname', 'Pat\'s laptop']);
+    const r = mac.run(['--scan-file', posix(mac.scanFile)]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const cases = dirs(mac.data);
-    assert.deepEqual(cases, ['Pat\u2019s MacBook Pro - C02TEST0DH2'], 'one folder per Mac: name plus serial number');
-    const caseDir = path.join(mac.data, cases[0]);
-    const visits = dirs(caseDir);
-    assert.equal(visits.length, 1);
-    assert.match(visits[0], /^\d{4}-\d\d-\d\d \d{4}$/);
-    const visitDir = path.join(caseDir, visits[0]);
-    assert.deepEqual(fs.readdirSync(visitDir).sort(), ['Open report.html', 'before.json', 'checkup-data.js', 'summary.json']);
-    const beforeText = fs.readFileSync(path.join(visitDir, 'before.json'), 'utf8');
+    // Nothing but progress lines is printed, one JSON object after the marker each; the last one
+    // names the saved file.
+    const lines = r.stdout.split('\n').filter(Boolean);
+    assert.ok(lines.length > 5 && lines.every((l) => l.startsWith('@@QAC@@{')), r.stdout);
+    const prog = lines.map((l) => JSON.parse(l.slice('@@QAC@@'.length)));
+    assert.equal(prog[0].t, 'start');
+    assert.ok(prog[0].total > 10);
+    const steps = prog.filter((p) => p.t === 'step').map((p) => p.name);
+    assert.deepEqual([steps[0], steps[1], steps[steps.length - 1]], ['Computer', 'macOS version', 'Saving']);
+    assert.deepEqual(prog[prog.length - 1], { t: 'done', file: posix(mac.scanFile) });
+    assert.ok(!prog.some((p) => p.t === 'fatal'));
+    const beforeText = fs.readFileSync(mac.scanFile, 'utf8');
     const j = JSON.parse(beforeText);
+    // The shape every saved check has (older checks on people's Macs are read the same way).
+    assert.deepEqual(Object.keys(j), ['schema', 'collector', 'phase', 'platform', 'collectedAt', 'elevated', 'device', 'os', 'storage', 'battery',
+      'updates', 'security', 'accounts', 'software', 'network', 'backup', 'visit', 'errors']);
     assert.equal(j.schema, 'checkup/1');
     assert.equal(j.platform, 'macos');
     assert.equal(j.phase, 'pre');
     assert.deepEqual(j.errors, []);
-    assert.deepEqual(j.visit, { owner: 'Pat Smith', nickname: 'Pat\'s laptop', notes: [] });
+    assert.deepEqual(j.visit, { owner: null, nickname: null, notes: [] });
 
     assert.equal(j.device.computerName, 'Pat\u2019s MacBook Pro');
     assert.equal(j.device.key, 'C02TEST0DH2');
@@ -362,8 +371,6 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.deepEqual(j.updates.pending, [
       { label: 'SecUpd2019-005-10.12.6', title: 'Security Update 2019-005', version: '1.0', restart: true },
       { label: 'Safari12.1.2SierraAuto-12.1.2', title: 'Safari', version: '12.1.2', restart: false }]);
-    // The summary in Terminal says On or Off, not the tools' own sentences.
-    assert.match(r.stdout, /FileVault: +Off\n +Firewall: +Off\n/);
     assert.equal(j.updates.autoUpdate.check, '1');
     const inst = j.updates.recentInstalls;
     assert.equal(inst.length, 61, 'newest 60, plus the older macOS security update');
@@ -449,58 +456,23 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     }
     assert.match(m.recs.find((x) => x.id === 'unused-admins').body, /"helper" \(no sign-in since Dec 1, 2025\)\. Keep "pat", which is in use/);
 
-    // Files the report page reads, and the owner and backup copies.
-    const id = cases[0] + '/' + visits[0];
-    let kase = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
-    assert.equal(kase.id, id);
-    assert.deepEqual(kase.before, j);
-    assert.equal(kase.after, null);
-    let index = loadJs(path.join(mac.data, 'index.js'), 'CHECKUP_INDEX');
-    assert.deepEqual(index, [{ id, key: 'C02TEST0DH2', name: 'Pat\u2019s MacBook Pro', owner: 'Pat Smith', nickname: 'Pat\'s laptop', platform: 'macos',
-      model: 'MacBook Pro (13-inch, Early 2011)', os: 'macOS 10.12.6', before: j.collectedAt, after: null, scans: 1 }]);
-    assert.deepEqual(readJson(path.join(visitDir, 'summary.json')), index[0]);
-    assert.equal(fs.readFileSync(path.join(caseDir, 'owner.txt'), 'utf8'), 'owner=Pat Smith\nnickname=Pat\'s laptop\n');
-    assert.equal(fs.readFileSync(path.join(mac.backup, 'C02TEST0DH2-before.json'), 'utf8'), beforeText, 'backup copy kept on the Mac');
-    assert.equal(fs.readFileSync(path.join(mac.backup, 'C02TEST0DH2-visit.txt'), 'utf8').trim(), visits[0]);
+  } finally {
+    mac.cleanup();
+  }
+});
 
-    // ---- AFTER: the Mac was renamed and before.json went missing from the stick.
-    write(path.join(mac.fx.stub, 'name.txt'), 'Pat\'s Renamed Mac\n');
-    fs.unlinkSync(path.join(visitDir, 'before.json'));
-    const r2 = mac.run(['post', '--note', 'Removed MacKeeper', '--note', 'He said "hi" \\ ok']);
-    assert.equal(r2.status, 0, r2.stderr + r2.stdout);
-    assert.deepEqual(dirs(mac.data), cases, 'found again by serial number after the rename');
-    assert.deepEqual(dirs(caseDir), visits, 'AFTER goes into the same visit');
-    assert.equal(fs.readFileSync(path.join(visitDir, 'before.json'), 'utf8'), beforeText, 'restored from the backup copy');
-    const a = readJson(path.join(visitDir, 'after.json'));
-    assert.equal(a.phase, 'post');
-    assert.equal(a.device.computerName, 'Pat\'s Renamed Mac');
-    assert.deepEqual(a.visit, { owner: 'Pat Smith', nickname: 'Pat\'s laptop', notes: ['Removed MacKeeper', 'He said "hi" \\ ok'] }, 'owner remembered; notes saved');
-    assert.equal(fs.existsSync(mac.backup), false, 'backup copy removed after the AFTER run');
-    kase = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
-    assert.deepEqual([kase.before.phase, kase.after.phase], ['pre', 'post']);
-    index = loadJs(path.join(mac.data, 'index.js'), 'CHECKUP_INDEX');
-    assert.equal(index.length, 1);
-    assert.deepEqual([index[0].before, index[0].after, index[0].name], [j.collectedAt, a.collectedAt, 'Pat\'s Renamed Mac']);
-    const m2 = Engine.analyze(kase.before, kase.after);
-    assert.ok(m2.checksPost.length > 10);
-
-    // ---- Started with no options: after an AFTER, AFTER is the default again; a second AFTER keeps the first.
-    const r3 = mac.run([], '\n\n\nCleaned up\n\nn\n');
-    assert.equal(r3.status, 0, r3.stderr + r3.stdout);
-    assert.match(r3.stdout, /Found this Mac's BEFORE check-up from \d{4}-\d\d-\d\d at \d\d:\d\d/);
-    assert.match(r3.stdout, /\[default 3\]/);
-    assert.deepEqual(readJson(path.join(visitDir, 'after.json')).visit.notes, ['Cleaned up']);
-    assert.equal(readJson(path.join(visitDir, 'after.json')).visit.owner, 'Pat Smith');
-    // The first AFTER is kept as a re-check; the newest is "after"; the before, the re-check and the after make 3 scans.
-    kase = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
-    assert.equal(kase.rechecks.length, 1);
-    assert.equal(kase.rechecks[0].phase, 'post');
-    assert.deepEqual(kase.rechecks[0].visit.notes, ['Removed MacKeeper', 'He said "hi" \\ ok']);
-    assert.deepEqual(kase.after.visit.notes, ['Cleaned up']);
-    assert.ok(kase.rechecks[0].collectedAt <= kase.after.collectedAt);
-    assert.equal(readJson(path.join(visitDir, 'summary.json')).scans, 3);
-    assert.equal(loadJs(path.join(mac.data, 'index.js'), 'CHECKUP_INDEX')[0].scans, 3);
-    assert.equal(fs.readdirSync(visitDir).filter((f) => /^after \(replaced \d{4}-\d\d-\d\d \d{4}\)\.json$/.test(f)).length, 1);
+test('Mac collector: --scan-file is required, and --quick skips the online look for system updates', { skip: !bashPath && 'bash not found' }, () => {
+  const mac = makeMac();
+  try {
+    const r = mac.run([]);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /Usage: bash assess-mac\.sh --scan-file FILE/);
+    const j = mac.scan({}, ['--quick']);
+    assert.equal(j.updates.scanned, false);
+    assert.equal(j.updates.scanError, 'Skipped (--quick)');
+    assert.deepEqual(j.updates.pending, []);
+    // Nothing is left behind in the scratch folder or beside the saved check.
+    assert.deepEqual(fs.readdirSync(mac.dir).filter((x) => /^scan-/.test(x)), ['scan-1.json']);
   } finally {
     mac.cleanup();
   }
@@ -514,10 +486,7 @@ const SU_NEW = 'Software Update Tool\n\nFinding available software\nSoftware Upd
 test('Mac collector: waiting updates from macOS 10.15 and later are named plainly in the report', { skip: !bashPath && 'bash not found' }, () => {
   const mac = makeMac({ suText: SU_NEW });
   try {
-    const r = mac.run(['pre']);
-    assert.equal(r.status, 0, r.stderr + r.stdout);
-    const c = dirs(mac.data)[0];
-    const j = readJson(path.join(mac.data, c, dirs(path.join(mac.data, c))[0], 'before.json'));
+    const j = mac.scan();
     assert.deepEqual(j.updates.pending, [
       { label: 'macOS Tahoe 26.7.3-25G342', title: 'macOS Tahoe 26.7.3', version: '26.7.3', restart: true },
       { label: 'Command Line Tools for Xcode-16.4', title: 'Command Line Tools for Xcode', version: '16.4', restart: false }]);
@@ -536,10 +505,7 @@ test('Mac collector: drive health on Core Storage and Fusion Drives; Time Machin
   const one = (opts) => {
     const mac = makeMac(opts);
     try {
-      const r = mac.run(['pre']);
-      assert.equal(r.status, 0, r.stderr + r.stdout);
-      const c = dirs(mac.data)[0];
-      return readJson(path.join(mac.data, c, dirs(path.join(mac.data, c))[0], 'before.json'));
+      return mac.scan();
     } finally { mac.cleanup(); }
   };
   const fv = one({ coreStorage: 'filevault' });
@@ -558,12 +524,7 @@ test('Mac collector: drive health on Core Storage and Fusion Drives; Time Machin
 test('Mac collector: hung update check times out; a junk serial falls back to the hardware ID', { skip: !bashPath && 'bash not found' }, () => {
   const mac = makeMac({ slowUpdates: true, timeout: '2', serial: '0000000000' });
   try {
-    const r = mac.run(['pre']);
-    assert.equal(r.status, 0, r.stderr + r.stdout);
-    const cases = dirs(mac.data);
-    assert.deepEqual(cases, ['Pat\u2019s MacBook Pro - ABCD1234EF56']);
-    const visit = dirs(path.join(mac.data, cases[0]))[0];
-    const j = readJson(path.join(mac.data, cases[0], visit, 'before.json'));
+    const j = mac.scan();
     assert.equal(j.device.key, 'ABCD1234EF56');
     assert.equal(j.updates.scanned, false);
     assert.match(j.updates.scanError, /Timed out/);
@@ -576,15 +537,7 @@ test('Mac collector: hung update check times out; a junk serial falls back to th
 test('Mac collector: without Homebrew, newer versions come from Homebrew\'s public app list; offline it says so', { skip: !bashPath && 'bash not found' }, () => {
   const mac = makeMac({ noBrew: true });
   try {
-    const scan = (more) => {
-      const seen = new Set(fs.existsSync(mac.data) ? dirs(mac.data).flatMap((c) => dirs(path.join(mac.data, c)).map((v) => c + '/' + v)) : []);
-      const r = mac.run(['pre'], '', more);
-      assert.equal(r.status, 0, r.stderr + r.stdout);
-      const fresh = dirs(mac.data).flatMap((c) => dirs(path.join(mac.data, c)).map((v) => c + '/' + v)).filter((v) => !seen.has(v));
-      assert.equal(fresh.length, 1);
-      return readJson(path.join(mac.data, fresh[0], 'before.json'));
-    };
-    const j = scan();
+    const j = mac.scan();
     assert.deepEqual(j.software.appUpdates, { tool: 'index', checked: true, reason: null, detail: null, list: [
       { name: 'Google Chrome', id: 'google-chrome', version: '103.0.5060.134', available: '131.0.6778.86', kind: 'app' },
       { name: 'Spotify', id: 'spotify', version: '1.1.10.546', available: '1.2.50.335', kind: 'app' }] });
@@ -595,7 +548,7 @@ test('Mac collector: without Homebrew, newer versions come from Homebrew\'s publ
     assert.ok(!/winget|brew upgrade/.test(rec.steps.join(' ')), 'no winget or Homebrew steps for these apps');
 
     // Offline: the list cannot be downloaded, and the report says the check could not be made.
-    const off = scan({ CHECKUP_INDEX_FILE: posix(path.join(mac.dir, 'no-such-file.json')) });
+    const off = mac.scan({ QAC_INDEX_FILE: posix(path.join(mac.dir, 'no-such-file.json')) });
     assert.deepEqual(off.software.appUpdates, { tool: 'index', checked: false, reason: 'failed', detail: null, list: [] });
     assert.deepEqual(Engine.analyze(off).checksPre.find((c) => c.id === 'app-updates').value,
       'Not checked: Homebrew\'s public app list could not be downloaded (no internet connection?)');

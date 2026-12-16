@@ -1,90 +1,51 @@
 #!/bin/bash
 #
-# Computer Check-Up Kit - macOS assessment (BEFORE and AFTER only read)
+# QAC Mac Guardian: the check of this Mac (it only reads; it changes no setting)
 #
-# Collects facts about this Mac's condition, security settings, updates and
-# software. Each Mac gets its own folder in Check-Ups on the USB stick (found
-# again by serial number), with one subfolder per visit holding before.json,
-# update.json and after.json. BEFORE and AFTER change no settings on the Mac;
-# UPDATE (update-mac.sh) changes only what you choose in its window.
+# Collects facts about this Mac's condition, security settings, updates and software, and saves
+# them as one JSON file. The QAC Mac Guardian app runs this through qac-check.sh and reads the
+# progress lines it prints.
 #
-# Usage:  bash assess-mac.sh [pre|update|post] [options]      (asks if left out)
-#   pre | update | post  BEFORE, UPDATE (update and clean up) or AFTER your work
-#   --data DIR         where the Check-Ups folder is (default: on the stick)
-#   --owner TEXT       owner's name        --nickname TEXT   e.g. "Pat's laptop"
-#   --note TEXT        something you did (repeat for more)
-#   --quick            skip the online software update check
-#   --no-open          don't offer to open the report
-#   UPDATE also takes --dry-run, --plan-file FILE and --list-only (see update-mac.sh).
-#   --start            (with no phase given) show the check-up window, which runs the steps
-#                      below in this script; if it cannot open, use the typed menu
-#   --gui              (the Start Check-Up app) --start with no Terminal: if the window cannot
-#                      open, the same steps are asked in Mac dialogs instead of the typed menu
-#   --ui               (the window's own runs) report each step as a line "@@CHECKUP@@" and a
-#                      JSON object on file 3 instead of printing text
-#   --answers-file FILE  the owner, the nickname and one note per line (from the window)
+# Usage:  bash assess-mac.sh --scan-file FILE [--quick]
+#   --scan-file FILE   where the check is saved (JSON)
+#   --quick            skip the online look for system updates
 #
-# Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only
-# (the check-up window and the update window need 10.10). No administrator password needed.
+# Progress: each step is one line "@@QAC@@" and a JSON object, on file 3 (what is said on the
+# screen goes nowhere): {"t":"start","total":N}, {"t":"step","name":"..."} for each step,
+# {"t":"done","file":"..."} when the check is saved, or {"t":"fatal","message":"..."} if it
+# cannot be.
+#
+# Works on macOS 10.12 and later: bash 3.2 and built-in tools only. No administrator
+# password needed.
 
-CHECKUP_VERSION="2.0.0"
+QAC_CORE_VERSION="2.0.0"
 
-PHASE=""
-DATA=""
 QUICK=0
-NO_OPEN=0
-OWNER=""
-NICKNAME=""
-NOTES=""
-UPDATE_ARGS=""
-UPDATE_PLAN=""
-START=0
-UI=0
-GUI=0
-ANSWERS_FILE=""
+SCAN_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    pre|post|update) PHASE="$1" ;;
-    --phase) shift; PHASE="$1" ;;
-    --data|--out) shift; DATA="$1" ;;
-    --owner) shift; OWNER="$1" ;;
-    --nickname) shift; NICKNAME="$1" ;;
-    --note) shift; NOTES="$NOTES$1
-" ;;
-    --quick|--skip-updates) QUICK=1 ;;
-    --no-open) NO_OPEN=1 ;;
-    --start) START=1 ;;
-    --gui) START=1; GUI=1 ;;
-    --ui) UI=1 ;;
-    --answers-file) shift; ANSWERS_FILE="$1" ;;
-    --dry-run) UPDATE_ARGS="$UPDATE_ARGS --dry-run" ;;
-    --list-only) UPDATE_ARGS="$UPDATE_ARGS --list-only" ;;
-    --plan-file) shift; UPDATE_PLAN="$1" ;;
-    -h|--help) sed -n '3,26p' "$0"; exit 0 ;;
+    --scan-file) shift; SCAN_FILE="${1:-}" ;;
+    --quick) QUICK=1 ;;
+    -h|--help) sed -n '3,20p' "$0"; exit 0 ;;
   esac
-  shift
+  [ $# -gt 0 ] && shift
 done
-case "$PHASE" in pre|post|update) ;; *) PHASE="" ;; esac
-INTERACTIVE=0
-[ -z "$PHASE" ] && INTERACTIVE=1
-# What was asked for on the command line, to pass on to the check-up window's own runs.
-DATA_ARG="$DATA"
-# A run for the check-up window: it needs a phase, and says everything as protocol lines on
-# file 3 (the window reads them) instead of text.
-[ -n "$PHASE" ] || UI=0
-[ "$PHASE" = "update" ] && UI=0
-if [ "$UI" = "1" ]; then exec 3>&1 1>/dev/null; fi
+if [ -z "$SCAN_FILE" ]; then
+  echo "Usage: bash assess-mac.sh --scan-file FILE [--quick]" >&2
+  exit 2
+fi
+# Everything said on the screen is dropped; the progress lines go to file 3.
+exec 3>&1 1>/dev/null
 
 # Test hooks (leave unset in real use).
-R="${CHECKUP_ROOT:-}"
-PLISTBUDDY="${CHECKUP_PLISTBUDDY:-/usr/libexec/PlistBuddy}"
-SOCKETFILTERFW="${CHECKUP_SOCKETFILTERFW:-/usr/libexec/ApplicationFirewall/socketfilterfw}"
-UPDATE_TIMEOUT="${CHECKUP_UPDATE_TIMEOUT:-240}"
-BACKUP_DIR="${CHECKUP_BACKUP_DIR:-/Users/Shared/Check-Up Kit}"
+R="${QAC_ROOT:-}"
+PLISTBUDDY="${QAC_PLISTBUDDY:-/usr/libexec/PlistBuddy}"
+SOCKETFILTERFW="${QAC_SOCKETFILTERFW:-/usr/libexec/ApplicationFirewall/socketfilterfw}"
+UPDATE_TIMEOUT="${QAC_UPDATE_TIMEOUT:-240}"
 # A local copy of Homebrew's public app list instead of downloading it ("none" skips it).
-INDEX_FILE="${CHECKUP_INDEX_FILE:-}"
+INDEX_FILE="${QAC_INDEX_FILE:-}"
 # The page asked whether there is internet: Apple's own "are you online" page says "Success".
-NET_URL="${CHECKUP_NET_URL:-http://captive.apple.com/hotspot-detect.html}"
+NET_URL="${QAC_NET_URL:-http://captive.apple.com/hotspot-detect.html}"
 
 # ----------------------------------------------------------------- helpers --
 
@@ -93,10 +54,6 @@ net_ok() {
   command -v curl >/dev/null 2>&1 || return 0
   curl -fsS --max-time 5 "$NET_URL" 2>/dev/null < /dev/null | grep -q Success
 }
-NET_TITLE="This Mac is not connected to the internet"
-NET_FIX="Connect to Wi-Fi first (click the Wi-Fi icon at the top right of the screen), then press Check again."
-NET_SCAN_TEXT="The check-up still works, but without the internet it can't look for system and program updates. $NET_FIX"
-NET_UPDATE_TEXT="Updates need the internet. $NET_FIX"
 
 BS='\'
 DQ='"'
@@ -253,20 +210,17 @@ run_limited() {
   wait "$pid"
 }
 
-# For the check-up window (--ui): one line per event on file 3, "@@CHECKUP@@" and a JSON object.
-ui_send() { [ "$UI" = "1" ] && printf '@@CHECKUP@@%s\n' "$1" >&3; return 0; }
-ui_step() { [ "$UI" = "1" ] || return 0; _esc "$1"; ui_send "{\"t\":\"step\",\"name\":\"$ESC\"}"; }
-# die TEXT: say why the check-up could not be saved, and stop.
-die() {
-  if [ "$UI" = "1" ]; then _esc "$1"; ui_send "{\"t\":\"fatal\",\"message\":\"$ESC\"}"; else echo "  $1"; fi
-  exit 1
-}
+# Progress for the app: one line per event on file 3, "@@QAC@@" and a JSON object.
+ui_send() { printf '@@QAC@@%s\n' "$1" >&3; return 0; }
+ui_step() { _esc "$1"; ui_send "{\"t\":\"step\",\"name\":\"$ESC\"}"; }
+# die TEXT: say why the check could not be saved, and stop.
+die() { _esc "$1"; ui_send "{\"t\":\"fatal\",\"message\":\"$ESC\"}"; exit 1; }
 
-section() { printf '  - %s\n' "$1"; ui_step "$1"; }
+section() { ui_step "$1"; }
 
-# Scratch folder for icon conversion; removed on exit.
-# (The check-up window's own runs are given a scratch folder inside the window's, which it removes.)
-TMPD=$(mktemp -d "${CHECKUP_SCRATCH:-${TMPDIR:-/tmp}}/checkup.XXXXXX" 2>/dev/null)
+# Scratch folder (icon conversion and the like); removed on exit. The app gives it one inside
+# its own run folder (QAC_SCRATCH).
+TMPD=$(mktemp -d "${QAC_SCRATCH:-${TMPDIR:-/tmp}}/qac-check.XXXXXX" 2>/dev/null)
 trap 'rm -rf "$TMPD" 2>/dev/null' EXIT
 trap 'exit 130' INT TERM
 
@@ -310,31 +264,7 @@ app_signer() {
 # ------------------------------------------------------------------- setup --
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-KIT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 NOW_ISO=$(date -u "+%Y-%m-%dT%H:%M:%SZ")
-NOW_STAMP=$(date "+%Y-%m-%d %H%M")
-
-can_write() { mkdir -p "$1" 2>/dev/null && ( : > "$1/.write-test" ) 2>/dev/null && rm -f "$1/.write-test"; }
-
-# Where check-ups are kept: the Check-Ups folder next to "Check-Up Reports.html" on the stick.
-# If the stick can't be written (locked, or NTFS, which Macs can only read), use a copy of
-# the kit's report page on the Desktop so everything still works there.
-ON_STICK=1
-if [ -z "$DATA" ]; then
-  DATA="$KIT_DIR/Check-Ups"
-  if ! can_write "$DATA"; then
-    ON_STICK=0
-    FALLBACK="$HOME/Desktop/Check-Up Kit"
-    mkdir -p "$FALLBACK/app" 2>/dev/null
-    # -f replaces copies a locked stick left read-only, so a newer kit's pages are used.
-    cp -f "$KIT_DIR/Check-Up Reports.html" "$FALLBACK/" 2>/dev/null
-    cp -f "$KIT_DIR"/app/*.js "$KIT_DIR"/app/*.html "$FALLBACK/app/" 2>/dev/null
-    chmod -R u+w "$FALLBACK" 2>/dev/null
-    DATA="$FALLBACK/Check-Ups"
-  fi
-fi
-mkdir -p "$DATA" 2>/dev/null
-TEMPLATE="$KIT_DIR/app/open-report.html"
 
 # Identify this Mac: serial number, else hardware UUID, else its name.
 COMPUTER=$(scutil --get ComputerName 2>/dev/null)
@@ -360,45 +290,6 @@ if ! valid_id "$KEY"; then
 fi
 [ -n "$KEY" ] || KEY="unknown-mac"
 
-# Folder name: "<computer name> - <id>"; found again by the id even if the Mac is renamed.
-NICE=$(printf '%s' "$COMPUTER" | tr -d '/\\:*?"<>|' | tr -d '\000-\037' | sed -e 's/^[ .]*//' -e 's/[ .]*$//')
-[ -n "$NICE" ] || NICE="Mac"
-CASE=""
-for d in "$DATA"/*" - $KEY"; do [ -d "$d" ] && CASE="$d"; done
-[ -n "$CASE" ] || CASE="$DATA/$NICE - $KEY"
-
-latest_visit() {
-  local v last=""
-  for v in "$CASE"/*/; do [ -f "${v}before.json" ] && last="${v%/}"; done
-  printf '%s' "$last"
-}
-
-# A copy of the BEFORE file is also kept on this Mac until the AFTER run, in case the
-# stick is lost or swapped. Put it back on the stick if it is missing there.
-BACKUP="$BACKUP_DIR/$KEY-before.json"
-BACKUP_VISIT="$BACKUP_DIR/$KEY-visit.txt"
-RESTORED=""
-if [ -f "$BACKUP" ] && [ -f "$BACKUP_VISIT" ]; then
-  BV=$(head -n 1 "$BACKUP_VISIT")
-  if [ -n "$BV" ] && [ ! -f "$CASE/$BV/before.json" ] && mkdir -p "$CASE/$BV" 2>/dev/null && cp "$BACKUP" "$CASE/$BV/before.json" 2>/dev/null; then
-    RESTORED="$CASE/$BV"
-  fi
-fi
-# The check-up window's own runs: its first step put the visit back, so this one is told.
-[ -n "$RESTORED" ] || RESTORED="${CHECKUP_RESTORED:-}"
-VISIT=$(latest_visit)
-
-read_kv() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | head -n 1; }
-[ -n "$OWNER" ] || OWNER=$(read_kv "$CASE/owner.txt" owner)
-[ -n "$NICKNAME" ] || NICKNAME=$(read_kv "$CASE/owner.txt" nickname)
-
-# Files the report page reads: this visit's data, a summary for the list, and the list itself.
-js_safe() { LC_ALL=C sed -e "s/$(printf '\342\200\250')/\\\\u2028/g" -e "s/$(printf '\342\200\251')/\\\\u2029/g"; }
-json_top() { sed -n "s/.*\"$2\": *\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -n 1; }
-
-# scan_ok FILE: true when FILE looks like a complete JSON object (not cut off).
-scan_ok() { [ -s "$1" ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | head -c 1)" = '{' ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | tail -c 1)" = '}' ]; }
-
 # jxa_check: can JavaScript for Automation start here (mac-update/jxa-check.js)? Most of the Mac
 # side uses it. Sets JXA to ok, mobiledevice (Apple's part for iPhones and iPads, MobileDevice,
 # was made for a newer macOS, and it stops JavaScript for Automation from loading) or broken,
@@ -407,12 +298,12 @@ scan_ok() { [ -s "$1" ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | head -c 1)" = 
 JXA=""; JXA_SAID=""; JXA_DONE=""
 jxa_ok() { jxa_check; [ "$JXA" = ok ]; }
 jxa_bad() { jxa_check; [ "$JXA" = mobiledevice ] || [ "$JXA" = broken ]; }
-# The kit's JavaScript (mac-update/helper.js, mac-update/extensions.js) runs under JavaScript for
-# Automation. In the QAC Mac Guardian app its own JavaScriptCore runs it instead (CHECKUP_JS_HOST,
+# The JavaScript here (mac-update/helper.js, mac-update/extensions.js) runs under JavaScript for
+# Automation. In the QAC Mac Guardian app its own JavaScriptCore runs it instead (QAC_JS_HOST,
 # the app's program with --run-js), which also works where JXA cannot start.
 JS_HOST=""
-if [ -n "${CHECKUP_JS_HOST:-}" ] && [ -x "$CHECKUP_JS_HOST" ] && [ "$("$CHECKUP_JS_HOST" --run-js check 2>/dev/null < /dev/null)" = "ok" ]; then
-  JS_HOST=$CHECKUP_JS_HOST
+if [ -n "${QAC_JS_HOST:-}" ] && [ -x "$QAC_JS_HOST" ] && [ "$("$QAC_JS_HOST" --run-js check 2>/dev/null < /dev/null)" = "ok" ]; then
+  JS_HOST=$QAC_JS_HOST
 fi
 js_ok() { [ -n "$JS_HOST" ] || { command -v osascript >/dev/null 2>&1 && ! jxa_bad; }; }
 # run_js helper|extensions ARGS...
@@ -445,663 +336,8 @@ jxa_check() {
   return 0
 }
 
-# What a damaged JavaScript for Automation means here, in plain words (nothing when it works).
-jxa_words() {
-  jxa_check
-  case "$JXA" in
-    mobiledevice) echo "This Mac's part for iPhones and iPads (MobileDevice) was made for a newer macOS, and it stops a part of macOS that this kit uses from starting. Because of it, the check-up cannot read browser extensions or look for program updates, and the update step cannot run. BEFORE and AFTER still work, and the report says how to fix it." ;;
-    broken) echo "A part of macOS that this kit uses (JavaScript for Automation) does not start on this Mac. Because of it, the check-up cannot read browser extensions or look for program updates, and the update step cannot run. BEFORE and AFTER still work." ;;
-  esac
-}
-
-# The visit's update log (update.json) for the report page: checked and written on one line
-# by the update step's helper, or null when there is none or it cannot be read. The file
-# comes from a USB stick, so it is never copied into the page's script as it is.
-update_log() {
-  local u="$1/update.json" t
-  if [ -f "$u" ] && js_ok; then
-    t=$(run_js helper log "$u" 2>/dev/null < /dev/null)
-    case "$t" in "{"*"}") printf '%s' "$t"; return ;; esac
-  fi
-  printf 'null'
-}
-
-# write_case_js VISIT: the visit's checkup-data.js (its scans and its update log) and its
-# "Open report.html". Sets SCANS to the number of scans.
-write_case_js() {
-  local v="$1" id rc="" rcn=0 rl="" rf ra rb
-  id="${v#"$DATA"/}"
-  # Earlier AFTER scans of this visit (kept as "after (replaced ...).json"), oldest first.
-  for rf in "$v/after (replaced"*.json; do
-    [ -f "$rf" ] || continue
-    ra=$(json_top "$rf" collectedAt); [ -n "$ra" ] || ra=0
-    rl="$rl$ra$TAB$rf$NL"
-  done
-  rl=$(printf '%s' "$rl" | sort)
-  while IFS="$TAB" read -r ra rb; do
-    [ -n "$rb" ] && scan_ok "$rb" || continue
-    rc="${rc:+$rc,}$(cat "$rb")"; rcn=$((rcn + 1))
-  done <<EOF
-$rl
-EOF
-  SCANS=$rcn
-  scan_ok "$v/before.json" && SCANS=$((SCANS + 1))
-  scan_ok "$v/after.json" && SCANS=$((SCANS + 1))
-  _esc "$id"
-  {
-    printf 'window.CHECKUP_CASE = {"id":"%s","before":' "$ESC"
-    if scan_ok "$v/before.json"; then cat "$v/before.json"; else printf 'null'; fi
-    printf ',"after":'
-    if scan_ok "$v/after.json"; then cat "$v/after.json"; else printf 'null'; fi
-    printf ',"rechecks":[%s],"updates":' "$rc"
-    update_log "$v"
-    printf '};\n'
-  } | js_safe > "$v/checkup-data.js" || return 1
-  # The page that opens this report; it does not decide whether the data was saved.
-  if [ -f "$TEMPLATE" ]; then cp -f "$TEMPLATE" "$v/Open report.html" 2>/dev/null && chmod u+w "$v/Open report.html" 2>/dev/null; fi
-  return 0
-}
-
-# (--list-only prints only the update step's JSON.)
-case "$PHASE $UPDATE_ARGS" in
-  "update "*--list-only*) ;;
-  *)
-    echo ""
-    echo "  Computer Check-Up Kit - Mac check-up"
-    echo "  BEFORE and AFTER only read information. UPDATE changes only what you choose."
-    echo ""
-    ;;
-esac
-
-# ------------------------------------------------------- the check-up window --
-# Start Check-Up (no phase given): a window offers BEFORE, UPDATE and AFTER. The window
-# (mac-update/window.js in "start" mode, showing start.html) and this script talk through files
-# in a state folder: the window writes ready, plan.txt (a step was chosen), open (open the
-# report) and stop; this script reads and removes them, runs each step, and appends one JSON
-# line per event to progress.jsonl, which the window passes to the page. BEFORE and AFTER run
-# this same script again with --ui; UPDATE runs update-mac.sh. If the window cannot open, the
-# dialogs (--gui, the Start Check-Up app) or the typed menu below are used instead. When the
-# window is closed this script exits with 64. The window is start-window.applescript, made into
-# its own app on this Mac (mac-update/window-app.sh); if that cannot open, it runs through
-# osascript (window.js, or start-window.applescript where JavaScript for Automation cannot start).
-SW_DIR="$SCRIPT_DIR/mac-update"
-# shellcheck source=mac-update/window-app.sh
-[ -f "$SW_DIR/window-app.sh" ] && . "$SW_DIR/window-app.sh"
-SW=""; SW_PID=""; SW_CHILD=""; SW_KIND=""; SW_N=0; SW_STOPPED=0; SW_SEEN=0; SW_DONE=0; SW_FATAL=0; SW_SAVING=0
-
-# The processes a process started (pgrep, on OS X 10.8 and later; else ps), as update-mac.sh does.
-child_pids() {
-  if command -v pgrep >/dev/null 2>&1; then pgrep -P "$1" 2>/dev/null
-  else ps -A -o pid= -o ppid= 2>/dev/null | awk -v p="$1" '$2 == p { print $1 }'; fi
-}
-tree_pids() {
-  local k
-  case "$1" in ''|*[!0-9]*|0|1) return ;; esac
-  for k in $(child_pids "$1"); do [ "$k" != "$1" ] && tree_pids "$k"; done
-  echo "$1"
-}
-# Stops processes and everything they started; what is left after a second is killed.
-stop_tree() {
-  local p pids=""
-  for p in "$@"; do pids="$pids $(tree_pids "$p")"; done
-  for p in $pids; do kill -TERM "$p" 2>/dev/null; done
-  for p in $pids; do if kill -0 "$p" 2>/dev/null; then sleep 1; break; fi; done
-  for p in $pids; do pids="$pids $(tree_pids "$p")"; done
-  for p in $pids; do kill -KILL "$p" 2>/dev/null; done
-}
-
-sw_possible() {
-  local v major rest minor
-  [ -z "${CHECKUP_NO_WINDOW:-}" ] || return 1
-  command -v osascript >/dev/null 2>&1 || return 1
-  [ -f "$SW_DIR/window.js" ] && [ -f "$SW_DIR/start.html" ] || return 1
-  v=$(sw_vers -productVersion 2>/dev/null)
-  major=${v%%.*}; rest=${v#*.}; minor=${rest%%.*}
-  case "$major" in ''|*[!0-9]*) return 1 ;; esac
-  if [ "$major" = "10" ]; then
-    case "$minor" in ''|*[!0-9]*) return 1 ;; esac
-    [ "$minor" -ge 10 ] || return 1
-  fi
-  return 0
-}
-
-sp() { printf '%s\n' "$1" >> "$SW/progress.jsonl"; }
-
-# update_run VISIT: how the latest run of the update step went, as {"state":"done|problems|stopped",
-# "bad":N,"at":"..."}, or nothing when it cannot be read.
-update_run() {
-  local t
-  [ -f "$1/update.json" ] && js_ok || return 0
-  t=$(run_js helper state "$1/update.json" 2>/dev/null < /dev/null)
-  case "$t" in "{"*"}") printf '%s' "$t" ;; esac
-}
-# Whether the update step is done: it ran, and its latest run had no problem and was not stopped.
-update_done() {
-  [ -f "$1/update.json" ] || return 1
-  case "$(update_run "$1")" in *'"state":"problems"'*|*'"state":"stopped"'*) return 1 ;; esac
-  return 0
-}
-
-# The latest visit as JSON: its folder name, and when the update step and AFTER were done.
-sw_visit_json() {
-  local v u a r
-  v=$(latest_visit)
-  if [ -z "$v" ]; then printf 'null'; return; fi
-  u=""; a=""; r=""
-  if [ -f "$v/update.json" ]; then u=$(file_mtime "$v/update.json"); r=$(update_run "$v"); fi
-  [ -f "$v/after.json" ] && a=$(file_mtime "$v/after.json")
-  _esc "${v##*/}"
-  printf '{"name":"%s","update":%s,"updateRun":%s,"after":%s}' "$ESC" "${u:-null}" "${r:-null}" "${a:-null}"
-}
-# What the page shows about this Mac (without the braces).
-sw_state_fields() {
-  local o n r=false
-  o=$(read_kv "$CASE/owner.txt" owner); n=$(read_kv "$CASE/owner.txt" nickname)
-  [ -f "$CASE/owner.txt" ] || { o=$OWNER; n=$NICKNAME; }
-  [ -n "$RESTORED" ] && r=true
-  _esc "$COMPUTER"; printf '"computer":"%s",' "$ESC"
-  _esc "$n"; printf '"nickname":"%s",' "$ESC"
-  _esc "$o"; printf '"owner":"%s",' "$ESC"
-  printf '"restored":%s,"visit":%s' "$r" "$(sw_visit_json)"
-}
-
-# sw_gone: the window has closed (or was never up).
-sw_gone() { [ -z "$SW_PID" ] || ! kill -0 "$SW_PID" 2>/dev/null; }
-
-sw_cleanup() {
-  local n=0
-  # An update under way finishes the program it is on and saves what it did.
-  if [ -n "$SW_CHILD" ] && kill -0 "$SW_CHILD" 2>/dev/null; then
-    if [ "$SW_KIND" = "update" ]; then
-      kill -TERM "$SW_CHILD" 2>/dev/null
-      while kill -0 "$SW_CHILD" 2>/dev/null && [ "$n" -lt 150 ]; do sleep 0.4; n=$((n + 1)); done
-    fi
-    stop_tree "$SW_CHILD"
-  fi
-  [ -n "$SW" ] && [ -n "$SW_PID" ] && type window_close >/dev/null 2>&1 && window_close "$SW" "$SW_PID"
-  [ -n "$SW_PID" ] && stop_tree "$SW_PID"
-  rm -rf "$TMPD" 2>/dev/null
-}
-
-# sw_pump: pass the new protocol lines of the running step on to the window.
-sw_pump() {
-  local total line j
-  total=$(wc -l < "$SW/child.out" 2>/dev/null | tr -d ' ')
-  case "$total" in ''|*[!0-9]*) return ;; esac
-  while [ "$SW_SEEN" -lt "$total" ]; do
-    SW_SEEN=$((SW_SEEN + 1))
-    line=$(sed -n "${SW_SEEN}p" "$SW/child.out" 2>/dev/null)
-    case "$line" in
-      "@@CHECKUP@@{"*"}")
-        j=${line#@@CHECKUP@@}
-        sp "$j"
-        case "$j" in
-          '{"t":"done"'*) SW_DONE=1 ;;
-          '{"t":"fatal"'*) SW_FATAL=1 ;;
-          '{"t":"step","name":"Saving"'*) SW_SAVING=1 ;;
-        esac ;;
-    esac
-  done
-}
-
-# sw_scan PHASE OWNER NICKNAME NOTES: BEFORE or AFTER, run by this script again.
-sw_scan() {
-  local phase="$1" before d said args
-  printf '%s\n%s\n%s' "$2" "$3" "$4" > "$SW/answers.txt"
-  args=("$SCRIPT_DIR/assess-mac.sh" "$phase" --ui --no-open --answers-file "$SW/answers.txt")
-  [ -n "$DATA_ARG" ] && args=("${args[@]}" --data "$DATA_ARG")
-  [ "$QUICK" = "1" ] && args=("${args[@]}" --quick)
-  before=$(ls -1 "$CASE" 2>/dev/null)
-  : > "$SW/child.out"
-  SW_SEEN=0; SW_DONE=0; SW_FATAL=0; SW_SAVING=0; SW_STOPPED=0
-  SW_KIND=scan
-  mkdir -p "$SW/scan"
-  CHECKUP_SCRATCH="$SW/scan" CHECKUP_RESTORED="$RESTORED" bash "${args[@]}" < /dev/null > "$SW/child.out" 2> "$SW/child.err" &
-  SW_CHILD=$!
-  while :; do
-    sw_pump
-    if [ -f "$SW/stop" ]; then
-      rm -f "$SW/stop"
-      # Not once the check-up is being saved: it is nearly done, and a half-saved one is worse.
-      if [ "$SW_SAVING" = "0" ] && kill -0 "$SW_CHILD" 2>/dev/null; then
-        stop_tree "$SW_CHILD"
-        SW_STOPPED=1
-        break
-      fi
-    fi
-    kill -0 "$SW_CHILD" 2>/dev/null || break
-    if sw_gone; then stop_tree "$SW_CHILD"; break; fi
-    sleep 0.2
-  done
-  { wait "$SW_CHILD"; } 2>/dev/null
-  SW_CHILD=""; SW_KIND=""
-  if [ "$SW_STOPPED" = "1" ]; then
-    # Nothing is kept of a stopped check-up: not even an empty visit folder or scratch files.
-    rm -rf "$SW/scan" 2>/dev/null
-    for d in "$CASE"/*/; do
-      d=${d%/}
-      [ -d "$d" ] || continue
-      printf '%s\n' "$before" | grep -qxF "${d##*/}" || rm -rf "$d" 2>/dev/null
-    done
-  else
-    sw_pump
-    if [ "$SW_DONE" = "0" ] && [ "$SW_FATAL" = "0" ]; then
-      said=$(tail -n 1 "$SW/child.err" 2>/dev/null)
-      if [ -n "$said" ]; then _esc "It said: $said"; sp "{\"t\":\"warn\",\"message\":\"$ESC\"}"; fi
-    fi
-  fi
-}
-
-# sw_update NICKNAME: the update window (update-mac.sh opens it) while this window waits.
-sw_update() {
-  local v label="$1" urc opened=0 started=0 msg=""
-  v=$(latest_visit)
-  [ -n "$label" ] || label="$COMPUTER"
-  if [ -z "$v" ]; then
-    sp '{"t":"update-end","started":false,"message":"The update step uses what the BEFORE check-up found, and this Mac has none yet. Do the BEFORE check-up first."}'
-    return
-  fi
-  : > "$SW/update.status"
-  SW_KIND=update
-  bash "$SCRIPT_DIR/update-mac.sh" --visit "$v" --nickname "$label" --status-file "$SW/update.status" < /dev/null > "$SW/update.out" 2>&1 &
-  SW_CHILD=$!
-  while :; do
-    if [ "$opened" = "0" ] && grep -q '^open$' "$SW/update.status" 2>/dev/null; then opened=1; sp '{"t":"update-open"}'; fi
-    grep -q '^started$' "$SW/update.status" 2>/dev/null && started=1
-    kill -0 "$SW_CHILD" 2>/dev/null || break
-    # This window was closed: let the update save what it did, and stop.
-    if sw_gone; then kill -TERM "$SW_CHILD" 2>/dev/null; break; fi
-    sleep 0.2
-  done
-  { wait "$SW_CHILD"; } 2>/dev/null
-  urc=$?
-  SW_CHILD=""; SW_KIND=""
-  grep -q '^started$' "$SW/update.status" 2>/dev/null && started=1
-  if [ "$started" = "1" ]; then
-    write_case_js "$v" || echo "  Could not add the update log to the report."
-  fi
-  if [ "$urc" != "0" ] || { [ "$opened" = "0" ] && [ "$started" = "0" ]; }; then
-    # What it said last, in its own words.
-    msg=$(grep -v '^[[:space:]]*$' "$SW/update.out" 2>/dev/null | tail -n 2 | sed 's/^[[:space:]]*//' | tr '\n' ' ' | sed -e 's/ *$//')
-    [ "$urc" = "0" ] && msg=""
-    [ -n "$msg" ] || { [ "$urc" != "0" ] && msg="The update step stopped unexpectedly."; }
-  fi
-  _esc "$msg"
-  sp "{\"t\":\"update-end\",\"started\":$([ "$started" = "1" ] && echo true || echo false),\"message\":\"$ESC\"}"
-}
-
-sw_open_report() {
-  local v
-  v=$(latest_visit)
-  if [ -n "$v" ] && [ -f "$v/Open report.html" ] && open "$v/Open report.html" 2>/dev/null; then return; fi
-  _esc "Open this file to see it: $v/Open report.html"
-  sp "{\"t\":\"notice\",\"title\":\"The report could not be opened\",\"message\":\"$ESC\"}"
-}
-
-# sw_run_plan: the step chosen in the window.
-sw_run_plan() {
-  local f phase owner nick notes line
-  SW_N=$((SW_N + 1))
-  f="$SW/plan.$SW_N.txt"
-  mv "$SW/plan.txt" "$f" 2>/dev/null || { rm -f "$SW/plan.txt"; return; }
-  notes=""
-  {
-    IFS= read -r phase
-    IFS= read -r owner
-    IFS= read -r nick
-    while IFS= read -r line; do [ -n "$line" ] && notes="$notes$line$NL"; done
-  } < "$f"
-  SW_STOPPED=0
-  case "$phase" in
-    pre|post) sw_scan "$phase" "$owner" "$nick" "$notes" ;;
-    update) sw_update "$nick" ;;
-    *) ;;
-  esac
-  VISIT=$(latest_visit)
-  sp "{\"t\":\"state\",$(sw_state_fields)}"
-  if [ "$SW_STOPPED" = "1" ]; then sp '{"t":"end","stopped":true}'; else sp '{"t":"end"}'; fi
-}
-
-# Returns only when the window cannot be used (the typed menu follows); else exits 64.
-# sw_launch HOW: opens the window one way: "app" (its own app, "Computer Check-Up", made on this
-# Mac; the page is copied next to it, so it reads nothing from the stick) or "osascript"
-# (window.js, or start-window.applescript where JavaScript for Automation cannot start). True
-# once the page says it is ready.
-sw_launch() {
-  local n=0
-  rm -f "$SW/ready"
-  SW_PID=""
-  if [ "$1" = "app" ]; then
-    type window_app >/dev/null 2>&1 || return 1
-    cp "$SW_DIR/start.html" "$SW/start.html" 2>/dev/null || return 1
-    window_app AppleScript "$SW_DIR/start-window.applescript" "$SW/app" "Computer Check-Up" "$SW" "$SW/start.html" "$SW/start.json" "$SW" - choose "$$" || return 1
-    SW_PID=$WIN_OPEN
-  elif jxa_ok; then
-    osascript -l JavaScript "$SW_DIR/window.js" "$SW_DIR/start.html" "$SW/start.json" "$SW" - choose start < /dev/null > "$SW/window.log" 2>&1 &
-    SW_PID=$!
-  else
-    osascript -l AppleScript "$SW_DIR/start-window.applescript" "$SW_DIR/start.html" "$SW/start.json" "$SW" - choose < /dev/null > "$SW/window.log" 2>&1 &
-    SW_PID=$!
-  fi
-  while [ ! -f "$SW/ready" ]; do
-    n=$((n + 1))
-    if ! kill -0 "$SW_PID" 2>/dev/null || [ "$n" -gt 150 ]; then
-      type window_close >/dev/null 2>&1 && window_close "$SW" "$SW_PID"
-      stop_tree "$SW_PID"
-      SW_PID=""
-      return 1
-    fi
-    sleep 0.2
-  done
-  return 0
-}
-
-start_window_mode() {
-  local said
-  sw_possible || return 1
-  SW="$TMPD/start"
-  mkdir -p "$SW" 2>/dev/null || return 1
-  : > "$SW/progress.jsonl"
-  printf '{%s}\n' "$(sw_state_fields)" > "$SW/start.json"
-  if ! sw_launch app && ! sw_launch osascript; then
-    if [ "$GUI" = "1" ]; then
-      echo "  The check-up window could not open, so the steps are asked in dialogs instead."
-    else
-      echo "  The check-up window could not open, so the steps are asked here instead."
-      jxa_words | sed 's/^/  /'
-    fi
-    said=$(cat "$SW/app/osacompile.log" "$SW/app/open.log" "$SW/window.log" 2>/dev/null | grep -v '^[[:space:]]*$' | grep -v 'replacing existing signature' | tail -n 1 | cut -c1-160)
-    [ -n "$said" ] && echo "  (What macOS said: $said)"
-    echo ""
-    return 1
-  fi
-  trap 'sw_cleanup' EXIT
-  trap 'exit 129' HUP
-  # Said once in the window too: what this Mac cannot do because of it (nothing, where the QAC
-  # app's own JavaScript engine does that work).
-  if [ -z "$JS_HOST" ] && jxa_bad; then
-    _esc "$(jxa_words)"
-    sp "{\"t\":\"notice\",\"title\":\"A part of macOS is not working\",\"message\":\"$ESC\"}"
-  fi
-  echo "  The check-up window is open. Use it to choose what to do."
-  [ "$GUI" = "1" ] || echo "  This Terminal window can stay out of the way; it closes the check-up when you close the window."
-  # Out of the way: Terminal understands this itself, so nothing asks for permission.
-  [ -t 1 ] && printf '\033[2t'
-  while ! sw_gone; do
-    if [ -f "$SW/open" ]; then rm -f "$SW/open"; sw_open_report; fi
-    if [ -f "$SW/netcheck" ]; then
-      rm -f "$SW/netcheck"
-      if net_ok; then sp '{"t":"net","ok":true}'; else sp '{"t":"net","ok":false}'; fi
-    fi
-    if [ -f "$SW/plan.txt" ]; then sw_run_plan; fi
-    sleep 0.2
-  done
-  wait "$SW_PID" 2>/dev/null
-  SW_PID=""
-  exit 64
-}
-if [ -z "$PHASE" ] && [ "$START" = "1" ]; then start_window_mode; fi
-
-# ------------------------------------------------ dialogs instead of the window --
-# The Start Check-Up app (--gui) has no Terminal. If the check-up window cannot open (OS X 10.9,
-# or something on this Mac stops it), the same steps are offered in ordinary Mac dialogs
-# (AppleScript's own, which every macOS has), and each step runs as it does for the window.
-GD_ICON="$SCRIPT_DIR/../Computer Check-Up/Start Check-Up (Mac).app/Contents/Resources/AppIcon.icns"
-# gd_q TEXT: TEXT as an AppleScript string (quoted; backslashes, quotes and line ends made safe).
-gd_q() { printf '"%s"' "$(printf '%s' "$1" | tr '\r\n' '  ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
-gd_icon() { if [ -f "$GD_ICON" ]; then printf 'with icon (POSIX file %s as alias)' "$(gd_q "$GD_ICON")"; else printf 'with icon note'; fi; }
-# gd_run LINE...: runs AppleScript lines and prints the answer; false for Cancel.
-gd_run() {
-  local a=() l
-  for l in "$@"; do a[${#a[@]}]=-e; a[${#a[@]}]="$l"; done
-  osascript "${a[@]}" 2>/dev/null < /dev/null
-}
-# gd_text HEADING [TEXT]: a dialog's words, the heading on its own line.
-gd_text() { if [ -n "$2" ]; then printf '%s & return & return & %s' "$(gd_q "$1")" "$(gd_q "$2")"; else gd_q "$1"; fi; }
-# gd_say HEADING TEXT [BUTTONS DEFAULT]: a message; prints the button pressed.
-gd_say() {
-  local buttons="${3:-\"OK\"}" def="${4:-OK}"
-  gd_run 'activate' "button returned of (display dialog $(gd_text "$1" "$2") with title \"Computer Check-Up\" buttons {$buttons} default button $(gd_q "$def") $(gd_icon))"
-}
-# gd_ask QUESTION DEFAULT: a typed answer; false for Cancel.
-gd_ask() {
-  gd_run 'activate' "text returned of (display dialog $(gd_q "$1") default answer $(gd_q "$2") with title \"Computer Check-Up\" buttons {\"Cancel\", \"Continue\"} default button \"Continue\" cancel button \"Cancel\" $(gd_icon))"
-}
-# gd_last FILE: the last two lines a step said, joined, for a message.
-gd_last() { grep -v '^[[:space:]]*$' "$1" 2>/dev/null | tail -n 2 | sed 's/^[[:space:]]*//' | tr '\n' ' ' | sed -e 's/ *$//'; }
-
-# gd_net KIND: without internet, says so until it is back; false to give up (UPDATE: Cancel).
-# For BEFORE and AFTER (KIND "scan") the check-up may go on without it.
-gd_net() {
-  local b
-  while ! net_ok; do
-    if [ "$1" = "update" ]; then
-      b=$(gd_say "$NET_TITLE" "$NET_UPDATE_TEXT" '"Cancel", "Check again"' "Check again")
-    else
-      b=$(gd_say "$NET_TITLE" "$NET_SCAN_TEXT" '"Continue without internet", "Check again"' "Check again")
-      [ "$b" = "Continue without internet" ] && return 0
-    fi
-    [ "$b" = "Check again" ] || return 1
-  done
-  return 0
-}
-
-# gd_scan PHASE NOTES: BEFORE or AFTER, run by this script again, with a message and Stop while
-# it runs, then what came of it.
-gd_scan() {
-  local phase="$1" what="BEFORE check-up" child dpid stopped=0 before d b msg args
-  [ "$phase" = "post" ] && what="AFTER check-up"
-  printf '%s\n%s\n%s\n' "$OWNER" "$NICKNAME" "$2" > "$TMPD/gd-answers.txt"
-  args=("$SCRIPT_DIR/assess-mac.sh" "$phase" --ui --no-open --answers-file "$TMPD/gd-answers.txt")
-  [ -n "$DATA_ARG" ] && args=("${args[@]}" --data "$DATA_ARG")
-  [ "$QUICK" = "1" ] && args=("${args[@]}" --quick)
-  before=$(ls -1 "$CASE" 2>/dev/null)
-  rm -rf "$TMPD/gd-scan"; mkdir -p "$TMPD/gd-scan"
-  CHECKUP_SCRATCH="$TMPD/gd-scan" CHECKUP_RESTORED="$RESTORED" bash "${args[@]}" < /dev/null > "$TMPD/gd-scan.out" 2> "$TMPD/gd-scan.err" &
-  child=$!
-  : > "$TMPD/gd-stop.txt"
-  gd_run 'activate' "button returned of (display dialog $(gd_text "Checking this Mac ($what)" "This takes from a few seconds to about 6 minutes. This message closes by itself when the check-up is done.") with title \"Computer Check-Up\" buttons {\"Stop\"} default button \"Stop\" $(gd_icon))" > "$TMPD/gd-stop.txt" &
-  dpid=$!
-  while kill -0 "$child" 2>/dev/null; do
-    # Stop was pressed, but not once it is being saved: it is nearly done, and a half-saved
-    # check-up is worse. (If the message could not show, the check-up just runs.)
-    if [ -n "$dpid" ] && ! kill -0 "$dpid" 2>/dev/null; then
-      { wait "$dpid"; } 2>/dev/null
-      dpid=""
-      if grep -qx 'Stop' "$TMPD/gd-stop.txt" 2>/dev/null && ! grep -q '"t":"step","name":"Saving"' "$TMPD/gd-scan.out" 2>/dev/null; then
-        stop_tree "$child"; stopped=1; break
-      fi
-    fi
-    sleep 0.3
-  done
-  { wait "$child"; } 2>/dev/null
-  [ -n "$dpid" ] && stop_tree "$dpid"
-  if [ "$stopped" = "1" ]; then
-    # Nothing is kept of a stopped check-up, as in the window.
-    for d in "$CASE"/*/; do
-      d=${d%/}
-      [ -d "$d" ] || continue
-      printf '%s\n' "$before" | grep -qxF "${d##*/}" || rm -rf "$d" 2>/dev/null
-    done
-    gd_say "The check-up was stopped" "Nothing was saved." > /dev/null
-    return
-  fi
-  if grep -q '^@@CHECKUP@@{"t":"done"' "$TMPD/gd-scan.out" 2>/dev/null; then
-    VISIT=$(latest_visit)
-    b=$(gd_say "$what saved" "It is saved on the USB stick. The full details are in the report." '"Close", "Open the report"' "Open the report")
-    [ "$b" = "Open the report" ] && [ -n "$VISIT" ] && open "$VISIT/Open report.html" 2>/dev/null
-    return
-  fi
-  msg=$(sed -n 's/^@@CHECKUP@@{"t":"fatal","message":"\(.*\)".*/\1/p' "$TMPD/gd-scan.out" 2>/dev/null | tail -n 1 | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g')
-  [ -n "$msg" ] || msg="Try again. If it keeps happening, restart the Mac first."
-  gd_say "The check-up could not finish" "$msg" > /dev/null
-}
-
-# gd_update: the update step (its own window), then what came of it.
-gd_update() {
-  local label="$NICKNAME" urc msg started=0
-  [ -n "$label" ] || label="$COMPUTER"
-  : > "$TMPD/gd-update.status"
-  bash "$SCRIPT_DIR/update-mac.sh" --visit "$VISIT" --nickname "$label" --status-file "$TMPD/gd-update.status" < /dev/null > "$TMPD/gd-update.out" 2>&1
-  urc=$?
-  grep -q '^started$' "$TMPD/gd-update.status" 2>/dev/null && started=1
-  [ "$started" = "1" ] && { write_case_js "$VISIT" || echo "  Could not add the update log to the report."; }
-  [ "$urc" = "0" ] && return
-  msg=$(gd_last "$TMPD/gd-update.out")
-  [ -n "$msg" ] || msg="The update step stopped unexpectedly."
-  if [ "$started" = "1" ]; then gd_say "The update step could not finish" "$msg" > /dev/null
-  else gd_say "The update step could not start" "$msg" > /dev/null; fi
-}
-
-gui_dialogs() {
-  local prompt item choice vn vt notes
-  if [ -z "$JS_HOST" ] && jxa_bad; then gd_say "A part of macOS is not working" "$(jxa_words)" > /dev/null; fi
-  while :; do
-    VISIT=$(latest_visit)
-    if [ -n "$VISIT" ]; then
-      vn=${VISIT##*/}; vt=${vn#* }; vt=${vt%% *}
-      prompt="This Mac's BEFORE check-up is from ${vn%% *} at ${vt%??}:${vt#??}. What would you like to do?"
-      item="Update and clean up"
-      { update_done "$VISIT" || [ -f "$VISIT/after.json" ]; } && item="AFTER check-up"
-    else
-      prompt="There is no check-up of this Mac on this stick yet. Start with BEFORE, before you change anything."
-      item="BEFORE check-up"
-    fi
-    choice=$(gd_run 'activate' "choose from list {\"BEFORE check-up\", \"Update and clean up\", \"AFTER check-up\"} with title \"Computer Check-Up\" with prompt $(gd_q "$prompt") default items {$(gd_q "$item")} OK button name \"Continue\" cancel button name \"Close\"")
-    case "$choice" in
-      "BEFORE check-up"|"AFTER check-up")
-        if [ "$choice" = "AFTER check-up" ] && [ -z "$VISIT" ]; then
-          gd_say "Do the BEFORE check-up first" "AFTER compares this Mac with its BEFORE check-up, and there is none yet." > /dev/null
-          continue
-        fi
-        gd_net scan || continue
-        OWNER=$(gd_ask "Owner's name (optional, for the report; kept on the stick for next time):" "$OWNER") || continue
-        NICKNAME=$(gd_ask "A nickname for this Mac (optional), for example Pat's laptop:" "$NICKNAME") || continue
-        notes=""
-        if [ "$choice" = "AFTER check-up" ]; then notes=$(gd_ask "Other work you did (optional), for the report:" "") || continue; fi
-        if [ "$choice" = "BEFORE check-up" ]; then gd_scan pre "$notes"; else gd_scan post "$notes"; fi ;;
-      "Update and clean up")
-        if [ -z "$VISIT" ]; then
-          gd_say "Do the BEFORE check-up first" "The update step uses what the BEFORE check-up found, and this Mac has none yet." > /dev/null
-        else
-          gd_net update && gd_update
-        fi ;;
-      *) exit 0 ;;
-    esac
-  done
-}
-if [ -z "$PHASE" ] && [ "$GUI" = "1" ]; then gui_dialogs; fi
-
-if [ -z "$PHASE" ]; then
-  def=1
-  if [ -n "$VISIT" ]; then
-    vn=${VISIT##*/}; vt=${vn#* }; vt=${vt%% *}
-    echo "  Found this Mac's BEFORE check-up from ${vn%% *} at ${vt%??}:${vt#??}."
-    [ -n "$RESTORED" ] && echo "  (It was missing from the stick, so it was restored from the copy kept on this Mac.)"
-    def=2
-    if update_done "$VISIT"; then
-      echo "  The update step has run on this visit."
-      def=3
-    elif [ -f "$VISIT/update.json" ]; then
-      echo "  The update step did not finish everything."
-    elif [ -f "$VISIT/after.json" ]; then
-      def=3
-    fi
-  else
-    echo "  This Mac has no earlier check-up on this stick."
-  fi
-  echo ""
-  echo "  1 = BEFORE  (you have not worked on this Mac yet; starts a new check-up)"
-  echo "  2 = UPDATE  (update and clean up: pick the programs to update or remove, plus macOS updates)"
-  echo "  3 = AFTER   (you have finished your work; run it again after more work, earlier scans are kept and compared)"
-  printf '  Which is this? [default %s]: ' "$def"
-  ans=""
-  read -r ans
-  [ -n "$ans" ] || ans=$def
-  case "$ans" in
-    2) PHASE=update ;;
-    3) PHASE=post ;;
-    *) PHASE=pre ;;
-  esac
-fi
-
-# UPDATE: the update window does the work; then the visit's report data picks up its log.
-if [ "$PHASE" = "update" ]; then
-  if [ -z "$VISIT" ]; then
-    echo ""
-    echo "  The update step uses what the BEFORE check-up found, and this Mac has none yet."
-    if [ "$INTERACTIVE" != "1" ]; then
-      echo "  Run the BEFORE check-up first (1)."
-      echo ""
-      exit 1
-    fi
-    ans=""; printf '  Run the BEFORE check-up now? [Y/n]: '; read -r ans
-    case "$ans" in n|N|no|No|NO)
-      echo "  Nothing was changed. Run Start Check-Up again and choose 1 = BEFORE first."
-      echo ""; exit 1 ;; esac
-    PHASE=pre
-  else
-    label="$NICKNAME"
-    [ -n "$label" ] || label="$COMPUTER"
-    if [ -n "$UPDATE_PLAN" ]; then
-      # shellcheck disable=SC2086
-      bash "$SCRIPT_DIR/update-mac.sh" --visit "$VISIT" --nickname "$label" $UPDATE_ARGS --plan-file "$UPDATE_PLAN"
-    else
-      # shellcheck disable=SC2086
-      bash "$SCRIPT_DIR/update-mac.sh" --visit "$VISIT" --nickname "$label" $UPDATE_ARGS
-    fi
-    urc=$?
-    case "$UPDATE_ARGS" in
-      *--dry-run*|*--list-only*) ;;
-      *) write_case_js "$VISIT" || echo "  Could not add the update log to the report." ;;
-    esac
-    case "$UPDATE_ARGS" in *--list-only*) exit "$urc" ;; esac
-    echo ""
-    echo "  Next: when your work is done, run Start Check-Up again and choose 3 = AFTER."
-    echo ""
-    exit "$urc"
-  fi
-fi
-
-if [ "$INTERACTIVE" = "1" ]; then
-  echo ""
-  echo "  Press Return to keep what is in [brackets], or to leave it blank."
-  ans=""; printf "  Owner's name [%s]: " "$OWNER"; read -r ans; [ -n "$ans" ] && OWNER=$ans
-  ans=""; printf "  Nickname for this Mac, e.g. Pat's laptop [%s]: " "$NICKNAME"; read -r ans; [ -n "$ans" ] && NICKNAME=$ans
-  if [ "$PHASE" = "post" ]; then
-    echo "  Updates, removed programs and changed settings are found automatically by"
-    echo "  comparing with the BEFORE check-up, and the report says what is still left to do."
-    echo "  Optional: add work a scan can't see, e.g. \"Cleaned the fans\" or \"Showed Pat how"
-    echo "  to spot scam calls\". One item per line; press Return on an empty line to finish."
-    while :; do
-      line=""; printf '    - '
-      IFS= read -r line || break
-      [ -n "$line" ] || break
-      NOTES="$NOTES$line
-"
-    done
-  fi
-fi
-# From the check-up window: the owner, the nickname, then one note per line (AFTER only).
-if [ -n "$ANSWERS_FILE" ] && [ -f "$ANSWERS_FILE" ]; then
-  {
-    IFS= read -r OWNER
-    IFS= read -r NICKNAME
-    while IFS= read -r line; do
-      [ -n "$line" ] && [ "$PHASE" = "post" ] && NOTES="$NOTES$line
-"
-    done
-  } < "$ANSWERS_FILE"
-fi
-OWNER=$(printf '%s' "$OWNER" | tr -d '\r\n')
-NICKNAME=$(printf '%s' "$NICKNAME" | tr -d '\r\n')
-
-echo ""
-echo "  Collecting ($(printf '%s' "$PHASE" | sed 's/pre/BEFORE/;s/post/AFTER/') check-up)..."
-if [ "$UI" = "1" ]; then
-  # The steps are the section lines below, plus the update question and the saving.
-  ui_send "{\"t\":\"start\",\"phase\":\"$PHASE\",\"total\":$(( $(grep -c '^section "' "$0") + 2 ))}"
-fi
+# The steps are the section lines below, plus the saving.
+ui_send "{\"t\":\"start\",\"total\":$(( $(grep -c '^section "' "$0") + 2 ))}"
 
 OS_VER=$(sw_vers -productVersion 2>/dev/null)
 OS_MAJOR=${OS_VER%%.*}
@@ -1113,8 +349,8 @@ if [ "$OS_MAJOR" = "10" ] && [ "$OS_MINOR" -lt 15 ]; then PRE_CATALINA=1; fi
 
 jo ""
 js schema "checkup/1"
-jo collector; js name "assess-mac.sh"; js version "$CHECKUP_VERSION"; jc
-js phase "$PHASE"
+jo collector; js name "assess-mac.sh"; js version "$QAC_CORE_VERSION"; jc
+js phase "pre"
 js platform "macos"
 js collectedAt "$NOW_ISO"
 if [ "$(id -u)" = "0" ]; then jb elevated true; else jb elevated false; fi
@@ -1339,7 +575,7 @@ elif [ "$OFFLINE" = "1" ]; then
 else
   ui_step "Waiting updates"
   printf '  - Asking Apple for waiting updates (can take a few minutes)'
-  TMPF=$(mktemp "${TMPD:-${TMPDIR:-/tmp}}/checkup.XXXXXX")
+  TMPF=$(mktemp "${TMPD:-${TMPDIR:-/tmp}}/qac-check.XXXXXX")
   run_limited "$UPDATE_TIMEOUT" "$TMPF" softwareupdate -l
   RC=$?
   echo ""
@@ -1523,7 +759,7 @@ MDM=$(profiles status -type enrollment 2>/dev/null | awk -F': ' '/MDM enrollment
 js mdmEnrollment "$MDM"
 # How far back the login records go, so "no sign-in since <date>" can be told from "never".
 # (Asking for an account that cannot exist reads them all quickly and prints only that date.)
-js loginHistorySince "$(to_iso "$(last -y _checkup_kit_no_user 2>/dev/null | sed -n 's/^wtmp begins //p' | head -1)")"
+js loginHistorySince "$(to_iso "$(last -y _qac_no_user 2>/dev/null | sed -n 's/^wtmp begins //p' | head -1)")"
 jc
 
 # ---------------------------------------------------------------- accounts --
@@ -1647,7 +883,7 @@ jac
 # and prints plain records. Every value is escaped by the helpers above, never pasted as is.
 section "Browser extensions"
 US=$(printf '\037')
-EXT_USER="${CHECKUP_USER:-$(id -un 2>/dev/null)}"
+EXT_USER="${QAC_USER:-$(id -un 2>/dev/null)}"
 EXT_OUT="$TMPD/ext.txt"
 EXT_ARGS=()
 AS="$HOME/Library/Application Support"
@@ -1720,7 +956,7 @@ jac
 # its catalog first, as it does whenever brew is used), and for every other app, Homebrew's
 # public list of apps and their newest versions (formulae.brew.sh, only downloaded; nothing about
 # this Mac is sent). Both are read by the update step's helper (helper.js appupdates), so the
-# check-ups and the update step say the same. Nothing is installed or upgraded here.
+# check and the update step say the same. Nothing is installed or upgraded here.
 section "Program updates"
 BREW=""
 for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
@@ -2013,17 +1249,14 @@ jb dateUnreadable "$TM_UNREADABLE"
 jc
 jb iCloudSignedIn "$ICLOUD"
 jc
-
 # ------------------------------------------------------------------ output --
 
 ui_step "Saving"
+# An empty record, so that every saved check has the same shape as the earlier ones.
 jo visit
-js owner "$OWNER"
-js nickname "$NICKNAME"
+js owner ""
+js nickname ""
 ja notes
-while IFS= read -r e; do [ -n "$e" ] && vs "$e"; done <<EOF
-$NOTES
-EOF
 jac
 jc
 
@@ -2035,143 +1268,8 @@ jac
 jc
 SNAPSHOT=$OUT
 
-# A new BEFORE starts a new visit folder; AFTER goes into the latest one.
-if [ "$PHASE" = "pre" ] || [ -z "$VISIT" ]; then
-  VISIT="$CASE/$NOW_STAMP"
-  n=2
-  while [ -e "$VISIT" ]; do VISIT="$CASE/$NOW_STAMP ($n)"; n=$((n + 1)); done
+if ! printf '%s\n' "$SNAPSHOT" > "$SCAN_FILE"; then
+  die "Could not save the check."
 fi
-NAME=before
-[ "$PHASE" = "post" ] && NAME=after
-FILE="$VISIT/$NAME.json"
-if ! mkdir -p "$VISIT" 2>/dev/null; then
-  die "Could not create the folder $VISIT"
-fi
-if [ -f "$FILE" ]; then
-  RP="$VISIT/$NAME (replaced $NOW_STAMP).json"; rn=2
-  while [ -e "$RP" ]; do RP="$VISIT/$NAME (replaced $NOW_STAMP $rn).json"; rn=$((rn + 1)); done
-  if ! mv "$FILE" "$RP" 2>/dev/null; then
-    die "Could not keep the earlier scan ($FILE). Run this again; if it keeps failing, copy that file somewhere safe first."
-  fi
-fi
-if ! printf '%s\n' "$SNAPSHOT" > "$FILE"; then
-  die "Could not save the file to $FILE"
-fi
-printf 'owner=%s\nnickname=%s\n' "$OWNER" "$NICKNAME" > "$CASE/owner.txt" 2>/dev/null
-
-# Keep (BEFORE) or clean up (AFTER) the copy on this Mac.
-BACKED_UP=""
-if [ "$PHASE" = "pre" ]; then
-  if mkdir -p "$BACKUP_DIR" 2>/dev/null && cp "$FILE" "$BACKUP" 2>/dev/null && printf '%s\n' "${VISIT##*/}" > "$BACKUP_VISIT"; then BACKED_UP=1; fi
-elif [ "$ON_STICK" = "1" ] && [ -f "$VISIT/before.json" ]; then
-  rm -f "$BACKUP" "$BACKUP_VISIT" 2>/dev/null
-  rmdir "$BACKUP_DIR" 2>/dev/null
-fi
-
-# The visit's report data (write_case_js, above), then its summary for the list of check-ups.
-write_visit_files() {
-  local v="$1" id b a
-  id="${v#"$DATA"/}"
-  write_case_js "$v"
-  b=""; a=""
-  [ -f "$v/before.json" ] && b=$(json_top "$v/before.json" collectedAt)
-  [ -f "$v/after.json" ] && a=$(json_top "$v/after.json" collectedAt)
-  OUT=""; SEP=""
-  jo ""; js id "$id"; js key "$KEY"; js name "$COMPUTER"; js owner "$OWNER"; js nickname "$NICKNAME"
-  js platform "macos"; js model "${MARKETING:-$MODEL_ID}"; js os "macOS $OS_VER"; js before "$b"; js after "$a"; jn scans "$SCANS"; jc
-  printf '%s\n' "$OUT" | js_safe > "$v/summary.json"
-}
-
-write_index() {
-  {
-    printf 'window.CHECKUP_INDEX = ['
-    first=1
-    for sf in "$DATA"/*/*/summary.json; do
-      [ -f "$sf" ] || continue
-      [ "$first" = "1" ] || printf ','
-      first=0
-      cat "$sf"
-    done
-    printf '];\n'
-  } > "$DATA/index.js"
-}
-
-write_visit_files "$VISIT"
-[ -n "$RESTORED" ] && [ "$RESTORED" != "$VISIT" ] && write_visit_files "$RESTORED"
-write_index
-
-# A short look at what was found, in plain words (the report has the rest): one list for
-# the text below and for the check-up window. Tone: good, warn or "" (just a fact).
-QK_L=(); QK_V=(); QK_T=()
-add_quick() { QK_L[${#QK_L[@]}]=$1; QK_V[${#QK_V[@]}]=$2; QK_T[${#QK_T[@]}]=$3; }
-add_quick "macOS" "${OS_VER:-unknown}" ""
-if [ -n "$PEND_ERR" ]; then
-  if [ "$PEND_ERR" = "skipped" ]; then add_quick "Waiting updates" "Not checked" ""; else add_quick "Waiting updates" "Not checked: $PEND_ERR" ""; fi
-elif [ "$PEND_N" -eq 0 ]; then add_quick "Waiting updates" "None" good
-elif [ "$PEND_N" -eq 1 ]; then add_quick "Waiting updates" "1 update" warn
-else add_quick "Waiting updates" "$PEND_N updates" warn
-fi
-# FileVault and the firewall in a word, not the tools' own sentences.
-case "$FV" in *"is On"*) QFV=On ;; *"Encryption in progress"*) QFV="Turning on" ;; *"is Off"*) QFV=Off ;; *"Decryption in progress"*) QFV="Turning off" ;; *) QFV=unknown ;; esac
-case "$FW" in *disabled*|*"State = 0"*) QFW=Off ;; *enabled*|*blocking*|*"State = "[12]*) QFW=On ;; *) QFW=unknown ;; esac
-case "$QFV" in On) add_quick "FileVault" "$QFV" good ;; Off) add_quick "FileVault" "$QFV" warn ;; *) add_quick "FileVault" "$QFV" "" ;; esac
-case "$QFW" in On) add_quick "Firewall" "$QFW" good ;; Off) add_quick "Firewall" "$QFW" warn ;; *) add_quick "Firewall" "$QFW" "" ;; esac
-case "$FREE_KB$VOL_KB" in
-  ''|*[!0-9]*) ;;
-  *)
-    QDT=good
-    if [ $((FREE_KB / 1048576)) -lt 15 ] || [ $((FREE_KB * 10)) -lt "$VOL_KB" ]; then QDT=warn; fi
-    add_quick "Free disk space" "$((FREE_KB / 1048576)) GB free of $((VOL_KB / 1048576)) GB (${DTYPE:-type unknown})" "$QDT"
-    ;;
-esac
-QERR=$(printf '%s' "$ERRORS" | grep -c .)
-[ "$QERR" -gt 0 ] && add_quick "Checks that could not run" "$QERR" ""
-
-echo ""
-echo "  Done. Quick look:"
-qi=0
-while [ "$qi" -lt "${#QK_L[@]}" ]; do
-  printf '    %-28s%s\n' "${QK_L[$qi]}:" "${QK_V[$qi]}"
-  qi=$((qi + 1))
-done
-echo ""
-echo "  Saved to:"
-echo "    $FILE"
-if [ "$ON_STICK" = "0" ]; then
-  echo ""
-  echo "  NOTE: the USB stick could not be written (it may be locked, or formatted NTFS,"
-  echo "  which Macs can only read). Everything was saved on this Mac instead, in"
-  echo "  Desktop > Check-Up Kit. Copy its Check-Ups folder onto the stick later."
-fi
-[ -n "$BACKED_UP" ] && echo "  A backup copy is kept on this Mac until the AFTER check-up."
-if [ "$UI" = "1" ]; then
-  qj=""; qi=0
-  while [ "$qi" -lt "${#QK_L[@]}" ]; do
-    _esc "${QK_L[$qi]}"; ql=$ESC; _esc "${QK_V[$qi]}"; qv=$ESC; _esc "${QK_T[$qi]}"; qt=$ESC
-    qj="${qj:+$qj,}{\"label\":\"$ql\",\"value\":\"$qv\",\"tone\":\"$qt\"}"
-    qi=$((qi + 1))
-  done
-  _esc "$FILE"; qf=$ESC
-  _esc "$VISIT/Open report.html"; qp=$ESC
-  qs=false; [ "$ON_STICK" = "1" ] && qs=true
-  qb=false; [ -n "$BACKED_UP" ] && qb=true
-  ui_send "{\"t\":\"done\",\"phase\":\"$PHASE\",\"file\":\"$qf\",\"page\":\"$qp\",\"onStick\":$qs,\"backedUp\":$qb,\"quick\":[$qj]}"
-fi
-echo ""
-if [ "$PHASE" = "pre" ]; then
-  echo "  Next: to update or remove apps, run Start Check-Up again and choose 2 = UPDATE."
-  echo "  When all your work is done, run it again and choose 3 = AFTER."
-else
-  echo "  The report compares this with the BEFORE check-up: what changed, and what is still recommended."
-  echo "  To see any saved check-up later, open \"Check-Up Reports.html\" on the stick."
-fi
-echo ""
-if [ "$INTERACTIVE" = "1" ] && [ "$NO_OPEN" = "0" ]; then
-  if [ "$PHASE" = "pre" ]; then q="Open the BEFORE report now, to see what needs fixing?"; else q="Open the before-and-after report now?"; fi
-  ans=""; printf '  %s [Y/n]: ' "$q"; read -r ans
-  case "$ans" in
-    n|N|no|No|NO) ;;
-    *) open "$VISIT/Open report.html" 2>/dev/null || echo "  Open this file to see it: $VISIT/Open report.html" ;;
-  esac
-  echo ""
-fi
+_esc "$SCAN_FILE"
+ui_send "{\"t\":\"done\",\"file\":\"$ESC\"}"

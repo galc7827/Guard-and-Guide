@@ -161,7 +161,7 @@ test('the Windows installer exe carries every file it installs', () => {
   assert.ok(!exe.includes(Buffer.from('payload/qac/install/install-qac-mac.sh')));
   // Each built-in file is listed in built.sha256, so a changed one means the exe must be built again.
   const listed = read(path.join(ROOT, 'tools', 'qac-installer', 'built.sha256')).toString();
-  for (const f of ['apps/windows/QacApp.ps1', 'kit/collect/Assess-Windows.ps1', 'apps/install/Install-QacWindows.ps1', 'apps/shared/kb.json', 'apps/windows/bin/QAC Computer Guardian.exe']) {
+  for (const f of ['apps/windows/QacApp.ps1', 'apps/core/collect/Assess-Windows.ps1', 'apps/install/Install-QacWindows.ps1', 'apps/shared/kb.json', 'apps/windows/bin/QAC Computer Guardian.exe']) {
     assert.match(listed, new RegExp('  ' + f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\r?\\n'), f + ' is not in built.sha256');
   }
 });
@@ -419,7 +419,7 @@ test('make-stick: a stick for a person you help has their app, your helper, and 
     assert.deepEqual(list.map((x) => x.name).sort(), ["Pat's iMac - Y2", "Pat's laptop - X1", "Pat's laptop - X1"]);
     assert.doesNotMatch(index, /Sam|Sold on|No name/);
     assert.equal(fs.readFileSync(path.join(out, 'Check-Ups', "Pat's laptop - X1", '2026-12-01 1000', 'before.json'), 'utf8'), '{"owner":"Pat Smith"}');
-    assert.equal(sha(read(path.join(out, 'app', 'open-report.html'))), sha(read(path.join(ROOT, 'kit', 'app', 'open-report.html'))));
+    assert.equal(sha(read(path.join(out, 'app', 'open-report.html'))), sha(read(path.join(ROOT, 'apps', 'core', 'app', 'open-report.html'))));
     assert.equal(fs.readFileSync(path.join(out, 'Windows 11', 'Win11', 'setup.exe'), 'utf8'), 'stand-in setup');
     assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Owner\r\nversion=' + KIT_VERSION + '\r\nowner=pat smith\r\n');
     const guide = read(path.join(out, 'Read Me First.txt')).toString();
@@ -591,7 +591,7 @@ test('Windows: upgrading in place keeps settings, past checks and the Windows 11
     assert.ok(fs.existsSync(path.join(sb.data, 'update.json')));
     assert.equal(fs.readFileSync(path.join(sb.install, 'Windows 11', 'setup.exe'), 'utf8'), 'keep me');
     assert.ok(!fs.existsSync(path.join(sb.install, 'app', 'old-file.js')));
-    assert.equal(sha(read(path.join(sb.install, 'collect', 'Assess-Windows.ps1'))), sha(read(path.join(ROOT, 'kit', 'collect', 'Assess-Windows.ps1'))));
+    assert.equal(sha(read(path.join(sb.install, 'collect', 'Assess-Windows.ps1'))), sha(read(path.join(ROOT, 'apps', 'core', 'collect', 'Assess-Windows.ps1'))));
     assert.equal(psCmd("(Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "').DisplayVersion").stdout.trim(), KIT_VERSION);
   } finally { sb.clean(); }
 });
@@ -1353,7 +1353,7 @@ test('Windows: an older USB stick never replaces a newer installed version; the 
       fs.writeFileSync(marker, 'old');
       r = runInstall(sb);
       assert.equal(r.status, 0, v + ': ' + r.stdout + r.stderr);
-      assert.equal(sha(read(marker)), sha(read(path.join(ROOT, 'kit', 'collect', 'Assess-Windows.ps1'))), v + ': replaced');
+      assert.equal(sha(read(marker)), sha(read(path.join(ROOT, 'apps', 'core', 'collect', 'Assess-Windows.ps1'))), v + ': replaced');
     }
     r = psCmd(". '" + path.join(stick().win, 'qac', 'install', 'QacInstallCommon.ps1') + "'; $x = Invoke-QacInstall '" + stick().win + "' $false $null; [string]$x.upgraded + ' ' + [string]$x.reinstalled", sb.env);
     assert.equal(r.stdout.trim(), 'True True', r.stdout + r.stderr);
@@ -1387,8 +1387,8 @@ test('Windows: the install copies every file the app needs, identical to the rep
     const want = [];
     for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'windows'))) if (fs.statSync(path.join(ROOT, 'apps', 'windows', f)).isFile()) want.push(['apps/windows/' + f, 'qac/windows/' + f]);
     want.push(['apps/shared/kb.json', 'qac/shared/kb.json'], ['apps/shared/password.json', 'qac/shared/password.json'], ['apps/shared/lessons.json', 'qac/shared/lessons.json'], ['apps/brand/qac.ico', 'qac.ico']);
-    for (const f of ['Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json']) want.push(['kit/collect/' + f, 'collect/' + f]);
-    for (const f of fs.readdirSync(path.join(ROOT, 'kit', 'collect', 'update'))) want.push(['kit/collect/update/' + f, 'collect/update/' + f]);
+    for (const f of ['Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json']) want.push(['apps/core/collect/' + f, 'collect/' + f]);
+    for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'core', 'collect', 'update'))) want.push(['apps/core/collect/update/' + f, 'collect/update/' + f]);
     if (fs.existsSync(path.join(ROOT, 'apps', 'windows', 'bin', 'QAC Computer Guardian.exe'))) want.push(['apps/windows/bin/QAC Computer Guardian.exe', 'QAC Computer Guardian.exe']);
     assert.ok(want.some((w) => /QacEngine\.ps1$/.test(w[0])) || !fs.existsSync(path.join(ROOT, 'apps', 'windows', 'QacEngine.ps1')));
     for (const [from, to] of want) {

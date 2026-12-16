@@ -27,7 +27,7 @@ const run = (body, dataDir, env) => {
     '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
     'Add-Type -AssemblyName PresentationFramework',
     ". '" + path.join(WIN, 'QacCommon.ps1') + "'",
-    ". '" + path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1') + "'",
+    ". '" + path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1') + "'",
     ". '" + path.join(WIN, 'QacPages.ps1') + "'",
     ". '" + PAGE + "'",
     // Every text on a page (a text made of runs is read whole), every button, and the names of the markers.

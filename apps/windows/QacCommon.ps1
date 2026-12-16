@@ -27,7 +27,7 @@ function Get-QacOverride([string]$Root, [string]$Name) {
 # development): the folder that holds collect\, app\ and qac\.
 # Root is the install folder (it holds QAC Computer Guardian.exe, collect\ and qac\), or in the
 # development checkout the repository (apps\windows is two folders down, the kit's scripts are in
-# kit\collect). Kit is the folder that holds collect\: the install folder, or the checkout's kit\.
+# apps\core\collect). Kit is the folder that holds collect\: the install folder, or the checkout's kit\.
 function Get-QacPaths([string]$ScriptDir) {
     $root = [IO.Path]::GetFullPath([IO.Path]::Combine($ScriptDir, '..\..'))
     $kitDir = $root

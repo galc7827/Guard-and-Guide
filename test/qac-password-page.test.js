@@ -28,7 +28,7 @@ const run = (body, env) => {
     "$ErrorActionPreference = 'Stop'",
     'Add-Type -AssemblyName PresentationFramework',
     ". '" + path.join(WIN, 'QacCommon.ps1') + "'",
-    ". '" + path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1') + "'",
+    ". '" + path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1') + "'",
     ". '" + path.join(WIN, 'QacPassword.ps1') + "'",
     ". '" + path.join(WIN, 'QacPages.ps1') + "'",
     ". '" + PAGE + "'",

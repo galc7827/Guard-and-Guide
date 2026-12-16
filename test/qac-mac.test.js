@@ -86,7 +86,7 @@ test('apps/mac: the app is native (no web view), draws the kit\'s report model a
   assert.match(all, /isDate:last inSameDayAsDate:at/, 'every day: checked that same day');
   assert.match(all, /days < \(\[every isEqualToString:@"week"\] \? 6 : 25\)/, 'every week 6 days, every month 25');
   // The files the app and update-mac.sh talk through are the same ones on both sides.
-  const upd = read(path.join(ROOT, 'kit', 'collect', 'update-mac.sh'));
+  const upd = read(path.join(ROOT, 'apps', 'core', 'collect', 'update-mac.sh'));
   for (const f of ['plan.json', 'stop', 'netcheck', 'progress.jsonl', 'choices.json', 'ready']) assert.ok(upd.includes(f), 'update-mac.sh uses ' + f);
   for (const f of ['plan.json', 'stop', 'netcheck', 'progress.jsonl', 'choices.json', 'skip-', 'quit-', 'wrapper.pid']) assert.ok(all.includes(f), 'the app uses ' + f);
   // Every kind of line the check and the update send is one the app reads.
@@ -139,10 +139,10 @@ test('apps/mac/bin: the prebuilt app is the one these sources and the kit\'s fil
   // What is inside it is the kit's own files as they are now.
   const res = path.join(MAC, 'bin', 'QAC Mac Guardian.app', 'Contents', 'Resources');
   // [inside the app, in the repository]
-  const pairs = [['collect/assess-mac.sh', 'kit/collect/assess-mac.sh'], ['collect/update-mac.sh', 'kit/collect/update-mac.sh'], ['collect/rules.json', 'kit/collect/rules.json'],
-    ['collect/mac-update/helper.js', 'kit/collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'kit/collect/mac-update/jxa-check.js'],
-    ['collect/mac-update/extensions.js', 'kit/collect/mac-update/extensions.js'],
-    ['qac/shared/lessons.json', 'apps/shared/lessons.json'], ['app/kb.js', 'kit/app/kb.js'], ['app/engine.js', 'kit/app/engine.js'], ['app/password.js', 'kit/app/password.js'], ['qac/mac/qac-check.sh', 'apps/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'apps/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'apps/mac/reminder.sh']];
+  const pairs = [['collect/assess-mac.sh', 'apps/core/collect/assess-mac.sh'], ['collect/update-mac.sh', 'apps/core/collect/update-mac.sh'], ['collect/rules.json', 'apps/core/collect/rules.json'],
+    ['collect/mac-update/helper.js', 'apps/core/collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'apps/core/collect/mac-update/jxa-check.js'],
+    ['collect/mac-update/extensions.js', 'apps/core/collect/mac-update/extensions.js'],
+    ['qac/shared/lessons.json', 'apps/shared/lessons.json'], ['app/kb.js', 'apps/core/app/kb.js'], ['app/engine.js', 'apps/core/app/engine.js'], ['app/password.js', 'apps/core/app/password.js'], ['qac/mac/qac-check.sh', 'apps/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'apps/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'apps/mac/reminder.sh']];
   for (const [inside, kit] of pairs) assert.equal(sha(lf(path.join(res, inside))), sha(lf(path.join(ROOT, kit))), inside + ' in the app is not the kit\'s current file (rebuild the app)');
   // ...always with LF line ends, whatever checkout it was built from.
   for (const [inside] of pairs) assert.ok(!fs.readFileSync(path.join(res, inside)).includes(13), inside + ' in the app has CR line ends');
@@ -599,9 +599,9 @@ function makeUpdateMac() {
   const res = path.join(dir, 'res');
   const D = posix(stub);
   const S = (name, body) => write(path.join(bin, name), '#!/bin/bash\n' + body + '\n', 0o755);
-  for (const f of ['update-mac.sh', 'rules.json']) write(path.join(res, 'collect', f), read(path.join(ROOT, 'kit', 'collect', f)));
-  for (const f of fs.readdirSync(path.join(ROOT, 'kit', 'collect', 'mac-update'))) {
-    if (['helper.js', 'jxa-check.js', 'extensions.js', 'window.html'].includes(f)) write(path.join(res, 'collect', 'mac-update', f), read(path.join(ROOT, 'kit', 'collect', 'mac-update', f)));
+  for (const f of ['update-mac.sh', 'rules.json']) write(path.join(res, 'collect', f), read(path.join(ROOT, 'apps', 'core', 'collect', f)));
+  for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update'))) {
+    if (['helper.js', 'jxa-check.js', 'extensions.js', 'window.html'].includes(f)) write(path.join(res, 'collect', 'mac-update', f), read(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', f)));
   }
   for (const [rel, [id, ver]] of Object.entries({ 'Applications/Safari.app': ['com.apple.Safari', '26.1'], 'Applications/zoom.us.app': ['us.zoom.xos', '6.4.0'] })) {
     write(path.join(root, rel, 'Contents', 'Info.plist'), infoPlist(id, ver));
@@ -799,7 +799,7 @@ test('qac-update.sh: when update-mac.sh stops without its last line, the app is 
 });
 
 test('update-mac.sh: "still version X" points to App Management only on macOS 13 and later, where it exists; early stops tell the app', () => {
-  const upd = read(path.join(ROOT, 'kit', 'collect', 'update-mac.sh'));
+  const upd = read(path.join(ROOT, 'apps', 'core', 'collect', 'update-mac.sh'));
   const i = upd.indexOf('It is still version $v. If macOS showed a message about App Management');
   assert.ok(i > 0);
   assert.match(upd.slice(i - 80, i), /if \[ "\$OS_MAJOR" -ge 13 \]; then finish_program "\$i" failed 0 "$/);
@@ -850,7 +850,7 @@ test('apps/mac: nothing the app says uses the kit\'s own words (owner, stick, US
   // 2. What update-mac.sh says when the app runs it (CHECKUP_QAC=1, set by qac-update.sh): the same
   //    steps in plain words; its own wording (without CHECKUP_QAC) is unchanged.
   assert.match(fs.readFileSync(path.join(MAC, 'qac-update.sh'), 'utf8'), /CHECKUP_QAC=1 /);
-  const run = (env) => spawnSync(bashPath, [path.join(ROOT, 'kit', 'collect', 'update-mac.sh'), '--visit', path.join(os.tmpdir(), 'qac-no-such-visit')], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  const run = (env) => spawnSync(bashPath, [path.join(ROOT, 'apps', 'core', 'collect', 'update-mac.sh'), '--visit', path.join(os.tmpdir(), 'qac-no-such-visit')], { env: { ...process.env, ...env }, encoding: 'utf8' });
   const qac = run({ CHECKUP_QAC: '1' });
   assert.equal(qac.status, 1);
   assert.match(qac.stdout, /Choose Check my Mac first/);
@@ -859,7 +859,7 @@ test('apps/mac: nothing the app says uses the kit\'s own words (owner, stick, US
   assert.match(kit.stdout, /BEFORE check-up. Run Start Check-Up/);
   // 3. Every line of update-mac.sh and helper.js with a kit word in what it says is either the kit's
   //    own wording, kept apart by CHECKUP_QAC / qacMode(), or not shown to anyone (a comment).
-  for (const f of ['kit/collect/update-mac.sh', 'kit/collect/mac-update/helper.js']) {
+  for (const f of ['apps/core/collect/update-mac.sh', 'apps/core/collect/mac-update/helper.js']) {
     const lines = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n');
     lines.forEach((line, i) => {
       if (/^\s*(#|\/\/)/.test(line) || /before\.json/.test(line)) return;   // (a file name in an error nobody sees)
@@ -1167,14 +1167,14 @@ test('apps/mac: the kit\'s JavaScript runs in the app\'s own engine (--run-js), 
   const m = main.indexOf('int main(int argc');
   assert.ok(m >= 0 && main.indexOf('"--run-js"', m) > m && main.indexOf('"--run-js"', m) < main.indexOf('NSApplication', m), 'handled before any window starts');
   for (const f of ['helper.js', 'extensions.js']) {
-    const t = read(path.join(ROOT, 'kit', 'collect', 'mac-update', f));
+    const t = read(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', f));
     assert.match(t, /var IS_HOST = !IS_NODE && typeof QacHost === 'object' && QacHost !== null;/, f);
     assert.match(t, /\} else if \(IS_HOST\) \{\n  readText = function \(p, max\) \{/, f + ': its own file functions');
   }
-  const upd = read(path.join(ROOT, 'kit', 'collect', 'update-mac.sh'));
+  const upd = read(path.join(ROOT, 'apps', 'core', 'collect', 'update-mac.sh'));
   assert.match(upd, /if \[ -z "\$JS_HOST" \] && \[ "\$\(osascript -l JavaScript "\$UI_DIR\/jxa-check\.js"/, 'JXA is needed only without the app\'s engine');
   assert.match(upd, /if \[ -n "\$JS_HOST" \]; then "\$JS_HOST" --run-js helper -o "\$out" "\$@"/);
-  const chk = read(path.join(ROOT, 'kit', 'collect', 'assess-mac.sh'));
+  const chk = read(path.join(ROOT, 'apps', 'core', 'collect', 'assess-mac.sh'));
   assert.ok(!/osascript -l JavaScript "\$SCRIPT_DIR\/mac-update\/helper\.js"/.test(chk), 'the check runs helper.js through run_js');
   assert.ok(!/CHECKUP_JS_END/.test(chk), 'the extension reader is a file of its own (the app can run only its own files)');
   assert.match(chk, /"\$JS_HOST" --run-js extensions "\$\{EXT_ARGS\[@\]\}"/);
@@ -1193,7 +1193,7 @@ test('apps/mac: the kit\'s JavaScript runs in the app\'s own engine (--run-js), 
 test('Mac scripts: no awk program uses [[:cntrl:]] (it is broken in the awk of macOS 10.12)', () => {
   const files = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== 'bin') walk(p); } else if (/\.sh$/.test(e.name)) files.push(p); } };
-  walk(path.join(ROOT, 'kit', 'collect')); walk(path.join(ROOT, 'apps')); walk(path.join(ROOT, 'tools'));
+  walk(path.join(ROOT, 'apps', 'core', 'collect')); walk(path.join(ROOT, 'apps')); walk(path.join(ROOT, 'tools'));
   assert.ok(files.length > 5);
   for (const f of files) {
     read(f).split('\n').forEach((l, i) => {
@@ -1207,7 +1207,7 @@ test('apps/mac: --run-js gives the same answers as node, writes files, and refus
   try {
     const app = path.join(dir, 'T.app', 'Contents');
     write(path.join(app, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>T</string><key>CFBundleIdentifier</key><string>test.qac.jshost</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n');
-    for (const f of ['helper.js', 'extensions.js']) write(path.join(app, 'Resources', 'collect', 'mac-update', f), read(path.join(ROOT, 'kit', 'collect', 'mac-update', f)));
+    for (const f of ['helper.js', 'extensions.js']) write(path.join(app, 'Resources', 'collect', 'mac-update', f), read(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', f)));
     write(path.join(dir, 'main.m'), '#import <Foundation/Foundation.h>\nint QRunJsHost(int argc, const char *argv[]);\nint main(int argc, const char *argv[]) { return QRunJsHost(argc, argv); }\n');
     fs.mkdirSync(path.join(app, 'MacOS'), { recursive: true });
     const exe = path.join(app, 'MacOS', 'T');
@@ -1215,7 +1215,7 @@ test('apps/mac: --run-js gives the same answers as node, writes files, and refus
       '-arch', 'x86_64', '-arch', 'arm64', path.join(MAC, 'src', 'QacJsHost.m'), path.join(dir, 'main.m'), '-o', exe], { encoding: 'utf8' });
     assert.equal(c.status, 0, c.stderr);
     const runHost = (args, env) => spawnSync(exe, ['--run-js', ...args], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
-    const runNode = (file, args, env) => spawnSync(process.execPath, [path.join(ROOT, 'kit', 'collect', 'mac-update', file), ...args], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
+    const runNode = (file, args, env) => spawnSync(process.execPath, [path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', file), ...args], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
     assert.equal(runHost(['check']).stdout, 'ok\n');
     if (fs.existsSync('/usr/bin/arch') && spawnSync('/usr/bin/arch', ['-x86_64', '/usr/bin/true']).status === 0) {
       assert.equal(spawnSync('/usr/bin/arch', ['-x86_64', exe, '--run-js', 'check'], { encoding: 'utf8' }).stdout, 'ok\n', 'Intel as well');

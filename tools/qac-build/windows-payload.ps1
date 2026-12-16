@@ -25,8 +25,8 @@ function Add-Tree([string]$RepoRel, [string]$Rel, [string[]]$SkipTop = @()) {
 }
 Add-One 'apps\windows\bin\QAC Computer Guardian.exe' 'QAC Computer Guardian.exe'
 Add-One 'apps\brand\qac.ico' 'qac.ico'
-foreach ($c in 'Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json') { Add-One "kit\collect\$c" "collect\$c" }
-Add-Tree 'kit\collect\update' 'collect\update'
+foreach ($c in 'Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json') { Add-One "apps\core\collect\$c" "collect\$c" }
+Add-Tree 'apps\core\collect\update' 'collect\update'
 # kb.json (tools\export-kb.js), the Passwords page's word lists (tools\export-password.js) and the
 # Scam safety lessons (apps\shared\LESSONS.md): both apps read these files.
 foreach ($j in 'kb.json', 'password.json', 'lessons.json') { Add-One "apps\shared\$j" "qac\shared\$j" }

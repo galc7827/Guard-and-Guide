@@ -2374,7 +2374,7 @@ function QacScore($list) {
 
 # ================================================================ model
 # ---------------------------------------------------------------- the report model
-# Port of reportModel() in kit/app/engine.js (see apps/shared/MODEL.md). Get-QacReportModel is the entry point.
+# Port of reportModel() in apps/core/app/engine.js (see apps/shared/MODEL.md). Get-QacReportModel is the entry point.
 
 $script:QAC_HEADLINE = @{ good = 'Your computer is in good shape'; fair = 'Your computer is in fair shape: a few things need attention'; poor = 'Your computer has some important problems' }
 $script:QAC_STEP = @{ 'restore-point' = 'a restore point'; winget = 'programs'; office = 'Microsoft Office'; 'windows-updates' = 'Windows updates'; drivers = 'drivers'; win11 = 'Windows 11'; 'macos-updates' = 'macOS updates'; 'app-store' = 'App Store apps' }

@@ -121,7 +121,7 @@ test('a line is drawn once: a detail that repeats (or is a shortened copy of) th
 });
 
 test('drive encryption that is off shows as an optional extra step, apart from what needs attention (page and saved report)', { skip, timeout: 120000 }, () => {
-  const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'
+  const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'
     $c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}
     $p = New-Object Windows.Controls.StackPanel
     Add-QacAttention $p $m
@@ -572,7 +572,7 @@ const readPage = `
       foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacPage $ch } }
     }
 `;
-const lookLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacEngine.ps1')}'` + readPage;
+const lookLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacEngine.ps1')}'` + readPage;
 
 test('the QAC look: green sidebar with the QAC badge and line icons, the sign typeface, every named part of the window there, and a green Windows 11 title bar', { skip, timeout: 120000 }, () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
@@ -707,7 +707,7 @@ test('Who to ask for help: a Settings card after "Save a report" with the exact 
   try {
     const f = path.join(tmp, 'QAC helper.json');
     const fns = ['Update-QacHelperCard', 'Update-QacHelperBoxes', 'Set-QacHelperNote', 'Save-QacHelperChoice', 'Remove-QacHelperChoice'];
-    const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
+    const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
       $ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(WIN, 'QacApp.ps1')}', [ref]$null, [ref]$null)
       $want = @(${fns.map((n) => "'" + n + "'").join(', ')})
       foreach ($fd in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $a.Name }, $true)) { . ([ScriptBlock]::Create($fd.Extent.Text)) }
@@ -1030,7 +1030,7 @@ test('the window: each past check is worked out once (the model cache), the wind
 // went to the hidden update window, and the check's clock stopped).
 test('the window: no function of the app has the name of one in the update scripts it loads (they would replace it)', { skip, timeout: 120000 }, () => {
   const appFiles = ['QacApp', 'QacPages', 'QacCommon', 'QacWindow.xaml', 'QacPassword', 'QacPasswordPage', 'QacAiPage', 'QacEngine'].map((n) => path.join(WIN, n + '.ps1'));
-  const updFiles = ['Update-Windows', 'UpdateWindow', 'UpdateCore'].map((n) => path.join(ROOT, 'kit', 'collect', n + '.ps1'));
+  const updFiles = ['Update-Windows', 'UpdateWindow', 'UpdateCore'].map((n) => path.join(ROOT, 'apps', 'core', 'collect', n + '.ps1'));
   const names = (files) => `@(foreach ($p in @(${files.map((f) => "'" + f + "'").join(', ')})) {
       $ast = [Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null)
       $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name.ToLowerInvariant() } })`;
@@ -1074,7 +1074,7 @@ test('the window: a reminder day still waiting to be saved is saved when Setting
 // ---------------------------------------------------------------- Passwords page and motion
 
 // WPF, the shared window parts and the password checker, plus a way to read every text on a page.
-const pwLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacPassword.ps1')}'
+const pwLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacPassword.ps1')}'
     function Read-QacTexts($el, $list) {
       if ($el -is [Windows.Controls.TextBlock]) { [void]$list.Add([string]$el.Text) }
       foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacTexts $ch $list } }
@@ -1120,9 +1120,9 @@ test('reduced motion (Windows animations off): nothing moves and every page is b
   // Pictures (and so the tests' pictures) never move.
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   assert.match(app, /if \(\$Preview -and -not \(\$env:QAC_PREVIEW_AT_MS -and \$env:KIT_MOTION -eq '1'\)\) \{ \$script:KitMotion = \$false \}/);
-  const uw = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1'), 'utf8');
+  const uw = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1'), 'utf8');
   assert.match(uw, /if \(\$PreviewFile\) \{ \$script:KitMotion = \$false \}/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
 });
 
 // ---------------------------------------------------------------- Learn about AI (apps/shared/AI.md)
@@ -1294,7 +1294,7 @@ test('the update screens are in the QAC look: the app turns the theme on before 
   const parts = at("'collect\\WindowParts.ps1'"), theme = at("Set-KitTheme 'qac'"), pages = at("'QacPages.ps1'"), upd = at("'collect\\Update-Windows.ps1'");
   assert.ok(parts > 0 && theme > parts, 'the theme is turned on after WindowParts.ps1 is loaded');
   assert.ok(pages > 0 && upd > pages && upd > theme, 'the look and its parts are ready before the update screens load');
-  const uw = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1'), 'utf8');
+  const uw = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1'), 'utf8');
   assert.match(uw, /function Test-QacLook \{ return \(\$script:KitTheme -eq 'qac' -and/, 'only the qac theme reshapes the screens');
 });
 

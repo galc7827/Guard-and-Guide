@@ -28,8 +28,8 @@ const SEMVER = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/;
 const four = (v) => v + '.0';
 const PLACES = [
   ['package.json', /^  "version": "([^"]*)",$/m],
-  ['kit/collect/Assess-Windows.ps1', /^\$CollectorVersion = '([^']*)'$/m],
-  ['kit/collect/assess-mac.sh', /^CHECKUP_VERSION="([^"]*)"$/m],
+  ['apps/core/collect/Assess-Windows.ps1', /^\$CollectorVersion = '([^']*)'$/m],
+  ['apps/core/collect/assess-mac.sh', /^CHECKUP_VERSION="([^"]*)"$/m],
   ['apps/windows/QacCommon.ps1', /^\$script:QacVersion = '([^']*)'$/m],
   ['apps/install/QacInstallCommon.ps1', /^\$script:QacVersion = '([^']*)'$/m],
   ['apps/install/install-qac-mac.sh', /^VERSION="([^"]*)"$/m],

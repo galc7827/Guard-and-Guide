@@ -9,10 +9,10 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
-const Engine = require('../kit/app/engine.js');
+const Engine = require('../apps/core/app/engine.js');
 
 const ROOT = path.join(__dirname, '..');
-const sample = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'samples', f), 'utf8'));
+const sample = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'samples', f), 'utf8'));
 const PS_FILE = path.join(ROOT, 'apps', 'windows', 'QacEngine.ps1');
 
 function findPowerShell() {
@@ -295,8 +295,8 @@ test('PowerShell model equals the JavaScript model on every scenario', { skip: P
 test('reportModel runs in a bare JavaScript context (as the Mac app loads it in JavaScriptCore)', () => {
   // A new context has no require, module, process, Buffer or console: only the language itself.
   const ctx = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'kit', 'app', 'kb.js'), 'utf8'), ctx, { filename: 'kb.js' });
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'kit', 'app', 'engine.js'), 'utf8'), ctx, { filename: 'engine.js' });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'app', 'kb.js'), 'utf8'), ctx, { filename: 'kb.js' });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'app', 'engine.js'), 'utf8'), ctx, { filename: 'engine.js' });
   assert.equal(vm.runInContext('typeof require + typeof module + typeof process + typeof Buffer', ctx), 'undefinedundefinedundefinedundefined');
   const wPre = sample('windows10-pre.json');
   const wPost = sample('windows10-post.json');
@@ -309,7 +309,7 @@ test('reportModel runs in a bare JavaScript context (as the Mac app loads it in 
 
 test('engine.js, kb.js and password.js avoid syntax that JavaScriptCore on macOS 10.12 cannot load', () => {
   for (const f of ['engine.js', 'kb.js', 'password.js']) {
-    const src = fs.readFileSync(path.join(ROOT, 'kit', 'app', f), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'app', f), 'utf8');
     assert.doesNotMatch(src, /\(\?<[=!]/, f + ': regular expression look-behind');
     assert.doesNotMatch(src, /\(\?<[A-Za-z]/, f + ': named groups');
     assert.doesNotMatch(src, /\?\?|\?\.[A-Za-z(\[]/, f + ': ?? or ?.');
@@ -326,7 +326,7 @@ test('engine.js, kb.js and password.js parse as ES2017 (JavaScriptCore of macOS 
     + 'for (const f of process.argv.slice(1)) { try { a.parse(fs.readFileSync(f, "utf8"), { ecmaVersion: 2017, sourceType: "script" }); out.push("ok"); } catch (e) { out.push(f + ": " + e.message); } }'
     + 'for (const s of ["({...x})", "try {} catch {}", "/(?<=a)b/"]) { try { a.parse(s, { ecmaVersion: 2017 }); out.push("accepted " + s); } catch (e) { out.push("ok"); } }'
     + 'console.log(JSON.stringify(out));';
-  const files = ['engine.js', 'kb.js', 'password.js'].map((f) => path.join(ROOT, 'kit', 'app', f));
+  const files = ['engine.js', 'kb.js', 'password.js'].map((f) => path.join(ROOT, 'apps', 'core', 'app', f));
   const r = require('child_process').spawnSync(process.execPath, ['--expose-internals', '-e', code].concat(files), { encoding: 'utf8' });
   if (r.status !== 0 && /Cannot find module/.test(r.stderr)) return t.skip('this Node has no acorn inside');
   assert.equal(r.status, 0, r.stderr);
@@ -365,7 +365,7 @@ test('engine: a blank proxy is no proxy, the QAC Mac Guardian is never an unusua
 });
 
 test('QAC model: a check that is not fine is headed by what is wrong (KB.qacProblems), a fine one by its name', () => {
-  const KB = require('../kit/app/kb.js');
+  const KB = require('../apps/core/app/kb.js');
   const mac = sample('mac-2011-pre.json');
   const m = Engine.reportModel([check(mac.collectedAt, mac)], []);
   const byId = (list, id) => list.find((x) => x.id === id);
@@ -388,7 +388,7 @@ test('QAC model: a check that is not fine is headed by what is wrong (KB.qacProb
   assert.equal(byId(mw.attention, 'browsers').title, 'A web browser is out of date');
   // Every heading belongs to a real check (and "id/variant" to a variant the engine sets).
   const ids = new Set(items.concat(mw.sections.flatMap((s) => s.items)).map((x) => x.id));
-  const src = fs.readFileSync(path.join(ROOT, 'kit', 'app', 'engine.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'app', 'engine.js'), 'utf8');
   for (const key of Object.keys(KB.qacProblems).concat(Object.keys(KB.qacActions))) {
     const [id, variant] = key.split('/');
     assert.ok(ids.has(id) || src.includes("add('" + id + "'"), 'names an unknown check: ' + key);

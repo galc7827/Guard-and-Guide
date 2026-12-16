@@ -1,12 +1,12 @@
 'use strict';
-// Writes apps/shared/kb.json from kit/app/kb.js: the rules the QAC apps' report model reads on the
+// Writes apps/shared/kb.json from apps/core/app/kb.js: the rules the QAC apps' report model reads on the
 // Windows side (apps/windows/QacEngine.ps1). Regular expressions are kept as { re, flags } so
 // they survive JSON. A test (test/qac-model.test.js) checks the file is current.
 //   node tools/export-kb.js          write it
 //   node tools/export-kb.js --check  exit 1 if it is out of date
 const fs = require('fs');
 const path = require('path');
-const KB = require('../kit/app/kb.js');
+const KB = require('../apps/core/app/kb.js');
 
 function plain(v) {
   if (v instanceof RegExp) return { re: v.source, flags: v.flags };

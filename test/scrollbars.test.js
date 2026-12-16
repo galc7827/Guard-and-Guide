@@ -16,7 +16,7 @@ function lum(hex) {
 }
 const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
-const WPF = ['apps/windows/QacWindow.xaml.ps1', 'kit/collect/StartWindow.ps1', 'kit/collect/UpdateWindow.ps1'];
+const WPF = ['apps/windows/QacWindow.xaml.ps1', 'apps/core/collect/StartWindow.ps1', 'apps/core/collect/UpdateWindow.ps1'];
 
 test('Windows windows: the scroll bar is a grey track with a darker handle (3:1 or more), and the track can be clicked', () => {
   for (const f of WPF) {
@@ -72,7 +72,7 @@ test('QAC Mac Guardian: the page keeps the classic scroll bar (never the kind th
   }
 });
 
-const WEB = ['kit/collect/mac-update/start.html', 'kit/collect/mac-update/window.html', 'kit/Check-Up Reports.html'];
+const WEB = ['apps/core/collect/mac-update/start.html', 'apps/core/collect/mac-update/window.html', 'kit/Check-Up Reports.html'];
 
 function webRules(t) {
   const rule = (sel) => { const m = t.match(new RegExp('(^|\\n)\\s*' + sel.replace(/[-:]/g, (c) => '\\' + c) + '\\s*\\{([^}]*)\\}')); return m ? m[2] : null; };
@@ -95,12 +95,12 @@ test('web windows and the reports page: scroll bars are styled for every scroll 
 });
 
 test('report preview: its scroll bar is shown too, and the saved report is left exactly as made', () => {
-  const b = read('kit/app/builder.js');
+  const b = read('apps/core/app/builder.js');
   const css = (b.match(/const PREVIEW_SCROLL_CSS = ([\s\S]*?);\r?\n/) || [])[1];
   assert.ok(css, 'the preview has its own scroll bar style');
   const tr = (css.match(/scrollbar-track\{background:(#[0-9A-Fa-f]{6})/) || [])[1];
   const th = (css.match(/scrollbar-thumb\{min-height:\d+px;background:(#[0-9A-Fa-f]{6})/) || [])[1];
   assert.ok(tr && th && contrast(th, tr) >= 3);
   assert.match(b, /lastHtml = html;[\s\S]*?frame\.srcdoc = html\.indexOf\('<\/head>'\) >= 0 \? html\.replace\('<\/head>', PREVIEW_SCROLL_CSS \+ '<\/head>'\)/);
-  assert.doesNotMatch(read('kit/app/render.js'), /webkit-scrollbar/, 'the report itself (saved, printed, emailed) is unchanged');
+  assert.doesNotMatch(read('apps/core/app/render.js'), /webkit-scrollbar/, 'the report itself (saved, printed, emailed) is unchanged');
 });

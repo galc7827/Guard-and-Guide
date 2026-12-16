@@ -15,10 +15,10 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
-const Engine = require('../kit/app/engine.js');
+const Engine = require('../apps/core/app/engine.js');
 
 const ROOT = path.join(__dirname, '..');
-const HELPER = path.join(ROOT, 'kit', 'collect', 'mac-update', 'helper.js');
+const HELPER = path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', 'helper.js');
 
 function findBash() {
   if (process.platform !== 'win32') return '/bin/bash';
@@ -123,8 +123,8 @@ function makeMac(opts) {
   const D = posix(stub);
   const S = (name, body) => write(path.join(bin, name), '#!/bin/bash\n' + body + '\n', 0o755);
 
-  for (const f of ['assess-mac.sh', 'update-mac.sh', 'rules.json']) write(path.join(kit, 'collect', f), fs.readFileSync(path.join(ROOT, 'kit', 'collect', f), 'utf8'));
-  for (const f of fs.readdirSync(path.join(ROOT, 'kit', 'collect', 'mac-update'))) write(path.join(kit, 'collect', 'mac-update', f), fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'mac-update', f), 'utf8'));
+  for (const f of ['assess-mac.sh', 'update-mac.sh', 'rules.json']) write(path.join(kit, 'collect', f), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', f), 'utf8'));
+  for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update'))) write(path.join(kit, 'collect', 'mac-update', f), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', f), 'utf8'));
 
   for (const [rel, [id, ver]] of Object.entries(ON_DISK)) {
     write(path.join(root, rel, 'Contents', 'Info.plist'), infoPlist(id, ver));
@@ -305,7 +305,7 @@ test('helper choices: newer versions from Homebrew\'s public list, how each app 
     const f = (name, text) => { const p = path.join(mac.dir, name); write(p, text); return p; };
     const inputs = f('inputs.json', JSON.stringify({ user: 'pat', os: '26.1', nickname: 'Pat\'s Mac', dryRun: false, brew: 'ok', mau_state: 'ok', index_state: 'ok' }));
     const beforeFile = path.join(mac.visit, 'before.json');
-    const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, beforeFile, path.join(ROOT, 'kit', 'collect', 'rules.json'),
+    const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, beforeFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'),
       path.join(mac.stub, 'outdated.json'), path.join(mac.stub, 'casks.json'), path.join(mac.stub, 'su.txt'), path.join(mac.stub, 'mau.txt'), path.join(mac.stub, 'index.json')], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const c = JSON.parse(r.stdout);
@@ -332,7 +332,7 @@ test('helper choices: newer versions from Homebrew\'s public list, how each app 
     // Offline, with no Homebrew and no AutoUpdate answer: every app is still listed, and the
     // macOS updates come from the BEFORE check-up.
     const inputs2 = f('inputs2.json', JSON.stringify({ user: 'pat', os: '10.13.6', brew: 'none', mau_state: 'timeout', index_state: 'offline' }));
-    const r2 = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs2, beforeFile, path.join(ROOT, 'kit', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
+    const r2 = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs2, beforeFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
     assert.equal(r2.status, 0, r2.stderr);
     const c2 = JSON.parse(r2.stdout);
     assert.equal(c2.programs.length, 11);
@@ -343,7 +343,7 @@ test('helper choices: newer versions from Homebrew\'s public list, how each app 
 
     // A Windows check-up is turned away.
     const win = f('win.json', JSON.stringify({ platform: 'windows', software: { apps: [] } }));
-    const r3 = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, win, path.join(ROOT, 'kit', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
+    const r3 = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, win, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
     assert.notEqual(r3.status, 0);
   } finally {
     mac.cleanup();
@@ -661,7 +661,7 @@ test('update-mac.sh: a Homebrew cask is updated or removed only when its app can
     // The window offers neither for notion, and says how to do it by hand.
     const inputs = path.join(mac.dir, 'inputs.json');
     write(inputs, JSON.stringify({ user: 'pat', os: '26.1', brew: 'ok', mau_state: 'none', index_state: 'skipped' }));
-    const h = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, path.join(mac.visit, 'before.json'), path.join(ROOT, 'kit', 'collect', 'rules.json'),
+    const h = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, path.join(mac.visit, 'before.json'), path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'),
       path.join(mac.stub, 'outdated.json'), path.join(mac.stub, 'casks.json'), '-', '-', '-'], { encoding: 'utf8' });
     assert.equal(h.status, 0, h.stderr);
     const by = Object.fromEntries(JSON.parse(h.stdout).programs.map((p) => [p.name, p]));
@@ -813,13 +813,13 @@ test('update-mac.sh: a program can be skipped while it runs (and ignored), and "
 
 test('Mac update files: plain ASCII scripts with LF line ends; the window loads nothing from the internet', () => {
   for (const f of ['update-mac.sh', 'mac-update/helper.js', 'mac-update/window.js']) {
-    const b = fs.readFileSync(path.join(ROOT, 'kit', 'collect', f));
+    const b = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', f));
     assert.ok(!b.some((x) => x > 126 || (x < 32 && x !== 10)), f + ' is plain ASCII with LF line ends');
   }
-  const html = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'mac-update', 'window.html'), 'utf8');
+  const html = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', 'window.html'), 'utf8');
   assert.ok(!/\r/.test(html));
   assert.ok(!/(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'no outside scripts, styles or pictures');
-  assert.ok(!/\beval\(|new Function\(/.test(html + fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'mac-update', 'window.js'), 'utf8')));
+  assert.ok(!/\beval\(|new Function\(/.test(html + fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', 'window.js'), 'utf8')));
 });
 
 test('helper choices: the QAC Mac Guardian app itself is never listed (updated from the stick, never flagged or removed)', () => {
@@ -835,7 +835,7 @@ test('helper choices: the QAC Mac Guardian app itself is never listed (updated f
     }
     const inputs = path.join(mac.dir, 'inputs.json');
     write(inputs, JSON.stringify({ user: 'pat', os: '10.12.6', brew: 'none', mau_state: 'none', index_state: 'offline' }));
-    const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, beforeFile, path.join(ROOT, 'kit', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, beforeFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const names = JSON.parse(r.stdout).programs.map((p) => p.name);
     assert.ok(!names.includes('QAC Mac Guardian'), 'the app itself is not listed');

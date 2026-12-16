@@ -33,7 +33,7 @@ test('the built program matches its source: after a change, run tools/qac-launch
   assert.equal(files[0], 'tools/qac-launcher/QacLauncher.cs');
   assert.equal(files[1], 'tools/qac-launcher/app.manifest');
   assert.equal(files[3], 'apps/windows/bin/QAC Computer Guardian.exe');
-  // The app's own icon once the installer work has made it; the kit's until then.
+  // The app's own icon once the installer work has made it; the launcher's own until then.
   const own = fs.existsSync(path.join(ROOT, 'apps', 'brand', 'qac.ico'));
   assert.equal(files[2], own ? 'apps/brand/qac.ico' : 'tools/launcher/app.ico', 'the icon changed: run tools/qac-launcher/build.ps1');
   for (const l of lines) {
@@ -48,8 +48,8 @@ test('the program is a window program (no console ever), as the invoker, with th
   const cs = fs.readFileSync(path.join(LAUNCHER, 'QacLauncher.cs'), 'utf8');
   assert.match(cs, /AssemblyTitle\("QAC Computer Guardian"\)/);
   assert.match(cs, /AssemblyProduct\("QAC Computer Guardian"\)/);
-  const kitVersion = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
-  assert.ok(cs.includes('AssemblyVersion("' + kitVersion + '.0")'), 'the kit version (VERSION), as Windows writes it');
+  const appVersion = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
+  assert.ok(cs.includes('AssemblyVersion("' + appVersion + '.0")'), 'the version (VERSION), as Windows writes it');
   assert.match(cs, /up\.Verb = "runas"/);
   assert.match(cs, /psi\.UseShellExecute = false;\s*psi\.CreateNoWindow = true;/);
   assert.match(cs, /Try again/);
@@ -60,7 +60,7 @@ test('the program is a window program (no console ever), as the invoker, with th
   assert.equal(b.toString('latin1', pe, pe + 2), 'PE');
   assert.equal(b.readUInt16LE(pe + 24 + 68), 2, 'subsystem 2 = Windows GUI, so no console window');
   assert.ok(b.includes(Buffer.from('QAC Computer Guardian', 'utf16le')));
-  assert.ok(b.includes(Buffer.from(kitVersion + '.0', 'utf16le')), 'the built program carries the kit version');
+  assert.ok(b.includes(Buffer.from(appVersion + '.0', 'utf16le')), 'the built program carries the version');
 });
 
 test('the build script puts the program where the installer looks for it, with no console flag', () => {
@@ -121,7 +121,7 @@ test('a line is drawn once: a detail that repeats (or is a shortened copy of) th
 });
 
 test('drive encryption that is off shows as an optional extra step, apart from what needs attention (page and saved report)', { skip, timeout: 120000 }, () => {
-  const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'
+  const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'
     $c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}
     $p = New-Object Windows.Controls.StackPanel
     Add-QacAttention $p $m
@@ -146,7 +146,7 @@ test('drive encryption that is off shows as an optional extra step, apart from w
 });
 
 test('the saved report is plain printable text with the score, what needs attention and the full report', { skip, timeout: 120000 }, () => {
-  const out = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $t = ConvertTo-QacReportText $m; ConvertTo-Json -Compress -InputObject @{ t = $t; n = (ConvertTo-QacFileName 'a/b:c*Check-up' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
+  const out = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $t = ConvertTo-QacReportText $m; ConvertTo-Json -Compress -InputObject @{ t = $t; n = (ConvertTo-QacFileName 'a/b:c*Report' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
   assert.match(out.t, /Pat's laptop/);
   assert.match(out.t, /\b\d{2,3}\b/);
   assert.match(out.t, /WHAT NEEDS YOUR ATTENTION/i);
@@ -159,7 +159,7 @@ test('the saved report is plain printable text with the score, what needs attent
   assert.match(pr.t, /PROGRAMS TO LOOK AT/);
   assert.match(pr.t, /Old Toolbar 2\.1/);
   assert.match(out.n, /^[^\\/:*?"<>|]+\.txt$/);
-  assert.equal(out.h, 'Computer check-up.txt');
+  assert.equal(out.h, 'Computer report.txt');
 });
 
 test('settings: kept in settings.json, bad values fall back, the day stays 1 to 28 and the weekday 1 to 7, how often is day, week or month', { skip }, () => {
@@ -549,13 +549,13 @@ test('-UpdateDryRun (tests only, never an installed copy) runs the Updates page 
 test('the window starts only things from the install folder and keeps its data in the data folder', () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   const common = fs.readFileSync(path.join(WIN, 'QacCommon.ps1'), 'utf8');
-  assert.match(common, /AssessScript = \[IO\.Path\]::Combine\(\$kitDir, 'collect\\Assess-Windows\.ps1'\)/);
-  assert.match(common, /UpdateScript = \[IO\.Path\]::Combine\(\$kitDir, 'collect\\Update-Windows\.ps1'\)/);
-  // The scripts are the install folder's own; the repository's kit\ folder only outside Program Files.
-  assert.match(common, /\$kitDir = \$root\r?\n\s*if \(-not \[IO\.File\]::Exists\(\[IO\.Path\]::Combine\(\$root, 'collect\\Assess-Windows\.ps1'\)\) -and -not \(Test-QacUnderProgramFiles \$root\)\) \{\r?\n\s*\$kitDir = \[IO\.Path\]::Combine\(\$root, 'kit'\)/);
+  assert.match(common, /AssessScript = \[IO\.Path\]::Combine\(\$coreDir, 'collect\\Assess-Windows\.ps1'\)/);
+  assert.match(common, /UpdateScript = \[IO\.Path\]::Combine\(\$coreDir, 'collect\\Update-Windows\.ps1'\)/);
+  // The scripts are the install folder's own; the repository's apps\core folder only outside Program Files.
+  assert.match(common, /\$coreDir = \$root\r?\n\s*if \(-not \[IO\.File\]::Exists\(\[IO\.Path\]::Combine\(\$root, 'collect\\Assess-Windows\.ps1'\)\) -and -not \(Test-QacUnderProgramFiles \$root\)\) \{\r?\n\s*\$coreDir = \[IO\.Path\]::Combine\(\$root, 'apps\\core'\)/);
   assert.match(common, /Test-QacUnderProgramFiles/);
   assert.match(app, /-ScanFile/);
-  assert.match(app, /EmbedIn \$script:QS\.UpdatesHost -Owner \$script:QS\.win -Visit \$script:Paths\.DataDir -KitRoot \$script:Paths\.Kit -OnFinished .* -OnBusy/);
+  assert.match(app, /EmbedIn \$script:QS\.UpdatesHost -OwnerWindow \$script:QS\.win -DataDir \$script:Paths\.DataDir -AppRoot \$script:Paths\.Root -OnFinished .* -OnBusy/);
   assert.match(app, /QAC\.ComputerUpdater|QacAppId/);
   assert.match(common, /QacAppId = 'QAC\.ComputerUpdater'/);
   assert.doesNotMatch(app, /Desktop/);
@@ -572,7 +572,7 @@ const readPage = `
       foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacPage $ch } }
     }
 `;
-const lookLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacEngine.ps1')}'` + readPage;
+const lookLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacEngine.ps1')}'` + readPage;
 
 test('the QAC look: green sidebar with the QAC badge and line icons, the sign typeface, every named part of the window there, and a green Windows 11 title bar', { skip, timeout: 120000 }, () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
@@ -707,7 +707,7 @@ test('Who to ask for help: a Settings card after "Save a report" with the exact 
   try {
     const f = path.join(tmp, 'QAC helper.json');
     const fns = ['Update-QacHelperCard', 'Update-QacHelperBoxes', 'Set-QacHelperNote', 'Save-QacHelperChoice', 'Remove-QacHelperChoice'];
-    const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
+    const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
       $ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(WIN, 'QacApp.ps1')}', [ref]$null, [ref]$null)
       $want = @(${fns.map((n) => "'" + n + "'").join(', ')})
       foreach ($fd in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $a.Name }, $true)) { . ([ScriptBlock]::Create($fd.Extent.Text)) }
@@ -1025,12 +1025,12 @@ test('the window: each past check is worked out once (the model cache), the wind
   assert.match(fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /A check usually takes a few minutes\./);
 });
 
-// The Updates page dot-sources the kit's update scripts into the app's own scope, so a function of the
+// The Updates page dot-sources the update scripts into the app's own scope, so a function of the
 // same name there replaces the app's (as Show-Dialog and Format-Elapsed once did: every question then
 // went to the hidden update window, and the check's clock stopped).
 test('the window: no function of the app has the name of one in the update scripts it loads (they would replace it)', { skip, timeout: 120000 }, () => {
   const appFiles = ['QacApp', 'QacPages', 'QacCommon', 'QacWindow.xaml', 'QacPassword', 'QacPasswordPage', 'QacAiPage', 'QacEngine'].map((n) => path.join(WIN, n + '.ps1'));
-  const updFiles = ['Update-Windows', 'UpdateWindow', 'UpdateCore'].map((n) => path.join(ROOT, 'kit', 'collect', n + '.ps1'));
+  const updFiles = ['Update-Windows', 'UpdateWindow', 'UpdateCore'].map((n) => path.join(ROOT, 'apps', 'core', 'collect', n + '.ps1'));
   const names = (files) => `@(foreach ($p in @(${files.map((f) => "'" + f + "'").join(', ')})) {
       $ast = [Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null)
       $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name.ToLowerInvariant() } })`;
@@ -1074,7 +1074,7 @@ test('the window: a reminder day still waiting to be saved is saved when Setting
 // ---------------------------------------------------------------- Passwords page and motion
 
 // WPF, the shared window parts and the password checker, plus a way to read every text on a page.
-const pwLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacPassword.ps1')}'
+const pwLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacPassword.ps1')}'
     function Read-QacTexts($el, $list) {
       if ($el -is [Windows.Controls.TextBlock]) { [void]$list.Add([string]$el.Text) }
       foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacTexts $ch $list } }
@@ -1105,24 +1105,22 @@ test('reduced motion (Windows animations off): nothing moves and every page is b
     }
     Test-QacStill $p; Test-QacStill $q
     $texts = New-Object System.Collections.ArrayList; Read-QacTexts $p $texts
-    ConvertTo-Json -Compress -InputObject @{ motion = (Test-KitMotion); moving = $script:moving; faded = $script:faded; moved = $script:moved; waiting = $script:KitWait.Count
+    ConvertTo-Json -Compress -InputObject @{ motion = (Test-QacMotion); moving = $script:moving; faded = $script:faded; moved = $script:moved; waiting = $script:QacWait.Count
       score = [string]$m.score; ringShowsScore = $texts.Contains([string]$m.score); ringAtZero = $texts.Contains('0'); lock = $script:QacPw.lock.Tag.move.Y }`;
-  const still = withPages(body, { KIT_NO_MOTION: '1', KIT_MOTION: '' });
+  const still = withPages(body, { QAC_NO_MOTION: '1', QAC_MOTION: '' });
   assert.equal(still.motion, false);
   assert.deepEqual([still.moving, still.faded, still.moved, still.waiting], [0, 0, 0, 0], 'no animation, nothing faded or moved, nothing waiting to move');
   assert.equal(still.ringShowsScore, true, 'the ring shows the score at once');
   assert.equal(still.lock, -7, 'the lock is drawn open (Very weak)');
-  const moving = withPages(body, { KIT_NO_MOTION: '', KIT_MOTION: '1' });
+  const moving = withPages(body, { QAC_NO_MOTION: '', QAC_MOTION: '1' });
   assert.equal(moving.motion, true);
   assert.ok(moving.waiting > 5, 'with motion, the cards and icons wait to move in when shown');
   assert.ok(moving.moved > 0, 'with motion, elements get their move and pop transforms');
   assert.equal(moving.ringAtZero, true, 'with motion, the ring starts at 0 and counts up when shown');
   // Pictures (and so the tests' pictures) never move.
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
-  assert.match(app, /if \(\$Preview -and -not \(\$env:QAC_PREVIEW_AT_MS -and \$env:KIT_MOTION -eq '1'\)\) \{ \$script:KitMotion = \$false \}/);
-  const uw = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1'), 'utf8');
-  assert.match(uw, /if \(\$PreviewFile\) \{ \$script:KitMotion = \$false \}/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
+  assert.match(app, /if \(\$Preview -and -not \(\$env:QAC_PREVIEW_AT_MS -and \$env:QAC_MOTION -eq '1'\)\) \{ \$script:QacMotion = \$false \}/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
 });
 
 // ---------------------------------------------------------------- Learn about AI (apps/shared/AI.md)
@@ -1138,9 +1136,9 @@ const AI_CHAPTERS = [['What is AI?', 'What AI is and why it matters.'], ['How AI
 const AI_GOOD = 'Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.';
 const AI_TEXTS = ['Learn about AI',
   'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
-  'FREE COURSE', 'AI for All: Essentials for Canadians', 'Free', 'Online', 'English and French',
-  'Six chapters you can take online, in English or French. It is free for everyone in Canada.',
-  'Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.',
+  'FREE COURSE', 'AI for All: Essentials for Canadians', 'Free', 'Online',
+  'Six chapters you can take online. It is free for everyone in Canada.',
+  'Opens canadians.ailiteracyforall.ca in your web browser.',
   'What the six chapters cover'].concat(...AI_CHAPTERS, [
   'Is it really from the Government of Canada?',
   'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.',
@@ -1159,7 +1157,7 @@ const AI_TEXTS = ['Learn about AI',
   'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.',
   'The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.']);
 
-test('Learn about AI: the words of apps/shared/AI.md, in its order and nothing else; each button opens its own page of the five', { skip, timeout: 120000 }, () => {
+test('Learn about AI: the words of apps/shared/AI.md, in its order and nothing else; each button opens its own page of the four', { skip, timeout: 120000 }, () => {
   // The words checked here are the spec's own.
   for (const t of AI_TEXTS) if (!/^(Good to know|If it happened): /.test(t) && !AI_CHAPTERS.some((c) => c.includes(t))) assert.ok(AI_SPEC.includes(t), 'AI.md says: ' + t);
   assert.ok(AI_SPEC.includes('Small caps label: FREE COURSE') && AI_SPEC.includes('lead "Good to know:": ' + AI_GOOD));
@@ -1185,23 +1183,22 @@ test('Learn about AI: the words of apps/shared/AI.md, in its order and nothing e
     function Show-Page([string]$Name) { }
     foreach ($b in $script:btns) { $b.el.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
     ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); opened = @($script:opened); pills = $pills
-      want = @(@('good', 'ready', 'neutral') | ForEach-Object { '#FF' + $script:QacPills[$_][0].Substring(1) })
+      want = @(@('good', 'ready') | ForEach-Object { '#FF' + $script:QacPills[$_][0].Substring(1) })
       btns = @($script:btns | ForEach-Object { @{ name = $_.name; id = $_.id; url = $_.url; lang = $_.lang } }) }`);
   assert.deepEqual(out.texts.filter((t) => !/^\d$/.test(t)), AI_TEXTS, 'the page says the words of AI.md, top to bottom, and nothing else');
   assert.deepEqual(out.texts.filter((t) => /^\d$/.test(t)), ['1', '2', '3', '4', '5', '6', '1', '2', '3', '4', '5', '6'], 'the chapters, then the scam habits, are numbered');
-  assert.deepEqual(out.pills, out.want, 'Free (good), Online (ready), English and French (neutral)');
+  assert.deepEqual(out.pills, out.want, 'Free (good), Online (ready)');
   const links = aiLinks();
-  assert.equal(links.length, 5);
+  assert.equal(links.length, 4);
   const web = out.btns.filter((b) => b.id !== 'Ai-lessons');
-  assert.equal(out.btns.length, 6, 'the five web buttons and the button that opens the scam safety lessons');
-  assert.deepEqual(web.map((b) => [b.name, b.url]), links, 'five web buttons, in the order and with the words and web pages of AI.md');
-  assert.deepEqual(web.map((b) => b.id), ['Ai-course', 'Ai-french', 'Ai-proof', 'Ai-students', 'Ai-teachers']);
+  assert.equal(out.btns.length, 5, 'the four web buttons and the button that opens the scam safety lessons');
+  assert.deepEqual(web.map((b) => [b.name, b.url]), links, 'four web buttons, in the order and with the words and web pages of AI.md');
+  assert.deepEqual(web.map((b) => b.id), ['Ai-course', 'Ai-proof', 'Ai-students', 'Ai-teachers']);
   assert.equal(out.btns.find((b) => b.id === 'Ai-lessons').url, '', 'the lessons button carries no web address');
-  assert.equal(web[1].lang, 'fr-ca', 'the French button is read out in French');
   assert.deepEqual(out.opened, links.map((l) => l[1]), 'each button opens its own page, through the one opener');
 });
 
-test('Learn about AI: the opener starts only Explorer, only with one of the five pages, and refuses anything else', { skip, timeout: 120000 }, () => {
+test('Learn about AI: the opener starts only Explorer, only with one of the four pages, and refuses anything else', { skip, timeout: 120000 }, () => {
   const out = withPages(lookLoad + `
     . '${AI_PAGE}'
     $bad = @('https://canadians.ailiteracyforall.ca/', 'http://canadians.ailiteracyforall.ca/the-course', 'HTTPS://canadians.ailiteracyforall.ca/the-course',
@@ -1216,9 +1213,9 @@ test('Learn about AI: the opener starts only Explorer, only with one of the five
     $starts = @($script:QacAiLinks.Values | ForEach-Object { $s = Get-QacAiLinkStart $_; @{ file = $s.FileName; args = $s.Arguments; shell = $s.UseShellExecute } })
     ConvertTo-Json -Compress -Depth 4 -InputObject @{ refused = $refused; others = $others; opened = $opened; starts = $starts; links = @($script:QacAiLinks.Values); win = [Environment]::GetFolderPath('Windows') }`);
   assert.ok(out.refused.length >= 17 && out.refused.every((x) => x === true), 'refused: ' + JSON.stringify(out.refused));
-  assert.deepEqual(out.others, [true, true, true], 'nothing but the exact text of one of the five');
+  assert.deepEqual(out.others, [true, true, true], 'nothing but the exact text of one of the four');
   assert.ok(out.opened.every((x) => x === false));
-  assert.deepEqual(out.links, aiLinks().map((l) => l[1]), 'exactly the five pages of AI.md');
+  assert.deepEqual(out.links, aiLinks().map((l) => l[1]), 'exactly the four pages of AI.md');
   out.starts.forEach((s, i) => {
     assert.equal(s.file.toLowerCase(), path.join(out.win, 'explorer.exe').toLowerCase(), 'Explorer, so the browser runs as the person, not as administrator');
     assert.equal(s.args, out.links[i], 'the page, as it is, is the only argument');
@@ -1286,20 +1283,20 @@ test('the sidebar: Home, Last report, Updates, History, Settings, then a TRAININ
   assert.match(app, /\$win\.Add_SizeChanged\(\{ Update-QacSidebarFit \}\)/);
 });
 
-// The update screens (collect\UpdateWindow.ps1) are drawn in the app's look: the theme goes on after the kit's
+// The update screens (collect\UpdateWindow.ps1) are drawn in the app's look: the theme goes on after the
 // window parts load, and the page parts the look uses are loaded before the update screens are.
 test('the update screens are in the QAC look: the app turns the theme on before it shows them', () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   const at = (x) => app.indexOf(x);
-  const parts = at("'collect\\WindowParts.ps1'"), theme = at("Set-KitTheme 'qac'"), pages = at("'QacPages.ps1'"), upd = at("'collect\\Update-Windows.ps1'");
+  const parts = at("'collect\\WindowParts.ps1'"), theme = at("Set-QacTheme 'qac'"), pages = at("'QacPages.ps1'"), upd = at("'collect\\Update-Windows.ps1'");
   assert.ok(parts > 0 && theme > parts, 'the theme is turned on after WindowParts.ps1 is loaded');
   assert.ok(pages > 0 && upd > pages && upd > theme, 'the look and its parts are ready before the update screens load');
-  const uw = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1'), 'utf8');
-  assert.match(uw, /function Test-QacLook \{ return \(\$script:KitTheme -eq 'qac' -and/, 'only the qac theme reshapes the screens');
+  const uw = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1'), 'utf8');
+  assert.match(uw, /function Test-QacLook \{ return \(\$script:QacTheme -eq 'qac' -and/, 'only the qac theme reshapes the screens');
 });
 
 const pageNames = ['home', 'home-first', 'overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed', 'passwords', 'passwords-empty', 'ai', 'dialog'];
-test('each page of the window draws (pictures for a look; saved in the test folder, not the kit)', { skip, timeout: 280000 }, () => {
+test('each page of the window draws (pictures for a look; saved in the test folder)', { skip, timeout: 280000 }, () => {
   const tmp = tmpDir('qac-pics-');
   try {
     for (const name of pageNames) {
@@ -1366,6 +1363,6 @@ test('a real check runs from the program and is saved as checks\\<time>\\scan.js
     assert.equal(scan.schema, 'checkup/1');
     assert.equal(scan.platform, 'windows');
     assert.ok(scan.os && scan.device && scan.security && scan.software);
-    assert.deepEqual(fs.readdirSync(tmp).sort(), ['checks'], 'no Check-Ups folder, copy or list was made');
+    assert.deepEqual(fs.readdirSync(tmp).sort(), ['checks'], 'no other folder, copy or list was made');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

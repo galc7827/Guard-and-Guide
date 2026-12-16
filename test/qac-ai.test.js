@@ -1,6 +1,6 @@
 'use strict';
 // The "Learn about AI" page in both QAC apps (apps/shared/AI.md): both say the same words, open
-// the same five web pages and nothing else. Each app's own tests check how its page is drawn.
+// the same four web pages and nothing else. Each app's own tests check how its page is drawn.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -13,7 +13,6 @@ const MAC = path.join(ROOT, 'apps', 'mac', 'src', 'QacAi.m');
 
 const URLS = [
   'https://canadians.ailiteracyforall.ca/the-course',
-  'https://lescanadiens.xn--littratieeniapourtous-e5b.ca/le-cours',
   'https://ised-isde.canada.ca/site/ised/en/ai-literacy-building-knowledge-and-skills-canadians',
   'https://students.ailiteracyforall.ca/',
   'https://educators.ailiteracyforall.ca/',
@@ -25,10 +24,10 @@ const WORDS = [
   'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
   'FREE COURSE',
   'AI for All: Essentials for Canadians',
-  'Free', 'Online', 'English and French',
-  'Six chapters you can take online, in English or French. It is free for everyone in Canada.',
+  'Free', 'Online',
+  'Six chapters you can take online. It is free for everyone in Canada.',
   'Start the course',
-  'Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.',
+  'Opens canadians.ailiteracyforall.ca in your web browser.',
   'What the six chapters cover',
   'What is AI?', 'What AI is and why it matters.',
   'How AI Learns & Makes Decisions', 'How AI learns from examples, and where you already meet it.',
@@ -63,19 +62,19 @@ const WORDS = [
 const winText = (s) => s.replace(/'\s*\+\s*(?:\r?\n\s*)?'/g, '').replace(/''/g, "'").replace(/'\s*\+\s*\[char\]0x00E7\s*\+\s*'/gi, '\u00e7');
 const macText = (s) => s.replace(/"\s*(?:\r?\n\s*)?@?"/g, '').replace(/\\"/g, '"').replace(/\\u00e7/g, '\u00e7');
 
-test('apps/shared/AI.md lists exactly the five links the apps open', () => {
+test('apps/shared/AI.md lists exactly the four links the apps open', () => {
   const table = SPEC.slice(SPEC.indexOf('## Links (exact)'), SPEC.indexOf('## The page'));
   assert.deepEqual(table.match(/https:\/\/\S+(?= \|)/g), URLS);
   for (const w of WORDS.filter((x) => x.length > 20)) assert.ok(SPEC.includes(w), 'AI.md says: ' + w);
 });
 
 for (const [name, file, norm] of [['Windows', WIN, winText], ['Mac', MAC, macText]]) {
-  test(name + ': the Learn about AI page says the words of apps/shared/AI.md and opens only its five links', { skip: !fs.existsSync(file) && 'the page is not there yet' }, () => {
+  test(name + ': the Learn about AI page says the words of apps/shared/AI.md and opens only its four links', { skip: !fs.existsSync(file) && 'the page is not there yet' }, () => {
     const src = fs.readFileSync(file, 'utf8');
     const text = norm(src);
     for (const w of WORDS) assert.ok(text.includes(w), name + ' page is missing: ' + w);
-    assert.ok(/Le cours en fran\u00e7ais/.test(text), name + ': the French button');
+    assert.ok(!/fran\u00e7ais|French/.test(src), name + ': no French button');
     const found = [...new Set(src.match(/https?:\/\/[^\s'"\\)]+/g) || [])].sort();
-    assert.deepEqual(found, [...URLS].sort(), name + ': exactly the five links, all https');
+    assert.deepEqual(found, [...URLS].sort(), name + ': exactly the four links, all https');
   });
 }

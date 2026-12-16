@@ -1,5 +1,5 @@
 'use strict';
-// One version number for everything on the stick (VERSION, tools/set-version.js, CHANGELOG.md).
+// One version number for both apps and their installers (VERSION, tools/set-version.js, CHANGELOG.md).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -9,7 +9,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const V = require('../tools/set-version.js');
 
-test('VERSION is MAJOR.MINOR.PATCH and every place in the kit has it', () => {
+test('VERSION is MAJOR.MINOR.PATCH and every place in the repository has it', () => {
   const v = V.readVersion();
   assert.match(v, /^\d+\.\d+\.\d+$/);
   for (const p of V.survey(v)) assert.equal(p.found, p.want, p.file);
@@ -27,7 +27,7 @@ test('the built programs carry the version: the Mac app, and the Windows program
   const plist = fs.readFileSync(path.join(ROOT, 'apps', 'mac', 'bin', 'QAC Mac Guardian.app', 'Contents', 'Info.plist'), 'utf8');
   assert.match(plist, new RegExp('<key>CFBundleShortVersionString</key>\\s*<string>' + v.replace(/\./g, '\\.') + '</string>'), 'rebuild the Mac app (apps/mac/build-app.sh)');
   // Each Windows program's built.sha256 names the source it was built from, which has the version.
-  for (const [dir, src] of [['launcher', 'Launcher.cs'], ['qac-installer', 'Installer.cs'], ['qac-launcher', 'QacLauncher.cs']]) {
+  for (const [dir, src] of [['qac-installer', 'Installer.cs'], ['qac-launcher', 'QacLauncher.cs']]) {
     const text = fs.readFileSync(path.join(ROOT, 'tools', dir, src), 'utf8');
     const sum = require('crypto').createHash('sha256').update(Buffer.from(text.replace(/\r/g, ''), 'utf8')).digest('hex');
     const rec = fs.readFileSync(path.join(ROOT, 'tools', dir, 'built.sha256'), 'utf8');

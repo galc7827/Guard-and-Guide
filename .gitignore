@@ -1,17 +1,8 @@
-# Real check-ups contain personal details: never commit them.
-Check-Ups/
-kit/collect/reports/
-*-pre-*.json
-*-post-*.json
-!docs/samples/*.json
 node_modules/
-# Windows 11 files copied onto the stick (only the note is kept in the repo)
-/kit/Windows 11/*
-!/kit/Windows 11/README.txt
 
-# The owner's own contact for the apps' "Need a hand?" box: put on the USB stick, never in git.
+# The contact shown in the apps' "Need a hand?" box: never in git.
 QAC helper.json
 
-# Built sticks (they hold the owner's contact) and local tool settings: never in git.
-/Copy to USB key/
+# Built installers (tools\qac-build\build.ps1 -Out Release) and local tool settings: never in git.
+/Release/
 .claude/

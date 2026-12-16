@@ -535,7 +535,7 @@ $script:QacXaml = @'
         </StackPanel>
       </ScrollViewer>
 
-      <!-- Updates: the kit's update window is built in here, in the QAC theme. -->
+      <!-- Updates: the update screens are built in here, in the QAC theme. -->
       <!-- While a check runs, the update screens are greyed and UpdatesLock says why (QacApp.ps1). -->
       <Border x:Name="UpdatesBorder" Visibility="Collapsed" Background="#F4F5F1">
         <DockPanel LastChildFill="True">

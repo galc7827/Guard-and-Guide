@@ -2,7 +2,7 @@
 // It tells the person about the Government of Canada's free AI course, shows how they can check
 // that the course really is the government's, and opens the course in their own web browser.
 //
-// The page only opens web pages, and only the five below, written here as they are in
+// The page only opens web pages, and only the four below, written here as they are in
 // apps/shared/AI.md: a button passes its number, never an address; nothing is built from data,
 // nothing is sent and nothing is downloaded. No government or Amii logo or flag: the words say who
 // runs the course, and the proof is the government's own page.
@@ -13,7 +13,6 @@ static NSArray *QAiLinks(void) {
   static NSArray *a;
   if (!a) a = @[
     @"https://canadians.ailiteracyforall.ca/the-course",
-    @"https://lescanadiens.xn--littratieeniapourtous-e5b.ca/le-cours",
     @"https://ised-isde.canada.ca/site/ised/en/ai-literacy-building-knowledge-and-skills-canadians",
     @"https://students.ailiteracyforall.ca/",
     @"https://educators.ailiteracyforall.ca/"
@@ -21,14 +20,14 @@ static NSArray *QAiLinks(void) {
   return a;
 }
 
-// Yes only for one of those five, exactly as written: any other address, scheme, case or ending,
+// Yes only for one of those four, exactly as written: any other address, scheme, case or ending,
 // or anything that is not text, is refused.
 static BOOL QAiLinkAllowed(id url) {
   return [url isKindOfClass:[NSString class]] && [QAiLinks() containsObject:url];
 }
 // ---- end of the links
 
-// The one place a web page is opened: one of the five, in the person's own web browser.
+// The one place a web page is opened: one of the four, in the person's own web browser.
 static BOOL QOpenAiLink(NSString *url) {
   if (!QAiLinkAllowed(url)) return NO;
   NSURL *u = [NSURL URLWithString:url];
@@ -37,7 +36,7 @@ static BOOL QOpenAiLink(NSString *url) {
 }
 
 // The buttons' numbers: their place in QAiLinks().
-enum { kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers = 4 };
+enum { kAiCourse = 0, kAiProof = 1, kAiStudents = 2, kAiTeachers = 3 };
 
 @implementation QApp (Ai)
 
@@ -70,16 +69,15 @@ enum { kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers 
   NSTextField *lab = QAttrText(c1, cap, pad, 26, iw);
   NSTextField *t1 = QText(c1, @"AI for All: Essentials for Canadians", QSignFont(30), QC(kQInk), pad, NSMaxY(lab.frame) + 6, iw);
   CGFloat px = pad, py = NSMaxY(t1.frame) + 12, ph = 0;
-  for (NSArray *p in @[@[@"Free", @"good"], @[@"Online", @"ready"], @[@"English and French", @"neutral"]]) {
+  for (NSArray *p in @[@[@"Free", @"good"], @[@"Online", @"ready"]]) {
     QCard *pill = QMakePill(c1, p[0], p[1], px, py, 13);
     px = NSMaxX(pill.frame) + 8;
     ph = pill.frame.size.height;
   }
-  NSTextField *x1 = QText(c1, @"Six chapters you can take online, in English or French. It is free for everyone in Canada.", QF(16, NO), QC(kQText2), pad, py + ph + 16, iw);
+  NSTextField *x1 = QText(c1, @"Six chapters you can take online. It is free for everyone in Canada.", QF(16, NO), QC(kQText2), pad, py + ph + 16, iw);
   CGFloat by = NSMaxY(x1.frame) + 20;
-  QButton *start = [self aiButton:@"Start the course" style:0 link:kAiCourse in:c1 x:pad y:by];
-  [self aiButton:@"Le cours en fran\u00e7ais" style:1 link:kAiFrench in:c1 x:NSMaxX(start.frame) + 12 y:by];
-  NSTextField *n1 = QText(c1, @"Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.", QF(13, NO), QC(kQText4), pad, by + kQBtnH + 10, iw);
+  [self aiButton:@"Start the course" style:0 link:kAiCourse in:c1 x:pad y:by];
+  NSTextField *n1 = QText(c1, @"Opens canadians.ailiteracyforall.ca in your web browser.", QF(13, NO), QC(kQText4), pad, by + kQBtnH + 10, iw);
   c1.frame = NSMakeRect(0, y, QW, NSMaxY(n1.frame) + 26);
   y = NSMaxY(c1.frame) + 16;
 

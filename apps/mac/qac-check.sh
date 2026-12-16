@@ -3,16 +3,15 @@
 # QAC Mac Guardian: runs one check of this Mac with no window of its own, for the app.
 #
 #   bash qac-check.sh RES RUNDIR DATA [WATCHPID]
-#     RES       the folder the kit's files are in (collect/assess-mac.sh is inside it)
+#     RES       the app's Resources folder (collect/assess-mac.sh is inside it)
 #     RUNDIR    this run's own folder; the app reads progress.jsonl there and writes stop there
 #     DATA      the app's data folder; the check is saved in DATA/checks/<date and time>/scan.json
 #     WATCHPID  the app's process: when it is gone, this stops and keeps nothing
 #
-# assess-mac.sh does the check ("pre", the same as the kit's BEFORE) in a scratch folder, one
-# JSON line per step; this script passes those lines on to RUNDIR/progress.jsonl, as the kit's
-# check-up window gets them, and then copies before.json to scan.json. The last line is
-# {"t":"end"}, with "stopped":true or "error":"..." when there is no new check. Nothing is
-# kept of a check that was stopped. The error is in plain words for the person; what the check
+# assess-mac.sh does the check in a scratch folder, one JSON line per step ("@@QAC@@" and the
+# line); this script passes those lines on to RUNDIR/progress.jsonl, and then copies the saved
+# check to scan.json. The last line is {"t":"end"}, with "stopped":true or "error":"..." when
+# there is no new check. Nothing is kept of a check that was stopped. The error is in plain words for the person; what the check
 # itself said last is kept in DATA/last-check-error.txt for whoever helps. Whatever way this
 # script ends (but for the app being gone), the last line is an "end", so the app never waits for
 # a check that has stopped. Needs bash 3.2 and the tools that come with macOS.
@@ -57,7 +56,7 @@ fi
 mkdir -p "$RUN" || exit 1
 W="$RUN/check"
 rm -rf "$W"
-if ! mkdir -p "$W/data" "$W/scan" "$W/backup"; then
+if ! mkdir -p "$W/scan"; then
   if disk_full; then end_with "$FULL"; else end_with "The check could not start. $TRY"; fi
   exit 1
 fi
@@ -99,14 +98,13 @@ cleanup() {
 trap cleanup EXIT
 trap 'STOPPED=1; exit 143' TERM INT HUP
 
-ARGS=(pre --ui --no-open --data "$W/data" --answers-file "$W/answers.txt")
+ARGS=(--scan-file "$W/scan.json")
 [ -n "${QAC_QUICK:-}" ] && ARGS=("${ARGS[@]}" --quick)
-printf '%s\n%s\n%s\n' "" "" "" > "$W/answers.txt"
-# The app's own program runs the kit's JavaScript (its --run-js mode; see QacJsHost.m), so the
+# The app's own program runs the JavaScript (its --run-js mode; see QacJsHost.m), so the
 # step works where JavaScript for Automation cannot start. Not when RES is not inside the app.
 JSH="$(cd "$RES/.." 2>/dev/null && pwd -P)/MacOS/QAC Mac Guardian"
 [ -f "$JSH" ] && [ -x "$JSH" ] || JSH=""
-CHECKUP_JS_HOST="$JSH" CHECKUP_SCRATCH="$W/scan" CHECKUP_BACKUP_DIR="$W/backup" bash "$RES/collect/assess-mac.sh" "${ARGS[@]}" < /dev/null > "$W/child.out" 2> "$W/child.err" &
+QAC_JS_HOST="$JSH" QAC_SCRATCH="$W/scan" bash "$RES/collect/assess-mac.sh" "${ARGS[@]}" < /dev/null > "$W/child.out" 2> "$W/child.err" &
 CHILD=$!
 
 SEEN=0
@@ -122,8 +120,8 @@ pump() {
     SEEN=$((SEEN + 1))
     line=$(sed -n "${SEEN}p" "$W/child.out" 2>/dev/null)
     case "$line" in
-      "@@CHECKUP@@{"*"}")
-        j=${line#@@CHECKUP@@}
+      "@@QAC@@{"*"}")
+        j=${line#@@QAC@@}
         sp "$j"
         case "$j" in
           '{"t":"done"'*) DONE=1 ;;
@@ -161,7 +159,7 @@ pump
 ERR=""
 SRC=""
 if [ "$DONE" = "1" ]; then
-  for f in "$W"/data/*/*/before.json; do [ -f "$f" ] && SRC="$f"; done
+  [ -f "$W/scan.json" ] && SRC="$W/scan.json"
   [ -n "$SRC" ] || ERR="The check finished, but it could not be saved. $TRY"
 else
   # What the check said last is kept for whoever helps (never shown: it is not plain words).

@@ -33,7 +33,7 @@ const SOURCES = {
   Windows: ['apps/windows/QacWindow.xaml.ps1', 'apps/windows/QacApp.ps1', 'apps/windows/QacCommon.ps1'],
   Mac: ['apps/mac/src/QacPages.m', 'apps/mac/src/QacMain.m', 'apps/mac/src/QacModel.m'],
 };
-test('the Settings footer suits any technician: it names no street or neighbourhood', () => {
+test('the Settings footer suits anyone who shares the app: it names no street or neighbourhood', () => {
   const win = fs.readFileSync(path.join(ROOT, 'apps/windows/QacWindow.xaml.ps1'), 'utf8');
   const mac = fs.readFileSync(path.join(ROOT, 'apps/mac/src/QacPages.m'), 'utf8');
   assert.ok(win.includes('Text="Made to help keep your computer safe and up to date"'));

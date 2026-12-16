@@ -7,13 +7,13 @@
 #   powershell -ExecutionPolicy Bypass -File tools\qac-installer\build.ps1
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$kit = Split-Path -Parent (Split-Path -Parent $here)
-$exe = Join-Path $kit 'apps\install\Install QAC Computer Guardian.exe'
-$ico = Join-Path $kit 'apps\brand\qac.ico'
+$repo = Split-Path -Parent (Split-Path -Parent $here)
+$exe = Join-Path $repo 'apps\install\Install QAC Computer Guardian.exe'
+$ico = Join-Path $repo 'apps\brand\qac.ico'
 if (-not (Test-Path $ico)) { throw 'apps\brand\qac.ico is missing: run apps\brand\make-icon.ps1 first.' }
 
 # The files it installs, built in as resources named payload/<path in the install layout>.
-$payload = @(& (Join-Path $kit 'tools\qac-build\windows-payload.ps1'))
+$payload = @(& (Join-Path $repo 'tools\qac-build\windows-payload.ps1'))
 if ($payload.Count -lt 20) { throw 'The list of files to install is too short.' }
 $res = @($payload | ForEach-Object { '/resource:' + $_.Repo + ',payload/' + ($_.Rel -replace '\\', '/') })
 

@@ -155,7 +155,7 @@ test('Mac lessons: Learn about AI has the secondary "Take the scam safety lesson
   // after the "If it happened" box, inside the Stay safe from AI scams card
   assert.ok(ai.indexOf('"If it happened:"') < ai.indexOf('Take the scam safety lessons'));
   assert.ok(ai.indexOf('Take the scam safety lessons') < ai.indexOf('Also free: courses for students and teachers'));
-  assert.equal((ai.match(/@selector\(aiLinkPressed:\)/g) || []).length, 1, 'the five links still go through one selector');
+  assert.equal((ai.match(/@selector\(aiLinkPressed:\)/g) || []).length, 1, 'the four links still go through one selector');
   assert.match(ai, /static NSArray \*QAiLinks\(void\)/);
 });
 

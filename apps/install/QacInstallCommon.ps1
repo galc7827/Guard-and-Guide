@@ -13,7 +13,7 @@
 #   QAC_FAKE_BUILD      pretend the Windows build number (a Windows 10 PC is below 22000)
 #   QAC_FAKE_FREE_BYTES pretend the free space on the install drive
 
-$script:QacVersion = '2.0.0'
+$script:QacVersion = '2.1.0'
 $script:QacName = 'QAC Computer Guardian'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacExeName = 'QAC Computer Guardian.exe'
@@ -112,7 +112,7 @@ function Find-QacFirst([string[]]$Paths) {
     return $null
 }
 
-# Each is next to the installer on the stick, or (pictures from the repository) in apps\.
+# Each is next to the installer, or (pictures from the repository) in apps\.
 function Get-QacSourceFiles([string]$Source) {
     $r = @{}
     $r.Exe = Find-QacFirst @((Join-Path $Source $script:QacExeName), (Join-Path $Source 'apps\windows\bin\QAC Computer Guardian.exe'))
@@ -147,7 +147,7 @@ function Test-QacSource([string]$Source) {
     foreach ($c in 'Assess-Windows.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'WindowParts.ps1') {
         if (-not (Test-Path -LiteralPath (Join-Path $Source "collect\$c"))) { $missing += "collect\$c" }
     }
-    if ($missing.Count) { return 'Some of the installer''s files are missing (' + ($missing -join ', ') + '). Set up the USB stick again, then open the installer from its QAC Guardian folder.' }
+    if ($missing.Count) { return 'Some of the installer''s files are missing (' + ($missing -join ', ') + '). Download the installer again, then open it.' }
     return $null
 }
 
@@ -174,7 +174,7 @@ function Get-QacPlainFiles([string]$Dir) {
     }
 }
 
-# The part of the Windows 11 files on the stick that can be copied: its folder and size.
+# The part of the Windows 11 files next to the installer that can be copied: its folder and size.
 # Never from the drive Windows is on: an installer copied into Downloads must not pick up a
 # "Windows 11" folder some other program put there, since the app later runs its setup.exe as
 # administrator. Never through a link either.
@@ -233,8 +233,8 @@ function Compare-QacVersion([string]$A, [string]$B) {
     return 0
 }
 
-# The installed version when it is newer than this installer's, else $null. An installer from an
-# older USB stick must not quietly put an older version back.
+# The installed version when it is newer than this installer's, else $null. An older installer
+# must not quietly put an older version back.
 function Get-QacNewerInstalled {
     $v = Get-QacInstalledVersion
     if ($v -and (Compare-QacVersion $v $script:QacVersion) -eq 1) { return $v }
@@ -243,7 +243,7 @@ function Get-QacNewerInstalled {
 
 # What to tell the person when this computer already has a newer version: nothing is changed.
 function Get-QacNewerText([string]$Installed) {
-    return ('This computer already has a newer version of QAC Computer Guardian (' + $Installed + '). This USB stick has an older one (' + $script:QacVersion + '), so nothing was changed.')
+    return ('This computer already has a newer version of QAC Computer Guardian (' + $Installed + '). This installer has an older one (' + $script:QacVersion + '), so nothing was changed.')
 }
 
 # --- Files -------------------------------------------------------------------------------------
@@ -355,13 +355,13 @@ function Copy-QacProgramFiles([string]$Source, [string]$Install) {
 }
 
 # --- "Need a hand?" ------------------------------------------------------------------------------
-# Whoever set the app up can put "QAC helper.json" ({ "name": "...", "contact": "..." }) at the top
-# of the USB stick, or in its QAC Guardian folder. It is their own file: never in the
+# Whoever set the app up can put "QAC helper.json" ({ "name": "...", "contact": "..." }) next to
+# the installer, or in the folder above it. It is their own file: never in the
 # repository, never made or copied by the build. The installer writes a clean copy (the two texts
 # only) into the install folder, where the app reads it and shows the "Need a hand?" card (the app's
 # Settings can change it too). A file that is a link, 4 KB or more, not JSON, or without a text name
-# and contact is skipped quietly and an older copy in the install folder removed; with no file on the
-# stick at all, the installed copy stays.
+# and contact is skipped quietly and an older copy in the install folder removed; with no file at
+# all, the installed copy stays.
 
 # A helper text as it may be shown: control and invisible formatting characters (such as
 # right-to-left overrides) and broken surrogates dropped, runs of spaces made one, trimmed, at most
@@ -399,7 +399,7 @@ function ConvertTo-QacHelperText([string]$Text) {
     return $t
 }
 
-# The helper from the stick, as @{ name; contact } (clean texts), or $null.
+# The helper file found next to the installer, as @{ name; contact } (clean texts), or $null.
 function Read-QacHelper([string]$Source) {
     foreach ($c in @((Join-Path $Source ('..\' + $script:QacHelperName)), (Join-Path $Source $script:QacHelperName))) {
         try {
@@ -421,7 +421,7 @@ function Read-QacHelper([string]$Source) {
     return $null
 }
 
-# Puts the helper's clean copy into the install folder. With no helper file on the stick, the one
+# Puts the helper's clean copy into the install folder. With no helper file found, the one
 # already installed stays (it may have been set in the app's Settings); a helper file that is not
 # valid is skipped and the installed one removed. $true when copied.
 function Copy-QacHelper([string]$Source, [string]$Install) {
@@ -868,13 +868,13 @@ function Remove-QacOldInstall($p) {
 
 # --- Install -------------------------------------------------------------------------------------
 
-# Installs or upgrades. $Report is called with (percent, plain text). $Stick is the folder the
-# installer exe was started from (the stick's QAC Guardian folder): "QAC helper.json" and the
+# Installs or upgrades. $Report is called with (percent, plain text). $From is the folder the
+# installer exe was started from: "QAC helper.json" and the
 # Windows 11 files are looked for there and one folder up; without it, beside $Source. Returns
 # @{ ok; warnings; upgraded; install } and throws a plain-worded error when it cannot finish.
-function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scriptblock]$Report = $null, [string]$Stick = '') {
+function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scriptblock]$Report = $null, [string]$From = '') {
     $near = $Source
-    if ($Stick) { $near = $Stick }
+    if ($From) { $near = $From }
     $p = Get-QacPaths
     function Step([int]$Pct, [string]$Text) { if ($Report) { & $Report $Pct $Text } }
     $warnings = New-Object Collections.Generic.List[string]
@@ -883,8 +883,8 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     $problem = Test-QacSource $Source
     if ($problem) { throw $problem }
     if (-not $p.IsOverridden -and -not (Test-QacAdmin)) { throw 'The installer needs permission to change this computer. Open it again and choose Yes when Windows asks.' }
-    if (Test-QacInsideFolder $Source $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Guardian folder on the USB stick instead.' }
-    if (Test-QacInsideFolder $near $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Guardian folder on the USB stick instead.' }
+    if (Test-QacInsideFolder $Source $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer you downloaded instead.' }
+    if (Test-QacInsideFolder $near $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer you downloaded instead.' }
     $newer = Get-QacNewerInstalled
     if ($newer) { throw (Get-QacNewerText $newer) }
     $old = [bool](Test-Path -LiteralPath $p.OldExe)
@@ -925,7 +925,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
         $w = Find-QacWindows11 $near
         $dest = Join-Path $p.Install 'Windows 11'
         if (-not $w) {
-            $warnings.Add('The Windows 11 files were not found on the USB stick, so they were not copied.')
+            $warnings.Add('The Windows 11 files were not found next to the installer, so they were not copied.')
         } elseif (Test-Path -LiteralPath (Join-Path $dest 'setup.exe')) {
             Step 95 'The Windows 11 files are already on this computer'
         } elseif ((Get-QacFreeBytes $p.Install) -lt ($w.Bytes + 1GB)) {

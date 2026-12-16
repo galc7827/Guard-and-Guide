@@ -2,7 +2,7 @@
 # QAC Mac Guardian: the installer. "Install QAC Mac Guardian.app" runs this (no Terminal): it asks
 # in ordinary Mac dialogs, copies the prebuilt app (inside the installer app) into /Applications (as it is, so
 # its signature stays intact), makes the data folder and the reminder (a LaunchAgent), and
-# keeps the uninstaller in the data folder. A "QAC helper.json" on the stick (who set the app up and
+# keeps the uninstaller in the data folder. A "QAC helper.json" next to the installer (who set the app up and
 # how to reach them) is copied into the data folder for the app's "Need a hand?" box. Nothing is
 # built on this Mac. Running it again upgrades in place and keeps the settings and past checks.
 #
@@ -20,15 +20,15 @@ APP_NAME="QAC Mac Guardian.app"
 # the reminder's label never changed).
 OLD_NAME="QAC Mac Updater"
 LABEL="com.qac.macupdater.reminder"
-VERSION="2.0.0"
+VERSION="2.1.0"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
-# Where the installer was opened from (the stick's QAC Guardian folder): the folder that holds
+# Where the installer was opened from: the folder that holds
 # "Install QAC Mac Guardian.app" when these files are inside it, else the folder they are in.
 case "$SRC" in
-  *.app/Contents/Resources) STICK=$(dirname "$(dirname "$(dirname "$SRC")")") ;;
-  *) STICK="$SRC" ;;
+  *.app/Contents/Resources) FROM=$(dirname "$(dirname "$(dirname "$SRC")")") ;;
+  *) FROM="$SRC" ;;
 esac
 # A test override (QAC_*_DIR) is believed only when it points into a temporary folder: a stray
 # or planted variable can then never make this script remove or replace anything in the real places.
@@ -135,7 +135,7 @@ installed_version() {
 }
 
 if [ ! -d "$SRC/qac/mac/bin/$APP_NAME" ]; then
-  fail "Some of the installer's files are missing, so it cannot start. Copy the installer again from the QAC Guardian folder on the USB stick."
+  fail "Some of the installer's files are missing, so it cannot start. Download the installer again."
 fi
 
 # The app needs macOS 10.12 (Sierra) or newer: on an older Mac it would not open, so say so now.
@@ -144,7 +144,7 @@ OSV="$QAC_MACOS_VERSION"
 [ -z "$OSV" ] && [ -x /usr/bin/sw_vers ] && OSV=$(/usr/bin/sw_vers -productVersion 2>/dev/null)
 TOO_OLD="QAC Mac Guardian needs macOS Sierra (10.12) or newer. This Mac has $OSV, so it cannot be installed here."
 case "$OSV" in
-  10.9|10.9.*|10.1[01]|10.1[01].*) fail "$TOO_OLD You can still check this Mac with Start Check-Up on the USB stick." ;;
+  10.9|10.9.*|10.1[01]|10.1[01].*) fail "$TOO_OLD" ;;
   10.[0-8]|10.[0-8].*) fail "$TOO_OLD" ;;
 esac
 
@@ -152,11 +152,11 @@ UPGRADE=0
 SAME=0
 if [ -d "$APP" ] || [ -d "$OLD_APP" ]; then
   UPGRADE=1
-  # An installer from an older USB stick never quietly puts an older version back.
+  # An older installer never quietly puts an older version back.
   OLDV=$(installed_version)
   CMP=$(version_cmp "$OLDV" "$VERSION")
   if [ "$CMP" = "1" ]; then
-    NEWER="This Mac already has a newer version of QAC Mac Guardian ($OLDV). This USB stick has an older one ($VERSION), so nothing was changed."
+    NEWER="This Mac already has a newer version of QAC Mac Guardian ($OLDV). This installer has an older one ($VERSION), so nothing was changed."
     echo "Stopped: $NEWER" >&2
     ask "$NEWER" "OK" "OK" "note" > /dev/null
     exit 3
@@ -197,7 +197,7 @@ OSA
     fi
   fi
 done
-# The app: the prebuilt copy from the stick, copied as it is so that its signature stays intact.
+# The app: the prebuilt copy inside the installer, copied as it is so that its signature stays intact.
 PRE="$SRC/qac/mac/bin/$APP_NAME"
 mkdir -p "$APPS" 2>/dev/null
 NEW="$APPS/.QAC Mac Guardian.installing.app"
@@ -207,9 +207,9 @@ if [ $? -ne 0 ] || [ ! -d "$NEW" ]; then
   rm -rf "$NEW"
   fail "The app could not be put in $APPS. Make sure you are signed in as an administrator of this Mac, then try again."
 fi
-# It came from the stick, not the internet: clear the download mark so Mac does not ask about it.
+# The person chose to install it: clear the download mark so the Mac does not ask about it again.
 /usr/bin/xattr -dr com.apple.quarantine "$NEW" > /dev/null 2>&1
-# A stick made for Windows has no permissions: the program file and the scripts inside must be able to run.
+# A copy made on Windows has no permissions: the program file and the scripts inside must be able to run.
 for X in "$NEW"/Contents/MacOS/*; do
   [ -f "$X" ] && chmod 755 "$X"
 done
@@ -220,7 +220,7 @@ if [ -x /usr/bin/codesign ]; then
     /usr/bin/codesign --force --deep --sign - "$NEW" > /dev/null 2>&1
     if ! /usr/bin/codesign --verify --deep --strict "$NEW" > /dev/null 2>&1; then
       rm -rf "$NEW"
-      fail "The app on the USB stick looks damaged, so it was not installed. Set up the USB stick again, then try the installer once more."
+      fail "The app inside the installer looks damaged, so it was not installed. Download the installer again, then try once more."
     fi
   fi
 fi
@@ -263,17 +263,17 @@ chmod 700 "$DATA"
 if [ ! -f "$DATA/settings.json" ]; then
   printf '%s\n' '{"reminder":true,"reminderDay":1}' > "$DATA/settings.json"
 fi
-# "Need a hand?": QAC helper.json from the top of the stick, else from the stick's QAC Guardian folder
+# "Need a hand?": QAC helper.json from the folder above the installer, else from the installer's folder
 # (the same order as on Windows): the first one that is the small plain file the app expects is
 # copied (never printed). A file saved with a byte order mark (as some Windows editors do) is fine;
 # the mark is left out. If there are helper files but none is valid, the older copy is removed.
-# With no such file on the stick at all, the one already on this Mac stays (it may have been set in
+# With no such file at all, the one already on this Mac stays (it may have been set in
 # the app's Settings).
 HELPER="$DATA/QAC helper.json"
 OFFERED=0
 COPIED=0
 TMPH="$DATA/.helper.$$"
-for H in "$(dirname "$STICK")/QAC helper.json" "$STICK/QAC helper.json"; do
+for H in "$(dirname "$FROM")/QAC helper.json" "$FROM/QAC helper.json"; do
   [ -e "$H" ] || [ -L "$H" ] || continue
   OFFERED=1
   [ -f "$H" ] && [ ! -L "$H" ] || continue

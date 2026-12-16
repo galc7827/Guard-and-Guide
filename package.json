@@ -1,13 +1,11 @@
 {
-  "name": "computer-checkup-kit",
-  "version": "2.0.0",
+  "name": "qac-computer-guardian",
+  "version": "2.1.0",
   "private": true,
-  "description": "Before/after computer check-ups for friends and family, with an email-ready report.",
+  "description": "QAC Computer Guardian (Windows) and QAC Mac Guardian: keep a computer up to date and protect your information.",
   "license": "UNLICENSED",
   "scripts": {
-    "test": "node --test",
-    "samples": "node tools/make-samples.js",
-    "report": "node tools/make-report.js"
+    "test": "node --test"
   },
   "engines": { "node": ">=18" }
 }

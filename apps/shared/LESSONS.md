@@ -101,7 +101,7 @@ apart) when the step appears.
 - `code`: a large spaced code (e.g. "482 913") in the sign font.
 
 Markers: each item with a `flag` gets the numbered amber marker just outside the item's right
-edge (inside the frame for phones), popping in (Invoke-KitPop / the Mac pop) in flag order.
+edge (inside the frame for phones), popping in (Invoke-QacPop / the Mac pop) in flag order.
 
 ## Progress
 
@@ -139,7 +139,7 @@ say Terminal). Windows ignores it.
 - key: M4 15 A4 4 0 1 0 12 15 A4 4 0 1 0 4 15 Z M11 12 L20 3 M16 7 L19 10 M18.5 4.5 L21 7
 - help: M3 12 A9 9 0 1 0 21 12 A9 9 0 1 0 3 12 Z M8.5 12 A3.5 3.5 0 1 0 15.5 12 A3.5 3.5 0 1 0 8.5 12 Z M5.6 5.6 L9.5 9.5 M14.5 14.5 L18.4 18.4 M18.4 5.6 L14.5 9.5 M9.5 14.5 L5.6 18.4
 
-## Sources (checked 2026-12-16; review once a year with kit/app/kb.js)
+## Sources (checked 2026-12-16; review once a year with apps/core/app/kb.js)
 
 - Voice copied from 3 seconds of audio (about an 85% match): McAfee, "Beware the Artificial
   Impostor", May 2023 (the company's own test).

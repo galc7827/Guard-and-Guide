@@ -20,13 +20,13 @@ illustrated lessons and examples.
 
 ## The engine
 
-- JavaScript: `kit/app/password.js`, global `CheckupPassword` (also `module.exports`). The Mac app
+- JavaScript: `apps/core/app/password.js`, global `QacPasswordCheck` (also `module.exports`). The Mac app
   runs it in JavaScriptCore like engine.js.
 - PowerShell: `apps/windows/QacPassword.ps1`, `Get-QacPasswordCheck -Text <string>`. Same result,
   checked by test/password.test.js. Its word lists come from `apps/shared/password.json`, written
   by `node tools/export-password.js` (a test checks it is current).
 
-`CheckupPassword.check(text)` returns:
+`QacPasswordCheck.check(text)` returns:
 
 ```
 { empty: bool,                       // nothing typed: draw the page's empty state
@@ -65,16 +65,16 @@ illustrated lessons and examples.
   "same as before" (x2), so maple-rocket-whisper is not priced as three random symbols.
 - The real danger for most people is not guessing but reuse, leaks and fake sign-in pages; the
   "A different password for each account" lesson says so in plain words.
-- `CheckupPassword.lessons`: `[ { id, title, text } ]`, the short lessons, in order (an even number,
+- `QacPasswordCheck.lessons`: `[ { id, title, text } ]`, the short lessons, in order (an even number,
   so they fill two columns).
-- `CheckupPassword.mfa`: `{ title, text, points: [ ... ], note }`, the 2-step verification (MFA)
+- `QacPasswordCheck.mfa`: `{ title, text, points: [ ... ], note }`, the 2-step verification (MFA)
   card. Sources: Get Cyber Safe (Government of Canada) "Multi-factor authentication": turn it on
   wherever it is offered, in each account's security settings; Microsoft Research, "How effective
   is multifactor authentication at deterring cyberattacks?" (May 2023): MFA lowered the risk of
   compromise by 99.22%, and authenticator apps did better than text-message codes.
-- `CheckupPassword.examples`: `[ { text, note } ]`, examples from very weak to very
+- `QacPasswordCheck.examples`: `[ { text, note } ]`, examples from very weak to very
   strong; selecting one puts it in the box (shown, since it is not anyone's password).
-- `CheckupPassword.page`: the page's fixed wording `{ title, intro, privacy, placeholder, show, hide,
+- `QacPasswordCheck.page`: the page's fixed wording `{ title, intro, privacy, placeholder, show, hide,
   meterTitle, crackTitle, checksTitle, foundTitle, lessonsTitle, examplesTitle, examplesNote }`;
   `examplesNote` is shown under "Examples" on both apps.
 

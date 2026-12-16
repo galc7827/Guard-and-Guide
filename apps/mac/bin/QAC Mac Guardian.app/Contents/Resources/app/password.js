@@ -1,5 +1,5 @@
 /*
- * Computer Check-Up Kit - password checker for the QAC apps (see apps/shared/PASSWORD.md).
+ * QAC password checker for the QAC apps (see apps/shared/PASSWORD.md).
  *
  * Estimates how many guesses a password-guessing computer would need, the way attackers guess:
  * common passwords first, then words and names, years, keyboard runs, sequences and repeats,
@@ -7,14 +7,14 @@
  * The times are for a criminal with a rig of modern graphics cards guessing against a website's
  * stolen password list that was stored with a fast scramble: about a trillion guesses a second.
  * That is the bad case, not the usual one; it is meant to be realistic, not to frighten.
- * Runs in Node (require), in a browser and in JavaScriptCore (global CheckupPassword).
+ * Runs in Node (require), in a browser and in JavaScriptCore (global QacPasswordCheck).
  * The PowerShell copy (apps/windows/QacPassword.ps1) must give the same results; its word lists
  * come from apps/shared/password.json (node tools/export-password.js). Pure ASCII.
  * Nothing is kept: check() only returns what it found.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.CheckupPassword = factory();
+  else root.QacPasswordCheck = factory();
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 

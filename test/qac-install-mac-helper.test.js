@@ -1,8 +1,8 @@
 'use strict';
-// The Mac installer and "QAC helper.json" (the app's "Need a hand?" box): copied from the stick into
+// The Mac installer and "QAC helper.json" (the app's "Need a hand?" box): copied from beside the installer into
 // the data folder only when it is the small plain file the app expects, never printed, kept by a
-// reinstall without one on the stick (it may have been set in the app's Settings), removed when no
-// file on the stick is valid and by the uninstaller. The top of the stick comes first, as on Windows. Runs the real scripts in test folders with bash.
+// reinstall without one (it may have been set in the app's Settings), removed when no
+// file found is valid and by the uninstaller. The folder above the installer comes first, as on Windows. Runs the real scripts in test folders with bash.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -18,7 +18,7 @@ const onWindows = process.platform === 'win32';
 
 function sandbox() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-mac-helper-'));
-  const src = path.join(dir, 'QAC Guardian');               // the stick's QAC Guardian folder
+  const src = path.join(dir, 'QAC Guardian');               // the folder the installer is in
   fs.mkdirSync(path.join(src, 'qac', 'install'), { recursive: true });
   for (const f of ['install-qac-mac.sh', 'uninstall-qac-mac.sh']) fs.copyFileSync(path.join(INSTALL, f), path.join(src, 'qac', 'install', f));
   const pre = path.join(src, 'qac', 'mac', 'bin', 'QAC Mac Guardian.app', 'Contents');
@@ -45,7 +45,7 @@ test('Mac installer: no helper file, no "Need a hand?" file', { skip }, () => {
   } finally { done(m); }
 });
 
-test('Mac installer: a good helper file at the top of the stick is copied as it is, and never printed', { skip }, () => {
+test('Mac installer: a good helper file in the folder above the installer is copied as it is, and never printed', { skip }, () => {
   const m = sandbox();
   try {
     fs.writeFileSync(m.top, GOOD);
@@ -56,12 +56,12 @@ test('Mac installer: a good helper file at the top of the stick is copied as it 
     if (!onWindows) assert.equal(fs.statSync(m.helper).mode & 0o777, 0o600);
     assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
 
-    // The one at the top of the stick comes first (as on Windows); one in the QAC Guardian folder
+    // The one in the folder above comes first (as on Windows); one in the QAC Guardian folder
     // is used only when the top one is missing or not valid.
     const near = '{"contact":"pat@example.com",\r\n  "name":"Zoë Example"}';
     fs.writeFileSync(m.inFolder, near);
     assert.equal(m.install().status, 0);
-    assert.equal(fs.readFileSync(m.helper, 'utf8'), GOOD, 'the top of the stick wins');
+    assert.equal(fs.readFileSync(m.helper, 'utf8'), GOOD, 'the folder above wins');
     fs.rmSync(m.top);
     assert.equal(m.install().status, 0);
     assert.equal(fs.readFileSync(m.helper, 'utf8'), near, 'either order, any spacing, CRLF and accents are fine');

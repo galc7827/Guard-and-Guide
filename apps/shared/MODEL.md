@@ -1,10 +1,10 @@
 # The report model
 
-`reportModel(checks, updates, opts)` in `kit/app/engine.js` (JavaScript, run by the Mac app in
+`reportModel(checks, updates, opts)` in `apps/core/app/engine.js` (JavaScript, run by the Mac app in
 JavaScriptCore) and `Get-QacReportModel -Checks <array> -Updates <array>` in
 `apps/windows/QacEngine.ps1` return the same structure (`test/qac-model.test.js` proves it on every
-sample). Personal wording: "your computer", no owner, nickname, visit, technician steps, email text.
-Rules come from `kit/app/kb.js` (`apps/shared/kb.json` for the PowerShell side).
+sample). Personal wording: "your computer".
+Rules come from `apps/core/app/kb.js` (`apps/shared/kb.json` for the PowerShell side).
 
 Input: `checks` = `[ { at: ISO, scan: <scan JSON> } ]` (any order; sorted oldest first),
 `updates` = the update runs (`[run]` or `{version:1, runs:[run]}`; dry runs ignored).

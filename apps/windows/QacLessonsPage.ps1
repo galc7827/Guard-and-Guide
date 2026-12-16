@@ -407,7 +407,7 @@ function New-QacLessonsBack {
     $b.Margin = '-8,-6,0,0'
     [Windows.Automation.AutomationProperties]::SetName($b, 'All lessons')
     [Windows.Automation.AutomationProperties]::SetAutomationId($b, 'Lesson-all')
-    $b.Add_Click({ Show-QacLessonHome; Invoke-KitStagger $script:QacLs.panel; Move-QacLessonsToTop })
+    $b.Add_Click({ Show-QacLessonHome; Invoke-QacStagger $script:QacLs.panel; Move-QacLessonsToTop })
     return $b
 }
 
@@ -460,7 +460,7 @@ function New-QacLessonButtons([string]$NextText, [bool]$NextEnabled) {
 
 function Move-QacLessonBack {
     $L = $script:QacLs
-    if ($L.step -le 0) { Show-QacLessonHome; Invoke-KitStagger $L.panel; Move-QacLessonsToTop; return }
+    if ($L.step -le 0) { Show-QacLessonHome; Invoke-QacStagger $L.panel; Move-QacLessonsToTop; return }
     Show-QacLessonStep $L.lesson ($L.step - 1)
 }
 
@@ -556,12 +556,12 @@ function Select-QacLessonChoice([int]$N) {
             $b.Background = Get-Brush '#E7F3EB'; $b.BorderBrush = Get-Brush '#15803D'
             $dot = New-QacDot 'good' 24
             $b.Tag.mark.Content = $dot
-            Invoke-KitPop $dot 0 300 0.6
+            Invoke-QacPop $dot 0 300 0.6
         } elseif ($i -eq $N) {
             $b.Background = Get-Brush '#FBE4E1'; $b.BorderBrush = Get-Brush '#B42318'
             $dot = New-QacDot 'problem' 24
             $b.Tag.mark.Content = $dot
-            Invoke-KitPop $dot 0 300 0.6
+            Invoke-QacPop $dot 0 300 0.6
         } else { $b.Opacity = 0.55 }
         $b.IsEnabled = $false
     }
@@ -571,7 +571,7 @@ function Select-QacLessonChoice([int]$N) {
     $box.Tag.label.Foreground = Get-Brush $(if ($right) { '#0E5C3A' } else { '#8A4500' })
     $box.Tag.text.Text = Get-QacLsText $step $(if ($right) { 'right' } else { 'wrong' })
     $box.Visibility = 'Visible'
-    Invoke-KitFadeIn $box 0 6 240
+    Invoke-QacFadeIn $box 0 6 240
     if ($L.nextBtn) { $L.nextBtn.IsEnabled = $true; [void]$L.nextBtn.Focus() }
 }
 
@@ -615,8 +615,8 @@ function New-QacLsStepText($Step, [string]$Kind, $Marks) {
                 [void]$list.Children.Add($row)
                 # The picture's marker and this explanation come in together, one pair at a time.
                 $delay = 650 + ($n - 1) * 450
-                Invoke-KitFadeIn $row $delay 6 280
-                if ($Marks -and $Marks.ContainsKey($n)) { Invoke-KitPop $Marks[$n] $delay 380 0.4 }
+                Invoke-QacFadeIn $row $delay 6 280
+                if ($Marks -and $Marks.ContainsKey($n)) { Invoke-QacPop $Marks[$n] $delay 380 0.4 }
             }
             [void]$sp.Children.Add($list)
         }
@@ -765,7 +765,7 @@ function Show-QacLessonStep([int]$LessonIndex, [int]$StepIndex, [int]$Pick = -1)
     $last = ($StepIndex -ge $steps.Count - 1)
     $enabled = ($kind -ne 'quiz')
     [void]$P.Children.Add((New-QacLessonButtons $(if ($last) { 'Finish lesson' } else { 'Next' }) $enabled))
-    Invoke-KitFadeIn $card 0 8 220
+    Invoke-QacFadeIn $card 0 8 220
     if ($scene -and $scene.wave) { Start-QacSceneWave $scene.wave }
     Move-QacLessonsToTop
     if ($kind -eq 'quiz' -and $Pick -ge 0) { Select-QacLessonChoice $Pick }
@@ -834,13 +834,13 @@ function Show-QacLessonFinish([int]$Index) {
     $al = New-QacLookButton 'All lessons' $(-not $first)
     $al.Margin = '0,0,0,8'
     [Windows.Automation.AutomationProperties]::SetAutomationId($al, 'Lesson-all')
-    $al.Add_Click({ Show-QacLessonHome; Invoke-KitStagger $script:QacLs.panel; Move-QacLessonsToTop })
+    $al.Add_Click({ Show-QacLessonHome; Invoke-QacStagger $script:QacLs.panel; Move-QacLessonsToTop })
     [void]$row.Children.Add($al)
     [void]$col.Children.Add($row)
     [void]$P.Children.Add($col)
-    Invoke-KitPop $circle 0 420 0.5
-    Invoke-KitFadeIn $h 120 8 260
-    Invoke-KitFadeIn $plate 220 8 280
+    Invoke-QacPop $circle 0 420 0.5
+    Invoke-QacFadeIn $h 120 8 260
+    Invoke-QacFadeIn $plate 220 8 280
     Move-QacLessonsToTop
     if ($first) { [void]$first.Focus() } else { [void]$al.Focus() }
 }
@@ -941,7 +941,7 @@ function New-QacWave([bool]$Dark) {
 }
 
 function Start-QacSceneWave($Bars) {
-    if (-not (Test-KitMotion) -or -not $Bars -or @($Bars).Count -eq 0) { return }
+    if (-not (Test-QacMotion) -or -not $Bars -or @($Bars).Count -eq 0) { return }
     Stop-QacLessonMotion
     $t = New-Object Windows.Threading.DispatcherTimer
     $t.Interval = [TimeSpan]::FromMilliseconds(80)
@@ -1115,7 +1115,7 @@ function New-QacSceneBody($Items, [string]$Frame, $Out) {
             [void]$row.Children.Add($mk)
             $Out.markers[[int]$flag] = $mk
         }
-        Invoke-KitFadeIn $el ($n * 40) 4 220
+        Invoke-QacFadeIn $el ($n * 40) 4 220
         $n++
         [void]$sp.Children.Add($row)
     }

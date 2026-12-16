@@ -1,11 +1,11 @@
 'use strict';
-// Writes apps/shared/password.json from kit/app/password.js: the word lists the Windows password
+// Writes apps/shared/password.json from apps/core/app/password.js: the word lists the Windows password
 // checker (apps/windows/QacPassword.ps1) reads. A test (test/password.test.js) checks it is current.
 //   node tools/export-password.js          write it
 //   node tools/export-password.js --check  exit 1 if it is out of date
 const fs = require('fs');
 const path = require('path');
-const P = require('../kit/app/password.js');
+const P = require('../apps/core/app/password.js');
 
 const file = path.join(__dirname, '..', 'apps', 'shared', 'password.json');
 const text = JSON.stringify(P.lists) + '\n';

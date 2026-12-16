@@ -300,11 +300,11 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   // Never written anywhere: an error could quote what was typed.
   c.exceptionHandler = ^(JSContext *cx, JSValue *ex) { (void)cx; (void)ex; };
   [c evaluateScript:src];
-  if (![[c evaluateScript:@"typeof CheckupPassword === 'object' && typeof CheckupPassword.check === 'function'"] toBool]) return NO;
+  if (![[c evaluateScript:@"typeof QacPasswordCheck === 'object' && typeof QacPasswordCheck.check === 'function'"] toBool]) return NO;
   self.pwCtx = c;
   if (!self.pwInfo) {
-    JSValue *v = [c evaluateScript:@"JSON.stringify({ lessons: CheckupPassword.lessons, mfa: CheckupPassword.mfa, examples: CheckupPassword.examples, page: CheckupPassword.page, "
-                                    "checkTitles: CheckupPassword.check('a').checks.map(function (k) { return k.title; }) })"];
+    JSValue *v = [c evaluateScript:@"JSON.stringify({ lessons: QacPasswordCheck.lessons, mfa: QacPasswordCheck.mfa, examples: QacPasswordCheck.examples, page: QacPasswordCheck.page, "
+                                    "checkTitles: QacPasswordCheck.check('a').checks.map(function (k) { return k.title; }) })"];
     id o = QParseJSON([v isString] ? [v toString] : nil);
     self.pwInfo = [o isKindOfClass:[NSDictionary class]] ? o : @{};
   }
@@ -314,7 +314,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
 // What the checker says about TEXT. The text goes in as a value, never as part of a script.
 - (NSDictionary *)pwCheck:(NSString *)text {
   if (![self pwLoad]) return nil;
-  JSValue *fn = [self.pwCtx evaluateScript:@"CheckupPassword.check"];
+  JSValue *fn = [self.pwCtx evaluateScript:@"QacPasswordCheck.check"];
   JSValue *r = [fn callWithArguments:@[text ?: @""]];
   NSDictionary *d = [r toDictionary];
   return [d isKindOfClass:[NSDictionary class]] ? d : nil;

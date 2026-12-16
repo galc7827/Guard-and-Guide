@@ -5,16 +5,15 @@
 # New-QacWhatToDo ...). Needs WindowParts.ps1 and QacPages.ps1. Pure ASCII. Dot-sourced by
 # QacApp.ps1 after QacPages.ps1.
 #
-# The page only opens web pages, and only the five below, written as they are in AI.md: nothing is
+# The page only opens web pages, and only the four below, written as they are in AI.md: nothing is
 # built from data, sent or downloaded. The app runs as administrator, so a page is opened through
 # Explorer, which hands it to the person's own browser, running as them and not as administrator.
 # Open-QacAiLink is the only way this page opens anything. (The one other button, "Take the scam
 # safety lessons", opens the Scam safety page of this same app: Show-Page, not a web link.)
 
-# The five web pages (apps\shared\AI.md, "Links (exact)"), by button.
+# The four web pages (apps\shared\AI.md, "Links (exact)"), by button.
 $script:QacAiLinks = [ordered]@{
     course = 'https://canadians.ailiteracyforall.ca/the-course'
-    french = 'https://lescanadiens.xn--littratieeniapourtous-e5b.ca/le-cours'
     proof = 'https://ised-isde.canada.ca/site/ised/en/ai-literacy-building-knowledge-and-skills-canadians'
     students = 'https://students.ailiteracyforall.ca/'
     teachers = 'https://educators.ailiteracyforall.ca/'
@@ -41,7 +40,7 @@ $script:QacAiScamHabits = @(
 
 # How a page is opened: Explorer, from the Windows folder (as Windows gives it, not from an
 # environment variable), with the address as its only argument. $null for anything that is not
-# exactly one of the five.
+# exactly one of the four.
 function Get-QacAiLinkStart($Url) {
     if ($Url -isnot [string] -or -not (@($script:QacAiLinks.Values) -ccontains $Url)) { return $null }
     $psi = New-Object Diagnostics.ProcessStartInfo
@@ -51,7 +50,7 @@ function Get-QacAiLinkStart($Url) {
     return $psi
 }
 
-# Opens one of the five pages in the person's web browser. False (and nothing started) for anything
+# Opens one of the four pages in the person's web browser. False (and nothing started) for anything
 # else, or when Explorer could not be started.
 function Open-QacAiLink($Url) {
     $psi = Get-QacAiLinkStart $Url
@@ -63,7 +62,7 @@ function Open-QacAiLink($Url) {
     } catch { return $false }
 }
 
-# A button that opens one of the five pages (its key in $script:QacAiLinks).
+# A button that opens one of the four pages (its key in $script:QacAiLinks).
 function New-QacAiButton([string]$Text, [bool]$Primary, [string]$Key) {
     $b = New-QacLookButton $Text $Primary
     $b.Tag = $script:QacAiLinks[$Key]
@@ -112,19 +111,17 @@ function Show-QacAiPage($Panel) {
     [void]$sp.Children.Add($t)
     $pills = New-Object Windows.Controls.WrapPanel
     $pills.Margin = '0,12,0,0'
-    foreach ($p in @(@{ text = 'Free'; kind = 'good' }, @{ text = 'Online'; kind = 'ready' }, @{ text = 'English and French'; kind = 'neutral' })) {
+    foreach ($p in @(@{ text = 'Free'; kind = 'good' }, @{ text = 'Online'; kind = 'ready' })) {
         $pl = New-QacPill $p.text $p.kind
         $pl.Margin = '0,0,8,0'
         [void]$pills.Children.Add($pl)
     }
     [void]$sp.Children.Add($pills)
-    $x = New-QacWrapText 'Six chapters you can take online, in English or French. It is free for everyone in Canada.' 16 '#36413A'
+    $x = New-QacWrapText 'Six chapters you can take online. It is free for everyone in Canada.' 16 '#36413A'
     $x.Margin = '0,14,0,0'
     [void]$sp.Children.Add($x)
-    $fr = New-QacAiButton ('Le cours en fran' + [char]0x00E7 + 'ais') $false 'french'
-    $fr.Language = [Windows.Markup.XmlLanguage]::GetLanguage('fr-CA')
-    [void]$sp.Children.Add((New-QacAiButtons @((New-QacAiButton 'Start the course' $true 'course'), $fr) '0,20,0,0'))
-    [void]$sp.Children.Add((New-QacAiSmall 'Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.'))
+    [void]$sp.Children.Add((New-QacAiButtons @((New-QacAiButton 'Start the course' $true 'course')) '0,20,0,0'))
+    [void]$sp.Children.Add((New-QacAiSmall 'Opens canadians.ailiteracyforall.ca in your web browser.'))
     $card.Child = $sp
     [void]$Panel.Children.Add($card)
 

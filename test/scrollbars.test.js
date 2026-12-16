@@ -1,5 +1,5 @@
 // Scroll bars: wherever a page or list needs one, it shows and stays visible (never hidden, faded
-// or too faint to see), in every window of the kit and both QAC apps, on Windows and on a Mac.
+// or too faint to see), in both QAC apps, on Windows and on a Mac.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,7 +16,7 @@ function lum(hex) {
 }
 const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
-const WPF = ['apps/windows/QacWindow.xaml.ps1', 'kit/collect/StartWindow.ps1', 'kit/collect/UpdateWindow.ps1'];
+const WPF = ['apps/windows/QacWindow.xaml.ps1', 'apps/core/collect/UpdateWindow.ps1'];
 
 test('Windows windows: the scroll bar is a grey track with a darker handle (3:1 or more), and the track can be clicked', () => {
   for (const f of WPF) {
@@ -70,37 +70,4 @@ test('QAC Mac Guardian: the page keeps the classic scroll bar (never the kind th
     const n = (s.match(/\[NSScrollView alloc\]/g) || []).length;
     assert.equal(n, f === 'QacMain.m' ? 1 : 0, f + ' makes ' + n + ' scroll views');
   }
-});
-
-const WEB = ['kit/collect/mac-update/start.html', 'kit/collect/mac-update/window.html', 'kit/Check-Up Reports.html'];
-
-function webRules(t) {
-  const rule = (sel) => { const m = t.match(new RegExp('(^|\\n)\\s*' + sel.replace(/[-:]/g, (c) => '\\' + c) + '\\s*\\{([^}]*)\\}')); return m ? m[2] : null; };
-  return { bar: rule('::-webkit-scrollbar'), track: rule('::-webkit-scrollbar-track'), thumb: rule('::-webkit-scrollbar-thumb') };
-}
-
-test('web windows and the reports page: scroll bars are styled for every scroll area (always shown), a track with a darker handle', () => {
-  for (const f of WEB) {
-    const t = read(f);
-    const r = webRules(t);
-    assert.ok(r.bar && r.track && r.thumb, f + ': the scroll bar, its track and its handle are styled for the whole page (not only in a browser preview)');
-    assert.doesNotMatch(t, /body\.framed ::-webkit-scrollbar/, f + ': not only in the browser preview');
-    assert.match(r.bar, /width:\s*1[2-9]px/, f);
-    const tr = (r.track.match(/background:\s*(#[0-9A-Fa-f]{6})/) || [])[1];
-    const th = (r.thumb.match(/background:\s*(#[0-9A-Fa-f]{6})/) || [])[1];
-    assert.ok(tr && th, f + ': colours for the track and the handle');
-    assert.ok(contrast(th, tr) >= 3, f + ': handle ' + th + ' on track ' + tr + ' is ' + contrast(th, tr).toFixed(2) + ':1');
-    assert.doesNotMatch(t, /scrollbar-width:\s*none|::-webkit-scrollbar\s*\{[^}]*display:\s*none/, f + ': never hidden');
-  }
-});
-
-test('report preview: its scroll bar is shown too, and the saved report is left exactly as made', () => {
-  const b = read('kit/app/builder.js');
-  const css = (b.match(/const PREVIEW_SCROLL_CSS = ([\s\S]*?);\r?\n/) || [])[1];
-  assert.ok(css, 'the preview has its own scroll bar style');
-  const tr = (css.match(/scrollbar-track\{background:(#[0-9A-Fa-f]{6})/) || [])[1];
-  const th = (css.match(/scrollbar-thumb\{min-height:\d+px;background:(#[0-9A-Fa-f]{6})/) || [])[1];
-  assert.ok(tr && th && contrast(th, tr) >= 3);
-  assert.match(b, /lastHtml = html;[\s\S]*?frame\.srcdoc = html\.indexOf\('<\/head>'\) >= 0 \? html\.replace\('<\/head>', PREVIEW_SCROLL_CSS \+ '<\/head>'\)/);
-  assert.doesNotMatch(read('kit/app/render.js'), /webkit-scrollbar/, 'the report itself (saved, printed, emailed) is unchanged');
 });

@@ -5,7 +5,11 @@ Keeps your computer up to date, and helps protect you and your information.
 - **QAC Computer Guardian** for Windows 10 and 11 (64-bit)
 - **QAC Mac Guardian** for macOS 10.12 or newer
 
-![QAC Computer Guardian](docs/screenshots/windows-home.png)
+Both apps have the same pages and do the same things.
+
+| Windows | Mac |
+|---|---|
+| ![QAC Computer Guardian](docs/screenshots/windows-home.png) | ![QAC Mac Guardian](docs/screenshots/mac-home.png) |
 
 ## What it does
 
@@ -34,38 +38,40 @@ Every check gives the computer a score out of 100 and a grade:
 - The report says what is holding the score down, and what to do about it.
 - After the updates, the app checks again and shows how the score changed.
 
+Two examples after a check:
+
+| Windows 10 laptop: 69, up from 10 | Older Mac: 30, up from 20 |
+|---|---|
+| ![A Windows report with a score of 69](docs/screenshots/windows-report.png) | ![A Mac report with a score of 30](docs/screenshots/mac-report.png) |
+
 ## Training
 
 - **Scam safety.** 9 short lessons, about 3 minutes each, on the scams AI makes more convincing: copied voices, fake videos, emails, texts, calls and virus warnings. Each one shows a real-looking scam and points out its warning signs.
 - **Password strength.** Shows how long a password would take to guess, and how to make it stronger. Nothing typed is saved or sent.
 - **Learn about AI.** Explains the Government of Canada's free course, AI for All, with a button to start it.
 
+The lessons and pages are the same on Windows and Mac.
+
 | | |
 |---|---|
-| ![Scam safety](docs/screenshots/windows-scams.png) | ![Spot a fake email](docs/screenshots/lesson-email.png) |
+| ![Scam safety](docs/screenshots/mac-scams.png) | ![Spot a fake email](docs/screenshots/lesson-email.png) |
 | ![Spot fake texts](docs/screenshots/lesson-text.png) | ![Fake virus warnings](docs/screenshots/lesson-warning.png) |
 | ![Password strength](docs/screenshots/windows-password.png) | ![Learn about AI](docs/screenshots/windows-ai.png) |
 
 ## Install
 
-Open the USB stick's **QAC Guardian** folder and double-click the installer:
+Download the installer from [Releases](../../releases/latest).
 
-- **Windows:** **Install QAC Computer Guardian**, then click **Yes** when Windows asks.
-- **Mac:** **Install QAC Mac Guardian**.
+- **Windows:** open **Install QAC Computer Guardian.exe** and click **Yes** when Windows asks. If Windows says it protected your PC, click **More info**, then **Run anyway**.
+- **Mac:** unzip **Install QAC Mac Guardian.zip** and open the installer. If the Mac won't open it, go to **System Settings > Privacy & Security** and click **Open Anyway**.
 
-Installing again updates the app and keeps the checks and settings. This also works over **QAC Computer Updater** and **QAC Mac Updater**, the apps' names before 2.0.0.
+Installing again updates the app and keeps the checks and settings. It also replaces **QAC Computer Updater** and **QAC Mac Updater**, the apps' names before 2.0.0.
 
-To show your name in the app's **Need a hand?** box, put a `QAC helper.json` file at the top of the stick before installing, or type it in the app's Settings:
+To show who helps with the computer in the app's **Need a hand?** box, type it in the app's Settings, or put a `QAC helper.json` file next to the installer:
 
 ```json
 { "name": "Alex Example", "contact": "alex@example.com" }
 ```
-
-## On a Mac
-
-| | |
-|---|---|
-| ![Mac home](docs/screenshots/mac-home.png) | ![Mac report](docs/screenshots/mac-report.png) |
 
 ## Build
 
@@ -73,11 +79,12 @@ To show your name in the app's **Need a hand?** box, put a `QAC helper.json` fil
 |---|---|
 | `apps/windows` | The Windows app (PowerShell and WPF) |
 | `apps/mac` | The Mac app (Objective-C) |
+| `apps/core` | The check and update steps, and the scoring rules |
 | `apps/shared` | What both apps use: lessons, password lists, the update knowledge |
 | `apps/install` | The installers |
-| `kit/collect`, `kit/app` | The check and update steps, and the scoring rules |
 
 - **Windows:** run `tools\qac-launcher\build.ps1`, then `tools\qac-installer\build.ps1`.
 - **Mac:** run `apps/mac/build-app.sh` on a Mac with the Xcode command line tools.
+- **Both installers in one folder:** `tools\qac-build\build.ps1 -Out Release`.
 - **Tests:** `npm test` (Node.js 18 or newer).
 - **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`.

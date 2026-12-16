@@ -1,4 +1,4 @@
-// QAC Mac Guardian: files, dates and the report (the kit's engine, run by JavaScriptCore).
+// QAC Mac Guardian: files, dates and the report (the shared engine, run by JavaScriptCore).
 #import "Qac.h"
 
 NSString *QStr(id v) {
@@ -272,7 +272,7 @@ static NSString *IsoOf(NSDate *d) {
   return @{@"reminder": @(rem), @"reminderEvery": every, @"reminderDay": @(day), @"reminderWeekday": @(wd)};
 }
 
-// The kit's engine and rules, loaded once into JavaScriptCore (no page, nothing visible).
+// The shared engine and rules, loaded once into JavaScriptCore (no page, nothing visible).
 - (BOOL)loadEngine {
   if (self.ctx) return YES;
   NSString *kb = QReadFile([self.resDir stringByAppendingPathComponent:@"app/kb.js"]);
@@ -282,7 +282,7 @@ static NSString *IsoOf(NSDate *d) {
   c.exceptionHandler = ^(JSContext *cx, JSValue *ex) { NSLog(@"engine: %@", ex); };
   [c evaluateScript:kb];
   [c evaluateScript:eng];
-  if (![[c evaluateScript:@"typeof CheckupEngine === 'object' && typeof CheckupEngine.reportModel === 'function'"] toBool]) return NO;
+  if (![[c evaluateScript:@"typeof QacReportEngine === 'object' && typeof QacReportEngine.reportModel === 'function'"] toBool]) return NO;
   self.ctx = c;
   return YES;
 }
@@ -326,7 +326,7 @@ static NSString *IsoOf(NSDate *d) {
   if (![self loadEngine]) return nil;
   self.ctx[@"qacChecksJson"] = [NSString stringWithFormat:@"[%@]", [js componentsJoinedByString:@","]];
   self.ctx[@"qacUpdatesJson"] = self.updJsonText ?: @"{\"runs\":[]}";
-  JSValue *v = [self.ctx evaluateScript:@"JSON.stringify(CheckupEngine.reportModel(JSON.parse(qacChecksJson), JSON.parse(qacUpdatesJson), {}))"];
+  JSValue *v = [self.ctx evaluateScript:@"JSON.stringify(QacReportEngine.reportModel(JSON.parse(qacChecksJson), JSON.parse(qacUpdatesJson), {}))"];
   id o = QParseJSON([v isString] ? [v toString] : nil);
   return [o isKindOfClass:[NSDictionary class]] ? o : nil;
 }
@@ -339,7 +339,7 @@ static NSString *IsoOf(NSDate *d) {
   NSDictionary *cmp = [m[@"computer"] isKindOfClass:[NSDictionary class]] ? m[@"computer"] : @{};
   NSString *cond = QStr(m[@"condition"]);
   NSString *tint = [cond isEqualToString:@"good"] ? @"#067647" : [cond isEqualToString:@"fair"] ? @"#B54708" : @"#B42318";
-  [h appendString:@"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Computer check-up</title><style>"
+  [h appendString:@"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Computer report</title><style>"
     "body{font:15px/1.5 -apple-system,Helvetica,Arial,sans-serif;color:#101828;max-width:760px;margin:32px auto;padding:0 20px}"
     "h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px}.sub{color:#667085}"
     ".card{border:1px solid #EAECF0;border-radius:12px;padding:14px 18px;margin:10px 0}"

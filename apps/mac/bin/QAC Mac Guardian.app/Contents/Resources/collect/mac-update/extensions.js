@@ -1,5 +1,5 @@
-// Computer Check-Up Kit: reads browser extension details (read-only).
-// Runs under macOS JXA (osascript -l JavaScript FILE ARGS), in the QAC Mac Guardian app's own
+// QAC Mac Guardian: reads browser extension details (read-only).
+// Runs under macOS JXA (osascript -l JavaScript FILE ARGS), in the app's own
 // JavaScriptCore (its --run-js mode, for Macs where JXA cannot start) and under node (tests).
 // collect/assess-mac.sh runs it.
 // Args come in threes: kind (chromium|firefox), browser name, folder. Prints one record per line,
@@ -236,7 +236,7 @@ function doFirefox(browser, dir, out, state) {
       a = addons[ai];
       if (!isObj(a) || a.type !== 'extension' || a.location !== 'app-profile') continue;
       // Firefox's own hidden add-ons (New Tab is kept in the profile since Firefox 140) are
-      // part of Firefox: not shown under Add-ons, and not the owner's to remove.
+      // part of Firefox: not shown under Add-ons, and not the user's to remove.
       if (a.hidden === true || a.isSystem === true) continue;
       name = clean(getPath(a, ['defaultLocale', 'name']));
       id = clean(a.id);

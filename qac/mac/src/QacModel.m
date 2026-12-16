@@ -185,6 +185,8 @@ NSDictionary *QHelperFrom(NSString *json) {
   if (!name || !contact) return nil;
   return @{@"name": name, @"contact": contact};
 }
+// Settings saves what was typed cleaned exactly as it is when read.
+NSString *QHelperText(id v) { return HelperText(v); }
 
 @implementation QApp (Model)
 

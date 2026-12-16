@@ -580,6 +580,111 @@ test('"Need a hand?": shown only for a valid helper file in the install folder, 
   assert.match(common, /ReparsePoint/);
 });
 
+// ---------------------------------------------------------------- Settings > Who to ask for help (qac/DESIGN.md "Need a hand?")
+
+const HELPER_TEXT = 'Shown at the bottom of the sidebar under "Need a hand?", so people know who to call or email. Whoever looks after this computer can change it here.';
+const HELPER_NOTES = { saved: 'Saved. The sidebar now shows it.', removed: 'Removed. The sidebar no longer shows anyone to ask.',
+  missing: 'Fill in both the name and the phone or email.', failed: 'It could not be saved. Please try again.' };
+
+test('Who to ask for help: Save writes the two clean texts as one small JSON file, in place, never half written; Remove deletes it', { skip, timeout: 120000 }, () => {
+  const tmp = tmpDir('qac-helper-save-');
+  try {
+    const f = path.join(tmp, 'QAC helper.json');
+    const q = (s) => "'" + s.replace(/'/g, "''") + "'";
+    const out = helpers(`$f = ${q(f)}; $r = [ordered]@{}
+      $r.plain = Save-QacHelperCard $f 'Pat Smith' '555-0100'; $r.plainText = [IO.File]::ReadAllText($f); $r.plainBytes = @([IO.File]::ReadAllBytes($f))[0..2]; $r.plainRead = Read-QacHelperCard $f
+      $r.odd = Save-QacHelperCard $f ('  Alex ' + [char]7 + ' ' + [char]0x202E + 'Ex' + [char]0x200B + 'ample  ' + [char]13 + [char]10) ('Sam "IT" O''Brien \\ ' + ('x' * 80)); $r.oddText = [IO.File]::ReadAllText($f); $r.oddRead = Read-QacHelperCard $f
+      $r.accents = Save-QacHelperCard $f ('Zo' + [char]0x00EB + ' Example') 'zoe@example.com'; $r.accentsRead = Read-QacHelperCard $f
+      $before = [IO.File]::ReadAllText($f)
+      $r.noName = Save-QacHelperCard $f '' 'x'; $r.blankName = Save-QacHelperCard $f ([string][char]1 + '  ') 'x'; $r.noContact = Save-QacHelperCard $f 'Pat' '   '
+      $r.unchanged = ([IO.File]::ReadAllText($f) -eq $before)
+      $r.noFolder = Save-QacHelperCard (Join-Path ${q(tmp)} 'gone\\QAC helper.json') 'Pat' 'x'
+      [IO.File]::SetAttributes($f, 'ReadOnly'); $r.readOnly = Save-QacHelperCard $f 'Pat' 'x'; [IO.File]::SetAttributes($f, 'Normal'); $r.readOnlyKept = ([IO.File]::ReadAllText($f) -eq $before)
+      $d = Join-Path ${q(tmp)} 'dir'; [void][IO.Directory]::CreateDirectory($d); $r.folder = Save-QacHelperCard $d 'Pat' 'x'; $r.removeFolder = Remove-QacHelperCard $d; $r.folderKept = [IO.Directory]::Exists($d)
+      $r.leftovers = @(Get-ChildItem -LiteralPath ${q(tmp)} -Force -Filter '*.tmp').Count
+      $r.remove = Remove-QacHelperCard $f; $r.gone = -not (Test-Path -LiteralPath $f); $r.removeNone = Remove-QacHelperCard $f; $r.readNone = Read-QacHelperCard $f
+      ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
+    assert.equal(out.plain, 'saved');
+    assert.equal(out.plainText, '{"name":"Pat Smith","contact":"555-0100"}', 'exactly the two texts');
+    assert.notDeepEqual(out.plainBytes, [0xEF, 0xBB, 0xBF], 'no BOM');
+    assert.deepEqual(out.plainRead, { name: 'Pat Smith', contact: '555-0100' });
+    assert.equal(out.odd, 'saved');
+    assert.equal(out.oddRead.name, 'Alex Example', 'control, right-to-left and invisible characters dropped, spaces made one');
+    assert.equal(out.oddRead.contact, ('Sam "IT" O\'Brien \\ ' + 'x'.repeat(80)).slice(0, 60), 'cut to 60; quotes and backslashes kept as text');
+    assert.equal(JSON.parse(out.oddText).contact, out.oddRead.contact, 'the file is plain JSON');
+    assert.deepEqual(out.accentsRead, { name: 'Zoë Example', contact: 'zoe@example.com' });
+    assert.deepEqual([out.noName, out.blankName, out.noContact], ['missing', 'missing', 'missing']);
+    assert.ok(out.unchanged, 'nothing is written when a box is empty');
+    assert.equal(out.noFolder, 'failed', 'a missing folder: failed, nothing thrown');
+    assert.equal(out.readOnly, 'failed'); assert.ok(out.readOnlyKept, 'a file that cannot be replaced is left as it was');
+    assert.equal(out.folder, 'failed', 'a folder in its place is not written through');
+    assert.equal(out.removeFolder, 'failed'); assert.ok(out.folderKept, 'Remove never deletes a folder');
+    assert.equal(out.leftovers, 0, 'no temporary files left behind');
+    assert.deepEqual([out.remove, out.gone, out.removeNone, out.readNone], ['removed', true, 'removed', null]);
+    // A link in its place is never written through (symbolic links need a privilege on Windows: tried when possible).
+    const target = path.join(tmp, 'elsewhere.json');
+    fs.writeFileSync(target, '{"name":"Linked","contact":"x"}');
+    const link = path.join(tmp, 'linked', 'QAC helper.json');
+    fs.mkdirSync(path.dirname(link));
+    let linked = false;
+    try { fs.symlinkSync(target, link, 'file'); linked = true; } catch (e) { /* no privilege for links here */ }
+    if (linked) {
+      const l = helpers(`ConvertTo-Json -Compress -InputObject @(Save-QacHelperCard ${q(link)} 'Pat' 'x')`);
+      assert.deepEqual(l, ['failed']);
+      assert.equal(fs.readFileSync(target, 'utf8'), '{"name":"Linked","contact":"x"}', 'the link\'s target is untouched');
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  const common = fs.readFileSync(path.join(WIN, 'QacCommon.ps1'), 'utf8');
+  const save = common.slice(common.indexOf('function Save-QacHelperCard'), common.indexOf('function Remove-QacHelperCard'));
+  assert.match(save, /\$n = ConvertTo-QacHelperLine \$Name\s+\$c = ConvertTo-QacHelperLine \$Contact/, 'cleaned exactly as when read');
+  assert.match(save, /UTF8Encoding\(\$false\)/);
+  assert.match(save, /\[IO\.File\]::Replace\(\$tmp, \$full, \[NullString\]::Value\)/, 'a temporary file in the same folder, then put in place');
+});
+
+test('Who to ask for help: a Settings card after "Save a report" with the exact words; the boxes, the sidebar card and Remove follow the file', { skip, timeout: 120000 }, () => {
+  const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.ok(xaml.indexOf('Text="Save a report"') < xaml.indexOf('Text="Who to ask for help"') && xaml.indexOf('Text="Who to ask for help"') < xaml.indexOf('Text="Privacy"'), 'after Save a report, before Privacy');
+  for (const t of Object.values(HELPER_NOTES)) assert.ok(app.includes("'" + t + "'"), 'the note: ' + t);
+  assert.match(app, /function Update-SettingsPage \{[\s\S]*?Update-QacHelperBoxes\s*\}/, 'the boxes are filled when Settings opens');
+  const tmp = tmpDir('qac-helper-ui-');
+  try {
+    const f = path.join(tmp, 'QAC helper.json');
+    const fns = ['Update-QacHelperCard', 'Update-QacHelperBoxes', 'Set-QacHelperNote', 'Save-QacHelperChoice', 'Remove-QacHelperChoice'];
+    const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
+      $ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(WIN, 'QacApp.ps1')}', [ref]$null, [ref]$null)
+      $want = @(${fns.map((n) => "'" + n + "'").join(', ')})
+      foreach ($fd in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $a.Name }, $true)) { . ([ScriptBlock]::Create($fd.Extent.Text)) }
+      $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
+      $script:QS = @{ paths = @{ HelperFile = '${f}' } }
+      foreach ($n in 'HelperCard', 'HelperName', 'HelperContact', 'HelperNameBox', 'HelperContactBox', 'BtnHelperSave', 'BtnHelperRemove', 'HelperNote') { $script:QS[$n] = $w.FindName($n) }
+      $S = $script:QS
+      $texts = New-Object Collections.ArrayList
+      $card = $S.HelperNameBox; while ($card -and -not ($card -is [Windows.Controls.Border] -and $card.Style -eq $w.FindResource('Card'))) { $card = $card.Parent }
+      function Read-Texts($el) { if ($el -is [Windows.Controls.TextBlock] -and $el.Text) { [void]$texts.Add($el.Text) }; if ($el -is [Windows.Controls.Button]) { [void]$texts.Add([string]$el.Content) }; foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($el)) { if ($c -is [Windows.DependencyObject]) { Read-Texts $c } } }
+      Read-Texts $card
+      $state = { @{ card = [string]$S.HelperCard.Visibility; name = $S.HelperName.Text; contact = $S.HelperContact.Text; boxName = $S.HelperNameBox.Text; boxContact = $S.HelperContactBox.Text; remove = [string]$S.BtnHelperRemove.Visibility; note = $S.HelperNote.Text; noteShown = [string]$S.HelperNote.Visibility } }
+      $r = [ordered]@{ texts = @($texts); max = @($S.HelperNameBox.MaxLength, $S.HelperContactBox.MaxLength); returns = @($S.HelperNameBox.AcceptsReturn, $S.HelperContactBox.AcceptsReturn)
+        primary = ($S.BtnHelperSave.Style -eq $w.FindResource('Primary')); secondary = ($S.BtnHelperRemove.Style -eq $w.FindResource('Secondary')) }
+      [void](Update-QacHelperCard); Update-QacHelperBoxes; $r.none = & $state
+      $S.HelperNameBox.Text = 'Pat Smith'; $S.HelperContactBox.Text = '555-0100'; Save-QacHelperChoice; $r.saved = & $state; $r.file = [IO.File]::ReadAllText('${f}')
+      $S.HelperNameBox.Text = '  '; Save-QacHelperChoice; $r.missing = & $state
+      Remove-QacHelperChoice; $r.removed = & $state; $r.gone = -not (Test-Path -LiteralPath '${f}')
+      $S.paths.HelperFile = '${path.join(tmp, 'gone', 'QAC helper.json')}'; $S.HelperNameBox.Text = 'Pat'; $S.HelperContactBox.Text = 'x'; Save-QacHelperChoice; $r.failed = & $state
+      ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
+    assert.deepEqual(out.texts, ['Who to ask for help', HELPER_TEXT, 'Name', 'Phone or email', 'Save', 'Remove'], 'the exact words, in order');
+    assert.deepEqual(out.max, [60, 60]); assert.deepEqual(out.returns, [false, false], 'one line each, 60 characters at most');
+    assert.ok(out.primary && out.secondary, 'Save is the main button, Remove the second');
+    assert.deepEqual(out.none, { card: 'Collapsed', name: '', contact: '', boxName: '', boxContact: '', remove: 'Collapsed', note: '', noteShown: 'Collapsed' }, 'nobody set: no card, empty boxes, no Remove');
+    assert.deepEqual(out.saved, { card: 'Visible', name: 'Pat Smith', contact: '555-0100', boxName: 'Pat Smith', boxContact: '555-0100', remove: 'Visible', note: HELPER_NOTES.saved, noteShown: 'Visible' }, 'saved: the sidebar shows it at once');
+    assert.equal(out.file, '{"name":"Pat Smith","contact":"555-0100"}');
+    assert.equal(out.missing.note, HELPER_NOTES.missing); assert.equal(out.missing.name, 'Pat Smith', 'nothing changed');
+    assert.deepEqual(out.removed, { card: 'Collapsed', name: '', contact: '', boxName: '', boxContact: '', remove: 'Collapsed', note: HELPER_NOTES.removed, noteShown: 'Visible' });
+    assert.ok(out.gone);
+    assert.equal(out.failed.note, HELPER_NOTES.failed); assert.equal(out.failed.card, 'Collapsed');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
 test('Overview: score sign and grade, who and when, at a glance, what changed, what needs attention and the full report, drawn from the real report model', { skip, timeout: 120000 }, () => {
   const out = withPages(lookLoad + `
     $c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @()

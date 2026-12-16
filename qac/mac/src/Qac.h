@@ -58,6 +58,7 @@ NSFont *QF(CGFloat size, BOOL bold);
 NSFont *QFM(CGFloat size);
 NSFont *QSignFont(CGFloat size);
 NSDictionary *QHelperFrom(NSString *json);
+NSString *QHelperText(id v);   // a "Need a hand?" text cleaned as when it is read, or nil when empty
 NSString *QStr(id v);
 NSString *QJoin(NSArray *a);
 NSString *QPlural(NSInteger n, NSString *one, NSString *many);
@@ -201,7 +202,7 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSMenuItem *closeItem, *quitItem;
 @property (copy) NSString *curPage;
 @property (strong) NSMutableDictionary *navButtons;
-@property (strong) NSTextField *railBusy, *helpName, *helpContact;
+@property (strong) NSTextField *railBusy, *helpName, *helpContact, *railVersion;
 @property (strong) NSMutableSet *openRows;          // the Full report rows that are open
 @property (strong) QCard *helpCard;
 // the report
@@ -265,8 +266,16 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) QSwitch *remSwitch;
 @property (strong) NSPopUpButton *dayPop;
 @property (strong) NSTextField *settingsNote;
+// Settings > "Who to ask for help": the two boxes, Remove, and the note under them
+@property (strong) NSTextField *helpNameBox, *helpContactBox, *helpNote;
+@property (strong) QButton *helpRemove;
+@property (copy) NSString *helperNote;
+@property BOOL helperNoteBad;
 
 - (NSString *)envVal:(NSString *)k;
+- (NSDictionary *)helperInfo;
+- (void)placeHelpCard;
+- (BOOL)writeHelperName:(NSString *)name contact:(NSString *)contact;
 - (BOOL)isBusy;
 - (void)show:(NSString *)page;
 - (void)rebuild;
@@ -305,6 +314,8 @@ NSColor *QStatusColor(NSString *s);
 - (void)buildOverview;
 - (void)buildHistory;
 - (void)buildSettings;
+- (void)helperSave:(id)s;
+- (void)helperRemove:(id)s;
 - (void)buildChecking;
 - (void)checkLine:(NSDictionary *)m;
 - (CGFloat)heading:(NSString *)t sub:(NSString *)sub y:(CGFloat)y;

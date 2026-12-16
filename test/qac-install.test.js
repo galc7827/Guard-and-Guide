@@ -361,7 +361,7 @@ test('Windows: "Need a hand?": the helper file at the top of the stick is instal
   } finally { rm(top); sb.clean(); }
 });
 
-test('Windows: "Need a hand?": a bad, huge or linked helper file is skipped quietly, and an older copy is then removed', { skip: winOnly, timeout: 120000 }, () => {
+test('Windows: "Need a hand?": a bad, huge or linked helper file is skipped quietly, and an older copy is then removed; with none on the stick the installed one stays', { skip: winOnly, timeout: 120000 }, () => {
   const dir = tmpdir('qac-helper');
   try {
     const src = path.join(dir, 'QAC Computer Updater');
@@ -369,7 +369,7 @@ test('Windows: "Need a hand?": a bad, huge or linked helper file is skipped quie
     fs.mkdirSync(src); fs.mkdirSync(inst);
     const cases = [
       ['{"name":"Alex Example","contact":"alex@example.com"}', { name: 'Alex Example', contact: 'alex@example.com' }],
-      [null, null],                                                   // none on the stick: the old copy goes
+      [null, 'kept'],                                                 // none on the stick: the installed copy (perhaps set in Settings) stays
       ['not json', null], ['[1,2]', null], ['"text"', null],
       ['{"name":5,"contact":"x"}', null], ['{"name":"Alex"}', null], ['{"name":"","contact":"x"}', null], ['{"name":" \\u0007 ","contact":"x"}', null],
       ['{"name":"x","contact":"y","pad":"' + 'z'.repeat(4096) + '"}', null],   // 4 KB or more
@@ -388,6 +388,7 @@ test('Windows: "Need a hand?": a bad, huge or linked helper file is skipped quie
     const got = JSON.parse(r.stdout);
     cases.forEach(([content, want], i) => {
       const [ok, text] = got[i];
+      if (want === 'kept') { assert.equal(ok, false, 'case ' + i); assert.equal(text, 'old', 'case ' + i + ': the installed copy stays'); return; }
       assert.equal(ok, want !== null, 'case ' + i + ': ' + content);
       if (want) assert.deepEqual(JSON.parse(text), want, 'case ' + i);
       else assert.equal(text, '', 'case ' + i + ': nothing installed, the older copy removed');

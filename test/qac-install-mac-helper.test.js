@@ -1,7 +1,8 @@
 'use strict';
 // The Mac installer and "QAC helper.json" (the app's "Need a hand?" box): copied from the stick into
-// the data folder only when it is the small plain file the app expects, never printed, removed by a
-// reinstall without it and by the uninstaller. Runs the real scripts in test folders with bash.
+// the data folder only when it is the small plain file the app expects, never printed, kept by a
+// reinstall without one on the stick (it may have been set in the app's Settings), removed when the
+// stick's file is not valid and by the uninstaller. Runs the real scripts in test folders with bash.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -61,10 +62,10 @@ test('Mac installer: a good helper file at the top of the stick is copied as it 
     assert.equal(m.install().status, 0);
     assert.equal(fs.readFileSync(m.helper, 'utf8'), near, 'either order, any spacing, CRLF and accents are fine');
 
-    // A reinstall without one removes the old copy.
+    // A reinstall without one keeps the copy there (it may have been set in the app's Settings).
     fs.rmSync(m.inFolder); fs.rmSync(m.top);
     assert.equal(m.install().status, 0);
-    assert.ok(!fs.existsSync(m.helper));
+    assert.equal(fs.readFileSync(m.helper, 'utf8'), near, 'kept');
   } finally { done(m); }
 });
 

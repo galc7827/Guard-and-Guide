@@ -182,18 +182,21 @@ if [ ! -f "$DATA/settings.json" ]; then
 fi
 # "Need a hand?": QAC helper.json from the QAC Mac Updater folder or the top of the stick, the first
 # one there is. It is copied (never printed) only when it is the small plain file the app expects;
-# otherwise, and when there is none, no helper is kept (an older copy is removed).
+# otherwise the older copy is removed. With no such file on the stick at all, the one already on
+# this Mac stays (it may have been set in the app's Settings).
 HELPER="$DATA/QAC helper.json"
-rm -f "$HELPER"
 for H in "$SRC/QAC helper.json" "$(dirname "$SRC")/QAC helper.json"; do
-  [ -f "$H" ] && [ ! -L "$H" ] || continue
-  TMPH="$DATA/.helper.$$"
-  rm -f "$TMPH"
-  if cp "$H" "$TMPH" > /dev/null 2>&1 && helper_ok "$TMPH"; then
-    chmod 600 "$TMPH"
-    mv -f "$TMPH" "$HELPER" > /dev/null 2>&1
+  [ -e "$H" ] || [ -L "$H" ] || continue
+  rm -f "$HELPER"
+  if [ -f "$H" ] && [ ! -L "$H" ]; then
+    TMPH="$DATA/.helper.$$"
+    rm -f "$TMPH"
+    if cp "$H" "$TMPH" > /dev/null 2>&1 && helper_ok "$TMPH"; then
+      chmod 600 "$TMPH"
+      mv -f "$TMPH" "$HELPER" > /dev/null 2>&1
+    fi
+    rm -f "$TMPH"
   fi
-  rm -f "$TMPH"
   break
 done
 # The uninstaller (the app's Settings runs this one). It is not inside the app, so the app's signature stays intact.

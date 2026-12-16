@@ -14,6 +14,10 @@
 // QAC_TEST_CONTROL (a folder whose cmd.txt drives the window; see runControl).
 #import "Qac.h"
 #include <signal.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static NSString *const kName = @"QAC Mac Updater";
 static NSString *const kVersion = @"1.0.0";
@@ -43,13 +47,48 @@ static NSString *const kVersion = @"1.0.0";
 }
 
 // ------------------------------------------------------------------ the window
-// "Need a hand?": who to ask, when the installer left a valid "QAC helper.json" in the data
-// folder (QHelperFrom checks it); otherwise nil and the card is not shown.
+// "Need a hand?": who to ask, when the installer or Settings left a valid "QAC helper.json" in the
+// data folder (QHelperFrom checks it); otherwise nil and the card is not shown.
 - (NSDictionary *)helperInfo {
   NSString *p = [self.dataDir stringByAppendingPathComponent:@"QAC helper.json"];
   NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath:p error:nil];
   if (!a || ![a.fileType isEqualToString:NSFileTypeRegular] || a.fileSize > 4096) return nil;
   return QHelperFrom(QReadFile(p));
+}
+
+// TEXT as a JSON string ("...", escaped by NSJSONSerialization; macOS 10.12 cannot write a bare
+// string, so it writes a list of one and the brackets are taken off).
+static NSString *JSONString(NSString *t) {
+  NSData *d = [NSJSONSerialization dataWithJSONObject:@[t ?: @""] options:0 error:nil];
+  NSString *s = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+  return s.length >= 4 ? [s substringWithRange:NSMakeRange(1, s.length - 2)] : nil;
+}
+
+// Settings > "Who to ask for help": NAME and CONTACT (already cleaned, QHelperText) become the
+// helper file {"name":"...","contact":"..."}; with NAME nil the file is removed. The file is
+// written to a temporary file in the data folder, for this user only (600), and then renamed into
+// place, so it is never half written. A link, or anything but a plain file, in its place is
+// refused and left alone. YES when the file now reads back (helperInfo) as what was asked.
+- (BOOL)writeHelperName:(NSString *)name contact:(NSString *)contact {
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSString *p = [self.dataDir stringByAppendingPathComponent:@"QAC helper.json"];
+  NSDictionary *a = [fm attributesOfItemAtPath:p error:nil];
+  if (a && ![a.fileType isEqualToString:NSFileTypeRegular]) return NO;
+  if (!name) return (!a || [fm removeItemAtPath:p error:nil]) && ![self helperInfo];
+  NSString *jn = JSONString(name), *jc = JSONString(contact);
+  if (!jn || !jc) return NO;
+  NSData *d = [[NSString stringWithFormat:@"{\"name\":%@,\"contact\":%@}", jn, jc] dataUsingEncoding:NSUTF8StringEncoding];
+  if (!d || ![fm createDirectoryAtPath:self.dataDir withIntermediateDirectories:YES attributes:nil error:nil]) return NO;
+  NSString *tmp = [self.dataDir stringByAppendingPathComponent:[NSString stringWithFormat:@".helper.%d", (int)getpid()]];
+  unlink(tmp.fileSystemRepresentation);
+  int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+  if (fd < 0) return NO;
+  BOOL ok = fchmod(fd, 0600) == 0 && write(fd, d.bytes, d.length) == (ssize_t)d.length && fsync(fd) == 0;
+  if (close(fd) != 0) ok = NO;
+  if (ok) ok = rename(tmp.fileSystemRepresentation, p.fileSystemRepresentation) == 0;
+  if (!ok) { unlink(tmp.fileSystemRepresentation); return NO; }
+  NSDictionary *h = [self helperInfo];
+  return [h[@"name"] isEqualToString:name] && [h[@"contact"] isEqualToString:contact];
 }
 
 // The sidebar: the street sign's green from the top of the window (under its buttons) to the
@@ -95,8 +134,19 @@ static NSString *const kVersion = @"1.0.0";
   // at the foot: the version, and above it who to ask
   NSTextField *v = QLine(rail, @"Version 1.0.0", QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
+  self.railVersion = v;
+  [self placeHelpCard];
+}
+
+// The "Need a hand?" card above the version, made again from the helper file (at the start, and at
+// once when Settings saves or removes it): none when there is no valid file.
+- (void)placeHelpCard {
+  [self.helpCard removeFromSuperview];
+  self.helpCard = nil;
+  self.helpName = nil;
+  self.helpContact = nil;
   NSDictionary *hp = [self helperInfo];
-  if (hp) {
+  if (hp && self.railView && self.railVersion) {
     QCard *card = [[QCard alloc] initWithFrame:NSMakeRect(16, 0, kQRailW - 32, 90)];
     card.fill = QC(kQDeep);
     card.border = nil;
@@ -111,9 +161,9 @@ static NSString *const kVersion = @"1.0.0";
     self.helpContact = QText(card, hp[@"contact"], QF(14, NO), QC(0xDCE8E1), 16, NSMaxY(self.helpName.frame) + 2, card.frame.size.width - 32);
     for (NSTextField *t in @[self.helpName, self.helpContact]) { t.selectable = NO; t.allowsEditingTextAttributes = NO; }
     CGFloat ch = NSMaxY(self.helpContact.frame) + 14;
-    card.frame = NSMakeRect(16, v.frame.origin.y - 24 - ch, kQRailW - 32, ch);
+    card.frame = NSMakeRect(16, self.railVersion.frame.origin.y - 24 - ch, kQRailW - 32, ch);
     card.autoresizingMask = NSViewMinYMargin;
-    [rail addSubview:card];
+    [self.railView addSubview:card];
     self.helpCard = card;
   }
 }
@@ -621,6 +671,7 @@ static NSString *const kVersion = @"1.0.0";
 //   main | second                  press the bar's buttons      yes   answer a question "Start" / "OK"
 //   action NAME|update|remove|keep|ignore    choose for one program    sys macos|store on|off
 //   filter suggested|updates|all    search TEXT    savereport    savesettings DAY on|off
+//   savehelper NAME|CONTACT  (types them into Settings' boxes and presses Save)    removehelper
 //   scroll Y    detail N (a History entry)    open N (a Full report row, again to close)
 //   state   write state.txt (with the window number a picture is taken of from outside)    quit
 - (void)runControl {
@@ -673,6 +724,15 @@ static NSString *const kVersion = @"1.0.0";
         [self.dayPop selectItemAtIndex:MAX(1, MIN(28, [p[0] intValue])) - 1];
         [self doSaveSettings];
       }
+    } else if ([s hasPrefix:@"savehelper "]) {
+      NSArray *p = [[s substringFromIndex:11] componentsSeparatedByString:@"|"];
+      if (p.count == 2 && self.helpNameBox && [self.curPage isEqualToString:@"settings"]) {
+        self.helpNameBox.stringValue = p[0];
+        self.helpContactBox.stringValue = p[1];
+        [self helperSave:nil];
+      }
+    } else if ([s isEqualToString:@"removehelper"]) {
+      if (self.helpRemove && !self.helpRemove.hidden && [self.curPage isEqualToString:@"settings"]) [self helperRemove:nil];
     } else if ([s isEqualToString:@"state"]) {
       NSMutableString *o = [NSMutableString string];
       [o appendFormat:@"win=%ld\npage=%@\nbusy=%d\ncheck=%d\nupd=%d working=%d ended=%d saved=%d dry=%d\nscreen=%@\nrun=%@\n",
@@ -683,6 +743,9 @@ static NSString *const kVersion = @"1.0.0";
       for (NSDictionary *p in self.programs) [o appendFormat:@"program %@ action=%@\n", p[@"name"], p[@"action"]];
       if ([self.curPage isEqualToString:@"passwords"]) [o appendString:[self pwState]];
       [o appendFormat:@"helper=%@\n", self.helpCard ? [NSString stringWithFormat:@"%@ | %@", self.helpName.stringValue, self.helpContact.stringValue] : @"-"];
+      if ([self.curPage isEqualToString:@"settings"])
+        [o appendFormat:@"helpboxes=%@ | %@\nhelpremove=%d\nhelpnote=%@\n", self.helpNameBox.stringValue, self.helpContactBox.stringValue,
+          self.helpRemove && !self.helpRemove.hidden, self.helperNote ?: @""];
       [o appendFormat:@"open=%@\n", [[self.openRows allObjects] componentsJoinedByString:@","] ?: @""];
       QWriteFile([self.controlDir stringByAppendingPathComponent:@"state.txt"], o);
     } else if ([s isEqualToString:@"quit"]) { _forceQuit = YES; [NSApp terminate:nil]; }

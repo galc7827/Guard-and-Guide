@@ -290,9 +290,10 @@ function Copy-QacProgramFiles([string]$Source, [string]$Install) {
 # Whoever set the app up can put "QAC helper.json" ({ "name": "...", "contact": "..." }) at the top
 # of the USB stick, or in its QAC Computer Updater folder. It is their own file: never in the
 # repository, never made or copied by the build. The installer writes a clean copy (the two texts
-# only) into the install folder, where the app reads it and shows the "Need a hand?" card. A file
-# that is missing, a link, 4 KB or more, not JSON, or without a text name and contact is skipped
-# quietly; an older copy in the install folder is then removed.
+# only) into the install folder, where the app reads it and shows the "Need a hand?" card (the app's
+# Settings can change it too). A file that is a link, 4 KB or more, not JSON, or without a text name
+# and contact is skipped quietly and an older copy in the install folder removed; with no file on the
+# stick at all, the installed copy stays.
 
 # A helper text as it may be shown: control and invisible formatting characters (such as
 # right-to-left overrides) and broken surrogates dropped, runs of spaces made one, trimmed, at most
@@ -352,9 +353,16 @@ function Read-QacHelper([string]$Source) {
     return $null
 }
 
-# Puts the helper's clean copy into the install folder, or removes an older one. $true when copied.
+# Puts the helper's clean copy into the install folder. With no helper file on the stick, the one
+# already installed stays (it may have been set in the app's Settings); a helper file that is not
+# valid is skipped and the installed one removed. $true when copied.
 function Copy-QacHelper([string]$Source, [string]$Install) {
     $dest = Join-Path $Install $script:QacHelperName
+    $offered = $false
+    foreach ($c in @((Join-Path $Source ('..\' + $script:QacHelperName)), (Join-Path $Source $script:QacHelperName))) {
+        if (Test-QacExists ([IO.Path]::GetFullPath($c))) { $offered = $true }
+    }
+    if (-not $offered) { return $false }
     $h = Read-QacHelper $Source
     if (Test-QacExists $dest) { Remove-QacTree $dest }
     if ($null -eq $h) { return $false }

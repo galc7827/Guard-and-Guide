@@ -87,10 +87,29 @@ white 2 px border, radius 7) beside "Computer Updater" (or "Mac Updater") and "K
 Mac) safer by keeping it up to date"; the pages; at the bottom the "Need a hand?" card (deep
 green, radius 12) when a helper is set, and the version.
 
-**Need a hand?** The person who set the app up can put `QAC helper.json`
-(`{ "name": "...", "contact": "..." }`) at the top of the USB stick; the installer copies it into
-the app's folder and the sidebar shows it. Without it the card is not shown. It is plain text
-(never a link), trimmed to 60 characters a line, and never in git.
+**Need a hand?** Who to ask for help: a name and a phone number or email, shown in the sidebar's
+"Need a hand?" card. Without one the card is not shown. It is plain text (never a link), trimmed
+to 60 characters a line, and never in git. It is changeable, so other technicians can share the
+app with their own people:
+- **On the stick:** `QAC helper.json` (`{ "name": "...", "contact": "..." }`) at the top of the
+  USB stick. The installer copies it into the app's file (Windows: the install folder; Mac: the data
+  folder), replacing the one there. With no such file on the stick, the one already on the computer
+  stays (it may have been set in Settings); a bad file is skipped and the old one removed.
+- **In the app:** Settings > "Who to ask for help", a card after "Save a report" (the words are
+  exact):
+  - Title: Who to ask for help
+  - Text: Shown at the bottom of the sidebar under "Need a hand?", so people know who to call or email. Whoever looks after this computer can change it here.
+  - Two labelled text boxes, filled with what is set now: "Name" and "Phone or email" (60
+    characters at most each; plain text).
+  - Buttons: **Save** (primary) and **Remove** (secondary, only when someone is set).
+  - The note under them (green, like the reminder's note): after Save "Saved. The sidebar now
+    shows it."; after Remove "Removed. The sidebar no longer shows anyone to ask."; when either box
+    is empty after cleaning "Fill in both the name and the phone or email." (nothing is saved); when
+    the file cannot be written "It could not be saved. Please try again."
+  - Save cleans both texts exactly as the app does when it reads them, writes
+    `{"name":"...","contact":"..."}` (UTF-8, no BOM) to a temporary file in the same folder and then
+    puts it in place (never half written; Mac: mode 600). Remove deletes the file. The sidebar card
+    changes at once.
 
 **Title bar.** Windows 11: deep green with white text (the system draws it; Windows 10 keeps its
 standard bar). Mac: the sidebar's green runs up under the window buttons.

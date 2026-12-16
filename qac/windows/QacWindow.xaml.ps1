@@ -258,6 +258,27 @@ $script:QacXaml = @'
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- A one-line text box (Settings > Who to ask for help): white, rounded, green when typed in. -->
+    <Style x:Key="Field" TargetType="TextBox">
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="Foreground" Value="#15201A"/>
+      <Setter Property="MinHeight" Value="44"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="B" Background="White" BorderBrush="#C5CCC3" BorderThickness="1" CornerRadius="8" Padding="12,0">
+              <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#9AA59C"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#0E5C3A"/><Setter TargetName="B" Property="BorderThickness" Value="2"/><Setter TargetName="B" Property="Padding" Value="11,0"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="ScrollBar">
       <Setter Property="Width" Value="12"/>
       <Setter Property="MinWidth" Value="12"/>
@@ -418,6 +439,30 @@ $script:QacXaml = @'
                 <Button x:Name="BtnSave" Grid.Column="1" Style="{StaticResource Secondary}" Content="Save report" VerticalAlignment="Center"/>
               </Grid>
               <TextBlock x:Name="SaveNote" Margin="0,12,0,0" Foreground="#166534" TextWrapping="Wrap" Visibility="Collapsed"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Who to ask for help: the sidebar's "Need a hand?" card, changeable here (qac\DESIGN.md). -->
+          <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
+            <StackPanel>
+              <TextBlock Text="Who to ask for help" Style="{StaticResource H2}"/>
+              <TextBlock Text="Shown at the bottom of the sidebar under &quot;Need a hand?&quot;, so people know who to call or email. Whoever looks after this computer can change it here." Style="{StaticResource Body}" Margin="0,4,0,0"/>
+              <Grid Margin="0,18,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock x:Name="HelperNameLabel" Text="Name" FontSize="14" FontWeight="SemiBold" Foreground="#36413A" Margin="0,0,0,6"/>
+                  <TextBox x:Name="HelperNameBox" Style="{StaticResource Field}" MaxLength="60" AcceptsReturn="False" AcceptsTab="False" AutomationProperties.LabeledBy="{Binding ElementName=HelperNameLabel}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock x:Name="HelperContactLabel" Text="Phone or email" FontSize="14" FontWeight="SemiBold" Foreground="#36413A" Margin="0,0,0,6"/>
+                  <TextBox x:Name="HelperContactBox" Style="{StaticResource Field}" MaxLength="60" AcceptsReturn="False" AcceptsTab="False" AutomationProperties.LabeledBy="{Binding ElementName=HelperContactLabel}"/>
+                </StackPanel>
+              </Grid>
+              <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                <Button x:Name="BtnHelperSave" Style="{StaticResource Primary}" Content="Save" AutomationProperties.AutomationId="HelperSave"/>
+                <Button x:Name="BtnHelperRemove" Style="{StaticResource Secondary}" Content="Remove" Margin="12,0,0,0" Visibility="Collapsed" AutomationProperties.AutomationId="HelperRemove"/>
+              </StackPanel>
+              <TextBlock x:Name="HelperNote" Margin="0,12,0,0" Foreground="#166534" TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel>
           </Border>
 

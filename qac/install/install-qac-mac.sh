@@ -15,7 +15,7 @@
 TITLE="QAC Mac Updater"
 APP_NAME="QAC Mac Updater.app"
 LABEL="com.qac.macupdater.reminder"
-VERSION="1.0.0"
+VERSION="1.0.1"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
@@ -174,6 +174,14 @@ if ! mv "$NEW" "$APP"; then
   fail "The app could not be put in $APPS. Make sure you are signed in as an administrator of this Mac, then try again."
 fi
 rm -rf "$OLD"
+# Make the Mac read the new app's details again. Otherwise macOS (10.12 at least) keeps what it
+# remembered about the old copy at this place, such as the old "needs macOS 10.13", and refuses to
+# open the new one. Not for a test folder (QAC_APPS_DIR), which must not be added to the Mac's list.
+/usr/bin/touch "$APP" > /dev/null 2>&1
+if [ "$APPS" = "/Applications" ]; then
+  LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  [ -x "$LSR" ] && "$LSR" -f "$APP" > /dev/null 2>&1
+fi
 # The data folder and settings (kept when upgrading).
 mkdir -p "$DATA/checks"
 chmod 700 "$DATA"

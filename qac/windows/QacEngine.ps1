@@ -2321,7 +2321,17 @@ function QacCheckItem($k, [bool]$withAction, [bool]$isMac = $false) {
   $help = ''; $kh = $script:KB['checkHelp']; if ($kh -is [System.Collections.IDictionary] -and (Q-True $kh[$k['id']])) { $help = $kh[$k['id']] }
   $action = ''
   if ($withAction -and (QacIsBad $k['status'])) { $qa = $script:KB['qacActions']; if ($qa -is [System.Collections.IDictionary] -and (Q-True $qa[$k['id']])) { $action = $qa[$k['id']]; if ($action -is [System.Collections.IDictionary]) { if ($isMac) { $action = Q-Str-Or $action['mac'] } else { $action = Q-Str-Or $action['windows'] } } } }
-  return [ordered]@{ id = $k['id']; status = $k['status']; title = $k['title']; detail = $k['value']; explain = $help; action = $action }
+  # The heading: when the check is not fine, what is wrong (KB.qacProblems, as engine.js qacTitle), else its name.
+  $title = $k['title']
+  if (QacIsBad $k['status']) {
+    $qp = $script:KB['qacProblems']
+    if ($qp -is [System.Collections.IDictionary] -and (Q-True $qp[$k['id']])) {
+      $p = $qp[$k['id']]
+      if ($p -is [System.Collections.IDictionary]) { $p = Q-Str-Or $p[[string]$k['status']] }
+      if (Q-True $p) { $title = $p }
+    }
+  }
+  return [ordered]@{ id = $k['id']; status = $k['status']; title = $title; detail = $k['value']; explain = $help; action = $action }
 }
 
 function Get-QacReportModel {

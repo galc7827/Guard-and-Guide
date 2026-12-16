@@ -738,7 +738,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     c = [self settingsCard:@"Uninstall" text:@"Quit the app, then open the Applications folder and drag QAC Mac Updater to the Trash. If you used the monthly reminder, turn it off above first. Your saved checks stay in the folder named under Privacy; drag that folder to the Trash too if you do not want them." y:y right:0];
   }
   y = NSMaxY(c.frame) + 20;
-  QLine(col, @"QAC Mac Updater, version 1.0.0", QF(13, NO), QC(kQText4), 4, y, 300, NSTextAlignmentLeft);
+  QLine(col, @"QAC Mac Updater, version 1.0.1", QF(13, NO), QC(kQText4), 4, y, 300, NSTextAlignmentLeft);
   QLine(col, @"Made to help keep your Mac safe and up to date", QF(13, NO), QC(kQText4), QW - 404, y, 400, NSTextAlignmentRight);
   [self endColumn:y + 20];
 }

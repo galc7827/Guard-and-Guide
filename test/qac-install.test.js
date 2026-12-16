@@ -685,6 +685,18 @@ function macSandbox() {
 }
 const bash = (script, args, env) => spawnSync('bash', [script].concat(args || []), { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, env) });
 
+test('Mac: after putting the new app in place the installer makes macOS read it again (not for a test folder)', () => {
+  const sh = read(path.join(INSTALL, 'install-qac-mac.sh')).toString();
+  const swap = sh.indexOf('if ! mv "$NEW" "$APP"; then');
+  const refresh = sh.indexOf('/usr/bin/touch "$APP"');
+  assert.ok(swap > 0 && refresh > swap, 'touch comes after the swap');
+  assert.match(sh.slice(refresh), /^\/usr\/bin\/touch "\$APP" > \/dev\/null 2>&1\nif \[ "\$APPS" = "\/Applications" \]; then\n  LSR=\/System\/Library\/Frameworks\/CoreServices\.framework\/Frameworks\/LaunchServices\.framework\/Support\/lsregister\n  \[ -x "\$LSR" \] && "\$LSR" -f "\$APP" > \/dev\/null 2>&1\nfi\n/);
+  // A new version number, so macOS never takes the new app for the old 1.0.0 that needed 10.13.
+  assert.match(sh, /^VERSION="1\.0\.1"$/m);
+  assert.match(read(path.join(ROOT, 'qac', 'mac', 'build-app.sh')).toString(), /^VERSION="1\.0\.1"$/m);
+  assert.match(read(path.join(ROOT, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist')).toString(), /<key>CFBundleVersion<\/key>\s*<string>1\.0\.1<\/string>/);
+});
+
 test('Mac: on a Mac older than 10.12 the installer stops and says why; 10.12 and newer install', { skip: bashOnly }, () => {
   for (const [osv, ok, hint] of [['10.11.6', false, true], ['10.9', false, true], ['10.8.5', false, false], ['10.12.6', true], ['10.15.7', true], ['26.1', true]]) {
     const m = macSandbox();
@@ -839,7 +851,7 @@ test('Mac: the installer app launcher finds its script on the stick', { skip: ba
     const r = bash(path.join(appDir, 'Install QAC Mac Updater'), [], Object.assign({ TMPDIR: m.dir }, m.env));
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(fs.existsSync(m.app));
-    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), /Installed 1\.0\.0/);
+    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), /Installed 1\.0\.1/);
   } finally { rm(m.dir); }
 });
 

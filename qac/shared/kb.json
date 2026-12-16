@@ -1558,6 +1558,78 @@
   "trend micro",
   "clamxav"
  ],
+ "qacProblems": {
+  "os-support": {
+   "fail": "System no longer gets security fixes",
+   "warn": "System stops getting security fixes soon"
+  },
+  "os-latest": "A newer system is available",
+  "updates-pending": "Updates are waiting to install",
+  "updates-recent": "System not updated recently",
+  "updates-auto": {
+   "fail": "Automatic updates are off",
+   "warn": "Automatic updates are not fully on"
+  },
+  "mac-parts": "Part of macOS is damaged",
+  "reboot": "A restart is needed to finish updates",
+  "activation": "Windows is not activated",
+  "antivirus": {
+   "fail": "No antivirus is on",
+   "warn": "Malware protection is out of date"
+  },
+  "gatekeeper": "App safety check (Gatekeeper) is off",
+  "sip": {
+   "fail": "System Integrity Protection is off",
+   "warn": "System Integrity Protection is not fully on"
+  },
+  "firewall": "Firewall is off",
+  "encryption": "Disk encryption is paused",
+  "secure-boot": "Secure Boot is off",
+  "uac": {
+   "fail": "User Account Control is off",
+   "warn": "User Account Control never asks"
+  },
+  "smb1": "Old SMBv1 file sharing is on",
+  "auto-login": "Signs in without a password",
+  "guest": "Guest account is on",
+  "remote-services": "Remote access is turned on",
+  "remote-tools": "Remote-control apps found",
+  "admins": "Unused administrator accounts",
+  "browsers": {
+   "fail": "Web browsers are out of date",
+   "warn": "A web browser is out of date"
+  },
+  "pups": "Unwanted programs found",
+  "unusual-apps": "Unusual programs to ask about",
+  "old-software": "Outdated, unsafe software found",
+  "app-updates": "Programs can be updated",
+  "browser-addons": "Browser extensions to check",
+  "browser-notifications": "Unfamiliar websites can show notifications",
+  "browser-search": "Unusual search engine",
+  "web-redirect": "Internet traffic is redirected",
+  "wifi-security": {
+   "fail": "Wi-Fi is not protected",
+   "warn": "Wi-Fi uses old protection"
+  },
+  "wifi-signal": "Weak Wi-Fi signal",
+  "dns": "Unusual website address lookup (DNS)",
+  "shares": "Folders shared on the network",
+  "disk-health": {
+   "fail": "Drive may be failing",
+   "warn": "Drive is worn or reports a problem"
+  },
+  "disk-space": {
+   "fail": "Almost out of disk space",
+   "warn": "Low on disk space"
+  },
+  "storage-type": "Slow spinning hard drive",
+  "memory": "Not much memory (RAM)",
+  "battery": "Battery is worn",
+  "backup": {
+   "fail": "No backup found",
+   "warn": "Backup is incomplete or out of date"
+  }
+ },
  "qacActions": {
   "os-support": "Move to a version that still gets security fixes, or plan to replace the computer. If you are not sure, ask someone who knows computers.",
   "os-latest": {

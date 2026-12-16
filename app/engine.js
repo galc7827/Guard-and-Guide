@@ -2877,6 +2877,11 @@
 
   const QAC_HEADLINE = { good: 'Your computer is in good shape', fair: 'Your computer is in fair shape: a few things need attention', poor: 'Your computer has some important problems' };
   const QAC_BAD = (st) => st === 'warn' || st === 'fail';
+  // A check's heading in the QAC model: when it is not fine, what is wrong (KB.qacProblems), else its name.
+  const qacTitle = (k) => {
+    const p = QAC_BAD(k.status) ? KB.qacProblems[k.id] : '';
+    return (!p ? '' : typeof p === 'string' ? p : p[k.status] || '') || k.title;
+  };
 
   function qacTime(v) { const d = toDate(v); return d ? d.getTime() : null; }
   function qacRunTime(r) { return qacTime(r.finishedAt) || qacTime(r.startedAt) || 0; }
@@ -2972,7 +2977,7 @@
     };
     const order = cur.cks.map((k, i) => ({ k, i })).filter((x) => QAC_BAD(x.k.status))
       .sort((a, b) => (a.k.status === b.k.status ? 0 : a.k.status === 'fail' ? -1 : 1) || (WEIGHTS[b.k.id] || 1) - (WEIGHTS[a.k.id] || 1) || a.i - b.i);
-    const attention = order.map((x) => ({ id: x.k.id, status: x.k.status, title: x.k.title, detail: x.k.value, explain: KB.checkHelp[x.k.id] || '', action: action(x.k) }));
+    const attention = order.map((x) => ({ id: x.k.id, status: x.k.status, title: qacTitle(x.k), detail: x.k.value, explain: KB.checkHelp[x.k.id] || '', action: action(x.k) }));
     // Extra steps that can be taken but are not expected (and not scored): encryption that is off.
     const optional = cur.cks.filter((k) => UNSCORED[k.id] && k.status === 'info' && /^off$/i.test(k.value)).map((k) => {
       const a = KB.qacActions[k.id];
@@ -2980,7 +2985,7 @@
     });
     const sections = [];
     AREAS.forEach((a) => {
-      const items = cur.cks.filter((k) => k.area === a[0]).map((k) => ({ id: k.id, status: k.status, title: k.title, detail: k.value, explain: KB.checkHelp[k.id] || '', action: action(k) }));
+      const items = cur.cks.filter((k) => k.area === a[0]).map((k) => ({ id: k.id, status: k.status, title: qacTitle(k), detail: k.value, explain: KB.checkHelp[k.id] || '', action: action(k) }));
       if (items.length) sections.push({ key: a[0], title: a[1], items });
     });
     const review = appReview(s);

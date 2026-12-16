@@ -250,3 +250,28 @@ test('actions fit the platform: no Windows steps on a Mac, no Apple steps on Win
   acts(mac).forEach((a) => assert.doesNotMatch(a, /Windows|Start,|Recycle Bin|BitLocker|Defender|File History|OneDrive/, a));
   acts(win).forEach((a) => assert.doesNotMatch(a, /Apple menu|macOS|Time Machine|FileVault|Trash|iCloud|Gatekeeper/, a));
 });
+
+test('QAC model: a check that is not fine is headed by what is wrong (KB.qacProblems), a fine one by its name', () => {
+  const KB = require('../app/kb.js');
+  const mac = sample('mac-2011-pre.json');
+  const m = Engine.reportModel([check(mac.collectedAt, mac)], []);
+  const byId = (list, id) => list.find((x) => x.id === id);
+  assert.equal(byId(m.attention, 'os-support').title, 'System no longer gets security fixes');
+  assert.equal(byId(m.attention, 'browsers').title, 'Web browsers are out of date');
+  assert.equal(byId(m.attention, 'firewall').title, 'Firewall is off');
+  for (const a of m.attention) {
+    const p = KB.qacProblems[a.id];
+    assert.ok(p, 'no problem heading for ' + a.id);
+    assert.equal(a.title, typeof p === 'string' ? p : p[a.status], a.id);
+  }
+  const items = m.sections.flatMap((s) => s.items);
+  for (const k of items.filter((x) => x.status === 'pass')) assert.ok(!Object.values(KB.qacProblems).some((p) => p === k.title || (p && p[k.status] === k.title)), 'a fine check keeps its name: ' + k.id);
+  const w = sample('windows10-pre.json');
+  const mw = Engine.reportModel([check(w.collectedAt, w)], []);
+  assert.equal(byId(mw.attention, 'updates-auto').title, 'Automatic updates are off');
+  assert.equal(byId(mw.attention, 'browsers').title, 'A web browser is out of date');
+  // Every heading belongs to a real check.
+  const ids = new Set(items.concat(mw.sections.flatMap((s) => s.items)).map((x) => x.id));
+  const src = fs.readFileSync(path.join(ROOT, 'app', 'engine.js'), 'utf8');
+  for (const id of Object.keys(KB.qacProblems)) assert.ok(ids.has(id) || src.includes("add('" + id + "'"), 'qacProblems names an unknown check: ' + id);
+});

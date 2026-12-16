@@ -3,10 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const Engine = require('../app/engine.js');
-const Render = require('../app/render.js');
+const Engine = require('../kit/app/engine.js');
+const Render = require('../kit/app/render.js');
 
-const sample = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'samples', f), 'utf8'));
+const sample = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'docs', 'samples', f), 'utf8'));
 const EVIL = '<script>alert(1)</script><img src=x onerror=alert(2)>';
 
 function build(pre, post, meta) {
@@ -239,7 +239,7 @@ test('report page: notes from AFTER show even after an earlier blank auto-save',
   before.visit = { owner: '', nickname: '', notes: [] };
   after.visit = { owner: 'Robin Lee', nickname: 'Den laptop', notes: ['Cleaned the fan'] };
   const store = { 'checkup.work.pc/visit': JSON.stringify({ kind: 'checkup-work', fields: { client: '', nickname: '', otherWork: '' } }) };
-  const window = { CheckupEngine: Engine, CheckupRender: Render, CheckupKB: require('../app/kb.js'), addEventListener() {} };
+  const window = { CheckupEngine: Engine, CheckupRender: Render, CheckupKB: require('../kit/app/kb.js'), addEventListener() {} };
   const document = {
     getElementById: (id) => (els[id] = els[id] || el()), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {},
     createElement: () => el(),
@@ -247,7 +247,7 @@ test('report page: notes from AFTER show even after an earlier blank auto-save',
   };
   const context = { window, document, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
     location: { hash: '#case=pc%2Fvisit' }, history: { replaceState() {} }, setTimeout, clearTimeout };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'builder.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'kit', 'app', 'builder.js'), 'utf8'), context);
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
   assert.deepEqual([els.client.value, els.nickname.value, els.otherWork.value], ['Robin Lee', 'Den laptop', 'Cleaned the fan']);
   assert.match(els.frame.srcdoc, /What I did[\s\S]*Cleaned the fan/);

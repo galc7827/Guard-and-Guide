@@ -1,9 +1,9 @@
 'use strict';
 /*
- * QAC Mac Updater (qac/mac/): the native app (Objective-C, AppKit, no web pages) that holds the
+ * QAC Mac Updater (apps/mac/): the native app (Objective-C, AppKit, no web pages) that holds the
  * check, the updates, the report and the history in one window. What can be proved off a Mac is
  * proved here: the plain-text rules for the files, that the sources are native (no web view) and
- * use the files and messages the scripts do, that the prebuilt app in qac/mac/bin is the one
+ * use the files and messages the scripts do, that the prebuilt app in apps/mac/bin is the one
  * these sources and the kit's files make (a record of their hashes), and the scripts the app runs
  * (qac-check.sh, qac-update.sh with update-mac.sh in its embedded mode, reminder.sh, the data and
  * state files), under bash with a fake Mac, as test/update-mac.test.js does. On a Mac the app is
@@ -18,7 +18,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const MAC = path.join(ROOT, 'qac', 'mac');
+const MAC = path.join(ROOT, 'apps', 'mac');
 
 function findBash() {
   if (process.platform !== 'win32') return '/bin/bash';
@@ -54,7 +54,7 @@ const lf = (p) => Buffer.from(fs.readFileSync(p).toString('latin1').replace(/\r\
 
 // ------------------------------------------------------------------ the files
 
-test('qac/mac: scripts and sources are plain ASCII with LF line ends and no tabs', () => {
+test('apps/mac: scripts and sources are plain ASCII with LF line ends and no tabs', () => {
   for (const f of SCRIPTS) {
     const text = read(path.join(MAC, f));
     assert.match(text, /^[\x0a\x20-\x7e]*$/, f + ': plain ASCII, LF only, no tabs');
@@ -64,7 +64,7 @@ test('qac/mac: scripts and sources are plain ASCII with LF line ends and no tabs
   for (const f of SOURCES) assert.match(read(path.join(SRC, f)), /^[\x0a\x20-\x7e]*$/, f + ': plain ASCII, LF only, no tabs');
 });
 
-test('qac/mac: the app is native (no web view), draws the kit\'s report model and runs only its own scripts', () => {
+test('apps/mac: the app is native (no web view), draws the kit\'s report model and runs only its own scripts', () => {
   const all = SOURCES.map((f) => read(path.join(SRC, f))).join('\n');
   assert.ok(!/WebKit|WKWebView|WebView|loadHTMLString|UIWebView/.test(all), 'no web view anywhere');
   assert.match(all, /JavaScriptCore/);
@@ -86,7 +86,7 @@ test('qac/mac: the app is native (no web view), draws the kit\'s report model an
   assert.match(all, /isDate:last inSameDayAsDate:at/, 'every day: checked that same day');
   assert.match(all, /days < \(\[every isEqualToString:@"week"\] \? 6 : 25\)/, 'every week 6 days, every month 25');
   // The files the app and update-mac.sh talk through are the same ones on both sides.
-  const upd = read(path.join(ROOT, 'collect', 'update-mac.sh'));
+  const upd = read(path.join(ROOT, 'kit', 'collect', 'update-mac.sh'));
   for (const f of ['plan.json', 'stop', 'netcheck', 'progress.jsonl', 'choices.json', 'ready']) assert.ok(upd.includes(f), 'update-mac.sh uses ' + f);
   for (const f of ['plan.json', 'stop', 'netcheck', 'progress.jsonl', 'choices.json', 'skip-', 'quit-', 'wrapper.pid']) assert.ok(all.includes(f), 'the app uses ' + f);
   // Every kind of line the check and the update send is one the app reads.
@@ -116,7 +116,7 @@ function machoMinMacOS(buf, cpu) {
   return null;
 }
 
-test('qac/mac: built for macOS 10.12 and later; a call 10.12 lacks stops the build unless it is inside an @available check', () => {
+test('apps/mac: built for macOS 10.12 and later; a call 10.12 lacks stops the build unless it is inside an @available check', () => {
   const build = read(path.join(MAC, 'build-app.sh'));
   assert.match(build, /-mmacosx-version-min=10\.12 /);
   assert.match(build, /-Werror=unguarded-availability -Werror=unguarded-availability-new /);
@@ -129,19 +129,20 @@ test('qac/mac: built for macOS 10.12 and later; a call 10.12 lacks stops the bui
   assert.doesNotMatch(rest, /launchAndReturnError|executableURL/, 'every program is started through QLaunch');
 });
 
-test('qac/mac/bin: the prebuilt app is the one these sources and the kit\'s files make', () => {
+test('apps/mac/bin: the prebuilt app is the one these sources and the kit\'s files make', () => {
   const rec = read(path.join(MAC, 'bin', 'built.sha256')).trim().split(/\r?\n/).map((l) => l.split(/\s{2}/));
   const want = new Map(rec.map(([h, f]) => [f, h]));
-  for (const f of SOURCES) assert.equal(want.get('qac/mac/src/' + f), sha(lf(path.join(SRC, f))), f + ' changed since the app was built (run qac/mac/build-app.sh on a Mac)');
-  assert.equal([...want.keys()].filter((f) => f.startsWith('qac/mac/src/')).length, SOURCES.length, 'a source was added or removed since the app was built');
-  const exe = 'qac/mac/bin/QAC Mac Updater.app/Contents/MacOS/QAC Mac Updater';
+  for (const f of SOURCES) assert.equal(want.get('apps/mac/src/' + f), sha(lf(path.join(SRC, f))), f + ' changed since the app was built (run apps/mac/build-app.sh on a Mac)');
+  assert.equal([...want.keys()].filter((f) => f.startsWith('apps/mac/src/')).length, SOURCES.length, 'a source was added or removed since the app was built');
+  const exe = 'apps/mac/bin/QAC Mac Updater.app/Contents/MacOS/QAC Mac Updater';
   assert.equal(want.get(exe), sha(fs.readFileSync(path.join(ROOT, exe))), 'the program is not the one that was built');
   // What is inside it is the kit's own files as they are now.
   const res = path.join(MAC, 'bin', 'QAC Mac Updater.app', 'Contents', 'Resources');
-  const pairs = [['collect/assess-mac.sh', 'collect/assess-mac.sh'], ['collect/update-mac.sh', 'collect/update-mac.sh'], ['collect/rules.json', 'collect/rules.json'],
-    ['collect/mac-update/helper.js', 'collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'collect/mac-update/jxa-check.js'],
-    ['collect/mac-update/extensions.js', 'collect/mac-update/extensions.js'],
-    ['qac/shared/lessons.json', 'qac/shared/lessons.json'], ['app/kb.js', 'app/kb.js'], ['app/engine.js', 'app/engine.js'], ['app/password.js', 'app/password.js'], ['qac/mac/qac-check.sh', 'qac/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'qac/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'qac/mac/reminder.sh']];
+  // [inside the app, in the repository]
+  const pairs = [['collect/assess-mac.sh', 'kit/collect/assess-mac.sh'], ['collect/update-mac.sh', 'kit/collect/update-mac.sh'], ['collect/rules.json', 'kit/collect/rules.json'],
+    ['collect/mac-update/helper.js', 'kit/collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'kit/collect/mac-update/jxa-check.js'],
+    ['collect/mac-update/extensions.js', 'kit/collect/mac-update/extensions.js'],
+    ['qac/shared/lessons.json', 'apps/shared/lessons.json'], ['app/kb.js', 'kit/app/kb.js'], ['app/engine.js', 'kit/app/engine.js'], ['app/password.js', 'kit/app/password.js'], ['qac/mac/qac-check.sh', 'apps/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'apps/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'apps/mac/reminder.sh']];
   for (const [inside, kit] of pairs) assert.equal(sha(lf(path.join(res, inside))), sha(lf(path.join(ROOT, kit))), inside + ' in the app is not the kit\'s current file (rebuild the app)');
   // ...always with LF line ends, whatever checkout it was built from.
   for (const [inside] of pairs) assert.ok(!fs.readFileSync(path.join(res, inside)).includes(13), inside + ' in the app has CR line ends');
@@ -152,10 +153,10 @@ test('qac/mac/bin: the prebuilt app is the one these sources and the kit\'s file
   // The program itself says the same: its Intel part opens on macOS 10.12 (Sierra).
   assert.equal(machoMinMacOS(fs.readFileSync(path.join(ROOT, exe)), 0x01000007), '10.12', 'the Intel program runs on macOS 10.12');
   assert.ok(fs.existsSync(path.join(res, 'AppIcon.icns')));
-  assert.equal(sha(fs.readFileSync(path.join(res, 'AppIcon.icns'))), sha(fs.readFileSync(path.join(ROOT, 'qac', 'brand', 'QAC.icns'))), 'the app has the QAC icon');
+  assert.equal(sha(fs.readFileSync(path.join(res, 'AppIcon.icns'))), sha(fs.readFileSync(path.join(ROOT, 'apps', 'brand', 'QAC.icns'))), 'the app has the QAC icon');
 });
 
-test('qac/mac: the Passwords page keeps what is typed to itself (shared/PASSWORD.md)', () => {
+test('apps/mac: the Passwords page keeps what is typed to itself (shared/PASSWORD.md)', () => {
   const pw = read(path.join(SRC, 'QacPassword.m'));
   const main = read(path.join(SRC, 'QacMain.m'));
   const code = pw.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
@@ -194,7 +195,7 @@ test('qac/mac: the Passwords page keeps what is typed to itself (shared/PASSWORD
   assert.match(code, /@"examplesNote"/);
 });
 
-test('qac/mac: animations are quick and stop when the Mac asks for reduced motion (and in tests)', () => {
+test('apps/mac: animations are quick and stop when the Mac asks for reduced motion (and in tests)', () => {
   const ui = read(path.join(SRC, 'QacUI.m'));
   const main = read(path.join(SRC, 'QacMain.m'));
   assert.match(ui, /accessibilityDisplayShouldReduceMotion/);
@@ -205,7 +206,7 @@ test('qac/mac: animations are quick and stop when the Mac asks for reduced motio
   for (const m of ui.matchAll(/ctx\.duration = QDur\(([\d.]+)\)|QTween\([^,]+, @"(\w+)", ([\d.]+)/g)) assert.ok(Number(m[1] || m[3]) <= (longer[m[2]] || 0.5), 'short: ' + m[0]);
 });
 
-test('qac/mac: the QAC look (qac/DESIGN.md): green sidebar over the page, road-sign typeface from the Mac itself, a window that does not come back by itself', () => {
+test('apps/mac: the QAC look (docs/DESIGN.md): green sidebar over the page, road-sign typeface from the Mac itself, a window that does not come back by itself', () => {
   const h = read(path.join(SRC, 'Qac.h'));
   const ui = read(path.join(SRC, 'QacUI.m'));
   const main = read(path.join(SRC, 'QacMain.m'));
@@ -240,7 +241,7 @@ test('qac/mac: the QAC look (qac/DESIGN.md): green sidebar over the page, road-s
   for (const k of ['title', 'text', 'points', 'note']) assert.ok(pw.includes('mfa[@"' + k + '"]'), 'shows ' + k);
 });
 
-test('qac/mac: "Need a hand?" shows only a valid QAC helper.json from the data folder, as plain text', () => {
+test('apps/mac: "Need a hand?" shows only a valid QAC helper.json from the data folder, as plain text', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const model = read(path.join(SRC, 'QacModel.m'));
   // the installer's file, by its exact name, in the data folder; a regular file of at most 4 KB
@@ -260,13 +261,13 @@ test('qac/mac: "Need a hand?" shows only a valid QAC helper.json from the data f
   assert.ok(card.length > 0 && !/NSLinkAttributeName|openURL|NSDataDetector|mailto/.test(card), 'no links made from it');
 });
 
-test('qac/mac: Settings > "Who to ask for help" changes the "Need a hand?" card (qac/DESIGN.md): its words, a safe write, Remove only when someone is set', () => {
+test('apps/mac: Settings > "Who to ask for help" changes the "Need a hand?" card (docs/DESIGN.md): its words, a safe write, Remove only when someone is set', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const pages = read(path.join(SRC, 'QacPages.m'));
   const model = read(path.join(SRC, 'QacModel.m'));
-  const design = read(path.join(ROOT, 'qac', 'DESIGN.md')).replace(/\r\n/g, '\n');
+  const design = read(path.join(ROOT, 'docs', 'DESIGN.md')).replace(/\r\n/g, '\n');
   const settings = pages.slice(pages.indexOf('- (void)buildSettings {'), pages.indexOf('// ------------------------------------------------------------------ Checking'));
-  // The words of qac/DESIGN.md, in the app as Objective-C strings (a quote is \").
+  // The words of docs/DESIGN.md, in the app as Objective-C strings (a quote is \").
   const words = ['Who to ask for help',
     'Shown at the bottom of the sidebar under "Need a hand?", so people know who to call or email. Whoever looks after this computer can change it here.',
     'Name', 'Phone or email', 'Save', 'Remove',
@@ -324,7 +325,7 @@ test('qac/mac: Settings > "Who to ask for help" changes the "Need a hand?" card 
   assert.match(main, /\[s isEqualToString:@"removehelper"\][\s\S]{0,200}\[self helperRemove:nil\];/);
 });
 
-test('qac/mac: Settings saves and removes "QAC helper.json" safely (the real code, compiled and run on a Mac)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+test('apps/mac: Settings saves and removes "QAC helper.json" safely (the real code, compiled and run on a Mac)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
   // writeHelperName:contact: and helperInfo, taken from QacMain.m into a small program with the
   // reader of QacModel.m, run in a test folder.
   const main = read(path.join(SRC, 'QacMain.m'));
@@ -598,9 +599,9 @@ function makeUpdateMac() {
   const res = path.join(dir, 'res');
   const D = posix(stub);
   const S = (name, body) => write(path.join(bin, name), '#!/bin/bash\n' + body + '\n', 0o755);
-  for (const f of ['update-mac.sh', 'rules.json']) write(path.join(res, 'collect', f), read(path.join(ROOT, 'collect', f)));
-  for (const f of fs.readdirSync(path.join(ROOT, 'collect', 'mac-update'))) {
-    if (['helper.js', 'jxa-check.js', 'extensions.js', 'window.html'].includes(f)) write(path.join(res, 'collect', 'mac-update', f), read(path.join(ROOT, 'collect', 'mac-update', f)));
+  for (const f of ['update-mac.sh', 'rules.json']) write(path.join(res, 'collect', f), read(path.join(ROOT, 'kit', 'collect', f)));
+  for (const f of fs.readdirSync(path.join(ROOT, 'kit', 'collect', 'mac-update'))) {
+    if (['helper.js', 'jxa-check.js', 'extensions.js', 'window.html'].includes(f)) write(path.join(res, 'collect', 'mac-update', f), read(path.join(ROOT, 'kit', 'collect', 'mac-update', f)));
   }
   for (const [rel, [id, ver]] of Object.entries({ 'Applications/Safari.app': ['com.apple.Safari', '26.1'], 'Applications/zoom.us.app': ['us.zoom.xos', '6.4.0'] })) {
     write(path.join(root, rel, 'Contents', 'Info.plist'), infoPlist(id, ver));
@@ -798,7 +799,7 @@ test('qac-update.sh: when update-mac.sh stops without its last line, the app is 
 });
 
 test('update-mac.sh: "still version X" points to App Management only on macOS 13 and later, where it exists; early stops tell the app', () => {
-  const upd = read(path.join(ROOT, 'collect', 'update-mac.sh'));
+  const upd = read(path.join(ROOT, 'kit', 'collect', 'update-mac.sh'));
   const i = upd.indexOf('It is still version $v. If macOS showed a message about App Management');
   assert.ok(i > 0);
   assert.match(upd.slice(i - 80, i), /if \[ "\$OS_MAJOR" -ge 13 \]; then finish_program "\$i" failed 0 "$/);
@@ -837,7 +838,7 @@ test('build-app.sh: on a Mac it makes a universal native app for macOS 10.12 or 
 });
 
 // ---------------------------------------------------------------------------------- wording
-test('qac/mac: nothing the app says uses the kit\'s own words (owner, stick, USB, BEFORE/AFTER, Start Check-Up, technician)', { skip }, () => {
+test('apps/mac: nothing the app says uses the kit\'s own words (owner, stick, USB, BEFORE/AFTER, Start Check-Up, technician)', { skip }, () => {
   const bad = { test: (s) => /\b(owner|stick|usb|technician|start check-up|kit)\b/i.test(s) || /\b(BEFORE|AFTER)\b/.test(s) };
   // 1. The app's own text: every string in the sources.
   for (const f of fs.readdirSync(path.join(MAC, 'src')).filter((n) => n.endsWith('.m'))) {
@@ -849,7 +850,7 @@ test('qac/mac: nothing the app says uses the kit\'s own words (owner, stick, USB
   // 2. What update-mac.sh says when the app runs it (CHECKUP_QAC=1, set by qac-update.sh): the same
   //    steps in plain words; its own wording (without CHECKUP_QAC) is unchanged.
   assert.match(fs.readFileSync(path.join(MAC, 'qac-update.sh'), 'utf8'), /CHECKUP_QAC=1 /);
-  const run = (env) => spawnSync(bashPath, [path.join(ROOT, 'collect', 'update-mac.sh'), '--visit', path.join(os.tmpdir(), 'qac-no-such-visit')], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  const run = (env) => spawnSync(bashPath, [path.join(ROOT, 'kit', 'collect', 'update-mac.sh'), '--visit', path.join(os.tmpdir(), 'qac-no-such-visit')], { env: { ...process.env, ...env }, encoding: 'utf8' });
   const qac = run({ CHECKUP_QAC: '1' });
   assert.equal(qac.status, 1);
   assert.match(qac.stdout, /Choose Check my Mac first/);
@@ -858,7 +859,7 @@ test('qac/mac: nothing the app says uses the kit\'s own words (owner, stick, USB
   assert.match(kit.stdout, /BEFORE check-up. Run Start Check-Up/);
   // 3. Every line of update-mac.sh and helper.js with a kit word in what it says is either the kit's
   //    own wording, kept apart by CHECKUP_QAC / qacMode(), or not shown to anyone (a comment).
-  for (const f of ['collect/update-mac.sh', 'collect/mac-update/helper.js']) {
+  for (const f of ['kit/collect/update-mac.sh', 'kit/collect/mac-update/helper.js']) {
     const lines = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n');
     lines.forEach((line, i) => {
       if (/^\s*(#|\/\/)/.test(line) || /before\.json/.test(line)) return;   // (a file name in an error nobody sees)
@@ -870,9 +871,9 @@ test('qac/mac: nothing the app says uses the kit\'s own words (owner, stick, USB
 });
 
 // ---------------------------------------------------------------------------------- Learn about AI
-// The page of qac/shared/AI.md: its words in its order, its five links and no other, opened in one
+// The page of apps/shared/AI.md: its words in its order, its five links and no other, opened in one
 // place that refuses any other address. (test/qac-ai.test.js checks that both apps say the same.)
-const AI_MD = path.join(ROOT, 'qac', 'shared', 'AI.md');
+const AI_MD = path.join(ROOT, 'apps', 'shared', 'AI.md');
 const AI_SRC = path.join(SRC, 'QacAi.m');
 const AI_URLS = [
   'https://canadians.ailiteracyforall.ca/the-course',
@@ -922,7 +923,7 @@ const AI_WORDS = [
 ];
 const aiLinksBlock = (src) => src.slice(src.indexOf('// ---- the links'), src.indexOf('// ---- end of the links'));
 
-test('qac/mac: the Learn about AI page says the words of qac/shared/AI.md, in its order and its look', () => {
+test('apps/mac: the Learn about AI page says the words of apps/shared/AI.md, in its order and its look', () => {
   const spec = read(AI_MD);
   const src = read(AI_SRC);
   let at = -1;
@@ -946,7 +947,7 @@ test('qac/mac: the Learn about AI page says the words of qac/shared/AI.md, in it
   assert.equal((src.match(/@selector\(aiLinkPressed:\)/g) || []).length, 1, 'every link button is made by aiButton');
 });
 
-test('qac/mac: the Learn about AI page opens its five links and nothing else, through one function', () => {
+test('apps/mac: the Learn about AI page opens its five links and nothing else, through one function', () => {
   const src = read(AI_SRC);
   // the list is the five of AI.md, in its order, and no other address is written in the app
   assert.deepEqual([...aiLinksBlock(src).matchAll(/@"([^"]*)"/g)].map((m) => m[1]), AI_URLS);
@@ -966,7 +967,7 @@ test('qac/mac: the Learn about AI page opens its five links and nothing else, th
   assert.match(src, /- \(void\)aiLinkPressed:\(QButton \*\)b \{\s*NSArray \*l = QAiLinks\(\);\s*if \(b\.tag >= 0 && b\.tag < \(NSInteger\)l\.count\) QOpenAiLink\(l\[b\.tag\]\);\s*\}/, 'a button passes its number, never an address');
 });
 
-test('qac/mac: the Learn about AI links refuse any other address (compiled and asked on a Mac; nothing is opened)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+test('apps/mac: the Learn about AI links refuse any other address (compiled and asked on a Mac; nothing is opened)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-ai-'));
   try {
     const asks = [...AI_URLS, 'https://canadians.ailiteracyforall.ca/', 'http://canadians.ailiteracyforall.ca/the-course', 'https://canadians.ailiteracyforall.ca/the-course/',
@@ -995,7 +996,7 @@ test('qac/mac: the Learn about AI links refuse any other address (compiled and a
 // ------------------------------------------------------------------ what the window says and does (audit)
 const between = (src, from, to) => { const i = src.indexOf(from); const j = src.indexOf(to, i + from.length); assert.ok(i >= 0 && j > i, from); return src.slice(i, j); };
 
-test('qac/mac: the window never waits for a script that has stopped, and a bad byte cannot hide the progress', () => {
+test('apps/mac: the window never waits for a script that has stopped, and a bad byte cannot hide the progress', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   // Every tick looks after the running script: if it ended (or never started) without its last
   // line, the page gets a plain "end" of its own, which gives a way back.
@@ -1018,7 +1019,7 @@ test('qac/mac: the window never waits for a script that has stopped, and a bad b
   assert.match(done, /BOOL again = !Truthy\(end\[@"lost"\]\) && !Truthy\(end\[@"early"\]\)/);
 });
 
-test('qac/mac: the Updates end screen says only what is true; the App Store choice is there only where it is its own step', () => {
+test('apps/mac: the Updates end screen says only what is true; the App Store choice is there only where it is its own step', () => {
   const upd = read(path.join(SRC, 'QacUpdates.m'));
   const work = between(upd, '- (void)buildWork {', '- (void)showDone:');
   assert.ok(!work.includes('Your Mac is up to date'), 'never claimed: other updates may be waiting');
@@ -1041,7 +1042,7 @@ test('qac/mac: the Updates end screen says only what is true; the App Store choi
   }
 });
 
-test('qac/mac: the Overview says what the model says: its titles, "New: " problems, nothing fine that was not checked', () => {
+test('apps/mac: the Overview says what the model says: its titles, "New: " problems, nothing fine that was not checked', () => {
   const pages = read(path.join(SRC, 'QacPages.m'));
   const tiles = between(pages, '// ---- at a glance: four tiles', '// ---- before and after');
   // what is wrong: the item's own title (already the problem, by status), never a word list by id
@@ -1073,7 +1074,7 @@ test('qac/mac: the Overview says what the model says: its titles, "New: " proble
   assert.match(ba, /\[@"New: " stringByAppendingString:QStr\(p\)\]/);
 });
 
-test('qac/mac: a failed check shows only the plain error of the last line, never the raw "fatal" text (it can hold a path)', () => {
+test('apps/mac: a failed check shows only the plain error of the last line, never the raw "fatal" text (it can hold a path)', () => {
   const pages = read(path.join(SRC, 'QacPages.m'));
   const cl = between(pages, '- (void)checkLine:(NSDictionary *)m {', '// A status line at the right of a row');
   // the fatal line is read but its message is never kept or shown
@@ -1087,7 +1088,7 @@ test('qac/mac: a failed check shows only the plain error of the last line, never
   assert.deepEqual(sets.sort(), ['self.checkErr = @"";', 'self.checkErr = QStr(m[@"error"]);'].sort());
 });
 
-test('qac/mac: small screens, the Updates item, the report, Uninstall and clicked text (audit)', () => {
+test('apps/mac: small screens, the Updates item, the report, Uninstall and clicked text (audit)', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
   // a 1024-point screen: the page scrolls sideways instead of being cut off; the help card never covers the pages
@@ -1116,7 +1117,7 @@ test('qac/mac: small screens, the Updates item, the report, Uninstall and clicke
   assert.match(at, /t\.selectable = YES;[\s\S]{0,200}t\.allowsEditingTextAttributes = YES;/);
 });
 
-test('qac/mac: the sidebar is Overview, Updates, History, Settings, a "Training" label, then Scam safety, Password strength and Learn about AI (the light bulb of qac/shared/AI.md)', () => {
+test('apps/mac: the sidebar is Overview, Updates, History, Settings, a "Training" label, then Scam safety, Password strength and Learn about AI (the light bulb of apps/shared/AI.md)', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
   assert.match(main, /@\[@"overview", @"Overview"\], @\[@"updates", @"Updates"\], @\[@"history", @"History"\], @\[@"settings", @"Settings"\],\s*@\[@"-", @"Training"\], @\[@"lessons", @"Scam safety"\], @\[@"passwords", @"Password strength"\], @\[@"ai", @"Learn about AI"\]\];/);
@@ -1133,7 +1134,7 @@ test('qac/mac: the sidebar is Overview, Updates, History, Settings, a "Training"
 // On some older Macs JavaScript for Automation cannot start at all (a newer iPhone and iPad support
 // part from a later Apple update, seen on a real macOS 10.12.6 Mac): the update step and parts of the
 // check then ran nothing. The app's own JavaScriptCore runs the kit's JavaScript instead.
-test('qac/mac: the kit\'s JavaScript runs in the app\'s own engine (--run-js), only its own programs, used by the check and the update step', () => {
+test('apps/mac: the kit\'s JavaScript runs in the app\'s own engine (--run-js), only its own programs, used by the check and the update step', () => {
   const host = read(path.join(MAC, 'src', 'QacJsHost.m'));
   assert.match(host, /@\{ @"helper": @"collect\/mac-update\/helper\.js",\s*@"extensions": @"collect\/mac-update\/extensions\.js" \}/, 'a fixed list of its own programs');
   assert.match(host, /\[\[NSBundle mainBundle\] resourcePath\]/, 'read from inside the app');
@@ -1143,14 +1144,14 @@ test('qac/mac: the kit\'s JavaScript runs in the app\'s own engine (--run-js), o
   const m = main.indexOf('int main(int argc');
   assert.ok(m >= 0 && main.indexOf('"--run-js"', m) > m && main.indexOf('"--run-js"', m) < main.indexOf('NSApplication', m), 'handled before any window starts');
   for (const f of ['helper.js', 'extensions.js']) {
-    const t = read(path.join(ROOT, 'collect', 'mac-update', f));
+    const t = read(path.join(ROOT, 'kit', 'collect', 'mac-update', f));
     assert.match(t, /var IS_HOST = !IS_NODE && typeof QacHost === 'object' && QacHost !== null;/, f);
     assert.match(t, /\} else if \(IS_HOST\) \{\n  readText = function \(p, max\) \{/, f + ': its own file functions');
   }
-  const upd = read(path.join(ROOT, 'collect', 'update-mac.sh'));
+  const upd = read(path.join(ROOT, 'kit', 'collect', 'update-mac.sh'));
   assert.match(upd, /if \[ -z "\$JS_HOST" \] && \[ "\$\(osascript -l JavaScript "\$UI_DIR\/jxa-check\.js"/, 'JXA is needed only without the app\'s engine');
   assert.match(upd, /if \[ -n "\$JS_HOST" \]; then "\$JS_HOST" --run-js helper -o "\$out" "\$@"/);
-  const chk = read(path.join(ROOT, 'collect', 'assess-mac.sh'));
+  const chk = read(path.join(ROOT, 'kit', 'collect', 'assess-mac.sh'));
   assert.ok(!/osascript -l JavaScript "\$SCRIPT_DIR\/mac-update\/helper\.js"/.test(chk), 'the check runs helper.js through run_js');
   assert.ok(!/CHECKUP_JS_END/.test(chk), 'the extension reader is a file of its own (the app can run only its own files)');
   assert.match(chk, /"\$JS_HOST" --run-js extensions "\$\{EXT_ARGS\[@\]\}"/);
@@ -1169,7 +1170,7 @@ test('qac/mac: the kit\'s JavaScript runs in the app\'s own engine (--run-js), o
 test('Mac scripts: no awk program uses [[:cntrl:]] (it is broken in the awk of macOS 10.12)', () => {
   const files = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== 'bin') walk(p); } else if (/\.sh$/.test(e.name)) files.push(p); } };
-  walk(path.join(ROOT, 'collect')); walk(path.join(ROOT, 'qac')); walk(path.join(ROOT, 'tools'));
+  walk(path.join(ROOT, 'kit', 'collect')); walk(path.join(ROOT, 'apps')); walk(path.join(ROOT, 'tools'));
   assert.ok(files.length > 5);
   for (const f of files) {
     read(f).split('\n').forEach((l, i) => {
@@ -1178,12 +1179,12 @@ test('Mac scripts: no awk program uses [[:cntrl:]] (it is broken in the awk of m
   }
 });
 
-test('qac/mac: --run-js gives the same answers as node, writes files, and refuses other programs (compiled and run on a Mac)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+test('apps/mac: --run-js gives the same answers as node, writes files, and refuses other programs (compiled and run on a Mac)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-jshost-'));
   try {
     const app = path.join(dir, 'T.app', 'Contents');
     write(path.join(app, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>T</string><key>CFBundleIdentifier</key><string>test.qac.jshost</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n');
-    for (const f of ['helper.js', 'extensions.js']) write(path.join(app, 'Resources', 'collect', 'mac-update', f), read(path.join(ROOT, 'collect', 'mac-update', f)));
+    for (const f of ['helper.js', 'extensions.js']) write(path.join(app, 'Resources', 'collect', 'mac-update', f), read(path.join(ROOT, 'kit', 'collect', 'mac-update', f)));
     write(path.join(dir, 'main.m'), '#import <Foundation/Foundation.h>\nint QRunJsHost(int argc, const char *argv[]);\nint main(int argc, const char *argv[]) { return QRunJsHost(argc, argv); }\n');
     fs.mkdirSync(path.join(app, 'MacOS'), { recursive: true });
     const exe = path.join(app, 'MacOS', 'T');
@@ -1191,7 +1192,7 @@ test('qac/mac: --run-js gives the same answers as node, writes files, and refuse
       '-arch', 'x86_64', '-arch', 'arm64', path.join(MAC, 'src', 'QacJsHost.m'), path.join(dir, 'main.m'), '-o', exe], { encoding: 'utf8' });
     assert.equal(c.status, 0, c.stderr);
     const runHost = (args, env) => spawnSync(exe, ['--run-js', ...args], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
-    const runNode = (file, args, env) => spawnSync(process.execPath, [path.join(ROOT, 'collect', 'mac-update', file), ...args], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
+    const runNode = (file, args, env) => spawnSync(process.execPath, [path.join(ROOT, 'kit', 'collect', 'mac-update', file), ...args], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
     assert.equal(runHost(['check']).stdout, 'ok\n');
     if (fs.existsSync('/usr/bin/arch') && spawnSync('/usr/bin/arch', ['-x86_64', '/usr/bin/true']).status === 0) {
       assert.equal(spawnSync('/usr/bin/arch', ['-x86_64', exe, '--run-js', 'check'], { encoding: 'utf8' }).stdout, 'ok\n', 'Intel as well');

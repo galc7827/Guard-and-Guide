@@ -1,5 +1,5 @@
 'use strict';
-// The start window on Windows (collect/StartWindow.ps1, opened by "Start Check-Up (Windows).exe"):
+// The start window on Windows (kit/collect/StartWindow.ps1, opened by "Start Check-Up.exe" in the stick's Windows folder):
 // the launcher, the progress lines the check-up writes for the window (Assess-Windows.ps1 -Ui),
 // and pictures of every screen. Driving the real window with clicks (tools/drive-start-window.ps1)
 // opens windows on the screen, so it runs only with CHECKUP_UI_TESTS=1.
@@ -13,7 +13,7 @@ const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const COLLECT = path.join(ROOT, 'collect');
+const COLLECT = path.join(ROOT, 'kit', 'collect');
 const onWindows = process.platform === 'win32';
 const read = (f) => fs.readFileSync(path.join(COLLECT, f), 'utf8');
 const assess = (args, opts) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(COLLECT, 'Assess-Windows.ps1')].concat(args),
@@ -26,20 +26,20 @@ test('start window scripts are plain ASCII (Windows PowerShell reads files witho
   }
 });
 
-const EXE = path.join(ROOT, 'Start Check-Up (Windows).exe');
+const EXE = path.join(ROOT, 'kit', 'Windows', 'Start Check-Up.exe');
 const LAUNCHER = path.join(ROOT, 'tools', 'launcher');
 
 test('the built launcher matches its source: after a change, run tools/launcher/build.ps1', () => {
   const lines = fs.readFileSync(path.join(LAUNCHER, 'built.sha256'), 'utf8').trim().split(/\r?\n/);
   const files = lines.map((l) => l.slice(66));
-  assert.deepEqual(files, ['tools/launcher/Launcher.cs', 'tools/launcher/app.manifest', 'tools/launcher/app.ico', 'Start Check-Up (Windows).exe']);
+  assert.deepEqual(files, ['tools/launcher/Launcher.cs', 'tools/launcher/app.manifest', 'tools/launcher/app.ico', 'kit/Windows/Start Check-Up.exe']);
   for (const l of lines) {
     const file = l.slice(66);
     let b = fs.readFileSync(path.join(ROOT, file));
     if (/\.(cs|manifest)$/.test(file)) b = Buffer.from(b.filter((x) => x !== 13));
     assert.equal(crypto.createHash('sha256').update(b).digest('hex'), l.slice(0, 64), file + ' changed: run tools/launcher/build.ps1');
   }
-  assert.ok(!fs.existsSync(path.join(ROOT, 'Start Check-Up (Windows).cmd')), 'no .cmd launcher, so no black window');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'kit', 'Windows', 'Start Check-Up.cmd')), 'no .cmd launcher, so no black window');
   assert.match(fs.readFileSync(path.join(ROOT, '.gitattributes'), 'utf8'), /^\*\.exe binary/m);
 });
 
@@ -57,7 +57,9 @@ test('the launcher asks for permission as "Computer Check-Up" and shows no conso
 test('the launcher with part of the kit missing says so in a message box', { skip: !onWindows && 'Windows only', timeout: 60000 }, () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-launch-'));
   try {
-    const exe = path.join(tmp, path.basename(EXE));
+    // In a Windows folder, as on the stick, with nothing of the kit one folder up.
+    fs.mkdirSync(path.join(tmp, 'Windows'));
+    const exe = path.join(tmp, 'Windows', path.basename(EXE));
     fs.copyFileSync(EXE, exe);
     const script = `$p = Start-Process -FilePath '${exe}' -PassThru
 $t = ''; for ($i = 0; $i -lt 60 -and -not $t; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $t = $p.MainWindowTitle }
@@ -216,7 +218,7 @@ test('the start window driven by clicks: BEFORE, AFTER, Stop, closing while chec
 }, () => {
   const k = tmpKit();
   try {
-    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'tools', 'drive-start-window.ps1'), '-Kit', ROOT, '-Work', k.tmp],
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'tools', 'drive-start-window.ps1'), '-Kit', path.join(ROOT, 'kit'), '-Work', k.tmp],
       { encoding: 'utf8', timeout: 880000 });
     assert.match(r.stdout, /ALL OK\s*$/, r.stdout + r.stderr);
   } finally { fs.rmSync(k.tmp, { recursive: true, force: true }); }

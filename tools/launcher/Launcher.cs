@@ -1,4 +1,5 @@
-// Computer Check-Up Kit: "Start Check-Up (Windows).exe", the double-click on a Windows PC.
+// Computer Check-Up Kit: "Start Check-Up.exe" in the stick's Windows folder, the double-click
+// on a Windows PC. The rest of the kit (collect, app) is one folder up, at the top of the stick.
 // It asks for administrator permission (the prompt shows "Computer Check-Up"; with No it
 // carries on with fewer checks) and starts the check-up window, with no console window.
 // Built with the .NET Framework 4 compiler that Windows 10 and 11 include: run build.ps1.
@@ -16,8 +17,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Computer Check-Up")]
 [assembly: AssemblyDescription("Computer Check-Up")]
 [assembly: AssemblyProduct("Computer Check-Up Kit")]
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyFileVersion("1.8.0.0")]
 
 internal static class Launcher
 {
@@ -37,7 +38,7 @@ internal static class Launcher
     private static int Run(string[] args)
     {
         string self = Assembly.GetExecutingAssembly().Location;
-        string kit = Path.GetDirectoryName(self);
+        string kit = Path.GetDirectoryName(Path.GetDirectoryName(self));
         string[] needed =
         {
             @"collect\Assess-Windows.ps1", @"collect\StartWindow.ps1", @"collect\WindowParts.ps1",

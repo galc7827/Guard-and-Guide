@@ -1,6 +1,6 @@
 'use strict';
-// QAC Computer Updater, the "Scam safety" lessons on Windows (qac/windows/QacLessonsPage.ps1; what they
-// show and keep: qac/shared/LESSONS.md, the words: qac/shared/lessons.json). The page is built in WPF
+// QAC Computer Updater, the "Scam safety" lessons on Windows (apps/windows/QacLessonsPage.ps1; what they
+// show and keep: apps/shared/LESSONS.md, the words: apps/shared/lessons.json). The page is built in WPF
 // without a window. Every word asserted here is read from lessons.json: this file never repeats one.
 // Windows only.
 const test = require('node:test');
@@ -11,10 +11,10 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const WIN = path.join(ROOT, 'qac', 'windows');
+const WIN = path.join(ROOT, 'apps', 'windows');
 const PAGE = path.join(WIN, 'QacLessonsPage.ps1');
-const LESSONS = JSON.parse(fs.readFileSync(path.join(ROOT, 'qac', 'shared', 'lessons.json'), 'utf8'));
-const SPEC = fs.readFileSync(path.join(ROOT, 'qac', 'shared', 'LESSONS.md'), 'utf8');
+const LESSONS = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'shared', 'lessons.json'), 'utf8'));
+const SPEC = fs.readFileSync(path.join(ROOT, 'apps', 'shared', 'LESSONS.md'), 'utf8');
 const skip = process.platform !== 'win32' && 'Windows only';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'qac-lessons-'));
@@ -27,7 +27,7 @@ const run = (body, dataDir, env) => {
     '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
     'Add-Type -AssemblyName PresentationFramework',
     ". '" + path.join(WIN, 'QacCommon.ps1') + "'",
-    ". '" + path.join(ROOT, 'collect', 'WindowParts.ps1') + "'",
+    ". '" + path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1') + "'",
     ". '" + path.join(WIN, 'QacPages.ps1') + "'",
     ". '" + PAGE + "'",
     // Every text on a page (a text made of runs is read whole), every button, and the names of the markers.

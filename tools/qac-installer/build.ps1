@@ -1,14 +1,14 @@
 # QAC Computer Updater, for development: builds "Install QAC Computer Updater.exe" (into
-# qac\install) from Installer.cs, with the .NET Framework 4 compiler that Windows includes, and
+# apps\install) from Installer.cs, with the .NET Framework 4 compiler that Windows includes, and
 # writes built.sha256, which the tests check, so a changed source cannot be left with an old
-# program. The icon is qac\brand\qac.ico (redraw it with qac\brand\make-icon.ps1).
+# program. The icon is apps\brand\qac.ico (redraw it with apps\brand\make-icon.ps1).
 #   powershell -ExecutionPolicy Bypass -File tools\qac-installer\build.ps1
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $kit = Split-Path -Parent (Split-Path -Parent $here)
-$exe = Join-Path $kit 'qac\install\Install QAC Computer Updater.exe'
-$ico = Join-Path $kit 'qac\brand\qac.ico'
-if (-not (Test-Path $ico)) { throw 'qac\brand\qac.ico is missing: run qac\brand\make-icon.ps1 first.' }
+$exe = Join-Path $kit 'apps\install\Install QAC Computer Updater.exe'
+$ico = Join-Path $kit 'apps\brand\qac.ico'
+if (-not (Test-Path $ico)) { throw 'apps\brand\qac.ico is missing: run apps\brand\make-icon.ps1 first.' }
 
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
@@ -25,8 +25,8 @@ function Get-Sha([string]$File, [bool]$Text) {
 $lines = @(
     (Get-Sha (Join-Path $here 'Installer.cs') $true) + '  tools/qac-installer/Installer.cs'
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-installer/app.manifest'
-    (Get-Sha $ico $false) + '  qac/brand/qac.ico'
-    (Get-Sha $exe $false) + '  qac/install/Install QAC Computer Updater.exe'
+    (Get-Sha $ico $false) + '  apps/brand/qac.ico'
+    (Get-Sha $exe $false) + '  apps/install/Install QAC Computer Updater.exe'
 )
 [IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")
 Write-Host "Built $exe"

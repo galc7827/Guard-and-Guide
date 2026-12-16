@@ -4,14 +4,14 @@
 *.ps1 text eol=crlf
 *.pdf binary
 # The Mac update window's files are checked as plain ASCII with LF line endings.
-collect/mac-update/* text eol=lf
+kit/collect/mac-update/* text eol=lf
 # The Mac app: its launcher is a bash script and its Info.plist is read as is (LF); the icon is binary.
-*.app/** text eol=lf
+kit/Mac/*.app/** text eol=lf
 *.icns binary
 *.applescript text eol=lf
 # The Windows launcher: the built program and its icon are binary.
 *.exe binary
 *.ico binary
 # The QAC Mac apps are sealed by their code signature: kept byte for byte, never converted.
-qac/mac/bin/** -text
-qac/install/*.app/** -text
+apps/mac/bin/** -text
+apps/install/*.app/** -text

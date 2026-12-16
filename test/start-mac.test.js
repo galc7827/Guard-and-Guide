@@ -20,7 +20,7 @@ const vm = require('vm');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const COLLECT = path.join(ROOT, 'collect');
+const COLLECT = path.join(ROOT, 'kit', 'collect');
 
 function findBash() {
   if (process.platform !== 'win32') return '/bin/bash';
@@ -35,7 +35,9 @@ function write(file, text, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text.replace(/\r\n/g, '\n'), mode ? { mode } : undefined);
 }
-const APP = 'Start Check-Up (Mac).app';
+// The kit in the repository (kit/) is laid out as the stick is: the app in the Mac folder.
+const KIT = path.join(ROOT, 'kit');
+const APP = path.join('Mac', 'Start Check-Up.app');
 const LAUNCHER = path.join(APP, 'Contents', 'MacOS', 'Start Check-Up');
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : []);
 const jsonLines = (file) => lines(file).map((l) => JSON.parse(l));
@@ -109,8 +111,8 @@ function makeMac(opts) {
   for (const f of ['assess-mac.sh', 'update-mac.sh', 'rules.json']) write(path.join(kit, 'collect', f), fs.readFileSync(path.join(COLLECT, f), 'utf8'));
   for (const f of fs.readdirSync(path.join(COLLECT, 'mac-update'))) write(path.join(kit, 'collect', 'mac-update', f), fs.readFileSync(path.join(COLLECT, 'mac-update', f), 'utf8'));
   fs.mkdirSync(path.join(kit, 'app'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'app', 'open-report.html'), path.join(kit, 'app', 'open-report.html'));
-  fs.copyFileSync(path.join(ROOT, 'Check-Up Reports.html'), path.join(kit, 'Check-Up Reports.html'));
+  fs.copyFileSync(path.join(ROOT, 'kit', 'app', 'open-report.html'), path.join(kit, 'app', 'open-report.html'));
+  fs.copyFileSync(path.join(ROOT, 'kit', 'Check-Up Reports.html'), path.join(kit, 'Check-Up Reports.html'));
   write(path.join(dir, 'fake-window.js'), FAKE_WINDOW);
   write(path.join(stub, 'su.txt'), opts.su || SU_TWO);
   write(path.join(stub, 'ps.txt'), '/sbin/launchd\n');
@@ -179,7 +181,7 @@ function makeMac(opts) {
     CHECKUP_SOCKETFILTERFW: posix(path.join(bin, 'socketfilterfw')), CHECKUP_PLISTBUDDY: posix(path.join(bin, 'PlistBuddy')),
     CHECKUP_NET_URL: 'http://net.test/check', CHECKUP_INDEX_FILE: 'none', CHECKUP_BACKUP_DIR: posix(path.join(dir, 'Shared')), CHECKUP_UPDATE_TIMEOUT: '20', CHECKUP_SU_TIMEOUT: '20',
     CHECKUP_OPEN_WAIT: '0', CHECKUP_USER: 'pat', TZ: 'UTC', LC_ALL: 'C',
-    CK_ICON: posix(path.join(ROOT, APP, 'Contents', 'Resources', 'AppIcon.icns'))
+    CK_ICON: posix(path.join(KIT, APP, 'Contents', 'Resources', 'AppIcon.icns'))
   });
   const run = (args, input, env) => spawnSync(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
     { env: Object.assign({}, baseEnv, { CK_SCRIPT: posix(path.join(kit, 'collect', 'assess-mac.sh')) }, env || {}), encoding: 'utf8', timeout: 170000, input: input || '' });
@@ -193,7 +195,7 @@ function makeMac(opts) {
     seen: (kind) => jsonLines(path.join(stub, 'seen-' + (kind || 'start') + '.jsonl')),
     log: (name) => lines(path.join(stub, name + '.log')),
     // The Start Check-Up app on the stick, and running it as macOS would (no Terminal, no input).
-    addApp: () => { for (const p of [LAUNCHER, path.join(APP, 'Contents', 'Info.plist'), path.join(APP, 'Contents', 'Resources', 'AppIcon.icns')]) { fs.mkdirSync(path.dirname(path.join(kit, p)), { recursive: true }); fs.copyFileSync(path.join(ROOT, p), path.join(kit, p)); } },
+    addApp: () => { for (const p of [LAUNCHER, path.join(APP, 'Contents', 'Info.plist'), path.join(APP, 'Contents', 'Resources', 'AppIcon.icns')]) { fs.mkdirSync(path.dirname(path.join(kit, p)), { recursive: true }); fs.copyFileSync(path.join(KIT, p), path.join(kit, p)); } },
     runApp: (env) => spawnSync(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; bash "$CK_APP_EXE" < /dev/null'],
       { env: Object.assign({}, baseEnv, { CK_APP_EXE: posix(path.join(kit, LAUNCHER)) }, env || {}), encoding: 'utf8', timeout: 170000 }),
     dialogAnswers: (...l) => write(path.join(stub, 'dialog-answers.txt'), l.join('\n') + '\n'),
@@ -567,7 +569,7 @@ test('Mac dialogs: Stop keeps nothing, UPDATE and AFTER need a BEFORE first, Can
     // The app copied alone (or opened from a temporary copy): a dialog says where it belongs.
     const alone = path.join(mac.dir, 'alone');
     fs.mkdirSync(path.join(alone, APP, 'Contents', 'MacOS'), { recursive: true });
-    fs.copyFileSync(path.join(ROOT, LAUNCHER), path.join(alone, LAUNCHER));
+    fs.copyFileSync(path.join(KIT, LAUNCHER), path.join(alone, LAUNCHER));
     fs.rmSync(path.join(mac.stub, 'dialogs.log'));
     const a = mac.runApp({ CK_APP_EXE: posix(path.join(alone, LAUNCHER)) });
     assert.equal(a.status, 1);
@@ -615,8 +617,8 @@ test('window.js (start mode): a plan is written as plain lines, with control cha
 });
 
 test('the Start Check-Up app: a script app that runs natively on either chip, stays out of the Dock, and opens no Terminal', () => {
-  assert.ok(!fs.existsSync(path.join(ROOT, 'Start Check-Up (Mac).command')), 'no Terminal launcher');
-  const plist = fs.readFileSync(path.join(ROOT, APP, 'Contents', 'Info.plist'), 'utf8');
+  assert.ok(!fs.existsSync(path.join(KIT, 'Mac', 'Start Check-Up.command')), 'no Terminal launcher');
+  const plist = fs.readFileSync(path.join(KIT, APP, 'Contents', 'Info.plist'), 'utf8');
   const key = (k) => new RegExp('<key>' + k + '</key>\\s*([\\s\\S]*?)\\s*(?=<key>|</dict>)').exec(plist)[1];
   assert.equal(key('CFBundleExecutable'), '<string>Start Check-Up</string>');
   assert.equal(key('CFBundlePackageType'), '<string>APPL</string>');
@@ -626,21 +628,21 @@ test('the Start Check-Up app: a script app that runs natively on either chip, st
   assert.match(key('LSArchitecturePriority'), /^<array>\s*<string>arm64<\/string>\s*<string>x86_64<\/string>\s*<\/array>$/, 'Apple silicon first: no Rosetta needed');
   assert.ok(!/@|\.local\b/i.test(plist), 'no address or computer name in the app');
   for (const who of [os.userInfo().username, os.hostname()]) if (who && who.length >= 4) assert.ok(!plist.toLowerCase().includes(who.toLowerCase()), 'nothing about this computer or its user in the app');
-  const icns = fs.readFileSync(path.join(ROOT, APP, 'Contents', 'Resources', 'AppIcon.icns'));
+  const icns = fs.readFileSync(path.join(KIT, APP, 'Contents', 'Resources', 'AppIcon.icns'));
   assert.equal(icns.subarray(0, 4).toString('latin1'), 'icns');
   assert.equal(icns.readUInt32BE(4), icns.length);
-  const exe = fs.readFileSync(path.join(ROOT, LAUNCHER), 'utf8');
+  const exe = fs.readFileSync(path.join(KIT, LAUNCHER), 'utf8');
   assert.match(exe, /^#!\/bin\/bash\n/);
   assert.match(exe, /\nexec \/bin\/bash \.\/collect\/assess-mac\.sh --start --gui > "\$LOG" 2>&1 < \/dev\/null\n$/);
   assert.ok(!/Terminal|\bread\b|osascript -l/.test(exe.replace(/^#.*$/gm, '')), 'asks nothing in a Terminal');
   const attrs = fs.readFileSync(path.join(ROOT, '.gitattributes'), 'utf8');
-  assert.match(attrs, /^\*\.app\/\*\* text eol=lf$/m);
+  assert.match(attrs, /^kit\/Mac\/\*\.app\/\*\* text eol=lf$/m);
   assert.match(attrs, /^\*\.icns binary$/m);
 });
 
 test('start window files: plain ASCII scripts with LF line ends; the page loads nothing from the internet and sets Mac data as text only', () => {
   for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/mac-update/window.js', 'collect/mac-update/start-window.applescript', 'collect/mac-update/jxa-check.js', 'collect/mac-update/extensions.js', 'collect/mac-update/window-app.sh', LAUNCHER, path.join(APP, 'Contents', 'Info.plist'), 'tools/make-mac-icon.sh', 'tools/make-mac-icon.applescript']) {
-    const b = fs.readFileSync(path.join(ROOT, f));
+    const b = fs.readFileSync(f.startsWith('tools/') ? path.join(ROOT, f) : path.join(KIT, f));
     assert.ok(!b.some((x) => x > 126 || (x < 32 && x !== 10 && !(x === 9 && f.endsWith('.plist')))), f + ' is plain ASCII with LF line ends');
   }
   const html = fs.readFileSync(path.join(COLLECT, 'mac-update', 'start.html'), 'utf8');

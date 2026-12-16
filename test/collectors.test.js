@@ -15,7 +15,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
-const Engine = require('../app/engine.js');
+const Engine = require('../kit/app/engine.js');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -293,13 +293,13 @@ function makeMac(opts) {
   const fx = buildMacFixture(dir, opts);
   const stick = path.join(dir, 'stick');
   const backup = path.join(dir, 'Shared', 'Check-Up Kit');
-  write(path.join(stick, 'collect', 'assess-mac.sh'), fs.readFileSync(path.join(ROOT, 'collect', 'assess-mac.sh'), 'utf8'));
-  write(path.join(stick, 'collect', 'mac-update', 'helper.js'), fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'helper.js'), 'utf8'));
-  write(path.join(stick, 'collect', 'mac-update', 'jxa-check.js'), fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'jxa-check.js'), 'utf8'));
-  write(path.join(stick, 'collect', 'mac-update', 'extensions.js'), fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'extensions.js'), 'utf8'));
+  write(path.join(stick, 'collect', 'assess-mac.sh'), fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'assess-mac.sh'), 'utf8'));
+  write(path.join(stick, 'collect', 'mac-update', 'helper.js'), fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'mac-update', 'helper.js'), 'utf8'));
+  write(path.join(stick, 'collect', 'mac-update', 'jxa-check.js'), fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'mac-update', 'jxa-check.js'), 'utf8'));
+  write(path.join(stick, 'collect', 'mac-update', 'extensions.js'), fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'mac-update', 'extensions.js'), 'utf8'));
   fs.mkdirSync(path.join(stick, 'app'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'app', 'open-report.html'), path.join(stick, 'app', 'open-report.html'));
-  fs.copyFileSync(path.join(ROOT, 'Check-Up Reports.html'), path.join(stick, 'Check-Up Reports.html'));
+  fs.copyFileSync(path.join(ROOT, 'kit', 'app', 'open-report.html'), path.join(stick, 'app', 'open-report.html'));
+  fs.copyFileSync(path.join(ROOT, 'kit', 'Check-Up Reports.html'), path.join(stick, 'Check-Up Reports.html'));
   const env = Object.assign({}, process.env, {
     CK_BIN: posix(fx.bin), CK_HOME: posix(fx.home), CK_SCRIPT: posix(path.join(stick, 'collect', 'assess-mac.sh')),
     CHECKUP_ROOT: posix(fx.root), CHECKUP_PLISTBUDDY: posix(path.join(fx.bin, 'PlistBuddy')),
@@ -608,7 +608,7 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-win-'));
   const data = path.join(tmp, 'Check-Ups');
   const bk = path.join(tmp, 'backup');
-  const run = (args) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'collect', 'Assess-Windows.ps1'),
+  const run = (args) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'kit', 'collect', 'Assess-Windows.ps1'),
     '-DataDir', data, '-BackupDir', bk, '-SkipUpdateScan'].concat(args), { encoding: 'utf8', timeout: 140000, cwd: tmp });
   try {
     const r = run(['-Phase', 'pre', '-Owner', 'Pat Smith', '-Nickname', 'Office PC']);
@@ -751,7 +751,7 @@ test('Windows collector: extensions and browser settings from a fixture profile 
     'The following packages have an upgrade available, but require explicit targeting for upgrade:\r\n' +
     'Name    Id          Version Available\r\n' + '-'.repeat(40) + '\r\n' + 'Node.js OpenJS.NodeJS 24.18.0 24.22.3\r\n', 'utf8');
   try {
-    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'collect', 'Assess-Windows.ps1'),
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'kit', 'collect', 'Assess-Windows.ps1'),
       '-DataDir', data, '-BackupDir', path.join(tmp, 'backup'), '-SkipUpdateScan', '-ProfilesDir', profiles, '-AppUpdatesFile', wingetFile, '-Phase', 'pre'], { encoding: 'utf8', timeout: 140000, cwd: tmp });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const caseDir = path.join(data, dirs(data)[0]);
@@ -778,7 +778,7 @@ test('Windows program icons: an .ico that keeps its sizes as PNG pictures is rea
     const out = path.join(tmp, 'out.txt');
     const script = path.join(tmp, 'run.ps1');
     // The function as the check-up has it, run on an .ico with one 48x48 PNG entry, solid red.
-    const src = fs.readFileSync(path.join(ROOT, 'collect', 'Assess-Windows.ps1'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'Assess-Windows.ps1'), 'utf8');
     const fn = /\$script:iconCache = @\{\}\r?\nfunction Get-AppIconUri[\s\S]*?\r?\n\}\r?\n/.exec(src);
     assert.ok(fn, 'Get-AppIconUri is in Assess-Windows.ps1');
     fs.writeFileSync(path.join(tmp, 'fn.ps1'), fn[0], 'utf8');
@@ -806,7 +806,7 @@ test('Windows program icons: an .ico that keeps its sizes as PNG pictures is rea
 // The check runs as administrator. A winget.exe in the person's own AppData (or anywhere on Path)
 // can be swapped by any program they run, so as administrator it must never be the one started.
 test('Windows winget: as administrator only the signed App Installer under Program Files is used', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
-  const src = fs.readFileSync(path.join(ROOT, 'collect', 'Assess-Windows.ps1'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'Assess-Windows.ps1'), 'utf8');
   const fn = /\r?\nfunction Find-Winget \{[\s\S]*?\r?\n\}\r?\n/.exec(src);
   assert.ok(fn, 'Find-Winget is in Assess-Windows.ps1');
   const body = fn[0];
@@ -839,7 +839,7 @@ test('Windows winget: as administrator only the signed App Installer under Progr
 // Windows 10's PowerShell 5.1 may offer only TLS 1.0, which the PowerShell Gallery refuses: the
 // Lenovo helper adds TLS 1.2 before it downloads or loads Lenovo's module.
 test('Lenovo driver helper turns on TLS 1.2 before any download', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
-  const src = fs.readFileSync(path.join(ROOT, 'collect', 'update', 'lenovo_client_update.ps1'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'update', 'lenovo_client_update.ps1'), 'utf8');
   const fn = /\r?\nfunction Enable-LenovoTls12 \{[\s\S]*?\r?\n\}\r?\n/.exec(src);
   assert.ok(fn, 'Enable-LenovoTls12 is in lenovo_client_update.ps1');
   for (const entry of ['Invoke-LenovoClientDownload', 'Invoke-LenovoClientUpdate']) {

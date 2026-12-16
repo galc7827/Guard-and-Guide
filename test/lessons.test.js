@@ -1,15 +1,15 @@
 'use strict';
-// qac/shared/lessons.json, the Scam safety lessons both apps read: its shape and its rules
-// (qac/shared/LESSONS.md). Each app's own tests check its page.
+// apps/shared/lessons.json, the Scam safety lessons both apps read: its shape and its rules
+// (apps/shared/LESSONS.md). Each app's own tests check its page.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const RAW = fs.readFileSync(path.join(ROOT, 'qac', 'shared', 'lessons.json'), 'utf8');
+const RAW = fs.readFileSync(path.join(ROOT, 'apps', 'shared', 'lessons.json'), 'utf8');
 const L = JSON.parse(RAW);
-const SPEC = fs.readFileSync(path.join(ROOT, 'qac', 'shared', 'LESSONS.md'), 'utf8');
+const SPEC = fs.readFileSync(path.join(ROOT, 'apps', 'shared', 'LESSONS.md'), 'utf8');
 
 const KINDS = ['learn', 'spot', 'quiz', 'act'];
 const FRAMES = ['phone', 'call', 'window'];

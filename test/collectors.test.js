@@ -16,6 +16,7 @@ const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
 const Engine = require('../apps/core/app/engine.js');
+const checksOf = (s) => Engine.checks(Engine.prepare(s), new Date(s.collectedAt));
 
 const ROOT = path.join(__dirname, '..');
 
@@ -440,14 +441,15 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     assert.equal(j.backup.timeMachine.latest, null);
 
     // The engine understands it.
-    const m = Engine.analyze(j);
-    assert.equal(m.os.support.state, 'no');
-    assert.equal(m.os.upgrade.target, '10.13');
-    const recs = m.recs.map((x) => x.id);
-    for (const id of ['mac-unsupported', 'mac-upgrade', 'firewall', 'auto-login', 'guest', 'remote-services', 'remote-tools', 'pups', 'repair-or-replace', 'backup', 'unused-admins']) {
-      assert.ok(recs.includes(id), 'missing rec ' + id);
+    const os = Engine.osInfo(Engine.prepare(j), new Date(j.collectedAt));
+    assert.equal(os.support.state, 'no');
+    assert.equal(os.upgrade.target, '10.13');
+    const rows = checksOf(j);
+    const bad = rows.filter((x) => x.status === 'warn' || x.status === 'fail').map((x) => x.id);
+    for (const id of ['os-support', 'firewall', 'auto-login', 'guest', 'remote-services', 'remote-tools', 'pups', 'backup', 'admins']) {
+      assert.ok(bad.includes(id), 'check not raised: ' + id);
     }
-    assert.match(m.recs.find((x) => x.id === 'unused-admins').body, /"helper" \(no sign-in since Dec 1, 2025\)\. Keep "pat", which is in use/);
+    assert.match(rows.find((x) => x.id === 'admins').value, /helper \(no sign-in since Dec 1, 2025\)\. In use: pat/);
 
     // Files the report page reads, and the owner and backup copies.
     const id = cases[0] + '/' + visits[0];
@@ -481,8 +483,7 @@ test('Mac collector: stubbed Sierra MacBook Pro, BEFORE then AFTER on one stick'
     index = loadJs(path.join(mac.data, 'index.js'), 'CHECKUP_INDEX');
     assert.equal(index.length, 1);
     assert.deepEqual([index[0].before, index[0].after, index[0].name], [j.collectedAt, a.collectedAt, 'Pat\'s Renamed Mac']);
-    const m2 = Engine.analyze(kase.before, kase.after);
-    assert.ok(m2.checksPost.length > 10);
+    assert.ok(checksOf(kase.after).length > 10);
 
     // ---- Started with no options: after an AFTER, AFTER is the default again; a second AFTER keeps the first.
     const r3 = mac.run([], '\n\n\nCleaned up\n\nn\n');
@@ -521,9 +522,8 @@ test('Mac collector: waiting updates from macOS 10.15 and later are named plainl
     assert.deepEqual(j.updates.pending, [
       { label: 'macOS Tahoe 26.7.3-25G342', title: 'macOS Tahoe 26.7.3', version: '26.7.3', restart: true },
       { label: 'Command Line Tools for Xcode-16.4', title: 'Command Line Tools for Xcode', version: '16.4', restart: false }]);
-    const rec = Engine.analyze(j).recs.find((x) => x.id === 'updates-install');
-    // This fake Mac is on Sierra, so macOS Tahoe is the upgrade (its own recommendation), not a waiting update.
-    assert.equal(rec.body, 'Updates fix security holes. These were waiting: Command Line Tools for Xcode.');
+    // This fake Mac is on Sierra, so macOS Tahoe is the upgrade, not a waiting update.
+    assert.match(checksOf(j).find((x) => x.id === 'updates-pending').value, /Command Line Tools for Xcode/);
   } finally {
     mac.cleanup();
   }
@@ -552,7 +552,7 @@ test('Mac collector: drive health on Core Storage and Fusion Drives; Time Machin
   assert.deepEqual(fusion.backup.timeMachine, { autoBackup: null, destinations: 1, latest: null, dateUnreadable: true });
   const failing = one({ coreStorage: 'fusion', failing: true });
   assert.equal(failing.storage.system.health, 'Failing', 'a failing disk inside a Fusion Drive is reported');
-  assert.equal(Engine.analyze(failing).checksPre.find((x) => x.id === 'disk-health').status, 'fail');
+  assert.equal(checksOf(failing).find((x) => x.id === 'disk-health').status, 'fail');
 });
 
 test('Mac collector: hung update check times out; a junk serial falls back to the hardware ID', { skip: !bashPath && 'bash not found' }, () => {
@@ -588,16 +588,12 @@ test('Mac collector: without Homebrew, newer versions come from Homebrew\'s publ
     assert.deepEqual(j.software.appUpdates, { tool: 'index', checked: true, reason: null, detail: null, list: [
       { name: 'Google Chrome', id: 'google-chrome', version: '103.0.5060.134', available: '131.0.6778.86', kind: 'app' },
       { name: 'Spotify', id: 'spotify', version: '1.1.10.546', available: '1.2.50.335', kind: 'app' }] });
-    const m = Engine.analyze(j);
-    assert.equal(m.checksPre.find((c) => c.id === 'app-updates').value, '2 programs can be updated: Google Chrome and Spotify');
-    const rec = m.recs.find((r) => r.id === 'app-updates');
-    assert.match(rec.steps.join(' '), /Open Google Chrome and Spotify one at a time.*Check for Updates/);
-    assert.ok(!/winget|brew upgrade/.test(rec.steps.join(' ')), 'no winget or Homebrew steps for these apps');
+    assert.equal(checksOf(j).find((c) => c.id === 'app-updates').value, '2 programs can be updated: Google Chrome and Spotify');
 
     // Offline: the list cannot be downloaded, and the report says the check could not be made.
     const off = scan({ CHECKUP_INDEX_FILE: posix(path.join(mac.dir, 'no-such-file.json')) });
     assert.deepEqual(off.software.appUpdates, { tool: 'index', checked: false, reason: 'failed', detail: null, list: [] });
-    assert.deepEqual(Engine.analyze(off).checksPre.find((c) => c.id === 'app-updates').value,
+    assert.deepEqual(checksOf(off).find((c) => c.id === 'app-updates').value,
       'Not checked: Homebrew\'s public app list could not be downloaded (no internet connection?)');
   } finally {
     mac.cleanup();
@@ -686,10 +682,10 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
       assert.ok('lastLogon' in acc && 'profileLastUsed' in acc, 'last-use fields for ' + acc.name);
       for (const k of ['lastLogon', 'profileLastUsed']) if (acc[k] !== null) assert.match(acc[k], /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
     }
-    const m = Engine.analyze(j);
-    assert.ok(m.checksPre.length > 15);
-    if (j.accounts.some((acc) => acc.admin && acc.enabled)) assert.ok(m.checksPre.find((c) => c.id === 'admins'), 'administrator accounts row');
-    assert.ok(typeof m.scorePre.pct === 'number');
+    const rows = checksOf(j);
+    assert.ok(rows.length > 15);
+    if (j.accounts.some((acc) => acc.admin && acc.enabled)) assert.ok(rows.find((c) => c.id === 'admins'), 'administrator accounts row');
+    assert.ok(typeof Engine.score(rows).pct === 'number');
 
     // The update step's log (update.json) goes into the report data with the scans.
     const updLog = { version: 1, runs: [{ startedAt: '2026-12-13T10:00:00Z', finishedAt: '2026-12-13T10:20:00Z', computer: 'PC', dryRun: false, restartNeeded: true,

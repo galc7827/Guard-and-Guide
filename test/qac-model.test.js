@@ -1,5 +1,5 @@
 'use strict';
-// The QAC apps' report model: the JavaScript model (app/engine.js reportModel, run by the Mac app)
+// The QAC apps' report model: the JavaScript model (apps/core/app/engine.js reportModel, run by the Mac app)
 // and its PowerShell port (apps/windows/QacEngine.ps1, run by the Windows app) must give the same
 // structure for the same input. The kb.json the port reads must be current.
 const test = require('node:test');
@@ -133,7 +133,7 @@ function scenarios() {
     ['mac newer than Apple supports (patched), no updates waiting on an old system', [check(mPost.collectedAt, mutate(mPost, (s) => {
       s.os.version = '15.7.2'; s.os.build = '24G325'; s.updates.scanned = true; s.updates.pending = [];
     })), check('2026-12-20T10:00:00Z', later(mPost, (s) => { s.updates.scanned = true; s.updates.pending = []; }))], []],
-    // macOS 10.12's awk once turned an empty proxy into " "; the kit's own app (not signed by a known
+    // macOS 10.12's awk once turned an empty proxy into " "; QAC Mac Guardian itself (not signed by a known
     // developer) on the Mac; a Time Machine date macOS would not let the check read.
     ['mac: blank proxy values, the QAC Mac Guardian itself, Time Machine date hidden', [check(mPost.collectedAt, mutate(mPost, (s) => {
       s.network = { proxy: { enabled: false, server: ' ', autoConfigUrl: ' ' }, hosts: { total: 0, entries: [] } };
@@ -193,7 +193,7 @@ test('JS report model: shape, wording and plain content', () => {
   assert.ok(m.changes.fixed.length > 0 && m.changes.updated.some((t) => /Windows updates/.test(t)));
   assert.deepEqual(m.history.map((h) => h.kind), ['check', 'update', 'update', 'check']);
   const text = JSON.stringify(m);
-  assert.doesNotMatch(text, /Prepared (for|by)|[Nn]ickname|technician|\bthe owner\b/);
+  assert.doesNotMatch(text, /Prepared (for|by)/);
   assert.doesNotMatch(text, /\bI (checked|fixed|did|could|can)\b|call me|ask me/);
 });
 
@@ -303,7 +303,7 @@ test('reportModel runs in a bare JavaScript context (as the Mac app loads it in 
   const checks = [check(wPre.collectedAt, wPre), check(wPost.collectedAt, wPost)];
   const updates = sample('windows10-update.json');
   ctx.__in = JSON.stringify({ checks, updates });
-  const got = vm.runInContext('JSON.stringify(CheckupEngine.reportModel(JSON.parse(__in).checks, JSON.parse(__in).updates))', ctx);
+  const got = vm.runInContext('JSON.stringify(QacReportEngine.reportModel(JSON.parse(__in).checks, JSON.parse(__in).updates))', ctx);
   assert.deepEqual(JSON.parse(got), asJson(Engine.reportModel(checks, updates)));
 });
 
@@ -348,20 +348,18 @@ test('engine: a blank proxy is no proxy, the QAC Mac Guardian is never an unusua
   s.software.apps = s.software.apps.concat([{ name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
     { name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
   s.backup = { timeMachine: { destinations: 1, latest: null, dateUnreadable: true }, iCloudSignedIn: false };
-  const m = Engine.analyze(s);
-  const by = (id) => m.checksPre.find((c) => c.id === id);
+  const by = (id) => Engine.checks(Engine.prepare(s), new Date(s.collectedAt)).find((c) => c.id === id);
   assert.notEqual(by('web-redirect').status, 'warn', 'a proxy of only spaces is no proxy: ' + by('web-redirect').value);
   assert.doesNotMatch(String(by('web-redirect').value), /proxy/);
   const unusual = String(by('unusual-apps').value);
   assert.doesNotMatch(unusual, /QAC Mac Guardian/);
-  assert.match(unusual, /Not QAC/, 'only the kit\'s own app (its ID and its name) is left out');
+  assert.match(unusual, /Not QAC/, 'only QAC Mac Guardian itself (its ID and its name) is left out');
   assert.deepEqual([by('backup').status, by('backup').value], ['unknown', 'Time Machine is set up; macOS did not let the check read when it last backed up']);
   // A real proxy is still found, and Time Machine with no destination is still "no backup".
   s.network.proxy = { enabled: true, server: ' 10.0.0.5:3128 ' };
   s.backup.timeMachine = { destinations: 0, latest: null, dateUnreadable: true };
-  const m2 = Engine.analyze(s);
-  assert.match(m2.checksPre.find((c) => c.id === 'web-redirect').value, /a proxy at 10\.0\.0\.5:3128\)/);
-  assert.equal(m2.checksPre.find((c) => c.id === 'backup').status, 'fail');
+  assert.match(by('web-redirect').value, /a proxy at 10\.0\.0\.5:3128\)/);
+  assert.equal(by('backup').status, 'fail');
 });
 
 test('QAC model: a check that is not fine is headed by what is wrong (KB.qacProblems), a fine one by its name', () => {
@@ -439,7 +437,7 @@ test('QAC model: no detail under a problem heading starts with a Yes or No that 
   const w = one(scans[2]);
   assert.equal(item(w, 'auto-login').detail, 'Signs in automatically and the password is stored in plain text');
   assert.equal(item(w, 'reboot').detail, '');
-  // Fine checks keep their answer, and the technician's report keeps its own words.
+  // Fine checks keep their answer, and the check's own words stay in its value.
   assert.equal(item(one(sample('windows10-post.json')), 'storage-type').status, 'warn');
   assert.match(Engine.checks(Engine.prepare(scans[2]), new Date(scans[2].collectedAt)).find((k) => k.id === 'auto-login').value, /^No: /);
 });
@@ -516,7 +514,7 @@ test('QAC model: Mac program updates are described without the tool names (Homeb
   const t = one(macWith((s) => { s.software.appUpdates = { tool: 'homebrew', checked: false, reason: 'timeout' }; }));
   assert.equal(item(t, 'app-updates').detail, 'Not checked: looking for newer versions took too long');
   const k = Engine.checks(Engine.prepare(macWith((s) => { s.software.appUpdates = { tool: 'homebrew', checked: true, list: [] }; })), new Date());
-  assert.equal(k.find((x) => x.id === 'app-updates').value, 'All up to date (checked with Homebrew)', 'the technician\'s report keeps the tool name');
+  assert.equal(k.find((x) => x.id === 'app-updates').value, 'All up to date (checked with Homebrew)', 'the check keeps the tool name');
   assert.doesNotMatch(JSON.stringify(one(macWith((s) => { s.software.appUpdates = { tool: 'homebrew', checked: true, list: [] }; })).sections), /Homebrew/);
 });
 

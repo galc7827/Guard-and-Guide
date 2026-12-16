@@ -1,5 +1,5 @@
 {
- "note": "Generated from app/kb.js by tools/make-rules.js. Do not edit by hand.",
+ "note": "Generated from apps/core/app/kb.js by tools/make-rules.js. Do not edit by hand.",
  "pups": [
   {
    "name": "MacKeeper",

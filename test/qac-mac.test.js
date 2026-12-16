@@ -68,7 +68,7 @@ test('apps/mac: the app is native (no web view), draws the kit\'s report model a
   const all = SOURCES.map((f) => read(path.join(SRC, f))).join('\n');
   assert.ok(!/WebKit|WKWebView|WebView|loadHTMLString|UIWebView/.test(all), 'no web view anywhere');
   assert.match(all, /JavaScriptCore/);
-  assert.match(all, /CheckupEngine\.reportModel\(/, 'the report is the kit\'s engine reportModel');
+  assert.match(all, /QacReportEngine\.reportModel\(/, 'the report is the engine reportModel');
   for (const f of ['app/kb.js', 'app/engine.js']) assert.ok(all.includes('"' + f + '"') || all.includes('@"' + f + '"'), f);
   // Scripts, and only those, are what it runs.
   for (const sc of ['qac-check.sh', 'qac-update.sh', 'reminder.sh']) assert.ok(all.includes('qac/mac/' + sc), sc);
@@ -234,7 +234,7 @@ test('apps/mac: the QAC look (docs/DESIGN.md): green sidebar over the page, road
   const pw = read(path.join(SRC, 'QacPassword.m'));
   assert.match(pw.slice(pw.indexOf('static void DrawCentered('), pw.indexOf('drawWithRect:')), /QSignLines\(ps, at\[NSFontAttributeName\]\);/, 'the sign\'s words keep their line height');
   // 2-step verification (MFA): its own card from app/password.js, framed in sign green, before the examples.
-  assert.match(pw, /mfa: CheckupPassword\.mfa/);
+  assert.match(pw, /mfa: QacPasswordCheck\.mfa/);
   const at = pw.indexOf('NSDictionary *mfa = ');
   assert.ok(at > 0 && at < pw.indexOf('// ---- examples,'), 'the card comes before the examples');
   assert.match(pw, /QMakeCard\(col, y, QW, 0xFFFFFF, 0x0E5C3A\)/);

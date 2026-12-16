@@ -1,5 +1,5 @@
 # QAC Computer Guardian (Windows): the password checker, the same as app/password.js (see
-# apps/shared/PASSWORD.md). Get-QacPasswordCheck -Text <string> returns what CheckupPassword.check
+# apps/shared/PASSWORD.md). Get-QacPasswordCheck -Text <string> returns what QacPasswordCheck.check
 # returns, and test/password.test.js checks that the two always agree. The word lists are
 # ..\shared\password.json (node tools/export-password.js). The page's wording, lessons and examples
 # are Get-QacPasswordPage. Nothing typed is kept, logged or written anywhere: the result only
@@ -356,7 +356,7 @@ function Get-QacPasswordCheck([string]$Text) {
     }
 }
 
-# The page's fixed wording, lessons and examples (the same as CheckupPassword.page, .lessons and
+# The page's fixed wording, lessons and examples (the same as QacPasswordCheck.page, .lessons and
 # .examples in app/password.js; test/password.test.js checks they agree).
 function Get-QacPasswordPage {
     return [ordered]@{

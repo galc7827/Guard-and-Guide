@@ -282,7 +282,7 @@ static NSString *IsoOf(NSDate *d) {
   c.exceptionHandler = ^(JSContext *cx, JSValue *ex) { NSLog(@"engine: %@", ex); };
   [c evaluateScript:kb];
   [c evaluateScript:eng];
-  if (![[c evaluateScript:@"typeof CheckupEngine === 'object' && typeof CheckupEngine.reportModel === 'function'"] toBool]) return NO;
+  if (![[c evaluateScript:@"typeof QacReportEngine === 'object' && typeof QacReportEngine.reportModel === 'function'"] toBool]) return NO;
   self.ctx = c;
   return YES;
 }
@@ -326,7 +326,7 @@ static NSString *IsoOf(NSDate *d) {
   if (![self loadEngine]) return nil;
   self.ctx[@"qacChecksJson"] = [NSString stringWithFormat:@"[%@]", [js componentsJoinedByString:@","]];
   self.ctx[@"qacUpdatesJson"] = self.updJsonText ?: @"{\"runs\":[]}";
-  JSValue *v = [self.ctx evaluateScript:@"JSON.stringify(CheckupEngine.reportModel(JSON.parse(qacChecksJson), JSON.parse(qacUpdatesJson), {}))"];
+  JSValue *v = [self.ctx evaluateScript:@"JSON.stringify(QacReportEngine.reportModel(JSON.parse(qacChecksJson), JSON.parse(qacUpdatesJson), {}))"];
   id o = QParseJSON([v isString] ? [v toString] : nil);
   return [o isKindOfClass:[NSDictionary class]] ? o : nil;
 }

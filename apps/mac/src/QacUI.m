@@ -1,4 +1,4 @@
-// QAC Mac Updater: the drawn parts in the QAC look (docs/DESIGN.md, "The QAC look"): the street
+// QAC Mac Guardian: the drawn parts in the QAC look (docs/DESIGN.md, "The QAC look"): the street
 // sign's green and white, the score as a white road sign, line icons, status dots that differ by
 // shape as well as colour, pills, tiles, cards and buttons. And the small animations: quick (well
 // under half a second), never in the way, and none at all when the Mac is set to reduce motion

@@ -1,10 +1,10 @@
-# QAC Computer Updater (Windows): the app's plain helpers, kept apart from the window so they can
+# QAC Computer Guardian (Windows): the app's plain helpers, kept apart from the window so they can
 # be tested. No window code here. Pure ASCII. Dot-sourced by QacApp.ps1.
 
-$script:QacAppName = 'QAC Computer Updater'
-$script:QacVersion = '1.10.0'
+$script:QacAppName = 'QAC Computer Guardian'
+$script:QacVersion = '2.0.0'
 $script:QacAppId = 'QAC.ComputerUpdater'
-$script:QacTaskName = 'QAC Computer Updater reminder'
+$script:QacTaskName = 'QAC Computer Guardian reminder'
 
 function Test-QacUnderProgramFiles([string]$Path) {
     # The folders Windows names, never an environment variable (a user can set those).
@@ -25,7 +25,7 @@ function Get-QacOverride([string]$Root, [string]$Name) {
 
 # Every place the app reads or writes. Root is the install folder (or the kit's folder in
 # development): the folder that holds collect\, app\ and qac\.
-# Root is the install folder (it holds QAC Computer Updater.exe, collect\ and qac\), or in the
+# Root is the install folder (it holds QAC Computer Guardian.exe, collect\ and qac\), or in the
 # development checkout the repository (apps\windows is two folders down, the kit's scripts are in
 # kit\collect). Kit is the folder that holds collect\: the install folder, or the checkout's kit\.
 function Get-QacPaths([string]$ScriptDir) {
@@ -35,9 +35,9 @@ function Get-QacPaths([string]$ScriptDir) {
         $kitDir = [IO.Path]::Combine($root, 'kit')
     }
     $data = Get-QacOverride $root 'QAC_DATA_DIR'
-    if (-not $data) { $data = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'QAC Computer Updater') }
-    $exe = [IO.Path]::Combine($root, 'QAC Computer Updater.exe')
-    if (-not [IO.File]::Exists($exe)) { $exe = [IO.Path]::Combine($root, 'apps\windows\bin\QAC Computer Updater.exe') }
+    if (-not $data) { $data = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'QAC Computer Guardian') }
+    $exe = [IO.Path]::Combine($root, 'QAC Computer Guardian.exe')
+    if (-not [IO.File]::Exists($exe)) { $exe = [IO.Path]::Combine($root, 'apps\windows\bin\QAC Computer Guardian.exe') }
     $ico = [IO.Path]::Combine($root, 'qac.ico')
     if (-not [IO.File]::Exists($ico)) { $ico = [IO.Path]::Combine($root, 'apps\brand\qac.ico') }
     # "Need a hand?": the installer's clean copy of the helper file, in the install folder.
@@ -263,7 +263,7 @@ function Get-QacNextReminder($Settings, [datetime]$Now, $Last = $null) {
 # there first). Returns '' when it is, otherwise a plain sentence for the person. A development run
 # (a test folder given by QAC_DATA_DIR, never for an installed copy) only needs a folder that is there.
 function Get-QacDataProblem([hashtable]$Paths) {
-    $again = ' Install QAC Computer Updater again.'
+    $again = ' Install QAC Computer Guardian again.'
     try {
         $dir = $Paths.DataDir
         if (-not [IO.Directory]::Exists($dir)) { return 'The folder where your checks are kept was not found.' + $again }
@@ -395,7 +395,7 @@ function Get-QacReminderXml([string]$Exe, [int]$Day, [string]$Every = 'month', [
     return @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>A friendly reminder to check this computer with QAC Computer Updater.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>A friendly reminder to check this computer with QAC Computer Guardian.</Description></RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
       <StartBoundary>$start</StartBoundary>

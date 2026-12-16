@@ -1,4 +1,4 @@
-# QAC Computer Updater (Windows): the native report pages (Overview, the report, History), drawn
+# QAC Computer Guardian (Windows): the native report pages (Overview, the report, History), drawn
 # in WPF from the report model (Get-QacReportModel, see docs\DESIGN.md), and the saved report file.
 # Needs WindowParts.ps1 (Get-Brush, New-Text, New-Glyph, New-StatusIcon). Pure ASCII.
 # Dot-sourced by QacApp.ps1. Buttons call Invoke-QacAction <name> (defined by QacApp.ps1).
@@ -1007,7 +1007,7 @@ function Add-QacBigCard($Panel, $Lead, [string]$Title, [string]$Text, [string]$M
 function Show-QacOverviewPage($Panel, $Model) {
     $Panel.Children.Clear()
     if (-not $Model) {
-        Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Welcome to QAC Computer Updater' 'This app looks over your computer, tells you in plain words how it is doing, and helps keep it up to date.' 'A check usually takes a few minutes. It only looks: it does not change your programs, files or settings, and the results stay on this computer.' (New-QacButton 'Check my computer' $true 'check')
+        Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Welcome to QAC Computer Guardian' 'This app looks over your computer, tells you in plain words how it is doing, and helps keep it up to date.' 'A check usually takes a few minutes. It only looks: it does not change your programs, files or settings, and the results stay on this computer.' (New-QacButton 'Check my computer' $true 'check')
         Add-QacFooter $Panel
         return
     }
@@ -1450,6 +1450,6 @@ function ConvertTo-QacReportText($Model) {
     }
     [void]$L.Add('')
     [void]$L.Add($rule)
-    [void]$L.Add('Made by QAC Computer Updater on this computer. Nothing was sent anywhere.')
+    [void]$L.Add('Made by QAC Computer Guardian on this computer. Nothing was sent anywhere.')
     return ($L -join $nl) + $nl
 }

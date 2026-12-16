@@ -1609,7 +1609,7 @@ function Set-PreviewState([string]$Screen) {
 }
 
 # ------------------------------------------------------------------ the QAC app's look --
-# Inside QAC Computer Updater (Set-KitTheme 'qac', with its pages' parts from apps\windows\QacPages.ps1
+# Inside QAC Computer Guardian (Set-KitTheme 'qac', with its pages' parts from apps\windows\QacPages.ps1
 # loaded), these screens follow its mockups (docs\DESIGN.md "The QAC look"): a page heading, the
 # progress in a card, the steps grouped (Safety first, Programs, Windows and drivers) as rows with a
 # tile and a status on the right, and the end as a card (done, or nothing was updated) with the

@@ -255,10 +255,10 @@
     });
     return a ? safeIcon(a.icon) : null;
   }
-  // Apple's own apps, and this kit's own QAC Mac Updater (updated from the USB stick; its signature is
+  // Apple's own apps, and this kit's own QAC Mac Guardian (updated from the USB stick; its signature is
   // not a known developer's, so it would otherwise be listed as an unusual program).
   function isSystemApp(a) {
-    return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || (a.bundleId === 'com.qac.macupdater' && a.name === 'QAC Mac Updater');
+    return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || (a.bundleId === 'com.qac.macupdater' && (a.name === 'QAC Mac Guardian' || a.name === 'QAC Mac Updater'));
   }
 
   // Every program worth a second look: known unwanted programs, remote-control apps, outdated

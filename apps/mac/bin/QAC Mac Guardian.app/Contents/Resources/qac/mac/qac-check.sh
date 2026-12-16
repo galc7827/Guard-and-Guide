@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# QAC Mac Updater: runs one check of this Mac with no window of its own, for the app.
+# QAC Mac Guardian: runs one check of this Mac with no window of its own, for the app.
 #
 #   bash qac-check.sh RES RUNDIR DATA [WATCHPID]
 #     RES       the folder the kit's files are in (collect/assess-mac.sh is inside it)
@@ -51,7 +51,7 @@ disk_full() {
   [ "$k" -lt 102400 ]
 }
 if [ ! -f "$RES/collect/assess-mac.sh" ]; then
-  mkdir -p "$RUN" 2>/dev/null && end_with "The check could not start because part of the app is missing. Install QAC Mac Updater again."
+  mkdir -p "$RUN" 2>/dev/null && end_with "The check could not start because part of the app is missing. Install QAC Mac Guardian again."
   exit 2
 fi
 mkdir -p "$RUN" || exit 1
@@ -104,7 +104,7 @@ ARGS=(pre --ui --no-open --data "$W/data" --answers-file "$W/answers.txt")
 printf '%s\n%s\n%s\n' "" "" "" > "$W/answers.txt"
 # The app's own program runs the kit's JavaScript (its --run-js mode; see QacJsHost.m), so the
 # step works where JavaScript for Automation cannot start. Not when RES is not inside the app.
-JSH="$(cd "$RES/.." 2>/dev/null && pwd -P)/MacOS/QAC Mac Updater"
+JSH="$(cd "$RES/.." 2>/dev/null && pwd -P)/MacOS/QAC Mac Guardian"
 [ -f "$JSH" ] && [ -x "$JSH" ] || JSH=""
 CHECKUP_JS_HOST="$JSH" CHECKUP_SCRATCH="$W/scan" CHECKUP_BACKUP_DIR="$W/backup" bash "$RES/collect/assess-mac.sh" "${ARGS[@]}" < /dev/null > "$W/child.out" 2> "$W/child.err" &
 CHILD=$!

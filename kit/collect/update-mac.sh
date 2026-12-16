@@ -36,7 +36,7 @@
 #   --status-file FILE   for the start window: add a line to FILE when the update window is open
 #                        ("open") and when the plan is chosen and the work begins ("started")
 #   --check-path PATH    for tests: say whether an app at PATH may be removed
-#   --embed STATE        for the QAC Mac Updater app: no window of its own. The app shows the
+#   --embed STATE        for the QAC Mac Guardian app: no window of its own. The app shows the
 #                        page and talks to this script through the files in the folder STATE
 #                        (the ones window.js uses); --watch-pid PID is the app's process, and
 #                        this stops when it is gone
@@ -157,7 +157,7 @@ jraw() { _k "$1"; OUT="$OUT$2"; }
 
 say() { [ "$LIST_ONLY" = "1" ] || printf '%s\n' "$1"; }
 
-# stop_early TEXT: the update step cannot go on. TEXT is said; in the QAC Mac Updater app (--embed)
+# stop_early TEXT: the update step cannot go on. TEXT is said; in the QAC Mac Guardian app (--embed)
 # it is also the last line of the progress, an "end" with TEXT as its error, so the app shows it at
 # once instead of waiting for more.
 stop_early() {
@@ -394,7 +394,7 @@ case "$OS_VER" in
     echo "  The update window needs OS X 10.10 or later. Update this Mac's programs by hand, then choose AFTER."
     exit 1 ;;
 esac
-# In the QAC Mac Updater app its own JavaScriptCore runs the helper (CHECKUP_JS_HOST, the app's
+# In the QAC Mac Guardian app its own JavaScriptCore runs the helper (CHECKUP_JS_HOST, the app's
 # program with --run-js), which also works where JavaScript for Automation cannot start: on some
 # older Macs a newer iPhone and iPad support part (MobileDevice) stops JXA from loading at all.
 JS_HOST=""
@@ -459,9 +459,9 @@ say ""
 say "  Computer Check-Up Kit - update and clean up"
 [ "$DRY_RUN" = "1" ] && say "  Dry run: nothing is changed or saved."
 
-# (CHECKUP_QAC is set by the QAC Mac Updater app: the same steps, in its own plain words.)
+# (CHECKUP_QAC is set by the QAC Mac Guardian app: the same steps, in its own plain words.)
 STATE="$TMPD/window"
-# Embedded in the QAC Mac Updater app: its folder is used, and the app is the "window".
+# Embedded in the QAC Mac Guardian app: its folder is used, and the app is the "window".
 [ -n "$EMBED" ] && STATE="$EMBED"
 case "$EMBED_PID" in ''|*[!0-9]*) EMBED_PID="" ;; esac
 PROG=""

@@ -3,19 +3,19 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key>
-  <string>QAC Mac Updater</string>
+  <string>QAC Mac Guardian</string>
   <key>CFBundleIdentifier</key>
   <string>com.qac.macupdater</string>
   <key>CFBundleName</key>
-  <string>QAC Mac Updater</string>
+  <string>QAC Mac Guardian</string>
   <key>CFBundleDisplayName</key>
-  <string>QAC Mac Updater</string>
+  <string>QAC Mac Guardian</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.10.0</string>
+  <string>2.0.0</string>
   <key>CFBundleVersion</key>
-  <string>1.10.0</string>
+  <string>2.0.0</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>LSMinimumSystemVersion</key>

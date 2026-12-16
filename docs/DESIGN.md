@@ -1,10 +1,10 @@
-# QAC Computer Updater (Windows) and QAC Mac Updater: design
+# QAC Computer Guardian (Windows) and QAC Mac Guardian: design
 
 The check-up kit, made into an app installed on each person's own computer. One window holds
 everything: how the computer is doing, checking it, updating it, the report, and past checks.
 Built for people who are not technical: plain words, one obvious next step, nothing scary.
 
-Names, exactly: **QAC Computer Updater** (Windows), **QAC Mac Updater** (Mac). Version: the kit's, in `VERSION`.
+Names, exactly: **QAC Computer Guardian** (Windows), **QAC Mac Guardian** (Mac). Version: the kit's, in `VERSION`.
 
 ## Decisions (made with the owner)
 
@@ -105,7 +105,7 @@ Secondary: white, border #C5CCC3, ink text.
 faded Q (white at 8%, 9 px round stroke in a 100 x 100 box drawn at 360 px, from -90, -70,
 clipped; path "M24 18 Q34 12 46 14 Q56 16 61 28 L73 58 Q76 68 67 73 L50 83 Q40 89 33 80 L16 40
 Q12 26 24 18 Z" and tail "M69 65 Q76 78 88 88"). Then the QAC badge (the sign typeface, 22 bold,
-white 2 px border, radius 7) beside "Computer Updater" (or "Mac Updater") and "Keeps this PC (or
+white 2 px border, radius 7) beside "Computer Guardian" (or "Mac Guardian") and "Keeps this PC (or
 Mac) safer by keeping it up to date"; the pages (Home, Last report, Updates, History, Settings; then the
 label "TRAINING", 12 px semibold #BFD4C8 like "NEED A HAND?", not clickable, and Scam safety,
 Password strength, Learn about AI); at the bottom the "Need a hand?" card (deep
@@ -159,7 +159,7 @@ keeps working exactly as before.
 
 | Part | Windows | Mac |
 |---|---|---|
-| App | WPF window from PowerShell (`apps/windows/`), started by `QAC Computer Updater.exe` (C#, no console, asks for admin) | native AppKit app (Objective-C, so it reaches macOS 10.12), built on the owner's Mac with Xcode, universal (arm64 + x86_64), shipped prebuilt: `apps/mac/bin/QAC Mac Updater.app` |
+| App | WPF window from PowerShell (`apps/windows/`), started by `QAC Computer Guardian.exe` (C#, no console, asks for admin) | native AppKit app (Objective-C, so it reaches macOS 10.12), built on the owner's Mac with Xcode, universal (arm64 + x86_64), shipped prebuilt: `apps/mac/bin/QAC Mac Guardian.app` |
 | Overview, report, History, Checking, Settings | native WPF pages | native AppKit views |
 | Updates | the kit's WPF update UI (`kit/collect/UpdateWindow.ps1`), embedded in the window | native AppKit views driving `kit/collect/update-mac.sh` through the STATE files `kit/collect/mac-update/window.js` uses |
 | Check | `kit/collect/Assess-Windows.ps1` | `kit/collect/assess-mac.sh` |
@@ -187,13 +187,13 @@ shape in `apps/shared/MODEL.md`.
 
 ### Data
 
-- Windows: `C:\ProgramData\QAC Computer Updater\` (installer sets the folder's permissions to
+- Windows: `C:\ProgramData\QAC Computer Guardian\` (installer sets the folder's permissions to
   Administrators and SYSTEM full control; Users may only list the folder and `checks\`, and read
   `settings.json`, so the reminder can work without administrator rights). Inside: `checks\<yyyy-MM-dd HHmmss>\scan.json`,
   `update.json` (the kit's format: `{version:1, runs:[...]}`), `settings.json`
   (`{reminder: bool, reminderEvery: "day"|"week"|"month", reminderDay: 1-28, reminderWeekday: 1-7}`,
   1 is Monday; a missing `reminderEvery` is "month", so older files keep working).
-- Mac: `~/Library/Application Support/QAC Mac Updater/` with the same layout.
+- Mac: `~/Library/Application Support/QAC Mac Guardian/` with the same layout.
 - Every path can be overridden for tests: `QAC_DATA_DIR` (both), `QAC_INSTALL_DIR`
   (Windows install folder), `QAC_APPS_DIR` (Mac, instead of /Applications),
   `QAC_AGENTS_DIR` (Mac, instead of ~/Library/LaunchAgents), `QAC_TASK_PREFIX` (Windows,
@@ -201,20 +201,20 @@ shape in `apps/shared/MODEL.md`.
 
 ### Installed layout
 
-- Windows: `C:\Program Files\QAC Computer Updater\` (admin-only writes, which matters because
-  the app runs elevated): `QAC Computer Updater.exe`, `collect\` (the kit's scripts it
+- Windows: `C:\Program Files\QAC Computer Guardian\` (admin-only writes, which matters because
+  the app runs elevated): `QAC Computer Guardian.exe`, `collect\` (the kit's scripts it
   uses, `collect\update\` included), `qac\`, `qac.ico`, optional
   `Windows 11\` (the unpacked files; the kit's Windows 11 code finds them there). Start menu
-  shortcut "QAC Computer Updater" (with the app's AppUserModelID `QAC.ComputerUpdater`, so
+  shortcut "QAC Computer Guardian" (with the app's AppUserModelID `QAC.ComputerUpdater`, so
   notifications and the taskbar show the app), Apps & features entry with an uninstaller.
-- Mac: `/Applications/QAC Mac Updater.app` (prebuilt; the kit's scripts it uses inside
+- Mac: `/Applications/QAC Mac Guardian.app` (prebuilt; the kit's scripts it uses inside
   `Contents/Resources/`), LaunchAgent `com.qac.macupdater.reminder.plist`.
 
 ### Reminder
 
-- Windows: scheduled task `QAC Computer Updater reminder` at 10:00 every day, every week on the
+- Windows: scheduled task `QAC Computer Guardian reminder` at 10:00 every day, every week on the
   chosen weekday, or every month on the chosen day (run if missed), for any signed-in user, not
-  elevated: runs `"...\QAC Computer Updater.exe" --reminder`. Mac: the LaunchAgent runs the app
+  elevated: runs `"...\QAC Computer Guardian.exe" --reminder`. Mac: the LaunchAgent runs the app
   with `--reminder` (`StartCalendarInterval` Hour 10, with Weekday for weekly or Day for monthly).
 - `--reminder`: exit silently if the reminder is off in `settings.json`, or the computer was
   checked recently: every day, a check that same day; every week, under 6 days ago; every month,
@@ -226,7 +226,7 @@ shape in `apps/shared/MODEL.md`.
 
 ### Windows host details
 
-- `QAC Computer Updater.exe`: C#, built with the .NET Framework 4 `csc` like
+- `QAC Computer Guardian.exe`: C#, built with the .NET Framework 4 `csc` like
   `tools/launcher/` (same build-and-hash test pattern), its own icon `qac.ico`, manifest asInvoker,
   relaunches itself elevated; if the person says No, it explains plainly that checking and
   updating need permission and offers to try again.
@@ -297,21 +297,21 @@ Ignore. Without `-EmbedIn` everything is as before.
 
 - Icons: `apps/brand/qac.ico` (Windows, 16-256 px), `apps/brand/QAC.icns` (Mac),
   `apps/brand/qac-256.png`. Until they exist, use the kit's icons.
-- Built Windows app: `apps/windows/bin/QAC Computer Updater.exe` (built by
+- Built Windows app: `apps/windows/bin/QAC Computer Guardian.exe` (built by
   `tools/qac-launcher/build.ps1`, owned by qac-win-window).
-- The installers copy: Windows `QAC Computer Updater.exe`, `qac.ico`, `collect\`
+- The installers copy: Windows `QAC Computer Guardian.exe`, `qac.ico`, `collect\`
   (Assess-Windows.ps1, WindowParts.ps1, Update-Windows.ps1, UpdateCore.ps1, UpdateWindow.ps1,
   `update\`), `qac\shared\kb.json`, `qac\shared\lessons.json`, `qac\windows\` (without `bin`). Mac: the prebuilt
-  `apps/mac/bin/QAC Mac Updater.app`, which already holds what it needs (`app/engine.js`,
+  `apps/mac/bin/QAC Mac Guardian.app`, which already holds what it needs (`app/engine.js`,
   `app/kb.js`, `qac/shared/lessons.json`, `collect/assess-mac.sh`, `collect/update-mac.sh`, `collect/mac-update/`) in
   `Contents/Resources/`.
-- The windows start with: Windows `QAC Computer Updater.exe [--reminder]`; Mac
-  `open -a "QAC Mac Updater" [--args --reminder]`.
+- The windows start with: Windows `QAC Computer Guardian.exe [--reminder]`; Mac
+  `open -a "QAC Mac Guardian" [--args --reminder]`.
 
 ## Security review (2026-12-15): what was fixed, what is logged
 
 An independent review of the first version found one high issue (the installer trusted a
-`C:\ProgramData\QAC Computer Updater` folder a standard user could create first) and four medium
+`C:\ProgramData\QAC Computer Guardian` folder a standard user could create first) and four medium
 ones (the launcher's development fallback could reach `C:\`; the installed uninstaller could run
 the installer on its own folder; the uninstaller ran elevated from the user's temp folder; test
 overrides and `SystemRoot`/`ProgramFiles` from the environment were honoured when elevated). All

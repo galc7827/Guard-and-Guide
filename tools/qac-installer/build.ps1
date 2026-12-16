@@ -1,4 +1,4 @@
-# QAC Computer Updater, for development: builds "Install QAC Computer Updater.exe" (into
+# QAC Computer Guardian, for development: builds "Install QAC Computer Guardian.exe" (into
 # apps\install) from Installer.cs, with the .NET Framework 4 compiler that Windows includes. Every
 # file it installs (tools\qac-build\windows-payload.ps1 lists them) is built into it, so the exe
 # works on its own: build the app (tools\qac-launcher\build.ps1) first. It writes built.sha256, which
@@ -8,7 +8,7 @@
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $kit = Split-Path -Parent (Split-Path -Parent $here)
-$exe = Join-Path $kit 'apps\install\Install QAC Computer Updater.exe'
+$exe = Join-Path $kit 'apps\install\Install QAC Computer Guardian.exe'
 $ico = Join-Path $kit 'apps\brand\qac.ico'
 if (-not (Test-Path $ico)) { throw 'apps\brand\qac.ico is missing: run apps\brand\make-icon.ps1 first.' }
 
@@ -34,7 +34,7 @@ $lines = @(
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-installer/app.manifest'
     (Get-Sha $ico $false) + '  apps/brand/qac.ico'
     foreach ($p in $payload) { (Get-Sha $p.Repo ($p.Repo -match '\.(ps1|json)$')) + '  ' + $p.RepoRel }
-    (Get-Sha $exe $false) + '  apps/install/Install QAC Computer Updater.exe'
+    (Get-Sha $exe $false) + '  apps/install/Install QAC Computer Guardian.exe'
 )
 [IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")
 Write-Host "Built $exe"

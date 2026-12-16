@@ -1,4 +1,4 @@
-# QAC Computer Updater (Windows): the "Scam safety" lessons (apps\shared\LESSONS.md): a short course on
+# QAC Computer Guardian (Windows): the "Scam safety" lessons (apps\shared\LESSONS.md): a short course on
 # the scams AI makes more convincing, with drawn pictures of what a scam looks like (a phone, a call,
 # a computer window), red flags that appear one by one and a quick "would you fall for it?" question
 # in each lesson. Drawn in WPF in the QAC look (docs\DESIGN.md) with the shared parts of QacPages.ps1

@@ -5,9 +5,9 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>Install QAC Mac Updater</string>
+  <string>Install QAC Mac Guardian</string>
   <key>CFBundleExecutable</key>
-  <string>Install QAC Mac Updater</string>
+  <string>Install QAC Mac Guardian</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
@@ -15,13 +15,13 @@
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Install QAC Mac Updater</string>
+  <string>Install QAC Mac Guardian</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.10.0</string>
+  <string>2.0.0</string>
   <key>CFBundleVersion</key>
-  <string>1.10.0</string>
+  <string>2.0.0</string>
   <key>LSArchitecturePriority</key>
   <array>
     <string>arm64</string>

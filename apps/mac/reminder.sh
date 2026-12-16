@@ -1,11 +1,11 @@
 #!/bin/bash
 #
-# QAC Mac Updater: the reminder, a LaunchAgent that opens the app with --reminder at 10:00.
+# QAC Mac Guardian: the reminder, a LaunchAgent that opens the app with --reminder at 10:00.
 #
 #   bash reminder.sh on APP DAY [EVERY [WEEKDAY]]   writes the LaunchAgent and loads it
 #   bash reminder.sh off                            unloads and removes it
 #   bash reminder.sh status      prints "on DAY" (monthly), "on week WEEKDAY", "on day" or "off"
-#     APP      the app, e.g. "/Applications/QAC Mac Updater.app"
+#     APP      the app, e.g. "/Applications/QAC Mac Guardian.app"
 #     DAY      day of the month, 1 to 28 (used when EVERY is month)
 #     EVERY    day, week or month (the default)
 #     WEEKDAY  1 (Monday) to 7 (Sunday), used when EVERY is week

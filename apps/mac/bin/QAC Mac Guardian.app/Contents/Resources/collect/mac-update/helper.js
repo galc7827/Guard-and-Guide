@@ -27,11 +27,11 @@
 // Applications folders and checked again by update-mac.sh before anything is removed, and
 // nothing here runs a command.
 var IS_NODE = (typeof process !== 'undefined') && !!process.versions && !!process.versions.node;
-// The QAC Mac Updater app's own JavaScriptCore (its --run-js mode, see apps/mac/src/QacJsHost.m), for
+// The QAC Mac Guardian app's own JavaScriptCore (its --run-js mode, see apps/mac/src/QacJsHost.m), for
 // Macs where JavaScript for Automation cannot start. It gives QacHost, the file functions below.
 var IS_HOST = !IS_NODE && typeof QacHost === 'object' && QacHost !== null;
 var readText, exists, plistVersion, writeText;
-// The QAC Mac Updater app sets CHECKUP_QAC: the same steps, in its own plain words.
+// The QAC Mac Guardian app sets CHECKUP_QAC: the same steps, in its own plain words.
 function qacMode() {
   try {
     if (IS_NODE) return !!process.env.CHECKUP_QAC;
@@ -167,10 +167,11 @@ function anyMatch(list, re) {
 function find(list, fn) { for (var i = 0; i < list.length; i++) if (fn(list[i])) return list[i]; return undefined; }
 var ICON_RX = /^data:image\/png;base64,[A-Za-z0-9+\/]+={0,2}$/;
 function safeIcon(v) { return typeof v === 'string' && v.length < 40000 && ICON_RX.test(v) ? v : null; }
-// Apple's own apps, and this kit's own QAC Mac Updater (it is updated from the USB stick, and its
+// Apple's own apps, and this kit's own QAC Mac Guardian (it is updated from the USB stick, and its
 // signature is not a known developer's): never listed, flagged or removed.
 function isSystemApp(a) { return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || isQacApp(a); }
-function isQacApp(a) { return a.bundleId === 'com.qac.macupdater' && a.name === 'QAC Mac Updater'; }
+// (QAC Mac Updater: its name before 2.0.0.)
+function isQacApp(a) { return a.bundleId === 'com.qac.macupdater' && (a.name === 'QAC Mac Guardian' || a.name === 'QAC Mac Updater'); }
 function sentence(t) {
   t = clean(t);
   if (!t) return '';

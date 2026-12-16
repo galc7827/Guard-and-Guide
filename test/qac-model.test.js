@@ -135,9 +135,9 @@ function scenarios() {
     })), check('2026-12-20T10:00:00Z', later(mPost, (s) => { s.updates.scanned = true; s.updates.pending = []; }))], []],
     // macOS 10.12's awk once turned an empty proxy into " "; the kit's own app (not signed by a known
     // developer) on the Mac; a Time Machine date macOS would not let the check read.
-    ['mac: blank proxy values, the QAC Mac Updater itself, Time Machine date hidden', [check(mPost.collectedAt, mutate(mPost, (s) => {
+    ['mac: blank proxy values, the QAC Mac Guardian itself, Time Machine date hidden', [check(mPost.collectedAt, mutate(mPost, (s) => {
       s.network = { proxy: { enabled: false, server: ' ', autoConfigUrl: ' ' }, hosts: { total: 0, entries: [] } };
-      s.software.apps = s.software.apps.concat([{ name: 'QAC Mac Updater', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
+      s.software.apps = s.software.apps.concat([{ name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
         { name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
       s.backup = { timeMachine: { destinations: 1, latest: null, dateUnreadable: true }, iCloudSignedIn: false };
     }))], []]
@@ -342,10 +342,10 @@ test('actions fit the platform: no Windows steps on a Mac, no Apple steps on Win
   acts(win).forEach((a) => assert.doesNotMatch(a, /Apple menu|macOS|Time Machine|FileVault|Trash|iCloud|Gatekeeper/, a));
 });
 
-test('engine: a blank proxy is no proxy, the QAC Mac Updater is never an unusual program, a hidden Time Machine date is unknown', () => {
+test('engine: a blank proxy is no proxy, the QAC Mac Guardian is never an unusual program, a hidden Time Machine date is unknown', () => {
   const s = JSON.parse(JSON.stringify(sample('mac-2011-post.json')));
   s.network = { proxy: { enabled: false, server: ' ', autoConfigUrl: ' \t' }, hosts: { total: 0, entries: [] } };
-  s.software.apps = s.software.apps.concat([{ name: 'QAC Mac Updater', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
+  s.software.apps = s.software.apps.concat([{ name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
     { name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
   s.backup = { timeMachine: { destinations: 1, latest: null, dateUnreadable: true }, iCloudSignedIn: false };
   const m = Engine.analyze(s);
@@ -353,7 +353,7 @@ test('engine: a blank proxy is no proxy, the QAC Mac Updater is never an unusual
   assert.notEqual(by('web-redirect').status, 'warn', 'a proxy of only spaces is no proxy: ' + by('web-redirect').value);
   assert.doesNotMatch(String(by('web-redirect').value), /proxy/);
   const unusual = String(by('unusual-apps').value);
-  assert.doesNotMatch(unusual, /QAC Mac Updater/);
+  assert.doesNotMatch(unusual, /QAC Mac Guardian/);
   assert.match(unusual, /Not QAC/, 'only the kit\'s own app (its ID and its name) is left out');
   assert.deepEqual([by('backup').status, by('backup').value], ['unknown', 'Time Machine is set up; macOS did not let the check read when it last backed up']);
   // A real proxy is still found, and Time Machine with no destination is still "no backup".

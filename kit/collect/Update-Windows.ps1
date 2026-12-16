@@ -44,7 +44,7 @@
     offline, open, risk or win11) and stop.
 
 .PARAMETER EmbedIn
-    For the QAC Computer Updater window: a Windows.Controls.ContentControl to build the whole
+    For the QAC Computer Guardian window: a Windows.Controls.ContentControl to build the whole
     update UI in. Dot-source this script with it; it returns at once and the UI gathers in the
     background. Also give -Owner (the window), -Visit (the data folder; update.json is
     $Visit\update.json), -KitRoot, -OnFinished { param($result) } (called with @{ run; restart }
@@ -99,7 +99,7 @@ Initialize-Upd @{
     PretendNoRestore = [bool]($PretendNoRestorePoint -and ($DryRun -or $Preview))
 }
 
-# Inside the QAC Computer Updater window: build the update UI in its ContentControl and return
+# Inside the QAC Computer Guardian window: build the update UI in its ContentControl and return
 # at once (this script must be dot-sourced so the window's handlers can find the functions).
 if ($EmbedIn) {
     . ([IO.Path]::Combine($ScriptDir, 'UpdateWindow.ps1'))

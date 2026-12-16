@@ -1,11 +1,11 @@
-// QAC Computer Updater: "Install QAC Computer Updater.exe", the double-click that installs the
+// QAC Computer Guardian: "Install QAC Computer Guardian.exe", the double-click that installs the
 // app. It carries every file it installs inside itself (built in by build.ps1), so this one file
 // is all it needs: copied alone to another computer, it still works. It asks for administrator
 // permission, unpacks those files into a new folder that only Administrators and SYSTEM can
 // change, starts the installer window from there (qac\install\Install-QacWindows.ps1, with no
 // console window), and removes the folder afterwards. The folder it was started from is passed on
 // as -Stick, where the installer looks for "QAC helper.json" and the Windows 11 files. The copy of this program that
-// the installer puts in the install folder as "Uninstall QAC Computer Updater.exe" (started with
+// the installer puts in the install folder as "Uninstall QAC Computer Guardian.exe" (started with
 // --uninstall by Apps & features) runs the uninstaller the same way, from a temporary copy of
 // itself so that the install folder can be removed.
 // Built with the .NET Framework 4 compiler that Windows 10 and 11 include: run build.ps1.
@@ -22,15 +22,15 @@ using System.Security.Principal;
 using System.Text;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("QAC Computer Updater setup")]
-[assembly: AssemblyDescription("QAC Computer Updater setup")]
-[assembly: AssemblyProduct("QAC Computer Updater")]
-[assembly: AssemblyVersion("1.10.0.0")]
-[assembly: AssemblyFileVersion("1.10.0.0")]
+[assembly: AssemblyTitle("QAC Computer Guardian setup")]
+[assembly: AssemblyDescription("QAC Computer Guardian setup")]
+[assembly: AssemblyProduct("QAC Computer Guardian")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 internal static class Installer
 {
-    private const string Title = "QAC Computer Updater";
+    private const string Title = "QAC Computer Guardian";
 
     [STAThread]
     private static int Main(string[] args)
@@ -68,8 +68,8 @@ internal static class Installer
         if (!packed && (!File.Exists(script) || !File.Exists(Path.Combine(Path.GetDirectoryName(script), "QacInstallCommon.ps1"))))
         {
             Say(uninstall
-                ? "Some of the program's files are missing, so it cannot be removed here.\n\nOpen Apps and features in Settings and remove QAC Computer Updater from there, or run the installer from the USB stick again first."
-                : "Some of the installer's files are missing, so it cannot start.\n\nCopy the installer again from the QAC Updater folder on the USB stick.");
+                ? "Some of the program's files are missing, so it cannot be removed here.\n\nOpen Apps and features in Settings and remove QAC Computer Guardian from there, or run the installer from the USB stick again first."
+                : "Some of the installer's files are missing, so it cannot start.\n\nCopy the installer again from the QAC Guardian folder on the USB stick.");
             return 2;
         }
 
@@ -89,7 +89,7 @@ internal static class Installer
                 catch (Win32Exception)
                 {
                     DialogResult r = MessageBox.Show(
-                        (uninstall ? "Removing QAC Computer Updater" : "Installing QAC Computer Updater") + " needs permission to change this computer.\n\nChoose Try again, then choose Yes when Windows asks.",
+                        (uninstall ? "Removing QAC Computer Guardian" : "Installing QAC Computer Guardian") + " needs permission to change this computer.\n\nChoose Try again, then choose Yes when Windows asks.",
                         Title, MessageBoxButtons.RetryCancel, MessageBoxIcon.Information);
                     if (r != DialogResult.Retry) { return 2; }
                 }
@@ -197,7 +197,7 @@ internal static class Installer
 
     private const string TempPrefix = "qac-uninstall-";
     private const string InstallPrefix = "qac-install-";
-    private const string InstallerName = "Install QAC Computer Updater.exe";
+    private const string InstallerName = "Install QAC Computer Guardian.exe";
     private const string PayloadPrefix = "payload/";
 
     // The files to install, built into this program by build.ps1 as resources named payload/<path>.

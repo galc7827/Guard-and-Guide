@@ -1,4 +1,4 @@
-// QAC Mac Updater: the Passwords page (apps/shared/PASSWORD.md, "The page"), in the QAC look
+// QAC Mac Guardian: the Passwords page (apps/shared/PASSWORD.md, "The page"), in the QAC look
 // (docs/DESIGN.md). Type a password and see, as you type: how strong it is (a lock, the level in the
 // sign typeface and a meter of five segments), how long a computer would take to guess it (drawn
 // as a road sign), a checklist, what makes it easier to guess and one next step. Below: examples
@@ -385,7 +385,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   if (!ok) {
     QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
     QMakeIcon(c, @"failed", 24, 22, 22);
-    NSTextField *t = QText(c, @"The password checker could not be opened. Reinstalling QAC Mac Updater puts it back.", QF(15, NO), QC(kQText2), 60, 22, QW - 88);
+    NSTextField *t = QText(c, @"The password checker could not be opened. Reinstalling QAC Mac Guardian puts it back.", QF(15, NO), QC(kQText2), 60, 22, QW - 88);
     c.frame = NSMakeRect(0, y, QW, NSMaxY(t.frame) + 22);
     [self endColumn:NSMaxY(c.frame)];
     return;

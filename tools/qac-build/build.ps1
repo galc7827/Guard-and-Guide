@@ -1,14 +1,14 @@
 # QAC, for development: puts the two installers on the USB stick, from the repository.
 #   powershell -ExecutionPolicy Bypass -File tools\qac-build\build.ps1 -Out "Copy to USB key"
-# Into <Out>\QAC Updater\ go the two installers, each one whole, so either can be copied on its
-# own: "Install QAC Computer Updater.exe" carries the files it installs inside itself
-# (tools\qac-installer\build.ps1), and "Install QAC Mac Updater.app" gets its install scripts and
+# Into <Out>\QAC Guardian\ go the two installers, each one whole, so either can be copied on its
+# own: "Install QAC Computer Guardian.exe" carries the files it installs inside itself
+# (tools\qac-installer\build.ps1), and "Install QAC Mac Guardian.app" gets its install scripts and
 # the prebuilt app in its Contents/Resources/qac. What this build made there before is cleared
 # first (also the files that versions before 1.9.1 kept beside the installers); other files are
 # left alone.
 # It then checks that every copy matches its source, and writes nothing outside <Out>.
 #   -Apps Windows or Mac   only that installer (the default is both)
-#   -AllowMissingApp       carry on when the prebuilt Mac app (apps\mac\bin\QAC Mac Updater.app) is
+#   -AllowMissingApp       carry on when the prebuilt Mac app (apps\mac\bin\QAC Mac Guardian.app) is
 #                          not there yet (it is then left out and the build says so)
 # Pure ASCII.
 param(
@@ -57,32 +57,32 @@ function Clear-Managed([string]$Root, [string[]]$Names) {
 }
 function K([string]$Rel) { return Join-Path $kit $Rel }
 
-# --- The QAC Updater folder ---------------------------------------------------------------------
-$qac = Join-Path $Out 'QAC Updater'
+# --- The QAC Guardian folder ---------------------------------------------------------------------
+$qac = Join-Path $Out 'QAC Guardian'
 [void][IO.Directory]::CreateDirectory($qac)
 # Both installers are cleared first, with what earlier versions put beside them ('collect', 'qac',
-# 'qac.ico', 'QAC Computer Updater.exe'; 'app', 'lib' and 'WebView2' before that), so no old file
+# 'qac.ico', 'QAC Computer Guardian.exe'; 'app', 'lib' and 'WebView2' before that), so no old file
 # stays behind and a kind that is not wanted is gone.
-Clear-Managed $qac @('app', 'collect', 'qac', 'lib', 'WebView2', 'qac.ico', 'QAC Computer Updater.exe', 'Install QAC Computer Updater.exe', 'Install QAC Mac Updater.app')
+Clear-Managed $qac @('app', 'collect', 'qac', 'lib', 'WebView2', 'qac.ico', 'QAC Computer Guardian.exe', 'Install QAC Computer Guardian.exe', 'Install QAC Mac Guardian.app')
 
 # --- Windows -----------------------------------------------------------------------------------
 # One file: the files it installs are built into it (tools\qac-installer\build.ps1).
 if ($Apps -ne 'Mac') {
-    Copy-One (K 'apps\install\Install QAC Computer Updater.exe') (Join-Path $qac 'Install QAC Computer Updater.exe')
+    Copy-One (K 'apps\install\Install QAC Computer Guardian.exe') (Join-Path $qac 'Install QAC Computer Guardian.exe')
 }
 
 # --- Mac ---------------------------------------------------------------------------------------
 # One app: its install scripts and the prebuilt app (it holds the kit's scripts it uses) go inside
 # it, copied as they are: nothing is built on the person's Mac.
 if ($Apps -ne 'Windows') {
-    $inst = Join-Path $qac 'Install QAC Mac Updater.app'
+    $inst = Join-Path $qac 'Install QAC Mac Guardian.app'
     $res = Join-Path $inst 'Contents\Resources\qac'
-    Copy-Tree (K 'apps\install\Install QAC Mac Updater.app') $inst
+    Copy-Tree (K 'apps\install\Install QAC Mac Guardian.app') $inst
     foreach ($n in 'install-qac-mac.sh', 'uninstall-qac-mac.sh') { Copy-One (K "apps\install\$n") (Join-Path $res "install\$n") }
-    $prebuilt = K 'apps\mac\bin\QAC Mac Updater.app'
-    if (Test-Path -LiteralPath $prebuilt) { Copy-Tree $prebuilt (Join-Path $res 'mac\bin\QAC Mac Updater.app') }
-    elseif ($AllowMissingApp) { Write-Warning 'apps\mac\bin\QAC Mac Updater.app is not built yet: left out.' }
-    else { throw 'apps\mac\bin\QAC Mac Updater.app is not built yet (apps\mac\build-app.sh, on the Mac). Use -AllowMissingApp to build the rest.' }
+    $prebuilt = K 'apps\mac\bin\QAC Mac Guardian.app'
+    if (Test-Path -LiteralPath $prebuilt) { Copy-Tree $prebuilt (Join-Path $res 'mac\bin\QAC Mac Guardian.app') }
+    elseif ($AllowMissingApp) { Write-Warning 'apps\mac\bin\QAC Mac Guardian.app is not built yet: left out.' }
+    else { throw 'apps\mac\bin\QAC Mac Guardian.app is not built yet (apps\mac\build-app.sh, on the Mac). Use -AllowMissingApp to build the rest.' }
 }
 
 # --- Check: every copy matches its source ---------------------------------------------------------

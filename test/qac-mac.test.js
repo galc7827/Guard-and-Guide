@@ -91,6 +91,41 @@ test('qac/mac: the app is native (no web view), draws the kit\'s report model an
   for (const t of ['check', 'net', 'tasks', 'task', 'end', 'choices']) assert.ok(all.includes('@"' + t + '"'), 'update line ' + t);
 });
 
+// The lowest macOS the part of a Mach-O program for cpu (0x01000007 Intel, 0x0100000c Apple
+// Silicon) says it runs on ("10.12"), from its LC_VERSION_MIN_MACOSX or LC_BUILD_VERSION.
+function machoMinMacOS(buf, cpu) {
+  let at = 0;
+  if (buf.readUInt32BE(0) === 0xcafebabe) {
+    const n = buf.readUInt32BE(4);
+    at = -1;
+    for (let i = 0; i < n; i++) if (buf.readUInt32BE(8 + i * 20) === cpu) at = buf.readUInt32BE(8 + i * 20 + 8);
+    if (at < 0) return null;
+  }
+  if (buf.readUInt32LE(at) !== 0xfeedfacf || buf.readUInt32LE(at + 4) !== cpu) return null;
+  const ncmds = buf.readUInt32LE(at + 16);
+  const ver = (v) => (v >>> 16) + '.' + ((v >>> 8) & 0xff) + ((v & 0xff) ? '.' + (v & 0xff) : '');
+  for (let i = 0, p = at + 32; i < ncmds; i++) {
+    const cmd = buf.readUInt32LE(p);
+    if (cmd === 0x24) return ver(buf.readUInt32LE(p + 8));
+    if (cmd === 0x32 && buf.readUInt32LE(p + 8) === 1) return ver(buf.readUInt32LE(p + 12));
+    p += buf.readUInt32LE(p + 4);
+  }
+  return null;
+}
+
+test('qac/mac: built for macOS 10.12 and later; a call 10.12 lacks stops the build unless it is inside an @available check', () => {
+  const build = read(path.join(MAC, 'build-app.sh'));
+  assert.match(build, /-mmacosx-version-min=10\.12 /);
+  assert.match(build, /-Werror=unguarded-availability -Werror=unguarded-availability-new /);
+  assert.match(build, /<key>LSMinimumSystemVersion<\/key>\s*<string>10\.12<\/string>/);
+  // NSTask's launchAndReturnError: is macOS 10.13: programs start through QLaunch, which falls back.
+  const all = SOURCES.map((f) => read(path.join(SRC, f))).join('\n');
+  const q = all.slice(all.indexOf('BOOL QLaunch(NSTask *t, NSString *exe) {'), all.indexOf('\n}\n', all.indexOf('BOOL QLaunch(NSTask *t, NSString *exe) {')));
+  assert.match(q, /if \(@available\(macOS 10\.13, \*\)\) \{[\s\S]*launchAndReturnError:[\s\S]*\}\s*t\.launchPath = exe;\s*@try \{ \[t launch\]; return YES; \}\s*@catch/);
+  const rest = all.replace(q, '').replace(/\/\/.*$/gm, '');
+  assert.doesNotMatch(rest, /launchAndReturnError|executableURL/, 'every program is started through QLaunch');
+});
+
 test('qac/mac/bin: the prebuilt app is the one these sources and the kit\'s files make', () => {
   const rec = read(path.join(MAC, 'bin', 'built.sha256')).trim().split(/\r?\n/).map((l) => l.split(/\s{2}/));
   const want = new Map(rec.map(([h, f]) => [f, h]));
@@ -109,7 +144,9 @@ test('qac/mac/bin: the prebuilt app is the one these sources and the kit\'s file
   for (const gone of ['collect/mac-update/window.html', 'collect/mac-update/window.js', 'collect/mac-update/start.html']) assert.ok(!fs.existsSync(path.join(res, gone)), gone + ' is not part of the app');
   const info = read(path.join(MAC, 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist'));
   assert.match(info, /com\.qac\.macupdater/);
-  assert.match(info, /<string>10\.13<\/string>/);
+  assert.match(info, /<key>LSMinimumSystemVersion<\/key>\s*<string>10\.12<\/string>/);
+  // The program itself says the same: its Intel part opens on macOS 10.12 (Sierra).
+  assert.equal(machoMinMacOS(fs.readFileSync(path.join(ROOT, exe)), 0x01000007), '10.12', 'the Intel program runs on macOS 10.12');
   assert.ok(fs.existsSync(path.join(res, 'AppIcon.icns')));
   assert.equal(sha(fs.readFileSync(path.join(res, 'AppIcon.icns'))), sha(fs.readFileSync(path.join(ROOT, 'qac', 'brand', 'QAC.icns'))), 'the app has the QAC icon');
 });
@@ -180,7 +217,7 @@ test('qac/mac: the QAC look (qac/DESIGN.md): green sidebar over the page, road-s
   assert.match(main, /self\.win\.restorable = NO;/);
   assert.match(main, /\[root addSubview:self\.railView positioned:NSWindowAbove relativeTo:nil\];/, 'the scroll view may draw past its edge: the sidebar stays on top');
   assert.match(ui, /@implementation QRail[\s\S]*?- \(NSView \*\)hitTest:[\s\S]*?return v == self \? nil : v;/, 'the green itself lets the window be dragged');
-  // An app for macOS 10.13 gets the old text layout, which sets DIN's lines far apart and low: its
+  // An app for macOS 10.12 gets the old text layout, which sets DIN's lines far apart and low: its
   // lines have a fixed height wherever it is used, also when a label's words change later (never
   // stringValue on a label, only on the boxes people type in) and when it is drawn by hand.
   assert.match(ui, /void QSignLines\(NSMutableParagraphStyle \*ps, NSFont \*f\) \{\s*if \(!\[f\.fontName hasPrefix:@"DIN"\]\) return;\s*ps\.lineSpacing = 0;\s*ps\.minimumLineHeight = ps\.maximumLineHeight = ceil\(f\.pointSize \* 1\.17\);/);
@@ -532,7 +569,7 @@ test('qac-update.sh: with no check yet it says so and does nothing', { skip }, a
 
 // ------------------------------------------------------------------ the app, on a Mac
 
-test('build-app.sh: on a Mac it makes a universal native app for macOS 10.13 or later, with the scripts inside, an icon and a seal', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+test('build-app.sh: on a Mac it makes a universal native app for macOS 10.12 or later, with the scripts inside, an icon and a seal', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-build-'));
   try {
     const r = spawnSync('/bin/bash', [path.join(MAC, 'build-app.sh'), dir], { encoding: 'utf8', timeout: 300000 });
@@ -543,7 +580,8 @@ test('build-app.sh: on a Mac it makes a universal native app for macOS 10.13 or 
     const archs = spawnSync('/usr/bin/lipo', ['-archs', exe], { encoding: 'utf8' }).stdout.trim().split(/\s+/).sort();
     assert.deepEqual(archs, ['arm64', 'x86_64'], 'Intel and Apple Silicon');
     const ver = spawnSync('/usr/bin/otool', ['-arch', 'x86_64', '-l', exe], { encoding: 'utf8' }).stdout;
-    assert.match(ver, /LC_VERSION_MIN_MACOSX[\s\S]{0,60}version 10\.13/, 'the Intel program runs on macOS 10.13');
+    assert.match(ver, /LC_VERSION_MIN_MACOSX[\s\S]{0,60}version 10\.12/, 'the Intel program runs on macOS 10.12');
+    assert.equal(machoMinMacOS(fs.readFileSync(exe), 0x01000007), '10.12', 'the test\'s own reader agrees with otool');
     const res = path.join(app, 'Contents', 'Resources');
     for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/rules.json', 'collect/mac-update/helper.js', 'collect/mac-update/jxa-check.js',
       'app/engine.js', 'app/kb.js', 'app/password.js', 'qac/mac/qac-check.sh', 'qac/mac/qac-update.sh', 'qac/mac/reminder.sh', 'AppIcon.icns']) {

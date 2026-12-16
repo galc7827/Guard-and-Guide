@@ -13,6 +13,15 @@ const WIN = path.join(ROOT, 'qac', 'windows');
 const PAGE = path.join(WIN, 'QacPasswordPage.ps1');
 const skip = process.platform !== 'win32' && 'Windows only';
 
+// The sidebar names the page for what it does: "Passwords" alone sounded like a place that keeps them.
+test('both apps call the page "Password strength" in the sidebar', () => {
+  const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
+  assert.match(xaml, /x:Name="NavPasswords"[^>]*Content="Password strength"/);
+  const mac = fs.readFileSync(path.join(ROOT, 'qac', 'mac', 'src', 'QacMain.m'), 'utf8');
+  assert.match(mac, /@\[@"passwords", @"Password strength"\]/);
+  assert.doesNotMatch(xaml + mac, /Content="Passwords"|@"Passwords"/);
+});
+
 // Runs a PowerShell snippet with the page loaded; the snippet writes one JSON value last.
 const run = (body, env) => {
   const script = [

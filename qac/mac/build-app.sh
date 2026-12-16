@@ -5,7 +5,7 @@
 #   bash qac/mac/build-app.sh [DEST_DIR]
 #
 # Makes "QAC Mac Updater.app" in DEST_DIR (default: qac/mac/bin, the prebuilt app the installer
-# copies): a native app (Objective-C, AppKit; no web pages) for macOS 10.13 or later, Intel and
+# copies): a native app (Objective-C, AppKit; no web pages) for macOS 10.12 or later, Intel and
 # Apple Silicon in one program, signed ad hoc (codesign -s -). The kit's scripts it runs are put in
 # Contents/Resources: collect/ (assess-mac.sh, update-mac.sh, rules.json, mac-update/), app/
 # (kb.js, engine.js: the report is made by the kit's own engine, run by Apple's JavaScriptCore;
@@ -28,7 +28,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # the program
-CFLAGS=(-fobjc-arc -O2 -mmacosx-version-min=10.13 -Wall -Wno-deprecated-declarations -framework Cocoa -framework JavaScriptCore -framework QuartzCore -framework CoreText)
+# (-Werror=unguarded-availability: a call macOS 10.12 does not have must be inside an @available check)
+CFLAGS=(-fobjc-arc -O2 -mmacosx-version-min=10.12 -Wall -Werror=unguarded-availability -Werror=unguarded-availability-new -Wno-deprecated-declarations -framework Cocoa -framework JavaScriptCore -framework QuartzCore -framework CoreText)
 OUT="$APP/Contents/MacOS/$NAME"
 if ! clang "${CFLAGS[@]}" -arch x86_64 -arch arm64 "$HERE"/src/*.m -o "$OUT" 2> "$DEST/build.log"; then
   # (no Apple Silicon support in these tools: Intel only)
@@ -83,7 +84,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <string>$VERSION</string>
 $ICONKEY
   <key>LSMinimumSystemVersion</key>
-  <string>10.13</string>
+  <string>10.12</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>

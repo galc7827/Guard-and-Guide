@@ -1,6 +1,6 @@
 # Password checker: what both apps show
 
-A page in both QAC apps ("Passwords" in the rail) that teaches what makes a password strong,
+A page in both QAC apps ("Password strength" in the rail) that teaches what makes a password strong,
 for adults who are not technical and older children. You type a password and see, as you type:
 a strength meter, how long a computer would take to guess it, a checklist, what makes it weak, and one next step. Below it: short,
 illustrated lessons and examples.

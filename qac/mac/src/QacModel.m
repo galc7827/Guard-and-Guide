@@ -25,6 +25,21 @@ BOOL QWriteFile(NSString *p, NSString *t) {
   return [t writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 BOOL QExists(NSString *p) { return [[NSFileManager defaultManager] fileExistsAtPath:p]; }
+// Starts the program exe for the task t; NO (and a line in the log) if it could not start.
+// macOS 10.13 added launchAndReturnError:, which reports a failure; on 10.12 the older launch is
+// used, which throws one instead.
+BOOL QLaunch(NSTask *t, NSString *exe) {
+  if (@available(macOS 10.13, *)) {
+    t.executableURL = [NSURL fileURLWithPath:exe];
+    NSError *e = nil;
+    if ([t launchAndReturnError:&e]) return YES;
+    NSLog(@"could not start %@: %@", exe, e);
+    return NO;
+  }
+  t.launchPath = exe;
+  @try { [t launch]; return YES; }
+  @catch (NSException *x) { NSLog(@"could not start %@: %@", exe, x.reason); return NO; }
+}
 id QParseJSON(NSString *t) {
   if (!t) return nil;
   NSData *d = [t dataUsingEncoding:NSUTF8StringEncoding];

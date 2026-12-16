@@ -451,17 +451,27 @@ function Get-SettingsUpdateState {
     return $state
 }
 
+# Why Windows is holding an offer (WindowsUpdateAttentionRequiredReason), in
+# plain words; never Windows' own name for it.
 function Get-SettingsReasonText {
     param([string]$Reason)
     switch ($Reason) {
-        { $_ -in @('', 'None', 'SeekerUpdate') } { return 'waiting to start' }
-        'NeedNetwork' { return 'needs a network connection' }
+        { $_ -in @('', 'None', 'SeekerUpdate', 'BlockedByAdminApproval') } { return 'waiting to start' }
+        'UserEngaged' { return 'Windows waits until it thinks nobody is using the computer' }
+        { $_ -in @('NeedNetwork', 'NeedNonMeteredNetwork', 'NeedUserAgreementForMeteredNetwork') } { return 'needs a normal internet connection, not a metered one' }
         'NeedMoreSpace' { return 'needs more free disk space' }
         'BatterySaverEnabled' { return 'battery saver is on' }
-        'BlockedByBattery' { return 'needs AC power' }
-        'BlockedByActiveHours' { return 'waiting for active hours to end' }
+        'BlockedByBattery' { return 'the battery is low; plug in the charger' }
+        'BlockedByActiveHours' { return 'Windows waits until active hours end' }
+        { $_ -in @('ScheduledForMaintenance', 'PolicyScheduledInstallTime', 'DeferredForSustainableTime') } { return 'Windows has scheduled it for later' }
+        { $_ -in @('NeedUserInteraction', 'NeedUserInteractionForEula', 'NeedUserInteractionForCta', 'NeedUserAgreementForPolicy') } { return 'Windows wants someone to approve it in Settings' }
+        { $_ -in @('OtherUpdate', 'Exclusivity', 'BlockedBySerialization', 'ConflictClass', 'WaitingForLeadingUpdate', 'OtherUpdateReverting') } { return 'waiting for another update to finish' }
+        { $_ -in @('BlockedByTooManyAttempts', 'BlockedByFailure', 'Demotion', 'BlockedByPostRebootFailure') } { return 'it failed recently, so Windows will try again later' }
+        { $_ -in @('BlockedByAppClose', 'BlockedByAppRestart') } { return 'waiting for an open program to close' }
+        'CompatibilityError' { return 'Windows found a problem that stops it on this computer' }
+        'RepairInProgress' { return 'Windows is repairing itself first' }
         { $_ -in @('ReadyToReboot', 'ExternalReboot') } { return 'needs a restart' }
-        default { return $Reason }
+        default { return 'Windows is holding it for now' }
     }
 }
 
@@ -483,17 +493,23 @@ function Get-SettingsProgressMessage {
 }
 
 # Right after Settings' own check Windows can return an offer before its name
-# has loaded (seen on a 26H2 VM); later reads of the same offer carry it.
+# has loaded (seen on a 26H2 VM); later reads of the same offer carry it. Until
+# then it is called what it is, never by its ID (the log lists the ID).
 function Get-SettingsOfferTitle {
     param($Offer, $Item)
     foreach ($candidate in @($Item, $Offer)) {
         if ($null -ne $candidate -and -not [string]::IsNullOrWhiteSpace([string]$candidate.Title)) { return [string]$candidate.Title }
     }
-    return 'Windows Settings offer ' + ([string]$Offer.UpdateId).Split(':')[0]
+    return 'An optional Windows update'
 }
 
+# Waits while Windows works on the approved offers. An offer Windows holds with
+# no progress at all (for example "UserEngaged": Windows decided someone is
+# using the PC, seen on a real run with nobody at it) is waited on for
+# StallSeconds only, so the update step always finishes; it is then listed
+# with the reason and how to finish it from Settings.
 function Watch-SettingsOffers {
-    param($Manager, $Administrator, $Offers, [datetime]$Deadline, $Outcome, [int]$PollSeconds = 5, [int]$IdleSeconds = 300)
+    param($Manager, $Administrator, $Offers, [datetime]$Deadline, $Outcome, [int]$PollSeconds = 5, [int]$IdleSeconds = 300, [int]$StallSeconds = 300)
     $open = [ordered]@{}
     foreach ($offer in $Offers) { $open[[string]$offer.UpdateId] = Get-SettingsOfferTitle -Offer $offer -Item $null }
     $started = [DateTime]::UtcNow
@@ -501,6 +517,9 @@ function Watch-SettingsOffers {
     $lastMessage = ''
     $state = @{}
     $seen = @{}
+    $stalled = $false
+    $lastNews = ''
+    $newsAt = $started
     while ($open.Count -gt 0 -and [DateTime]::UtcNow -lt $Deadline) {
         Start-Sleep -Seconds $PollSeconds
         $state = Get-SettingsUpdateState -Manager $Manager -Administrator $Administrator
@@ -557,6 +576,20 @@ function Watch-SettingsOffers {
             Write-StepProgress -State 'installing' -Progress $fraction -Message $message
         }
         if (-not $sawActivity -and ([DateTime]::UtcNow - $started).TotalSeconds -ge $IdleSeconds) { break }
+        # Any download or install moving, or any change in why Windows waits, is news.
+        $working = $false
+        $news = ''
+        foreach ($id in @($open.Keys)) {
+            $item = $state[$id]
+            if ($null -eq $item) { continue }
+            if ($null -ne $item.ActionProgress) { $working = $true }
+            $news += ('{0}|{1}|{2}|{3};' -f $id, [string]$item.CurrentAction, $(if ($null -ne $item.ActionProgress) { [string]$item.ActionProgress.Progress } else { '' }), [string]$item.AttentionRequiredInfo.Reason)
+        }
+        if ($news -ne $lastNews) { $lastNews = $news; $newsAt = [DateTime]::UtcNow }
+        if ($sawActivity -and -not $working -and ([DateTime]::UtcNow - $newsAt).TotalSeconds -ge $StallSeconds) {
+            $stalled = $true
+            break
+        }
     }
     foreach ($id in @($open.Keys)) {
         $item = $state[$id]
@@ -573,6 +606,8 @@ function Watch-SettingsOffers {
             if ($value -le 1) { $value = $value * 100 }
             $verb = if ([string]$item.ActionProgress.Action -match 'Download') { 'downloading' } else { 'installing' }
             $Outcome.Pending.Add(("{0} (still {1} in Windows Update, {2}%; it continues in the background)" -f $open[$id], $verb, [int][math]::Max(0, [math]::Min(100, $value))))
+        } elseif ($stalled) {
+            $Outcome.Pending.Add(("{0} (Windows did not start it: {1}. Install it later from Settings > Windows Update > Download & install)" -f $open[$id], (Get-SettingsReasonText $reason)))
         } else {
             $Outcome.Pending.Add(("{0} (still in progress in Windows Update: {1})" -f $open[$id], (Get-SettingsReasonText $reason)))
         }

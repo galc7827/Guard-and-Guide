@@ -1,9 +1,8 @@
 # Changes
 
-Every version of the Computer Check-Up Kit, newest first. One version number covers everything on
-the stick: the check-up tools, QAC Computer Guardian (Windows) and QAC Mac Guardian. The number is
-in `VERSION`; `node tools/set-version.js X.Y.Z` writes it everywhere (see "For developers" in
-README.md).
+Every version, newest first. One version number covers QAC Computer Guardian, QAC Mac Guardian and
+the check-up kit. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it everywhere
+(see "Build" in README.md).
 
 ## 2.0.0 - 2026-12-16
 
@@ -12,7 +11,7 @@ README.md).
 - Installing over an old version moves the owner's checks and settings to the new name, and removes
   the old app, Start menu shortcut and reminder. The Windows 11 files already copied are kept.
 - `make-stick.ps1` moves an older stick's **QAC Updater** folder to the new one.
-- A much shorter README.
+- The README is now only about the QAC apps. The check-up kit's steps are in `docs/CHECKUP-KIT.md`.
 
 ## 1.10.0 - 2026-12-16
 

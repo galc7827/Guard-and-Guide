@@ -168,6 +168,15 @@ function sentence(t) {
 // app/engine.js appReview, item for item: { app, name, kind: pup|remote|old|flag|unknown,
 // verdict: remove|ask|update, why }. app is the scan.json entry, or null when the match
 // came from a launch item or a browser plug-in.
+// "Uninstall Torch" or "Torch Uninstaller" beside Torch: part of that app, not an app of its own
+// (as app/engine.js uninstallerOf).
+function uninstallerOf(a, apps) {
+  var m = /^(?:uninstall(?:er)?\s+(.+?)|(.+?)\s+uninstall(?:er)?)$/i.exec(String(a.name || '').trim());
+  if (!m) return null;
+  var base = lc(m[1] || m[2]);
+  return find(apps, function (b) { return b !== a && lc(b.name) === base; }) || null;
+}
+
 function review(before, rules) {
   var sw = obj(before.software);
   var isMac = before.platform === 'macos';
@@ -205,7 +214,7 @@ function review(before, rules) {
   });
   var flags = arr(rules.appFlags).map(function (d) { return { rx: new RegExp(d.re, 'i'), verdict: d.verdict, why: d.why }; });
   apps.forEach(function (a) {
-    if (isSystemApp(a)) return;
+    if (isSystemApp(a) || (isMac && uninstallerOf(a, apps))) return;
     var f = find(flags, function (x) { return x.rx.test(a.name); });
     if (f) push(a, a.name, 'flag', f.verdict, f.why);
     else if (isMac && a.signer === 'unsigned') push(a, a.name, 'unknown', 'ask', 'not signed by a known developer, so the Mac cannot check who made it');
@@ -553,7 +562,7 @@ function choices(argv) {
       name: '', version: '', available: '', icon: null, kind: null, verdict: null, why: '', how: '',
       source: 'app', id: null, bundleId: null, path: null, store: false,
       updater: null, brewId: null, brewKind: null, caskId: null, mauId: null, waits: [],
-      newer: false, canUpdate: false, canRemove: false, action: 'keep', suggested: false
+      newer: false, canUpdate: false, canRemove: false, action: 'keep', suggested: false, extras: []
     }, k;
     for (k in o) if (Object.prototype.hasOwnProperty.call(o, k)) row[k] = o[k];
     rows.push(row);
@@ -583,6 +592,16 @@ function choices(argv) {
       id: clean(a.bundleId, 200) || null, bundleId: clean(a.bundleId, 200) || null, path: p, store: a.signer === 'App Store',
       canRemove: true, action: r && r.verdict === 'remove' ? 'remove' : 'keep', suggested: !!r
     });
+  });
+  // An app's own uninstaller is shown with that app, not as an app of its own; removing the app
+  // removes it too.
+  rows.slice().forEach(function (r) {
+    var a = find(apps, function (x) { return lc(x.name) === lc(r.name); }), main = a ? uninstallerOf(a, apps) : null;
+    var m = main ? byName['$' + lc(main.name)] : null;
+    if (!m || m === r || m.extras.length >= 4) return;
+    m.extras.push({ name: r.name, path: r.path, bundleId: r.bundleId });
+    m.why = (m.why ? m.why + ' ' : '') + 'Its uninstaller, ' + r.name + ', goes with it.';
+    rows.splice(rows.indexOf(r), 1);
   });
   // Flagged programs with no app to remove (found as a launch item or a browser plug-in).
   rv.forEach(function (x) {
@@ -810,6 +829,14 @@ function tasks(argv) {
         if (!safePath(path, user)) why = 'Not removed: only apps in the Applications folders can be removed here.';
         else {
           row = find(rows, function (r) { return r.canRemove && r.source === 'app' && r.path === path; });
+          // An app's own uninstaller, listed with that app.
+          if (!row) {
+            rows.forEach(function (r) {
+              if (row || !r.canRemove || r.source !== 'app') return;
+              var x = find(arr(r.extras), function (e) { return isObj(e) && e.path === path && safePath(e.path, user); });
+              if (x) row = { key: r.key + '|' + x.path, name: clean(x.name, 200), bundleId: clean(x.bundleId, 200) || null, path: x.path, version: '', waits: [x.path] };
+            });
+          }
           if (!row) why = 'Not removed: it is not one of the apps your last check found.';
         }
       } else why = 'Not removed: unknown kind of program.';

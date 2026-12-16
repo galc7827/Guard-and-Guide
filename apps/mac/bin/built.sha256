@@ -7,5 +7,5 @@ e284bb894416344f8256b3f513ca1c3d42adbbe2b837e7fe974611f16d08b1e0  apps/mac/src/Q
 33c7fbd5e7bc77c8b8817846a59b67550f9b925e2124cf465203852ce7ad643b  apps/mac/src/QacPages.m
 8ff9bd9ed079ebb1477f61ce22b2119c991785d9c90b9619092d284ed19212da  apps/mac/src/QacPassword.m
 b4a8a0e99d829fad59531f0becfd402141a13a8d5a59dd13719a065053d22797  apps/mac/src/QacUI.m
-37794ad955a16c175c280e88a494faf4f6cbe6d75358632d602d02008fa5f78a  apps/mac/src/QacUpdates.m
-7a5c12ee824b487db36efb85edd59f4a2d69ebb00eae928d5679aa18c726bdf6  apps/mac/bin/QAC Mac Guardian.app/Contents/MacOS/QAC Mac Guardian
+3f1883ac8c6454cec8c02e915fa00df0116cc176287a4332fb44fb1db218e953  apps/mac/src/QacUpdates.m
+7d5e4d63e0ef050cdfeadc035dd3f14d2f8106d33e0db3dce41016c205e8147c  apps/mac/bin/QAC Mac Guardian.app/Contents/MacOS/QAC Mac Guardian

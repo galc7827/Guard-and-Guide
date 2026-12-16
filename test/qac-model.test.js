@@ -133,6 +133,11 @@ function scenarios() {
     ['mac newer than Apple supports (patched), no updates waiting on an old system', [check(mPost.collectedAt, mutate(mPost, (s) => {
       s.os.version = '15.7.2'; s.os.build = '24G325'; s.updates.scanned = true; s.updates.pending = [];
     })), check('2026-12-20T10:00:00Z', later(mPost, (s) => { s.updates.scanned = true; s.updates.pending = []; }))], []],
+    ['mac: an app\'s own uninstaller is part of that app; one without its app is its own', [check(mPost.collectedAt, mutate(mPost, (s) => {
+      s.software.apps = s.software.apps.concat([{ name: 'Torch', version: '25.0', bundleId: 'com.torch.browser', signer: 'unsigned', location: null },
+        { name: 'Uninstall Torch', version: '1.0', bundleId: 'com.torch.uninstall', signer: 'unsigned', location: null },
+        { name: 'Paintbrush Uninstaller', version: '1.0', bundleId: 'com.example.pbu', signer: 'unsigned', location: null }]);
+    }))], []],
     // macOS 10.12's awk once turned an empty proxy into " "; QAC Mac Guardian itself (not signed by a known
     // developer) on the Mac; a Time Machine date macOS would not let the check read.
     ['mac: blank proxy values, the QAC Mac Guardian itself, Time Machine date hidden', [check(mPost.collectedAt, mutate(mPost, (s) => {

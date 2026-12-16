@@ -461,6 +461,10 @@ static NSArray *CheckText(NSString *s) {
     if ([Str(r[@"action"]) isEqualToString:@"remove"] && Truthy(r[@"canRemove"])) {
       if (Str(r[@"caskId"]).length) [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"caskId"]), @"action": @"remove", @"kind": @"cask", @"path": Str(r[@"path"])}];
       else [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"bundleId"]), @"action": @"remove", @"kind": @"app", @"path": Str(r[@"path"])}];
+      // Its own uninstaller ("Uninstall Torch"), listed with it, goes too.
+      if ([r[@"extras"] isKindOfClass:[NSArray class]])
+        for (NSDictionary *x in r[@"extras"]) if ([x isKindOfClass:[NSDictionary class]] && Str(x[@"path"]).length)
+          [progs addObject:@{@"name": Str(x[@"name"]), @"id": Str(x[@"bundleId"]), @"action": @"remove", @"kind": @"app", @"path": Str(x[@"path"])}];
     }
   }
   for (NSDictionary *r in self.programs) {

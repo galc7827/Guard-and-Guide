@@ -9,6 +9,8 @@ everywhere (see "Build" in README.md).
   list are now in the QAC look on every Mac, as in the Windows app. On macOS 10.13 and older they
   were Apple's blue. The search box hint sits at the left, and an app whose file is not found
   shows a plain app icon instead of a black one.
+- **Mac:** an app's own uninstaller (such as "Uninstall Torch" beside Torch) is shown with that app,
+  not as an app of its own, in the report and in Updates. Removing the app removes it too.
 
 ## 2.1.0 - 2026-12-16
 

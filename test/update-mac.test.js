@@ -505,6 +505,45 @@ test('update-mac.sh --plan-file: runs only what was chosen and checked, and save
   }
 });
 
+test('update-mac.sh: an app\'s own uninstaller is listed with it and goes to the Trash with it', { skip }, () => {
+  const s = scan();
+  s.software.apps.push({ name: 'Torch', version: '25.0', bundleId: 'com.torch.browser', signer: 'unsigned', location: null, icon: null },
+    { name: 'Uninstall Torch', version: '1.0', bundleId: 'com.torch.uninstall', signer: 'unsigned', location: null, icon: null });
+  const mac = makeMac({
+    scan: s,
+    setup: ({ root }) => {
+      for (const [n, id] of [['Torch', 'com.torch.browser'], ['Uninstall Torch', 'com.torch.uninstall']]) {
+        write(path.join(root, 'Applications', n + '.app', 'Contents', 'Info.plist'), infoPlist(id, '1.0'));
+        write(path.join(root, 'Applications', n + '.app', 'Contents', 'MacOS', 'app'), 'bin');
+      }
+    }
+  });
+  try {
+    const inputs = path.join(mac.dir, 'inputs.json');
+    write(inputs, JSON.stringify({ user: 'pat', os: '26.1', brew: 'none', mau_state: 'none', index_state: 'skipped' }));
+    const h = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, path.join(mac.data, 'scan.json'), path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
+    assert.equal(h.status, 0, h.stderr);
+    const by = Object.fromEntries(JSON.parse(h.stdout).programs.map((p) => [p.name, p]));
+    assert.ok(!by['Uninstall Torch'], 'no row of its own');
+    assert.deepEqual(by.Torch.extras, [{ name: 'Uninstall Torch', path: '/Applications/Uninstall Torch.app', bundleId: 'com.torch.uninstall' }]);
+    assert.match(by.Torch.why, /Its uninstaller, Uninstall Torch, goes with it\.$/);
+    // The app plans both (as QacUpdates.m buildPlan does); both go to the Trash.
+    const r = mac.update(['--plan-file', mac.plan({ programs: [
+      { name: 'Torch', id: 'com.torch.browser', action: 'remove', kind: 'app', path: '/Applications/Torch.app' },
+      { name: 'Uninstall Torch', id: 'com.torch.uninstall', action: 'remove', kind: 'app', path: '/Applications/Uninstall Torch.app' }
+    ] })]);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    for (const n of ['Torch.app', 'Uninstall Torch.app']) {
+      assert.ok(fs.existsSync(path.join(mac.root, 'Users', 'pat', '.Trash', n)), n + ' is in the Trash');
+      assert.ok(!fs.existsSync(path.join(mac.root, 'Applications', n)));
+    }
+    assert.deepEqual(readJson(path.join(mac.data, 'update.json')).runs[0].programs.map((p) => [p.name, p.action, p.result]),
+      [['Torch', 'remove', 'done'], ['Uninstall Torch', 'remove', 'done']]);
+  } finally {
+    mac.cleanup();
+  }
+});
+
 test('update-mac.sh: open apps are skipped, updates are checked afterwards, and blocked or cancelled work is reported', { skip }, () => {
   const mac = makeMac({
     setup: ({ stub, root }) => {

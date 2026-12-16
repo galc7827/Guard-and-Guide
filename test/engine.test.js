@@ -159,6 +159,17 @@ test('admin accounts: Mac records only go back so far; the built-in Windows Admi
 const flagged = (s) => Engine.appReview(Engine.prepare(s));
 const byName = (list) => Object.fromEntries(list.map((x) => [x.name, x]));
 
+test('programs: an app\'s own uninstaller is part of that app, on a Mac', () => {
+  const mac = clone(sample('mac-2011-pre.json'));
+  mac.software.apps.push({ name: 'Torch', version: '25.0', bundleId: 'com.torch.browser', signer: 'unsigned' },
+    { name: 'Uninstall Torch', version: '1.0', bundleId: 'com.torch.uninstall', signer: 'unsigned' },
+    { name: 'Paintbrush Uninstaller', version: '1.0', bundleId: 'com.example.pbu', signer: 'unsigned' });
+  const m = byName(flagged(mac));
+  assert.equal(m.Torch.kind, 'unknown');
+  assert.ok(!m['Uninstall Torch'], 'not listed on its own');
+  assert.equal(m['Paintbrush Uninstaller'].kind, 'unknown', 'no Paintbrush here, so it is an app of its own');
+});
+
 test('programs: unwanted, unusual and unknown-maker programs are flagged; normal ones are not', () => {
   const w = byName(flagged(sample('windows10-pre.json')));
   assert.equal(w['Wise Registry Cleaner'].kind, 'flag');

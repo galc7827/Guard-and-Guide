@@ -66,7 +66,8 @@ test('Windows install scripts are plain ASCII (Windows PowerShell reads files wi
   const files = [
     ...fs.readdirSync(INSTALL).filter((f) => f.endsWith('.ps1')).map((f) => path.join(INSTALL, f)),
     path.join(ROOT, 'tools', 'qac-installer', 'build.ps1'), path.join(ROOT, 'tools', 'qac-build', 'build.ps1'), path.join(BRAND, 'make-icon.ps1'),
-    path.join(ROOT, 'tools', 'qac-installer', 'Installer.cs'),
+    path.join(ROOT, 'tools', 'qac-installer', 'Installer.cs'), path.join(ROOT, 'tools', 'qac-build', 'make-stick.ps1'),
+    path.join(ROOT, 'tools', 'qac-build', 'Read Me First.txt'),
   ];
   assert.ok(files.length >= 7);
   for (const f of files) assert.ok(!read(f).some((x) => x > 127), path.basename(f) + ' has non-ASCII bytes');
@@ -156,6 +157,78 @@ test('the build leaves files it does not make (such as a note) alone and replace
     assert.equal(fs.readFileSync(path.join(out, 'QAC Computer Updater', 'QAC helper.json'), 'utf8'), '{"name":"Sam","contact":"sam@example.com"}');
     assert.ok(!fs.existsSync(path.join(out, 'QAC Computer Updater', 'app', 'old-file.js')));
     assert.ok(s);
+  } finally { rm(out); }
+});
+
+// ---- The whole stick (make-stick.ps1) ---------------------------------------------------------------
+
+const MAKE_STICK = path.join(ROOT, 'tools', 'qac-build', 'make-stick.ps1');
+const hiddenMap = (dir) => {
+  const r = psCmd("Get-ChildItem -Force -LiteralPath '" + dir.replace(/'/g, "''") + "' | ForEach-Object { $_.Name + '|' + [int][bool]($_.Attributes -band [IO.FileAttributes]::Hidden) }");
+  assert.equal(r.status, 0, r.stderr);
+  const m = {};
+  for (const l of r.stdout.split(/\r?\n/).filter(Boolean)) { const [n, h] = l.split('|'); m[n] = h === '1'; }
+  return m;
+};
+const shownIn = (m) => Object.keys(m).filter((n) => !m[n]).sort();
+
+test('make-stick: the stick shows only what a person uses, hides the rest, removes old extras and leaves the owner\'s files alone', { skip: !onWindows && 'Windows only', timeout: 240000 }, () => {
+  const out = tmpdir('qac-make-stick');
+  try {
+    const visit = path.join(out, 'Check-Ups', "Pat's laptop - X1");
+    fs.mkdirSync(visit, { recursive: true });
+    fs.writeFileSync(path.join(visit, 'before.json'), '{"x":1}');
+    fs.writeFileSync(path.join(out, 'QAC helper.json'), '{"name":"Pat Smith","contact":"pat@example.com"}');
+    fs.mkdirSync(path.join(out, 'tools'));
+    fs.writeFileSync(path.join(out, 'tools', 'old.js'), 'old');
+    fs.writeFileSync(path.join(out, 'README.md'), 'old');
+    fs.writeFileSync(path.join(out, 'Start Check-Up (Windows).cmd'), 'old');
+    fs.mkdirSync(path.join(out, 'app'));
+    fs.writeFileSync(path.join(out, 'app', 'stale.js'), 'old');
+    fs.mkdirSync(path.join(out, 'Windows 11', 'Win11', 'sources'), { recursive: true });
+    fs.writeFileSync(path.join(out, 'Windows 11', 'Win11', 'setup.exe'), 'stand-in');
+    const r = ps(['-File', MAKE_STICK, '-Out', out, '-AllowMissingApp']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const top = hiddenMap(out);
+    assert.deepEqual(shownIn(top), ['Check-Up Reports.html', 'Check-Ups', 'QAC Computer Updater', 'QAC Mac Updater', 'Read Me First.txt',
+      'Start Check-Up (Mac).app', 'Start Check-Up (Windows).exe']);
+    for (const h of ['app', 'collect', 'Windows 11', 'QAC helper.json']) assert.equal(top[h], true, h + ' is hidden');
+    for (const gone of ['tools', 'README.md', 'Start Check-Up (Windows).cmd']) assert.ok(!(gone in top), gone + ' is removed');
+    assert.deepEqual(shownIn(hiddenMap(path.join(out, 'QAC Computer Updater'))), ['Install QAC Computer Updater.exe']);
+    assert.deepEqual(shownIn(hiddenMap(path.join(out, 'QAC Mac Updater'))), ['Install QAC Mac Updater.app']);
+    assert.deepEqual(shownIn(hiddenMap(path.join(out, 'Windows 11'))), ['README.txt', 'Win11'], 'only the folder itself is hidden');
+    // The owner's files stay as they were; the kit's own folders are replaced whole.
+    assert.equal(fs.readFileSync(path.join(visit, 'before.json'), 'utf8'), '{"x":1}');
+    assert.equal(fs.readFileSync(path.join(out, 'QAC helper.json'), 'utf8'), '{"name":"Pat Smith","contact":"pat@example.com"}');
+    assert.equal(fs.readFileSync(path.join(out, 'Windows 11', 'Win11', 'setup.exe'), 'utf8'), 'stand-in');
+    assert.ok(!fs.existsSync(path.join(out, 'app', 'stale.js')));
+    for (const f of ['Start Check-Up (Windows).exe', 'Check-Up Reports.html', 'app/engine.js', 'collect/assess-mac.sh',
+      'Start Check-Up (Mac).app/Contents/MacOS/Start Check-Up', 'Windows 11/README.txt']) {
+      assert.equal(sha(read(path.join(out, f))), sha(read(path.join(ROOT, f))), f);
+    }
+    const guide = read(path.join(out, 'Read Me First.txt'));
+    assert.ok(!guide.some((x) => x > 127));
+    assert.match(guide.toString(), /Start Check-Up \(Windows\)[\s\S]*Install QAC Computer Updater[\s\S]*Start Check-Up \(Mac\)[\s\S]*Install QAC Mac Updater[\s\S]*Check-Up Reports/);
+    assert.match(guide.toString(), /\r\n/, 'Windows line endings, for old Notepad');
+    // Without the Windows 11 files the folder stays in sight, so they can be put in it; running again is fine.
+    rm(path.join(out, 'Windows 11', 'Win11'));
+    const r2 = ps(['-File', MAKE_STICK, '-Out', out, '-AllowMissingApp']);
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.equal(hiddenMap(out)['Windows 11'], false);
+    assert.equal(fs.readFileSync(path.join(visit, 'before.json'), 'utf8'), '{"x":1}');
+  } finally { rm(out); }
+});
+
+test('make-stick: refuses a folder that is not a check-up stick and changes nothing in it', { skip: !onWindows && 'Windows only' }, () => {
+  const out = tmpdir('qac-not-stick');
+  try {
+    fs.writeFileSync(path.join(out, 'README.md'), 'mine');
+    fs.mkdirSync(path.join(out, 'tools'));
+    const r = ps(['-File', MAKE_STICK, '-Out', out]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stdout + r.stderr, /does not look like a check-up stick/);
+    assert.deepEqual(fs.readdirSync(out).sort(), ['README.md', 'tools']);
+    assert.equal(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), 'mine');
   } finally { rm(out); }
 });
 

@@ -15,17 +15,19 @@ Everything lives on **one USB stick** that works on both Windows PCs and Macs:
 | `Start Check-Up (Mac)` | Double-click on a Mac (OS X 10.9 or newer, Intel or Apple silicon). It is a small app (`Start Check-Up (Mac).app`; Windows shows it as a folder: copy it as it is) |
 | `Check-Up Reports.html` | Open to see saved check-ups and make reports |
 | `Check-Ups/` | Saved check-ups, one folder per computer (created on first run) |
-| `Windows 11/` | Optional: the Windows 11 ISO, or its files unzipped, for upgrading Windows 10 PCs (see the note inside) |
-| `app/`, `collect/` | The report page's code, the check-up scripts and the update step |
 | `QAC Computer Updater/` | The app to install on a Windows PC for its owner to use later: double-click **Install QAC Computer Updater** (see [QAC updater apps](#qac-updater-apps)) |
 | `QAC Mac Updater/` | The same for a Mac: open **Install QAC Mac Updater** |
-| `samples/` | Two worked examples (a 2011 MacBook Pro on Sierra, a Windows 10 laptop), with finished reports, and a combined report for both |
-| `tools/` | Command-line report maker and the sample generator |
+| `Read Me First.txt` | Those steps in a few plain lines |
+| `app/`, `collect/` (hidden) | The report page's code, the check-up scripts and the update step |
+| `Windows 11/` (hidden once it holds the files) | Optional: the Windows 11 ISO, or its files unzipped, for upgrading Windows 10 PCs (see the note inside) |
+| `QAC helper.json` (hidden) | Optional: your name and how to reach you, for the QAC apps' **Need a hand?** box |
+
+The folders and files nobody has to open are hidden, on Windows and on a Mac alike, so the stick shows only the seven things above; inside the two QAC folders only the installer shows. To see the hidden ones: in File Explorer, *View > Show > Hidden items*; in a Finder window, press Command-Shift-period. The worked examples (`samples/`) and the command-line tools (`tools/`) stay in this folder; they are not needed on the stick.
 
 ## Setting up the stick
 
 1. Format the stick as **exFAT**. Both Windows and macOS can read and write it. (Macs can only read NTFS sticks; if the stick can't be written, the Mac saves to *Desktop > Check-Up Kit* instead and tells you.)
-2. Copy everything in this folder onto the stick, at the top level.
+2. In PowerShell in this folder, run `powershell -ExecutionPolicy Bypass -File tools\qac-build\make-stick.ps1 -Out F:\` (with your stick's drive letter). It copies the kit and both QAC folders onto the stick, removes what older versions put there and nobody needs (`tools`, `samples`, `README.md`, the old `.cmd` and `.command` launchers), writes **Read Me First.txt** and hides the rest. It never changes `Check-Ups`, `QAC helper.json` or the Windows 11 files, and run again it updates the stick in place.
 
 ## How to do a check-up
 
@@ -108,7 +110,7 @@ The BEFORE findings are also kept on the computer itself (`/Users/Shared/Check-U
 
 - **Windows says it protected your PC (SmartScreen):** click *More info*, then *Run anyway*. If the kit came from a download or a zip, right-click the zip, choose *Properties*, then tick *Unblock* before extracting.
 - **The stick can't be written** (locked, full, or NTFS on a Mac): the check-up saves to *Desktop > Check-Up Kit* on that computer instead, with its own copy of the report page. Copy that `Check-Ups` folder onto the stick later.
-- **Mac says Start Check-Up cannot find the rest of the kit:** copy the whole kit onto the stick, with the `collect` folder beside the app. If the kit was downloaded on that Mac, drag the app out of the kit's folder and back in once.
+- **Mac says Start Check-Up cannot find the rest of the kit:** set up the stick again (see [Setting up the stick](#setting-up-the-stick)), so the hidden `collect` folder is beside the app. If the kit was downloaded on that Mac, drag the app out of the kit's folder and back in once.
 - **Mac says Start Check-Up cannot be opened:** this only happens when the kit was downloaded on a Mac rather than copied from a Windows PC. Open **System Settings > Privacy & Security** and click **Open Anyway** (on older macOS, right-click the app and choose **Open**).
 - **Mac asks whether Start Check-Up may control Finder, or change apps (App Management):** click **OK** or **Allow**; the update step needs it to update and remove the programs you chose.
 - **Mac update check is slow:** it gives up after 4 minutes and notes that updates were not checked.
@@ -146,11 +148,11 @@ For the people you help, to keep their own computer up to date and safe between 
 
 **Installing it during a visit:** on Windows, open the stick's `QAC Computer Updater` folder and double-click **Install QAC Computer Updater**, then click **Yes** when Windows asks. It installs to Program Files with a Start menu entry, an entry in Apps & features to uninstall it, and the monthly reminder; on a Windows 10 PC it offers to copy the stick's Windows 11 files so the upgrade can be done later. On a Mac, open `QAC Mac Updater` and then **Install QAC Mac Updater**; the app goes into Applications, with the monthly reminder. Installing again updates it and keeps its checks and settings. To show your name and how to reach you in the app's **Need a hand?** box, put a file `QAC helper.json` at the top of the stick before installing, for example `{ "name": "Alex Example", "contact": "alex@example.com" }`, or type them in the app's Settings under **Who to ask for help**. Without either the box is not shown. Installing again from a stick without the file keeps what is set.
 
-**Sharing the app with another technician:** give them a copy of the stick. Before they install it for their own people, they open `QAC helper.json` at the top of the stick in Notepad or TextEdit and put their own name and phone or email between the quotes (or delete the file and set it on each computer in Settings > **Who to ask for help**). Every computer installed from their stick then shows them, not you. On a computer that already has the app, they can change it in Settings at any time.
+**Sharing the app with another technician:** give them a copy of the stick. Before they install it for their own people, they open `QAC helper.json` at the top of the stick (it is hidden: show hidden items first, as in [What's on the stick](#whats-on-the-stick)) in Notepad or TextEdit and put their own name and phone or email between the quotes (or delete the file and set it on each computer in Settings > **Who to ask for help**). Every computer installed from their stick then shows them, not you. On a computer that already has the app, they can change it in Settings at any time.
 
 **Privacy:** nothing leaves the computer. Checks are kept on the computer (`C:\ProgramData\QAC Computer Updater` on Windows, `~/Library/Application Support/QAC Mac Updater` on a Mac). The app reads the same things as the kit's check-up and nothing more. The password checker works entirely on the computer and keeps nothing (see `qac/shared/PASSWORD.md`).
 
-**How it is built:** both windows are native (WPF on Windows, AppKit on the Mac), with no web pages. The score and report come from the same rules as this kit's report: `app/engine.js` `reportModel()` (run on the Mac by Apple's built-in JavaScriptCore) and its PowerShell copy `qac/windows/QacEngine.ps1`, which a test checks gives exactly the same result on every sample. The design is in `qac/DESIGN.md`, the report model in `qac/shared/MODEL.md`. The password checker is `app/password.js` (Mac) and its PowerShell copy `qac/windows/QacPassword.ps1` (Windows), also checked to agree exactly; after changing its word lists, run `node tools/export-password.js`. After changing `app/kb.js`, run `node tools/export-kb.js`; after changing the Windows app's or installer's C# code, run `tools/qac-launcher/build.ps1` or `tools/qac-installer/build.ps1`; the Mac app is rebuilt on a Mac with `qac/mac/build-app.sh`. `tools/qac-build/build.ps1 -Out <folder>` puts both apps' folders together for the stick.
+**How it is built:** both windows are native (WPF on Windows, AppKit on the Mac), with no web pages. The score and report come from the same rules as this kit's report: `app/engine.js` `reportModel()` (run on the Mac by Apple's built-in JavaScriptCore) and its PowerShell copy `qac/windows/QacEngine.ps1`, which a test checks gives exactly the same result on every sample. The design is in `qac/DESIGN.md`, the report model in `qac/shared/MODEL.md`. The password checker is `app/password.js` (Mac) and its PowerShell copy `qac/windows/QacPassword.ps1` (Windows), also checked to agree exactly; after changing its word lists, run `node tools/export-password.js`. After changing `app/kb.js`, run `node tools/export-kb.js`; after changing the Windows app's or installer's C# code, run `tools/qac-launcher/build.ps1` or `tools/qac-installer/build.ps1`; the Mac app is rebuilt on a Mac with `qac/mac/build-app.sh`. `tools/qac-build/build.ps1 -Out <folder>` puts both apps' folders together for the stick; `tools/qac-build/make-stick.ps1 -Out <stick>` sets up the whole stick (it runs `build.ps1` too).
 
 ## Privacy
 

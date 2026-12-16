@@ -5,6 +5,20 @@ the stick: the check-up tools, QAC Computer Updater (Windows) and QAC Mac Update
 in `VERSION`; `node tools/set-version.js X.Y.Z` writes it everywhere (see "Versions and updates" in
 README.md).
 
+## 1.9.0 - 2026-12-16
+
+- **The check-up kit and the QAC apps are apart on the stick.** The top of the stick now shows:
+  **Read Me First**, a **Computer Check-Up** folder (Start Check-Up (Windows) and Start Check-Up
+  (Mac), your own tool for a visit), a **QAC Updater** folder (Install QAC Computer Updater and
+  Install QAC Mac Updater, for the computer's owner), **Check-Ups** and **Check-Up Reports**.
+  Running `make-stick.ps1` on a 1.8.0 stick removes what 1.8.0 put in its `Windows` and `Mac`
+  folders, then each folder once nothing else is in it (one with something else in it stays,
+  and it says so). `Check-Ups`, `QAC helper.json` and the Windows 11 files stay as they are; a
+  helper file in the old `Windows` or `Mac` folder moves to the top first.
+- In the repository, Start Check-Up is in `kit/Computer Check-Up`; `tools/qac-build/build.ps1`
+  puts both installers in one `QAC Updater` folder and takes `-Apps Windows` or `-Apps Mac`.
+- The installers' and Start Check-Up's messages name the new folders.
+
 ## 1.8.0 - 2026-12-16
 
 - **A tidier USB stick.** The top of the stick now shows five things: **Read Me First**, a

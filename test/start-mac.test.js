@@ -35,9 +35,9 @@ function write(file, text, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text.replace(/\r\n/g, '\n'), mode ? { mode } : undefined);
 }
-// The kit in the repository (kit/) is laid out as the stick is: the app in the Mac folder.
+// The kit in the repository (kit/) is laid out as the stick is: the app in the Computer Check-Up folder.
 const KIT = path.join(ROOT, 'kit');
-const APP = path.join('Mac', 'Start Check-Up.app');
+const APP = path.join('Computer Check-Up', 'Start Check-Up (Mac).app');
 const LAUNCHER = path.join(APP, 'Contents', 'MacOS', 'Start Check-Up');
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : []);
 const jsonLines = (file) => lines(file).map((l) => JSON.parse(l));
@@ -617,7 +617,7 @@ test('window.js (start mode): a plan is written as plain lines, with control cha
 });
 
 test('the Start Check-Up app: a script app that runs natively on either chip, stays out of the Dock, and opens no Terminal', () => {
-  assert.ok(!fs.existsSync(path.join(KIT, 'Mac', 'Start Check-Up.command')), 'no Terminal launcher');
+  assert.ok(!fs.existsSync(path.join(KIT, 'Computer Check-Up', 'Start Check-Up.command')), 'no Terminal launcher');
   const plist = fs.readFileSync(path.join(KIT, APP, 'Contents', 'Info.plist'), 'utf8');
   const key = (k) => new RegExp('<key>' + k + '</key>\\s*([\\s\\S]*?)\\s*(?=<key>|</dict>)').exec(plist)[1];
   assert.equal(key('CFBundleExecutable'), '<string>Start Check-Up</string>');
@@ -636,7 +636,7 @@ test('the Start Check-Up app: a script app that runs natively on either chip, st
   assert.match(exe, /\nexec \/bin\/bash \.\/collect\/assess-mac\.sh --start --gui > "\$LOG" 2>&1 < \/dev\/null\n$/);
   assert.ok(!/Terminal|\bread\b|osascript -l/.test(exe.replace(/^#.*$/gm, '')), 'asks nothing in a Terminal');
   const attrs = fs.readFileSync(path.join(ROOT, '.gitattributes'), 'utf8');
-  assert.match(attrs, /^kit\/Mac\/\*\.app\/\*\* text eol=lf$/m);
+  assert.match(attrs, /^kit\/\*\/\*\.app\/\*\* text eol=lf$/m);
   assert.match(attrs, /^\*\.icns binary$/m);
 });
 

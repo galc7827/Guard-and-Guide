@@ -17,7 +17,7 @@
 TITLE="QAC Mac Updater"
 APP_NAME="QAC Mac Updater.app"
 LABEL="com.qac.macupdater.reminder"
-VERSION="1.8.0"
+VERSION="1.9.0"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
@@ -122,7 +122,7 @@ installed_version() {
 }
 
 if [ ! -d "$SRC/qac/mac/bin/$APP_NAME" ]; then
-  fail "Some of the installer's files are missing, so it cannot start. Set up the USB stick again, then open the installer from its Mac folder."
+  fail "Some of the installer's files are missing, so it cannot start. Set up the USB stick again, then open the installer from its QAC Updater folder."
 fi
 
 # The app needs macOS 10.12 (Sierra) or newer: on an older Mac it would not open, so say so now.
@@ -237,7 +237,7 @@ chmod 700 "$DATA"
 if [ ! -f "$DATA/settings.json" ]; then
   printf '%s\n' '{"reminder":true,"reminderDay":1}' > "$DATA/settings.json"
 fi
-# "Need a hand?": QAC helper.json from the top of the stick, else from the stick's Mac folder
+# "Need a hand?": QAC helper.json from the top of the stick, else from the stick's QAC Updater folder
 # (the same order as on Windows): the first one that is the small plain file the app expects is
 # copied (never printed). A file saved with a byte order mark (as some Windows editors do) is fine;
 # the mark is left out. If there are helper files but none is valid, the older copy is removed.

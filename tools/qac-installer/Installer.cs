@@ -21,8 +21,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("QAC Computer Updater setup")]
 [assembly: AssemblyDescription("QAC Computer Updater setup")]
 [assembly: AssemblyProduct("QAC Computer Updater")]
-[assembly: AssemblyVersion("1.8.0.0")]
-[assembly: AssemblyFileVersion("1.8.0.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
+[assembly: AssemblyFileVersion("1.9.0.0")]
 
 internal static class Installer
 {
@@ -63,7 +63,7 @@ internal static class Installer
         {
             Say(uninstall
                 ? "Some of the program's files are missing, so it cannot be removed here.\n\nOpen Apps and features in Settings and remove QAC Computer Updater from there, or run the installer from the USB stick again first."
-                : "Some of the installer's files are missing, so it cannot start.\n\nSet up the USB stick again, then open the installer from its Windows folder.");
+                : "Some of the installer's files are missing, so it cannot start.\n\nSet up the USB stick again, then open the installer from its QAC Updater folder.");
             return 2;
         }
 

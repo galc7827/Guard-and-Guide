@@ -1,4 +1,4 @@
-// Computer Check-Up Kit: "Start Check-Up.exe" in the stick's Windows folder, the double-click
+// Computer Check-Up Kit: "Start Check-Up (Windows).exe" in the stick's Computer Check-Up folder, the double-click
 // on a Windows PC. The rest of the kit (collect, app) is one folder up, at the top of the stick.
 // It asks for administrator permission (the prompt shows "Computer Check-Up"; with No it
 // carries on with fewer checks) and starts the check-up window, with no console window.
@@ -17,8 +17,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Computer Check-Up")]
 [assembly: AssemblyDescription("Computer Check-Up")]
 [assembly: AssemblyProduct("Computer Check-Up Kit")]
-[assembly: AssemblyVersion("1.8.0.0")]
-[assembly: AssemblyFileVersion("1.8.0.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
+[assembly: AssemblyFileVersion("1.9.0.0")]
 
 internal static class Launcher
 {

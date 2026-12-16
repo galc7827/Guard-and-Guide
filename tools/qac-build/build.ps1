@@ -1,9 +1,11 @@
 # QAC, for development: puts the two installers on the USB stick, from the repository.
 #   powershell -ExecutionPolicy Bypass -File tools\qac-build\build.ps1 -Out "Copy to USB key"
-# Into <Out>\Windows\ goes the Windows installer and every file it installs (hidden there by
-# make-stick.ps1), into <Out>\Mac\ the Mac installer app and the prebuilt app it installs. The
-# installed files keep the layout the installers expect (collect\, qac\shared, qac\windows...).
-# Files it does not make are left alone. It then checks that every copy matches its source and
+# Into <Out>\QAC Updater\ go both installers: the Windows one with every file it installs, and the
+# Mac installer app with the prebuilt app it installs (what nobody opens is hidden there by
+# make-stick.ps1). The files keep the layout the installers expect (collect\, qac\shared,
+# qac\windows, qac\install, qac\mac...): each installer takes only its own. What this build made
+# there before is cleared first; other files are left alone.
+#   -Apps Windows or Mac   only that installer (the default is both) It then checks that every copy matches its source and
 # writes nothing outside <Out>.
 #   -AllowMissingApp   carry on when a built file (the Windows app apps\windows\bin\QAC Computer Updater.exe,
 #                      apps\shared\kb.json, the prebuilt apps\mac\bin\QAC Mac Updater.app) is
@@ -11,6 +13,7 @@
 # Pure ASCII.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
+    [ValidateSet('Both', 'Windows', 'Mac')][string]$Apps = 'Both',
     [switch]$AllowMissingApp
 )
 $ErrorActionPreference = 'Stop'
@@ -54,45 +57,49 @@ function Clear-Managed([string]$Root, [string[]]$Names) {
 }
 function K([string]$Rel) { return Join-Path $kit $Rel }
 
+# --- The QAC Updater folder ---------------------------------------------------------------------
+$qac = Join-Path $Out 'QAC Updater'
+[void][IO.Directory]::CreateDirectory($qac)
+# Both installers' files are cleared first ('app', 'lib' and 'WebView2' too: earlier versions of
+# this build made them), so no old file stays behind and a kind that is not wanted is gone.
+Clear-Managed $qac @('app', 'collect', 'qac', 'lib', 'WebView2', 'qac.ico', 'QAC Computer Updater.exe', 'Install QAC Computer Updater.exe', 'Install QAC Mac Updater.app')
+
 # --- Windows -----------------------------------------------------------------------------------
-$win = Join-Path $Out 'Windows'
-[void][IO.Directory]::CreateDirectory($win)
-# 'app' and 'lib' and 'WebView2' are cleared too: earlier versions of this build made them.
-Clear-Managed $win @('app', 'collect', 'qac', 'lib', 'WebView2', 'qac.ico', 'QAC Computer Updater.exe', 'Install QAC Computer Updater.exe')
-Copy-One (K 'apps\install\Install QAC Computer Updater.exe') (Join-Path $win 'Install QAC Computer Updater.exe')
-Copy-One (K 'apps\brand\qac.ico') (Join-Path $win 'qac.ico')
-$appExe = K 'apps\windows\bin\QAC Computer Updater.exe'
-if (Test-Path -LiteralPath $appExe) { Copy-One $appExe (Join-Path $win 'QAC Computer Updater.exe') }
-elseif ($AllowMissingApp) { Write-Warning 'apps\windows\bin\QAC Computer Updater.exe is not built yet: left out.' }
-else { throw 'apps\windows\bin\QAC Computer Updater.exe is not built yet (tools\qac-launcher\build.ps1). Use -AllowMissingApp to build the rest.' }
-foreach ($c in 'Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json') { Copy-One (K "kit\collect\$c") (Join-Path $win "collect\$c") }
-Copy-Tree (K 'kit\collect\update') (Join-Path $win 'collect\update')
-$kb = K 'apps\shared\kb.json'
-if (Test-Path -LiteralPath $kb) { Copy-One $kb (Join-Path $win 'qac\shared\kb.json') }
-elseif ($AllowMissingApp) { Write-Warning 'apps\shared\kb.json is not there yet: left out.' }
-else { throw 'apps\shared\kb.json is missing (tools\export-kb.js makes it).' }
-# The Passwords page's word lists (tools\export-password.js makes them; kept in the repository).
-$pwj = K 'apps\shared\password.json'
-if (Test-Path -LiteralPath $pwj) { Copy-One $pwj (Join-Path $win 'qac\shared\password.json') }
-else { throw 'apps\shared\password.json is missing (tools\export-password.js makes it).' }
-# The Scam safety lessons' words (apps\shared\LESSONS.md; both apps read this one file).
-$lsj = K 'apps\shared\lessons.json'
-if (Test-Path -LiteralPath $lsj) { Copy-One $lsj (Join-Path $win 'qac\shared\lessons.json') }
-else { throw 'apps\shared\lessons.json is missing.' }
-Copy-Tree (K 'apps\windows') (Join-Path $win 'qac\windows') @('bin', 'lib', 'obj')
-foreach ($n in 'QacInstallCommon.ps1', 'Install-QacWindows.ps1', 'Uninstall-QacWindows.ps1') { Copy-One (K "apps\install\$n") (Join-Path $win "qac\install\$n") }
+if ($Apps -ne 'Mac') {
+    Copy-One (K 'apps\install\Install QAC Computer Updater.exe') (Join-Path $qac 'Install QAC Computer Updater.exe')
+    Copy-One (K 'apps\brand\qac.ico') (Join-Path $qac 'qac.ico')
+    $appExe = K 'apps\windows\bin\QAC Computer Updater.exe'
+    if (Test-Path -LiteralPath $appExe) { Copy-One $appExe (Join-Path $qac 'QAC Computer Updater.exe') }
+    elseif ($AllowMissingApp) { Write-Warning 'apps\windows\bin\QAC Computer Updater.exe is not built yet: left out.' }
+    else { throw 'apps\windows\bin\QAC Computer Updater.exe is not built yet (tools\qac-launcher\build.ps1). Use -AllowMissingApp to build the rest.' }
+    foreach ($c in 'Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json') { Copy-One (K "kit\collect\$c") (Join-Path $qac "collect\$c") }
+    Copy-Tree (K 'kit\collect\update') (Join-Path $qac 'collect\update')
+    $kb = K 'apps\shared\kb.json'
+    if (Test-Path -LiteralPath $kb) { Copy-One $kb (Join-Path $qac 'qac\shared\kb.json') }
+    elseif ($AllowMissingApp) { Write-Warning 'apps\shared\kb.json is not there yet: left out.' }
+    else { throw 'apps\shared\kb.json is missing (tools\export-kb.js makes it).' }
+    # The Passwords page's word lists (tools\export-password.js makes them; kept in the repository).
+    $pwj = K 'apps\shared\password.json'
+    if (Test-Path -LiteralPath $pwj) { Copy-One $pwj (Join-Path $qac 'qac\shared\password.json') }
+    else { throw 'apps\shared\password.json is missing (tools\export-password.js makes it).' }
+    # The Scam safety lessons' words (apps\shared\LESSONS.md; both apps read this one file).
+    $lsj = K 'apps\shared\lessons.json'
+    if (Test-Path -LiteralPath $lsj) { Copy-One $lsj (Join-Path $qac 'qac\shared\lessons.json') }
+    else { throw 'apps\shared\lessons.json is missing.' }
+    Copy-Tree (K 'apps\windows') (Join-Path $qac 'qac\windows') @('bin', 'lib', 'obj')
+    foreach ($n in 'QacInstallCommon.ps1', 'Install-QacWindows.ps1', 'Uninstall-QacWindows.ps1') { Copy-One (K "apps\install\$n") (Join-Path $qac "qac\install\$n") }
+}
 
 # --- Mac ---------------------------------------------------------------------------------------
-$mac = Join-Path $Out 'Mac'
-[void][IO.Directory]::CreateDirectory($mac)
-Clear-Managed $mac @('app', 'collect', 'qac', 'Install QAC Mac Updater.app')
-Copy-Tree (K 'apps\install\Install QAC Mac Updater.app') (Join-Path $mac 'Install QAC Mac Updater.app')
-foreach ($n in 'install-qac-mac.sh', 'uninstall-qac-mac.sh') { Copy-One (K "apps\install\$n") (Join-Path $mac "qac\install\$n") }
-# The prebuilt app (it holds the kit's scripts it uses), copied as it is: nothing is built on the person's Mac.
-$prebuilt = K 'apps\mac\bin\QAC Mac Updater.app'
-if (Test-Path -LiteralPath $prebuilt) { Copy-Tree $prebuilt (Join-Path $mac 'qac\mac\bin\QAC Mac Updater.app') }
-elseif ($AllowMissingApp) { Write-Warning 'apps\mac\bin\QAC Mac Updater.app is not built yet: left out.' }
-else { throw 'apps\mac\bin\QAC Mac Updater.app is not built yet (apps\mac\build-app.sh, on the Mac). Use -AllowMissingApp to build the rest.' }
+if ($Apps -ne 'Windows') {
+    Copy-Tree (K 'apps\install\Install QAC Mac Updater.app') (Join-Path $qac 'Install QAC Mac Updater.app')
+    foreach ($n in 'install-qac-mac.sh', 'uninstall-qac-mac.sh') { Copy-One (K "apps\install\$n") (Join-Path $qac "qac\install\$n") }
+    # The prebuilt app (it holds the kit's scripts it uses), copied as it is: nothing is built on the person's Mac.
+    $prebuilt = K 'apps\mac\bin\QAC Mac Updater.app'
+    if (Test-Path -LiteralPath $prebuilt) { Copy-Tree $prebuilt (Join-Path $qac 'qac\mac\bin\QAC Mac Updater.app') }
+    elseif ($AllowMissingApp) { Write-Warning 'apps\mac\bin\QAC Mac Updater.app is not built yet: left out.' }
+    else { throw 'apps\mac\bin\QAC Mac Updater.app is not built yet (apps\mac\build-app.sh, on the Mac). Use -AllowMissingApp to build the rest.' }
+}
 
 # --- Check: every copy matches its source ---------------------------------------------------------
 $bad = @()

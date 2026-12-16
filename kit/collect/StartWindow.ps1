@@ -1,4 +1,4 @@
-# Computer Check-Up Kit: the start window on Windows (WPF). "Start Check-Up.exe" (the stick's Windows folder) opens
+# Computer Check-Up Kit: the start window on Windows (WPF). "Start Check-Up (Windows).exe" (the stick's Computer Check-Up folder) opens
 # it. It offers BEFORE, UPDATE and AFTER; BEFORE and AFTER show the check-up's progress and a
 # quick look at what it found, and UPDATE opens the update window. The work itself runs in a
 # second PowerShell (Assess-Windows.ps1 -Ui), which reports each step as one line: @@CHECKUP@@

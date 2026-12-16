@@ -9,8 +9,8 @@ Keeps your computer up to date, and helps protect you and your information.
 
 ## What it does
 
-- **Check and update.** One button checks the computer, then shows the updates you can install.
-- **Last report.** A score, and what needs your attention, in plain words.
+- **Check and update.** One button checks the computer and gives it a score out of 100. Then it shows the updates you can install.
+- **Last report.** What needs your attention, in plain words, and how the score has changed.
 - **History.** Every check and update.
 - **Reminder.** A reminder to check, every month, week or day.
 - **Training.** Short lessons on scams, a password checker, and a free course on AI.

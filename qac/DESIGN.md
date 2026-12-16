@@ -35,7 +35,7 @@ Left: a narrow navigation rail with the app's name and icon: **Overview**, **Upd
   what changed (before and after).
 - **History**: past checks and update runs, newest first; open any one to see its report and what
   changed since the one before.
-- **Passwords**: a password checker that teaches (meter, lock, guess-time sign, checklist,
+- **Password strength**: a password checker that teaches (meter, lock, guess-time sign, checklist,
   what makes it guessable, next step, examples, good habits). Contract and privacy rules: `qac/shared/PASSWORD.md`.
 - **Settings**: monthly reminder on/off (and day), "Save report" (HTML file to Documents through
   a save dialog), About (version), how to uninstall.
@@ -112,7 +112,7 @@ keeps working exactly as before.
 
 | Part | Windows | Mac |
 |---|---|---|
-| App | WPF window from PowerShell (`qac/windows/`), started by `QAC Computer Updater.exe` (C#, no console, asks for admin) | native AppKit app (Swift, or Objective-C if Swift cannot reach macOS 10.13), built on the owner's Mac with Xcode, universal (arm64 + x86_64), shipped prebuilt: `qac/mac/bin/QAC Mac Updater.app` |
+| App | WPF window from PowerShell (`qac/windows/`), started by `QAC Computer Updater.exe` (C#, no console, asks for admin) | native AppKit app (Objective-C, so it reaches macOS 10.12), built on the owner's Mac with Xcode, universal (arm64 + x86_64), shipped prebuilt: `qac/mac/bin/QAC Mac Updater.app` |
 | Overview, report, History, Checking, Settings | native WPF pages | native AppKit views |
 | Updates | the kit's WPF update UI (`collect/UpdateWindow.ps1`), embedded in the window | native AppKit views driving `collect/update-mac.sh` through the STATE files `collect/mac-update/window.js` uses |
 | Check | `collect/Assess-Windows.ps1` | `collect/assess-mac.sh` |
@@ -184,8 +184,11 @@ shape in `qac/shared/MODEL.md`.
 
 - Built on the owner's Mac from `qac/mac/` source by `qac/mac/build-app.sh`, ad-hoc signed
   (`codesign -s -`), committed prebuilt with a source-hash test (as the Windows exe is). Must
-  run on macOS 10.13 (2011-2012 Macs) through the newest, Intel and Apple Silicon; check the
-  binary's minimum version with `vtool`/`otool`.
+  run on macOS 10.12 (Sierra: 2009-2012 Macs) through the newest, Intel and Apple Silicon; check the
+  binary's minimum version with `vtool`/`otool`. The build stops on any call 10.12 lacks that is
+  not inside an `@available` check, and the JavaScript it runs (`engine.js`, `kb.js`,
+  `password.js`) must parse as ES2017 (Safari 10.1, the JavaScriptCore of macOS 10.12.6). The
+  installer stops on an older Mac with a plain explanation.
 - Runs as the person; admin steps ask through the Mac's own password prompt, as the kit does.
 - `update-mac.sh` and `assess-mac.sh` run without opening their own windows.
 

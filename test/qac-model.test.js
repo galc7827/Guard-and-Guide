@@ -216,14 +216,30 @@ test('reportModel runs in a bare JavaScript context (as the Mac app loads it in 
   assert.deepEqual(JSON.parse(got), asJson(Engine.reportModel(checks, updates)));
 });
 
-test('engine.js and kb.js avoid syntax that JavaScriptCore on macOS 10.13 cannot load', () => {
-  for (const f of ['engine.js', 'kb.js']) {
+test('engine.js, kb.js and password.js avoid syntax that JavaScriptCore on macOS 10.12 cannot load', () => {
+  for (const f of ['engine.js', 'kb.js', 'password.js']) {
     const src = fs.readFileSync(path.join(ROOT, 'app', f), 'utf8');
     assert.doesNotMatch(src, /\(\?<[=!]/, f + ': regular expression look-behind');
     assert.doesNotMatch(src, /\(\?<[A-Za-z]/, f + ': named groups');
     assert.doesNotMatch(src, /\?\?|\?\.[A-Za-z(\[]/, f + ': ?? or ?.');
-    assert.doesNotMatch(src, /\.matchAll\(|\.replaceAll\(|\.flatMap\(|\.flat\(|Object\.fromEntries/, f + ': newer library calls');
+    assert.doesNotMatch(src, /\.matchAll\(|\.replaceAll\(|\.flatMap\(|\.flat\(|Object\.fromEntries|\.finally\(|globalThis|trimStart|trimEnd|\.at\(|Object\.hasOwn\b|Promise\.(allSettled|any)\b|findLast|structuredClone/, f + ': newer library calls');
   }
+});
+
+// The oldest JavaScriptCore the Mac app meets is macOS 10.12.6's (Safari 10.1): ES2017. Node's own
+// copy of the acorn parser, held to ES2017, must read all three files (no object spread, optional
+// catch, newer regular expressions, ...). Skipped if this Node does not carry acorn.
+test('engine.js, kb.js and password.js parse as ES2017 (JavaScriptCore of macOS 10.12)', (t) => {
+  const code = 'const a = require("internal/deps/acorn/acorn/dist/acorn");'
+    + 'const fs = require("fs"), out = [];'
+    + 'for (const f of process.argv.slice(1)) { try { a.parse(fs.readFileSync(f, "utf8"), { ecmaVersion: 2017, sourceType: "script" }); out.push("ok"); } catch (e) { out.push(f + ": " + e.message); } }'
+    + 'for (const s of ["({...x})", "try {} catch {}", "/(?<=a)b/"]) { try { a.parse(s, { ecmaVersion: 2017 }); out.push("accepted " + s); } catch (e) { out.push("ok"); } }'
+    + 'console.log(JSON.stringify(out));';
+  const files = ['engine.js', 'kb.js', 'password.js'].map((f) => path.join(ROOT, 'app', f));
+  const r = require('child_process').spawnSync(process.execPath, ['--expose-internals', '-e', code].concat(files), { encoding: 'utf8' });
+  if (r.status !== 0 && /Cannot find module/.test(r.stderr)) return t.skip('this Node has no acorn inside');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'], 'each file parses, and newer syntax is refused');
 });
 
 test('actions fit the platform: no Windows steps on a Mac, no Apple steps on Windows', () => {

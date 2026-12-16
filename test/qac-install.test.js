@@ -684,6 +684,26 @@ function macSandbox() {
 }
 const bash = (script, args, env) => spawnSync('bash', [script].concat(args || []), { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, env) });
 
+test('Mac: on a Mac older than 10.12 the installer stops and says why; 10.12 and newer install', { skip: bashOnly }, () => {
+  for (const [osv, ok, hint] of [['10.11.6', false, true], ['10.9', false, true], ['10.8.5', false, false], ['10.12.6', true], ['10.15.7', true], ['26.1', true]]) {
+    const m = macSandbox();
+    try {
+      const r = bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], Object.assign({ QAC_MACOS_VERSION: osv }, m.env));
+      if (ok) {
+        assert.equal(r.status, 0, osv + ': ' + r.stdout + r.stderr);
+        assert.ok(fs.existsSync(m.app), osv + ': installed');
+      } else {
+        assert.equal(r.status, 1, osv);
+        assert.ok(r.stderr.includes('QAC Mac Updater needs macOS Sierra (10.12) or newer. This Mac has ' + osv + ', so it cannot be installed here.'), osv + ': ' + r.stderr);
+        assert.equal(r.stderr.includes('Start Check-Up'), hint, osv + ': the check-up hint only where Start Check-Up opens (10.9 and newer)');
+        assert.ok(!fs.existsSync(m.env.QAC_APPS_DIR) && !fs.existsSync(m.env.QAC_AGENTS_DIR) && !fs.existsSync(m.env.QAC_DATA_DIR), osv + ': nothing was put on the Mac');
+      }
+    } finally {
+      fs.rmSync(m.dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test('Mac: install, upgrade and uninstall in test folders', { skip: bashOnly }, () => {
   const m = macSandbox();
   try {

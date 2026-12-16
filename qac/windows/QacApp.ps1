@@ -1,11 +1,11 @@
 # QAC Computer Updater (Windows): the one window, in the QAC street-sign look (qac\DESIGN.md "The
 # QAC look"). "QAC Computer Updater.exe" starts this (as administrator, with no console window).
-# A green sidebar on the left (the QAC badge, Overview, Updates, History, Passwords, Settings, and
+# A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Settings, and
 # "Need a hand?" when the person who set it up left their name) and the page on the right:
 #   Overview, the report and History: native WPF pages (QacPages.ps1) drawn from the report model.
 #   Checking: this window; runs collect\Assess-Windows.ps1 in a hidden PowerShell and shows each step.
 #   Updates: the kit's update window (collect\Update-Windows.ps1 -EmbedIn), inside this window.
-#   Passwords: how strong a password is and how to make great ones (nothing typed is kept).
+#   Password strength: how strong a password is and how to make great ones (nothing typed is kept).
 #   Settings: monthly reminder, Save report, About, how to uninstall.
 # Things move a little (pages come in, the score ring sweeps, ticks pop): see "motion" in
 # collect\WindowParts.ps1. Off when Windows' animations are off, and in pictures.

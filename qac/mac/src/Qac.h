@@ -1,4 +1,4 @@
-// QAC Mac Updater: shared declarations. A native AppKit app (Objective-C, macOS 10.13 or later);
+// QAC Mac Updater: shared declarations. A native AppKit app (Objective-C, macOS 10.12 or later);
 // nothing here is a web page. The report comes from the kit's app/engine.js, run by Apple's
 // JavaScriptCore inside the app (reportModel); the check and the updates are the kit's shell
 // scripts, run with no window of their own.
@@ -64,6 +64,7 @@ NSString *QPlural(NSInteger n, NSString *one, NSString *many);
 NSString *QReadFile(NSString *p);
 BOOL QWriteFile(NSString *p, NSString *t);
 BOOL QExists(NSString *p);
+BOOL QLaunch(NSTask *t, NSString *exe);
 id QParseJSON(NSString *t);
 NSString *QJSON(id obj);
 NSString *QNiceDate(NSString *iso);

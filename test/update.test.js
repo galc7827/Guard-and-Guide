@@ -413,6 +413,50 @@ test('internet: checked with Windows\' test page, and connection error codes are
   assert.deepEqual(said, [LOST]);
 });
 
+// Offers only Windows Settings lists, with Windows' update engine stood in for: what the person
+// sees is plain words (never an ID or Windows' own reason names), an offer Windows holds with no
+// progress is left after a while so the step finishes, and one that is downloading is not.
+test('Windows Settings offers: plain words, a held offer does not hold up the step, a download is waited for', win, () => {
+  const wu = path.join(ROOT, 'collect', 'update', 'windows_update.ps1').replace(/'/g, "''");
+  const r = psFile([
+    "$ast = [Management.Automation.Language.Parser]::ParseFile('" + wu + "', [ref]$null, [ref]$null)",
+    "foreach ($n in 'Get-UpdateShortTitle', 'Get-SettingsReasonText', 'Get-SettingsProgressMessage', 'Get-SettingsOfferTitle', 'Get-SettingsUpdateState', 'Watch-SettingsOffers') {",
+    "  Invoke-Expression ($ast.Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text }",
+    '$global:said = New-Object Collections.ArrayList',
+    'function Write-StepProgress { param($State, $Progress, $Message) [void]$global:said.Add($Message) }',
+    '$m = New-Object PSObject',
+    '$m | Add-Member ScriptMethod GetApplicableUpdates { , @($global:offer) }',
+    '$m | Add-Member ScriptMethod GetMostRecentCompletedUpdates { param($n) , @() }',
+    'function New-Outcome { @{ Installed = New-Object Collections.Generic.List[string]; Pending = New-Object Collections.Generic.List[string]; Failed = New-Object Collections.Generic.List[string]; Restart = $false } }',
+    // 1. Held: Windows says someone is using the PC, the name has not loaded, nothing moves.
+    "$global:offer = [pscustomobject]@{ UpdateId = 'a6bcbeb7-f8b5-434c-a241-e582334d25fe:200'; Title = ''; AttentionRequiredInfo = [pscustomobject]@{ Reason = 'UserEngaged' }; CurrentAction = ''; ActionResult = $null; ActionProgress = $null }",
+    '$o = New-Outcome; $t0 = Get-Date',
+    'Watch-SettingsOffers -Manager $m -Administrator $null -Offers @($global:offer) -Deadline ([DateTime]::UtcNow.AddMinutes(5)) -Outcome $o -PollSeconds 1 -StallSeconds 3',
+    "'held secs ok=' + ((((Get-Date) - $t0).TotalSeconds -ge 3) -and (((Get-Date) - $t0).TotalSeconds -lt 30))",
+    "foreach ($s in $global:said) { 'said: ' + $s }",
+    "foreach ($p in $o.Pending) { 'pending: ' + $p }",
+    // 2. Downloading, at the same percentage for longer than the stall time: waited for until the deadline.
+    "$global:said.Clear(); $global:offer = [pscustomobject]@{ UpdateId = 'b1:1'; Title = '2026-12 Cumulative Update Preview for Windows 11'; AttentionRequiredInfo = [pscustomobject]@{ Reason = 'None' }; CurrentAction = 'Download'; ActionResult = $null; ActionProgress = [pscustomobject]@{ Action = 'Download'; Progress = 0.4 } }",
+    '$o = New-Outcome; $t0 = Get-Date',
+    'Watch-SettingsOffers -Manager $m -Administrator $null -Offers @($global:offer) -Deadline ([DateTime]::UtcNow.AddSeconds(7)) -Outcome $o -PollSeconds 1 -StallSeconds 2',
+    "'download waited=' + (((Get-Date) - $t0).TotalSeconds -ge 6)",
+    "foreach ($p in $o.Pending) { 'pending: ' + $p }",
+    // 3. Every reason Windows can give is said in words, never by its own name.
+    "$names = 'None','SeekerUpdate','ReadyToReboot','NeedNonMeteredNetwork','NeedUserAgreementForMeteredNetwork','NeedNetwork','NeedMoreSpace','BatterySaverEnabled','NeedUserInteraction','NeedUserAgreementForPolicy','CompatibilityError','NeedUserInteractionForEula','NeedUserInteractionForCta','Regulated','ExternalReboot','OtherUpdate','BlockedByProvider','BlockedByPostRebootFailure','UserEngaged','BlockedByBattery','Exclusivity','BlockedBySerialization','ConflictClass','BlockedByAdminApproval','BlockedByTooManyAttempts','BlockedByFailure','Demotion','BlockedByActiveHours','ScheduledForMaintenance','PolicyScheduledInstallTime','BlockedByOobe','DeferredDuringOobe','DeferredForSustainableTime','BlockedByAppClose','BlockedByAppRestart','OtherUpdateReverting','RepairInProgress','WaitingForLeadingUpdate','Undefined','SomethingNew'",
+    "'raw reasons=' + @($names | Where-Object { (Get-SettingsReasonText $_) -cmatch '[a-z][A-Z]' }).Count",
+  ].join('\r\n'));
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const out = r.stdout.trim().split(/\r?\n/);
+  assert.deepEqual(out, [
+    'held secs ok=True',
+    'said: Windows Settings: An optional Windows update (Windows waits until it thinks nobody is using the computer).',
+    'pending: An optional Windows update (Windows did not start it: Windows waits until it thinks nobody is using the computer. Install it later from Settings > Windows Update > Download & install)',
+    'download waited=True',
+    'pending: 2026-12 Cumulative Update Preview for Windows 11 (still downloading in Windows Update, 40%; it continues in the background)',
+    'raw reasons=0']);
+  assert.doesNotMatch(r.stdout, /a6bcbeb7|UserEngaged/, 'no IDs or Windows\' own names');
+});
+
 test('progress: winget\'s output gives the stage and how far the download is; news is dated', win, () => {
   const got = core([
     "$t = @{ stage = 'Download'; percent = $null }",

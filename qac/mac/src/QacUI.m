@@ -925,7 +925,7 @@ QSign *QMakeSign(NSView *parent, NSInteger style, NSInteger value, NSString *lab
 // Each label made here keeps the line style it was made with, so new words can be given the same.
 static char kLineStyleKey;
 // Lines in the road-sign typeface get a fixed height (its own, 1.17 times its size): an app that
-// runs on macOS 10.13 is given the old text layout, which sets DIN's lines far apart and low.
+// runs on macOS 10.12 is given the old text layout, which sets DIN's lines far apart and low.
 void QSignLines(NSMutableParagraphStyle *ps, NSFont *f) {
   if (![f.fontName hasPrefix:@"DIN"]) return;
   ps.lineSpacing = 0;

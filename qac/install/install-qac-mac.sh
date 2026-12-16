@@ -92,6 +92,16 @@ if [ ! -d "$SRC/qac/mac/bin/$APP_NAME" ]; then
   fail "Some of the installer's files are missing, so it cannot start. Copy the whole QAC Mac Updater folder onto the USB stick again, then open the installer from there."
 fi
 
+# The app needs macOS 10.12 (Sierra) or newer: on an older Mac it would not open, so say so now.
+# (QAC_MACOS_VERSION stands in for this Mac's version in tests.)
+OSV="$QAC_MACOS_VERSION"
+[ -z "$OSV" ] && [ -x /usr/bin/sw_vers ] && OSV=$(/usr/bin/sw_vers -productVersion 2>/dev/null)
+TOO_OLD="QAC Mac Updater needs macOS Sierra (10.12) or newer. This Mac has $OSV, so it cannot be installed here."
+case "$OSV" in
+  10.9|10.9.*|10.1[01]|10.1[01].*) fail "$TOO_OLD You can still check this Mac with Start Check-Up on the USB stick." ;;
+  10.[0-8]|10.[0-8].*) fail "$TOO_OLD" ;;
+esac
+
 UPGRADE=0
 [ -d "$APP" ] && UPGRADE=1
 if [ "$UPGRADE" = "1" ]; then

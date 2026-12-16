@@ -1,6 +1,6 @@
 // QAC Mac Updater: the window, the navigation rail and the runs of the check and the updates.
 //
-// One window: a rail on the left (Overview, Updates, History, Passwords, Settings) and the page
+// One window: a rail on the left (Overview, Updates, History, Password strength, Settings) and the page
 // beside it.
 // Everything is drawn natively. A check (qac-check.sh) and the updates (qac-update.sh, which runs
 // the kit's update-mac.sh) have no window of their own: this window shows their progress, and
@@ -75,7 +75,7 @@ static NSString *const kVersion = @"1.0.0";
   [rail addSubview:tag];
   CGFloat y = MAX(54 + bs.height, NSMaxY(tag.frame)) + 24;
   self.navButtons = [NSMutableDictionary dictionary];
-  NSArray *items = @[@[@"overview", @"Overview"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"passwords", @"Passwords"], @[@"settings", @"Settings"]];
+  NSArray *items = @[@[@"overview", @"Overview"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"passwords", @"Password strength"], @[@"settings", @"Settings"]];
   for (NSArray *it in items) {
     QNav *b = [[QNav alloc] initWithFrame:NSMakeRect(16, y, kQRailW - 32, 44)];
     b.title = it[1];
@@ -351,7 +351,6 @@ static NSString *const kVersion = @"1.0.0";
 
 - (void)spawnScript:(NSString *)script args:(NSArray *)args extraEnv:(NSDictionary *)extra {
   NSTask *t = [[NSTask alloc] init];
-  t.executableURL = [NSURL fileURLWithPath:@"/bin/bash"];
   t.arguments = [@[script] arrayByAddingObjectsFromArray:args];
   NSMutableDictionary *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
   [env addEntriesFromDictionary:extra ?: @{}];
@@ -359,8 +358,7 @@ static NSString *const kVersion = @"1.0.0";
   t.standardInput = [NSFileHandle fileHandleWithNullDevice];
   t.standardOutput = [NSFileHandle fileHandleWithNullDevice];
   t.standardError = [NSFileHandle fileHandleWithNullDevice];
-  NSError *e = nil;
-  if (![t launchAndReturnError:&e]) NSLog(@"could not start %@: %@", script, e);
+  if (!QLaunch(t, @"/bin/bash")) NSLog(@"could not start %@", script);
   _lastTask = t;
 }
 
@@ -525,7 +523,6 @@ static NSString *const kVersion = @"1.0.0";
   BOOL ok = QWriteFile([self.dataDir stringByAppendingPathComponent:@"settings.json"], json);
   if (ok) {
     NSTask *t = [[NSTask alloc] init];
-    t.executableURL = [NSURL fileURLWithPath:@"/bin/bash"];
     NSString *appPath = [[NSBundle mainBundle] bundlePath];
     t.arguments = rem ? @[[self.resDir stringByAppendingPathComponent:@"qac/mac/reminder.sh"], @"on", appPath, [NSString stringWithFormat:@"%d", day]]
                       : @[[self.resDir stringByAppendingPathComponent:@"qac/mac/reminder.sh"], @"off"];
@@ -535,8 +532,7 @@ static NSString *const kVersion = @"1.0.0";
     t.environment = env;
     t.standardOutput = [NSFileHandle fileHandleWithNullDevice];
     t.standardError = [NSFileHandle fileHandleWithNullDevice];
-    NSError *e = nil;
-    if ([t launchAndReturnError:&e]) { [t waitUntilExit]; ok = t.terminationStatus == 0; } else ok = NO;
+    if (QLaunch(t, @"/bin/bash")) { [t waitUntilExit]; ok = t.terminationStatus == 0; } else ok = NO;
   }
   if (ok) msg = rem ? [NSString stringWithFormat:@"Saved. You will be reminded on day %d of each month.", day] : @"Saved. The reminder is off.";
   else msg = @"The change could not be saved. Please try again.";

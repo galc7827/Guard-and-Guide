@@ -72,7 +72,7 @@ param(
     [string]$AppUpdatesFile = '',
     [string]$AppsFile = '',
     [string]$Preview = '',
-    [ValidateSet('choose', 'confirm', 'work', 'done', 'offline', 'open', 'risk', 'win11', 'norestore')]
+    [ValidateSet('choose', 'confirm', 'work', 'done', 'hold', 'offline', 'open', 'risk', 'win11', 'norestore')]
     [string]$PreviewScreen = 'choose',
     [string]$PretendCpu = '',
     [switch]$PretendWindows10,
@@ -216,6 +216,7 @@ if ($PlanFile) {
     Say ''
     if (@($tasks | Where-Object { $_.kind -eq 'restore' -and $_.state -ne 'done' }).Count) { Say '  Nothing was updated, because no restore point could be made.' 'Yellow' }
     elseif ($bad -eq 1) { Say '  Finished, with 1 item to look at above.' 'Yellow' } elseif ($bad -gt 1) { Say ('  Finished, with {0} items to look at above.' -f $bad) 'Yellow' } else { Say '  Finished.' 'Green' }
+    if ($global:CheckupUpd.PowerHold) { Say ('  ' + $FirmwareHoldWords) 'Yellow' }
     if ($DryRun) { Say '  Dry run: nothing was changed.' }
     exit 0
 }
@@ -226,15 +227,21 @@ if (-not $label) { $label = $env:COMPUTERNAME }
 $icons = Get-SavedIcons
 Say '  The update window is open.'
 $result = Show-UpdateWindow $rows $facts $icons $label $hasWinget $CorePath $Preview $PreviewScreen
-if ($Preview) { Say ('  Saved ' + $Preview); exit 0 }
+if ($Preview) {
+    Say ('  Saved ' + $Preview)
+    if ($script:UW.finished) { Say ('  Its button: ' + $script:UW.BtnMain.Content) }
+    exit 0
+}
 $global:CheckupUpdateStarted = [bool]$result.started
-$global:CheckupRestartNeeded = [bool]$result.restart
+# A firmware update that may still be running: nothing after this says to restart.
+$global:CheckupRestartNeeded = ([bool]$result.restart -and -not [bool]$result.powerHold)
 if (-not $result.started) { Say '  Closed without changes.'; exit 0 }
 $run = $result.run
 if ($run) {
     $nDone = @($run.programs | Where-Object { $_.result -eq 'done' }).Count
     if ($DryRun) { Say '  Dry run finished; nothing was changed.' } else { Say ('  Finished: {0} program change(s). Details are in the window and the report.' -f $nDone) 'Green' }
 }
+if ($result.powerHold) { Say ('  ' + $FirmwareHoldWords) 'Yellow' }
 if ($script:UW.restartNow -and -not $DryRun) {
     # Started from Start Check-Up: it restarts after adding the update log to the report data.
     if ($global:CheckupRestartByCaller) { $global:CheckupRestartRequested = $true }

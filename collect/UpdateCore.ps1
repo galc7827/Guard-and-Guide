@@ -21,6 +21,84 @@ function Format-CleanText($Value) {
     return $s
 }
 
+# What the vendor scripts write when a BIOS or firmware update may still be running. While it is
+# on screen nothing offers to restart the PC ($U.PowerHold).
+$FirmwareHoldPattern = '(?i)Firmware update status is uncertain'
+$FirmwareHoldWords = 'A firmware update may still be finishing. Leave this PC on and plugged in for at least an hour before you restart it or turn it off.'
+# A step that found nothing to do (the same rule as the report's, app/engine.js updNoop).
+$NoopPattern = '(?i)^bypassed\b|already (up to date|there|on the newest)|no (office )?change was needed|found no updates|nothing to (do|install|download)|had started no update'
+
+# The scripts' words, for the people who use QAC Computer Updater: no error codes, package ids or
+# technician's wording ("verify before handoff", "SoftPaqs"), and a next step they can take.
+# Only what the window shows is changed: update.json keeps the scripts' own words for the report.
+function Get-PlainStepText([string]$Text) {
+    $s = "$Text".Trim()
+    if (-not $s) { return '' }
+    if ($s -match $FirmwareHoldPattern) { return $FirmwareHoldWords }
+    $again = 'Run the updates again later. If it keeps happening, ask someone you trust to look at it.'
+    $s = $s -replace '^Bypassed\s*-\s*', ''
+    # Lenovo's summary: no list of package ids, and its counts in plain words.
+    $s = $s -replace '\s*Review:\s*[A-Za-z0-9_.-]+(?:,\s*[A-Za-z0-9_.-]+)*\.?$', ''
+    $s = $s -replace '\b(\d+) need review\b', '$1 did not install'
+    $s = $s -replace '\b(\d+) not eligible\b', '$1 skipped'
+    $s = [regex]::Replace($s, '\b(\d+) BIOS/firmware wait\b', { param($m) $m.Groups[1].Value + ' BIOS or firmware update' + $(if ($m.Groups[1].Value -eq '1') { '' } else { 's' }) + ' waiting' })
+    # Package ids (Lenovo's are letters and digits, such as n2ixr23w).
+    $s = $s -replace '\bLenovo (?:package|update) (?=[A-Za-z0-9_.-]*\d)[A-Za-z0-9_.-]{4,20}\b', 'A Lenovo update'
+    $s = $s -replace '\bLenovo (driver|BIOS/firmware update) (?=[A-Za-z0-9_.-]*\d)[A-Za-z0-9_.-]{4,20}\b', 'A Lenovo $1'
+    $s = $s -replace '\bLenovo (?=[A-Za-z0-9_.-]*\d)[A-Za-z0-9_.-]{4,20} (needs|was|is)\b', 'A Lenovo update $1'
+    # Error and exit codes.
+    $s = $s -replace '\((?:exit|code|error)(?: code)? -?(?:0x[0-9a-f]+|\d+),\s*', '('
+    $s = $s -replace ',\s*(?:0x[0-9a-f]{8}|no error code)\)', ')'
+    $s = $s -replace '\s*\((?:scan |result |exit |error |Windows servicing error )?(?:exit|code|error)(?: code)?\s+-?(?:0x[0-9a-f]+|\d+)\)', ''
+    $s = $s -replace '\s*\((?:0x[0-9a-f]{8}|-\d{6,})\)', ''
+    $s = $s -replace '\b(?:ended|stopped|finished|failed) with (?:exit|result|error)(?: code)? -?(?:0x[0-9a-f]+|\d+)', 'did not finish'
+    $s = $s -replace '\s*with exit -?\d+', ''
+    # Upper-case reason names (Lenovo's INSTALLER_FAILURE); short words such as (BIOS) stay.
+    $s = $s -creplace '\s*\((?=[A-Z_]*_|[A-Z]{6})[A-Z_]{3,40}\)', ''
+    $s = $s -creplace ',\s*(?=[A-Z_]*_|[A-Z]{6})[A-Z_]{3,40}\)', ')'
+    # The technician's words, said as a step people can take.
+    $s = $s -replace '\s*;?\s*(?:Restart if needed; )?verify before handoff', ''
+    $s = $s -replace '\s*;?\s*see the technical log', ''
+    $s = $s -replace '\brequests a full shutdown, not a restart\.\s*Inspect the vendor result before any power action\.?', 'needs a full shutdown instead of a restart. When the updates are done, shut the PC down from the Start menu, then turn it on again.'
+    $s = $s -replace 'Inspect the vendor result before any power action\.?', 'Leave the PC on for now and do not restart it.'
+    $s = $s -replace '(?:Stop servicing and )?recheck afterward\.?', 'Run the updates again after the restart.'
+    $s = $s -replace 'Recheck remaining recommendations afterward\.?', 'Run the updates again after the restart.'
+    $s = $s -replace 'but none qualified for AutoInstallable application', 'but none could be installed without help'
+    $s = $s -replace '(Dell Command Update|HP Image Assistant) is not a verified 5\.x (?:CLI|release)\. Update the utility before automatic servicing\.?', '$1 is too old to update this PC by itself. Update $1, then run the updates again.'
+    $s = $s -replace 'Verify the utility and review this PC manually\.?', $again
+    $s = $s -replace '\b(?:Review|Verify|Check) (?:them |it |drivers |vendor updates |BIOS, firmware, and drivers )?(?:manually|in (?:Dell Command \| Update|Dell Command Update|HP Image Assistant|Lenovo Vantage|the vendor tool))(?: and recheck| and retry|, then recheck)?\.?', $again
+    $s = $s -replace '\b(?:Review (?:and retry|the installation and retry|update history, then retry)|Recheck or update it manually)\.?', $again
+    $s = $s -replace ';\s*(?:review manually|review vendor results|verify in the vendor tool)\.?', ('. ' + $again)
+    $s = $s -replace 'Check the network and Windows Update service, then retry\.?', 'Check the internet connection, restart the PC, then run the updates again.'
+    $s = $s -replace ',? then retry\b', ', then run the updates again'
+    $s = $s -replace '\bremain for technician review', 'are still waiting'
+    $s = $s -replace '\bother recommendations remain for review', 'others may wait for a later run'
+    # Case is kept, so a sentence still starts with a capital.
+    $s = $s -creplace '\bRun setup again to retry\b', 'Run the updates again'
+    $s = $s -creplace '\bRun setup again\b', 'Run the updates again'
+    $s = $s -creplace '\brun setup again\b', 'run the updates again'
+    $s = $s -replace '(?:,|;)? then Recheck\b', ', then run the updates again'
+    $s = $s -replace '\b(?:and|then|or) recheck\b', 'and run the updates again'
+    $s = $s -creplace '\bRecheck\b', 'Run the updates again'
+    $s = $s -creplace '\brecheck\b', 'run the updates again'
+    $s = $s -replace '\b(?:AutoInstallable|eligible) ', ''
+    $s = $s -replace '\bSoftPaqs?\b', 'updates'
+    $s = $s -replace '\brecommendations\b', 'updates'
+    $s = $s -replace '\bClick-to-Run(?: Office)?\b', 'Office'
+    # update(s): the right form for its number.
+    $s = [regex]::Replace($s, '\b(\d+) ((?:[A-Za-z-]+ )?[A-Za-z-]+)\(s\)', { param($m) $m.Groups[1].Value + ' ' + $m.Groups[2].Value + $(if ($m.Groups[1].Value -eq '1') { '' } else { 's' }) })
+    $s = $s -replace '([A-Za-z])\(s\)', '$1s'
+    $s = $s -replace '; 1 need attention', '; 1 needs attention'
+    $s = $s -replace ';\s+run the updates again', '. Run the updates again'
+    # No space before a mark that ends a clause (".NET" keeps its space).
+    $s = $s -replace '\s+([.,;:])(?=\s|$)', '$1'
+    $s = $s -replace '\.(?:\s*\.)+', '.'
+    $s = $s -replace '\s{2,}', ' '
+    $s = $s.Trim()
+    if ($s.Length -gt 0) { $s = $s.Substring(0, 1).ToUpperInvariant() + $s.Substring(1) }
+    return $s
+}
+
 function Test-Admin {
     try {
         $p = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -31,6 +109,8 @@ function Test-Admin {
 # ---------------------------------------------------------------- internet --
 
 $NetLostWords = 'This PC lost its internet connection. Connect it and run the update step again.'
+# A copied script that ended part-way, its last line only progress.
+$StoppedWords = 'It stopped before it finished. Restart the PC, then run the update step again.'
 # Windows' and winget's "no connection" error codes.
 $NetCodes = '(?i)0x8024402C|0x80072EE7|0x80072EFD|0x80072EFE|0x80072EE2|0x80072F8F|0x80240438|0x8024401[067C]|0x80244022|-2147012889|-2147012867|-2147012894|-2147012866|-2147012721|-1978334969'
 
@@ -69,21 +149,49 @@ function Test-Internet {
 
 # Where winget is. As WTS PC Care finds it (winget_deploy.ps1, Resolve-WinGet): the App Installer
 # package's own folder (newest version), which works from any administrator account; then the
-# usual command.
+# usual command. The update step runs as administrator, and winget's usual shortcut (in the
+# person's own AppData\Local\Microsoft\WindowsApps) and anything else on Path can be replaced by
+# any program they run: as administrator only the App Installer's folder under Program Files is
+# used (only administrators can change it), and only a winget.exe signed by Microsoft (as
+# Assess-Windows.ps1 Find-Winget).
 function Find-Winget {
+    $isAdmin = Test-Admin
+    $signed = {
+        param([string]$Exe)
+        try {
+            if (-not [IO.File]::Exists($Exe)) { return $false }
+            $sig = Get-AuthenticodeSignature -FilePath $Exe -ErrorAction Stop
+            return ($sig.Status -eq 'Valid' -and "$($sig.SignerCertificate.Subject)" -match 'O=Microsoft Corporation')
+        } catch { return $false }
+    }
+    $apps = [IO.Path]::GetFullPath([IO.Path]::Combine("$env:ProgramFiles", 'WindowsApps')).TrimEnd('\') + '\'
     foreach ($all in @($true, $false)) {
+        if ($all -and -not $isAdmin) { continue }
         try {
             if ($all) { $pk = @(Get-AppxPackage -AllUsers -Name 'Microsoft.DesktopAppInstaller' -ErrorAction Stop) }
             else { $pk = @(Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' -ErrorAction Stop) }
             $pk = @($pk | Where-Object { $_.PackageFamilyName -eq 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe' -and "$($_.InstallLocation)" -ne '' } |
                 Sort-Object @{ Expression = { try { [version]"$($_.Version)" } catch { [version]'0.0' } } } -Descending)
             foreach ($p in $pk) {
-                $root = [IO.Path]::GetFullPath([string]$p.InstallLocation).TrimEnd('\')
-                $exe = [IO.Path]::GetFullPath([IO.Path]::Combine($root, 'winget.exe'))
-                if ($exe.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) -and [IO.File]::Exists($exe)) { return $exe }
+                $exe = [IO.Path]::GetFullPath([IO.Path]::Combine([string]$p.InstallLocation, 'winget.exe'))
+                if ($isAdmin) {
+                    if ($exe.StartsWith($apps, [StringComparison]::OrdinalIgnoreCase) -and (& $signed $exe)) { return $exe }
+                } elseif ([IO.File]::Exists($exe)) { return $exe }
             }
         } catch {}
     }
+    # The newest App Installer folder, when the package list is not available.
+    try {
+        $dirs = @([IO.Directory]::GetDirectories($apps, 'Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe'))
+        [Array]::Sort($dirs, [StringComparer]::OrdinalIgnoreCase)
+        [Array]::Reverse($dirs)
+        foreach ($d in $dirs) {
+            $exe = [IO.Path]::Combine($d, 'winget.exe')
+            if (& $signed $exe) { return $exe }
+        }
+    } catch {}
+    if ($isAdmin) { return $null }
+    # Not administrator: the person's own winget, which runs with their own rights only.
     try {
         $c = @(Get-Command 'winget.exe' -CommandType Application -ErrorAction Stop)
         if ($c.Count -gt 0 -and $c[0].Definition) { return $c[0].Definition }
@@ -817,12 +925,31 @@ function Test-ConsoleExe([string]$Exe) {
 
 # A console program started by a scheduled task shows a black window: wscript runs it hidden
 # and passes its exit code back. Returns @{ exe; args; dir } (dir: to delete afterwards).
-function Get-HiddenCommand([string]$Exe, [string]$Arguments) {
+# Its folder is locked from the start (ProgramData lets every account add files to a new folder):
+# only SYSTEM, Administrators and this account can change it, and the account it runs as ($Sid)
+# can only read it. run.vbs is made new, so a file someone else put there first is never used.
+function Get-HiddenCommand([string]$Exe, [string]$Arguments, [string]$Sid = '') {
     $dir = [IO.Path]::Combine($env:ProgramData, 'CheckupKit-' + [guid]::NewGuid().ToString('N'))
-    [void][IO.Directory]::CreateDirectory($dir)
+    if ([IO.Directory]::Exists($dir)) { throw 'The folder for the hidden start already exists.' }
+    $inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $none = [Security.AccessControl.PropagationFlags]::None
+    $allow = [Security.AccessControl.AccessControlType]::Allow
+    $sec = New-Object Security.AccessControl.DirectorySecurity
+    $sec.SetAccessRuleProtection($true, $false)
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $full = @((New-Object Security.Principal.SecurityIdentifier('S-1-5-18')), (New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')), $me)
+    foreach ($id in $full) { $sec.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, [Security.AccessControl.FileSystemRights]::FullControl, $inherit, $none, $allow))) }
+    if ($Sid -and $Sid -ne $me.Value) {
+        $reader = New-Object Security.Principal.SecurityIdentifier($Sid)
+        $sec.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($reader, [Security.AccessControl.FileSystemRights]::ReadAndExecute, $inherit, $none, $allow)))
+    }
+    [void][IO.Directory]::CreateDirectory($dir, $sec)
     $vbs = [IO.Path]::Combine($dir, 'run.vbs')
     $line = ('"' + $Exe + '" ' + $Arguments).Trim().Replace('"', '""')
-    [IO.File]::WriteAllText($vbs, ('WScript.Quit CreateObject("WScript.Shell").Run("' + $line + '", 0, True)'), [Text.Encoding]::Unicode)
+    $enc = [Text.Encoding]::Unicode
+    $bytes = $enc.GetPreamble() + $enc.GetBytes('WScript.Quit CreateObject("WScript.Shell").Run("' + $line + '", 0, True)')
+    $fs = New-Object IO.FileStream($vbs, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
     return @{ exe = [IO.Path]::Combine($env:SystemRoot, 'System32\wscript.exe'); args = ('//B //Nologo "' + $vbs + '"'); dir = $dir }
 }
 
@@ -830,7 +957,7 @@ function Invoke-AsUser([string]$Exe, [string]$Arguments, [int]$TimeoutSec, [stri
     $name = 'Computer Check-Up Kit ' + [guid]::NewGuid().ToString('N')
     $hidden = $null
     try {
-        if (Test-ConsoleExe $Exe) { $hidden = Get-HiddenCommand $Exe $Arguments; $Exe = $hidden.exe; $Arguments = $hidden.args }
+        if (Test-ConsoleExe $Exe) { $hidden = Get-HiddenCommand $Exe $Arguments $Sid; $Exe = $hidden.exe; $Arguments = $hidden.args }
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         if ($Sid) { $user = (New-Object Security.Principal.SecurityIdentifier($Sid)).Translate([Security.Principal.NTAccount]).Value }
         if ($Arguments) { $action = New-ScheduledTaskAction -Execute $Exe -Argument $Arguments } else { $action = New-ScheduledTaskAction -Execute $Exe }
@@ -1200,6 +1327,8 @@ function Complete-Program($Task, $Rec, [string]$Result, [string]$Message) {
     $Rec.message = Format-CleanText $Message
     $state = 'done'
     if ($Result -eq 'failed') { $state = 'failed' }
+    # Nothing needed doing (already up to date, already removed): not counted as a change.
+    $Task.noop = ($Result -eq 'not-needed')
     Set-Task $Task $state $Rec.message
 }
 
@@ -1461,7 +1590,7 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
 function Get-PlanTasks($Plan, $Facts) {
     $tasks = New-Object System.Collections.ArrayList
     $add = { param($kind, $title, $item) [void]$tasks.Add(@{ kind = $kind; title = $title; item = $item; state = 'pending'; detail = ''; percent = $null; rec = $null; retry = $false; retried = $false
-        stage = ''; startedAt = $null; newsAt = $null; skip = ''; canClose = $false; closeRequest = $false }) }
+        stage = ''; startedAt = $null; newsAt = $null; skip = ''; canClose = $false; closeRequest = $false; noop = $false }) }
     # A program needs a name; an update also needs winget's id for it (or is reported missing).
     $progs = @($Plan.programs | Where-Object { $_ -and "$($_.name)".Trim() -ne '' })
     foreach ($p in @($progs | Where-Object { $_.action -eq 'remove' })) { & $add 'program' ('Remove ' + $p.name) $p }
@@ -1475,12 +1604,19 @@ function Get-PlanTasks($Plan, $Facts) {
         & $add 'win11' $title $null
     }
     if ($tasks.Count -gt 0 -or $Plan.restorePoint) { $tasks.Insert(0, @{ kind = 'restore'; title = 'Make a restore point'; item = $null; state = 'pending'; detail = ''; percent = $null; rec = $null; retry = $false; retried = $false
-        stage = ''; startedAt = $null; newsAt = $null; skip = ''; canClose = $false; closeRequest = $false }) }
+        stage = ''; startedAt = $null; newsAt = $null; skip = ''; canClose = $false; closeRequest = $false; noop = $false }) }
     return ,$tasks
 }
 
+# What a task's row shows. In QAC Computer Updater (Personal) the scripts' words are made plain.
+function Get-TaskText([string]$Detail) {
+    $s = Format-CleanText $Detail
+    if ($global:CheckupUpd.Personal) { $s = Format-CleanText (Get-PlainStepText $s) }
+    return $s
+}
+
 function Set-Task($Task, [string]$State, [string]$Detail) {
-    $Task.detail = Format-CleanText $Detail
+    $Task.detail = Get-TaskText $Detail
     $Task.percent = $null
     $Task.stage = ''
     $Task.canClose = $false
@@ -1491,7 +1627,7 @@ function Set-Task($Task, [string]$State, [string]$Detail) {
 }
 
 function Set-TaskProgress($Task, [string]$Detail, $Percent) {
-    $new = Format-CleanText $Detail
+    $new = Get-TaskText $Detail
     if ($new -ne $Task.detail -or $Percent -ne $Task.percent) { $Task.newsAt = Get-Date }
     $Task.detail = $new
     $Task.percent = $Percent
@@ -1658,6 +1794,21 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
             $limit = ('{0} seconds' -f $LimitSec)
             if ($LimitSec % 3600 -eq 0) { $limit = ('{0} hours' -f ($LimitSec / 3600)) }
             $step.message = ('It did not finish within {0} and was stopped. Run the update step again, or update by hand.' -f $limit)
+            # Stopped while BIOS or firmware work may have been going on: never "restart the PC".
+            if ($Key -eq 'drivers' -and $last -and "$($last.message)" -match '(?i)BIOS|firmware') {
+                $step.message = 'Firmware update status is uncertain. Do not restart or turn off this PC. The update tool was stopped part-way.'
+            }
+        } elseif ($last -and "$($last.state)" -notin @('done', 'bypassed', 'attention', 'ready')) {
+            # Its last line was progress ("Downloading 2 of 5..."): it stopped part-way, and that
+            # line is not what happened.
+            $step.state = 'failed'
+            $step.message = $StoppedWords
+            if ($last.restart_required) { $U.Run.restartNeeded = $true }
+            # Stopped while BIOS or firmware work may have been going on: never "restart the PC".
+            if ($Key -eq 'drivers' -and "$($last.message)" -match '(?i)BIOS|firmware') {
+                $step.state = 'attention'
+                $step.message = 'Firmware update status is uncertain. Do not restart or turn off this PC. The update tool stopped part-way.'
+            }
         } elseif ($last) {
             $state = "$($last.state)"
             if ($state -eq 'bypassed') { $state = 'done' }
@@ -1665,6 +1816,7 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
             if ($last.restart_required) { $U.Run.restartNeeded = $true }
             $step.state = $state
             $step.message = Format-CleanText $last.message
+            $Task.noop = ("$($last.state)" -eq 'bypassed' -or ($state -eq 'done' -and $step.message -match $NoopPattern))
         } else {
             $step.message = ('It ended without saying whether it worked (exit code {0}). Run the update step again, or update by hand.' -f $p.ExitCode)
         }
@@ -1673,7 +1825,12 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
     } finally {
         if ($p) { try { $p.Dispose() } catch {} }
     }
-    if ($step.state -ne 'done' -and ($step.message -match $NetCodes -or -not (Test-Internet))) { $step.message = $NetLostWords }
+    # A firmware update that may still be running: nothing offers to restart the PC.
+    if ($step.message -match $FirmwareHoldPattern) { $U.PowerHold = $true }
+    # Offline: that is the reason, unless its own words matter more (updates it did install, or the
+    # firmware warning not to turn the PC off).
+    $keep = ($step.message -match '(?i)^installed [1-9]') -or ($step.message -match $FirmwareHoldPattern)
+    if ($step.state -ne 'done' -and -not $keep -and ($step.message -match $NetCodes -or -not (Test-Internet))) { $step.message = $NetLostWords }
     Set-Task $Task $step.state $step.message
 }
 
@@ -1854,6 +2011,7 @@ function Invoke-Plan($Tasks, $Facts, $Sync) {
     $U.Run = @{ id = [guid]::NewGuid().ToString('N'); startedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = ''; computer = $env:COMPUTERNAME; steps = @(); programs = @(); restartNeeded = $false; dryRun = [bool]$U.DryRun }
     $U.Refreshed = $false
     $U.RestoreOk = $false
+    $U.PowerHold = $false
     if ($null -eq $U.SignedIn) { $U.SignedIn = Get-SignedInSids }
     if (-not $U.DryRun) { Remove-StaleTasks }
     try {
@@ -1871,7 +2029,7 @@ function Invoke-Plan($Tasks, $Facts, $Sync) {
         if ($retry.Count -gt 0) { Invoke-Retries $retry $Facts }
         Save-Progress
     } finally {
-        if ($Sync) { $Sync.restartNeeded = [bool]$U.Run.restartNeeded; $Sync.done = $true }
+        if ($Sync) { $Sync.restartNeeded = [bool]$U.Run.restartNeeded; $Sync.powerHold = [bool]$U.PowerHold; $Sync.done = $true }
     }
     return $U.Run
 }

@@ -415,7 +415,7 @@ function Get-Plural([int]$N, [string]$One, [string]$Many) { if ($N -eq 1) { retu
 # ------------------------------------------------------------------ window --
 
 # Shows the window and runs the whole step. Returns @{ started; restart; run }.
-# PreviewFile/PreviewScreen (choose|confirm|work|done): save a picture of that screen and close.
+# PreviewFile/PreviewScreen (choose|confirm|work|done|hold): save a picture of that screen and close.
 function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWinget, [string]$CorePath, [string]$PreviewFile = '', [string]$PreviewScreen = '', $Embed = $null) {
     # In the QAC app's theme (Set-KitTheme) when it has turned one on; the kit's own look otherwise.
     $win = [Windows.Markup.XamlReader]::Parse((Get-UpdateWindowXaml))
@@ -426,7 +426,7 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     if ($env:CHECKUP_PREVIEW_SIZE -match '^(\d+)x(\d+)$') { $maxW = [double]$Matches[1]; $maxH = [double]$Matches[2] }
     $win.MinWidth = [Math]::Min($win.MinWidth, $maxW); $win.MinHeight = [Math]::Min($win.MinHeight, $maxH)
     $win.Width = [Math]::Min($win.Width, $maxW); $win.Height = [Math]::Min($win.Height, $maxH)
-    $S = @{ win = $win; rows = @(); sys = @{}; tasks = $null; taskRows = @(); working = $false; finished = $false; result = @{ started = $false; restart = $false; run = $null }; filter = 'suggested'; qac = (Test-QacLook) }
+    $S = @{ win = $win; rows = @(); sys = @{}; tasks = $null; taskRows = @(); working = $false; finished = $false; result = @{ started = $false; restart = $false; powerHold = $false; run = $null }; filter = 'suggested'; qac = (Test-QacLook) }
     $script:UW = $S
     $find = { param($n) $win.FindName($n) }
     foreach ($n in @('HeadSub', 'Stepper', 'ChooseScreen', 'SystemList', 'Search', 'TabSuggested', 'TabUpdates', 'TabAll', 'WingetNote', 'WingetText', 'EmptyRing', 'EmptyGlyph', 'ProgramScroll', 'ProgramList', 'EmptyState', 'EmptyTitle', 'EmptyText',
@@ -1067,7 +1067,7 @@ function Invoke-MainButton {
     $S = $script:UW
     if ($S.finished) {
         if ($S.embed) { Complete-Embedded ($S.BtnMain.Content -eq 'Restart now'); return }
-        if ($S.result.restart) { $S.restartNow = $true }
+        if ($S.result.restart -and $S.BtnMain.Content -eq 'Restart now') { $S.restartNow = $true }
         $S.win.Close()
         return
     }
@@ -1370,7 +1370,7 @@ function Start-Work {
     $S.working = $true
     $S.result.started = $true
     if ($S.embed) { Send-EmbedBusy $true }
-    $sync = [hashtable]::Synchronized(@{ done = $false; restartNeeded = $false })
+    $sync = [hashtable]::Synchronized(@{ done = $false; restartNeeded = $false; powerHold = $false })
     $S.sync = $sync
     $settings = @{}
     foreach ($k in $global:CheckupUpd.Keys) { $settings[$k] = $global:CheckupUpd[$k] }
@@ -1415,6 +1415,7 @@ function Watch-Work {
     $S.working = $false
     $S.result.run = $S.settings.Run
     $S.result.restart = [bool]$S.sync.restartNeeded
+    $S.result.powerHold = [bool]$S.sync.powerHold
     Show-DoneScreen
     if ($S.embed) { Send-EmbedBusy $false }
 }
@@ -1467,10 +1468,15 @@ function Show-DoneScreen {
     $S.OverallText.Text = 'Finished ' + (Get-Date).ToString('h:mm tt')
     if ($setup) { $S.OverallText.Text = 'Everything else finished ' + (Get-Date).ToString('h:mm tt') + $script:Dot + 'Windows 11 setup is still running' }
     $S.NextBox.Visibility = 'Visible'
+    # A firmware update that may still be running: no restart now (the drivers step says so too).
+    $hold = [bool]$S.result.powerHold
     if ($S.embed) {
-        if ($win11) { $S.NextText.Text = 'When Windows 11 setup has finished and the PC has restarted, open this app again: it checks your computer by itself. Press Continue to check it now.' }
-        elseif ($S.result.restart) { $S.NextText.Text = 'Restart the PC to finish installing the updates. This app then checks your computer again by itself and shows what changed.' }
+        if ($win11) { $S.NextText.Text = 'When Windows 11 setup has finished and the PC has restarted, open this app again and press Check again. Press Continue to check it now.' }
+        elseif ($hold) { $S.NextText.Text = $FirmwareHoldWords + ' Press Continue: this app checks your computer again and shows what changed.' }
+        elseif ($S.result.restart) { $S.NextText.Text = 'Restart the PC to finish installing the updates. After the restart, open this app again and press Check again to see what changed.' }
         else { $S.NextText.Text = 'Press Continue. This app checks your computer again by itself and shows what changed.' }
+    } elseif ($hold) {
+        $S.NextText.Text = $FirmwareHoldWords + ' Then open Start Check-Up again and choose AFTER to check the PC and finish the report.'
     } elseif ($win11) {
         $S.NextText.Text = 'When Windows 11 setup has finished and the PC has restarted, open Start Check-Up again and choose AFTER to check the PC and finish the report.'
     } elseif ($S.result.restart) {
@@ -1487,7 +1493,7 @@ function Show-DoneScreen {
     $S.Summary.Text = $(if ($S.embed) { 'Saved in your history.' } else { 'Saved with this check-up.' })
     if ($global:CheckupUpd.DryRun) { $S.Summary.Text = 'Dry run: nothing was changed.' }
     $S.BtnMain.Visibility = 'Visible'
-    if ($S.result.restart -and -not $win11) {
+    if ($S.result.restart -and -not $win11 -and -not $hold) {
         $S.BtnMain.Content = 'Restart now'
         $S.BtnSecond.Content = 'Restart later'
         $S.BtnSecond.Visibility = 'Visible'
@@ -1513,7 +1519,7 @@ function Set-PreviewState([string]$Screen) {
     # doneok: the end when everything went well.
     $ok = $Screen -eq 'doneok'
     if ($ok) { $Screen = 'done' }
-    if ($Screen -ne 'work' -and $Screen -ne 'done' -and $Screen -ne 'open' -and $Screen -ne 'win11' -and $Screen -ne 'norestore') { return }
+    if ($Screen -ne 'work' -and $Screen -ne 'done' -and $Screen -ne 'hold' -and $Screen -ne 'open' -and $Screen -ne 'win11' -and $Screen -ne 'norestore') { return }
     $plan = Get-Plan
     $tasks = Get-PlanTasks $plan $S.facts
     Show-WorkScreen $tasks
@@ -1531,7 +1537,7 @@ function Set-PreviewState([string]$Screen) {
     for ($i = 0; $i -lt $n; $i++) { if ($tasks[$i].kind -eq 'program' -and $tasks[$i].item.action -eq 'update') { $at = $i; break } }
     for ($i = 0; $i -lt $n; $i++) {
         $t = $tasks[$i]
-        if ($Screen -eq 'done' -or $Screen -eq 'win11' -or $i -lt $at) {
+        if ($Screen -eq 'done' -or $Screen -eq 'win11' -or $Screen -eq 'hold' -or $i -lt $at) {
             $t.state = 'done'
             if ($t.kind -eq 'program' -and $t.item.action -eq 'update') { $t.detail = 'Updated to ' + $t.item.available }
             elseif ($t.kind -eq 'program') { $t.detail = 'Removed' }
@@ -1549,10 +1555,17 @@ function Set-PreviewState([string]$Screen) {
             }
         } elseif ($i -eq $at + 1 -and $Screen -eq 'work') { $t.skip = 'skip' }
     }
+    if ($Screen -eq 'hold') {
+        # A firmware update that may still be running, while Windows also wants a restart.
+        $last = $tasks[$n - 1]
+        $last.state = 'attention'
+        $last.detail = Get-TaskText 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'
+    }
     Update-TaskRows
-    if ($Screen -eq 'done' -or $Screen -eq 'win11') {
+    if ($Screen -eq 'done' -or $Screen -eq 'win11' -or $Screen -eq 'hold') {
         $S.working = $false
         $S.result.restart = $true
+        $S.result.powerHold = ($Screen -eq 'hold')
         Show-DoneScreen
     }
 }
@@ -1888,6 +1901,21 @@ function Update-QacProgress($Current, [double]$Fraction) {
     } else { $S.ProgNow.Visibility = 'Collapsed' }
 }
 
+# The done card's line when all went well: what really changed (a step that found nothing to do,
+# noop, is not an update), or that everything was already up to date.
+function Get-QacDoneLine($Tasks) {
+    $changed = @($Tasks | Where-Object { $_.state -eq 'done' -and $_.kind -ne 'restore' -and -not $_.noop })
+    $upd = @($changed | Where-Object { -not ($_.kind -eq 'program' -and $_.item.action -eq 'remove') }).Count
+    $rem = @($changed | Where-Object { $_.kind -eq 'program' -and $_.item.action -eq 'remove' }).Count
+    $noop = @($Tasks | Where-Object { $_.state -eq 'done' -and $_.kind -ne 'restore' -and $_.noop }).Count
+    $parts = @()
+    if ($upd) { $parts += (Get-Plural $upd 'update' 'updates') + ' installed' }
+    if ($rem) { $parts += (Get-Plural $rem 'program' 'programs') + ' removed' }
+    if ($parts.Count) { return ($parts -join ' and ') }
+    if ($noop) { return 'Everything was already up to date' }
+    return 'Everything you chose is done'
+}
+
 # The end, as the mockups have it: a card that says how it went (with its button), the restart
 # card when Windows needs one, what to do when nothing could be changed, and every step.
 function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win11) {
@@ -1903,26 +1931,28 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
     elseif (Test-KitMotion) { [void]$S.BigIcon.Children.Add((New-KitDoneMark 64)); Add-KitCelebration $S.BigIcon }
     else { [void]$S.BigIcon.Children.Add((New-QacDot 'good' 64)) }
     $tasks = @($S.tasks)
+    # The "Leave this PC on" card below says it; the card above does not say it again.
+    $next = $S.NextText.Text
+    if ($S.result.powerHold) { $next = $next.Replace($FirmwareHoldWords, '').Trim() }
     if ($NoRestore) {
         $S.WorkTitle.Text = 'Nothing was updated'
         $S.WorkSub.Text = 'A restore point could not be made, so nothing was changed on this PC.'
     } elseif (-not $Bad -and -not $Setup) {
-        $upd = @($tasks | Where-Object { $_.state -eq 'done' -and $_.kind -ne 'restore' -and -not ($_.kind -eq 'program' -and $_.item.action -eq 'remove') }).Count
-        $rem = @($tasks | Where-Object { $_.state -eq 'done' -and $_.kind -eq 'program' -and $_.item.action -eq 'remove' }).Count
-        $parts = @()
-        if ($upd) { $parts += (Get-Plural $upd 'update' 'updates') + ' installed' }
-        if ($rem) { $parts += (Get-Plural $rem 'program' 'programs') + ' removed' }
-        $line = $(if ($parts.Count) { ($parts -join ' and ') } else { 'Everything you chose is done' })
+        $line = Get-QacDoneLine $tasks
         if ($S.workStartedAt) { $line += ' in ' + (Get-Plural ([int][Math]::Max(1, [Math]::Round(((Get-Date) - $S.workStartedAt).TotalMinutes))) 'minute' 'minutes') }
         $S.WorkTitle.Text = 'Your updates are done'
-        $S.WorkSub.Text = $line + '. ' + $S.NextText.Text
-    } else { $S.WorkSub.Text = $S.WorkSub.Text + ' ' + $S.NextText.Text }
+        $S.WorkSub.Text = $line + '. ' + $next
+    } else { $S.WorkSub.Text = $S.WorkSub.Text + ' ' + $next }
     if ($global:CheckupUpd.DryRun -and -not $NoRestore) { $S.WorkSub.Text += ' (Dry run: nothing was changed.)' }
     # The buttons leave the bar at the bottom: the restart card has them, or else the card above.
     foreach ($btn in @($S.BtnSecond, $S.BtnMain)) { if ($btn.Parent -is [Windows.Controls.Panel]) { $btn.Parent.Children.Remove($btn) } }
     $S.HeroActions.Children.Clear()
     $S.TaskList.Children.Clear()
-    if ($S.result.restart -and -not $Win11) {
+    if ($S.result.powerHold) {
+        # Never "Restart now" while a firmware update may still be running.
+        $S.BtnMain.Margin = '0'; [void]$S.HeroActions.Children.Add($S.BtnMain)
+        [void]$S.TaskList.Children.Add((New-QacNoteCard 'info' 'Leave this PC on' $FirmwareHoldWords @()))
+    } elseif ($S.result.restart -and -not $Win11) {
         $S.BtnSecond.Content = 'Later'
         [void]$S.TaskList.Children.Add((New-QacNoteCard 'restart' 'Restart to finish' 'Windows needs to restart to finish installing updates. Save anything you are working on first.' @($S.BtnMain, $S.BtnSecond)))
     } else { $S.BtnMain.Margin = '0'; [void]$S.HeroActions.Children.Add($S.BtnMain) }

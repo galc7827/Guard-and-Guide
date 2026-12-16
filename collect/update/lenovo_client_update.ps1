@@ -87,6 +87,19 @@ function Write-LenovoStep {
     Write-DriverStep -State $State -Message $Message -RestartRequired $RestartRequired
 }
 
+# Each driver step runs in its own PowerShell. On Windows 10, PowerShell 5.1 may offer only the
+# old TLS 1.0, which the PowerShell Gallery and Lenovo's servers refuse, so the module download
+# and the module's own downloads would fail. TLS 1.2 is added for this process; what is already
+# allowed is kept, and the system default (newer Windows, which already offers TLS 1.2) is left alone.
+function Enable-LenovoTls12 {
+    try {
+        $current = [Net.ServicePointManager]::SecurityProtocol
+        if ([int]$current -ne 0 -and -not ($current -band [Net.SecurityProtocolType]::Tls12)) {
+            [Net.ServicePointManager]::SecurityProtocol = $current -bor [Net.SecurityProtocolType]::Tls12
+        }
+    } catch {}
+}
+
 function Get-LenovoProtectedRoot {
     $programFiles = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
     if ($programFiles -notmatch '\A[A-Za-z]:\\' -or -not (Test-SafePathComponents $programFiles)) {
@@ -563,6 +576,7 @@ function Assert-LenovoInstallResult {
 function Invoke-LenovoClientDownload {
     $script:LenovoStage = 'readiness'
     $ProgressPreference = 'SilentlyContinue'
+    Enable-LenovoTls12
     try {
         if ((Get-CurrentVendor) -ne 'Lenovo') { return 0 }
         Write-LenovoStep -State running -Message 'Checking which Lenovo updates to download while Office updates.'
@@ -613,6 +627,7 @@ function Invoke-LenovoClientUpdate {
     $script:LenovoDriverAttempted = $false
     $script:LenovoStage = 'readiness'
     $ProgressPreference = 'SilentlyContinue'
+    Enable-LenovoTls12
     try {
         if ((Get-CurrentVendor) -ne 'Lenovo') {
             Write-LenovoStep -State attention -Message 'Lenovo servicing was refused because the detected manufacturer changed.'

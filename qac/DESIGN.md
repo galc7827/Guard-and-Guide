@@ -27,7 +27,8 @@ Left: a narrow navigation rail with the app's name and icon: **Overview**, **Upd
   **Check my computer** and **Update now**. Below: the full report for the latest check.
   First run (no check yet): a welcome and **Check my computer**.
 - **Checking** (while a check runs): progress steps and an overall bar, as the kit's check-up
-  window shows them. About a minute. Ends back on Overview, report updated.
+  window shows them. Usually a few minutes. Ends on Overview with the report updated; a person
+  looking at another page meanwhile stays there.
 - **Updates**: the kit's update screens (choose, confirm, work, done), unchanged in behaviour:
   programs Update/Remove/Keep/Ignore, Windows/macOS updates, Office, drivers, Windows 11,
   restore point, skip menu, "Close it for me", stages and time. When the updates finish, the app

@@ -178,6 +178,36 @@ function Get-QacInstalledVersion {
     return $null
 }
 
+# Compares two version numbers such as 1.0.0 and 1.2: -1 when A is older than B, 0 when the same,
+# 1 when A is newer. Missing parts count as 0 (1.0 is 1.0.0). $null when either is not a plain
+# version number (such as 'an earlier version'), so nothing is decided from it.
+function Compare-QacVersion([string]$A, [string]$B) {
+    $re = '^[0-9]{1,9}(\.[0-9]{1,9}){0,3}$'
+    if ($A -notmatch $re -or $B -notmatch $re) { return $null }
+    $x = $A.Split('.'); $y = $B.Split('.')
+    for ($i = 0; $i -lt 4; $i++) {
+        $p = 0; $q = 0
+        if ($i -lt $x.Count) { $p = [int]$x[$i] }
+        if ($i -lt $y.Count) { $q = [int]$y[$i] }
+        if ($p -lt $q) { return -1 }
+        if ($p -gt $q) { return 1 }
+    }
+    return 0
+}
+
+# The installed version when it is newer than this installer's, else $null. An installer from an
+# older USB stick must not quietly put an older version back.
+function Get-QacNewerInstalled {
+    $v = Get-QacInstalledVersion
+    if ($v -and (Compare-QacVersion $v $script:QacVersion) -eq 1) { return $v }
+    return $null
+}
+
+# What to tell the person when this computer already has a newer version: nothing is changed.
+function Get-QacNewerText([string]$Installed) {
+    return ('This computer already has a newer version of QAC Computer Updater (' + $Installed + '). This USB stick has an older one (' + $script:QacVersion + '), so nothing was changed.')
+}
+
 # --- Files -------------------------------------------------------------------------------------
 
 # Removes one file or folder (and what is inside it) WITHOUT ever following a junction or a
@@ -766,7 +796,10 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     if ($problem) { throw $problem }
     if (-not $p.IsOverridden -and -not (Test-QacAdmin)) { throw 'The installer needs permission to change this computer. Open it again and choose Yes when Windows asks.' }
     if (Test-QacInsideFolder $Source $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Computer Updater folder on the USB stick instead.' }
+    $newer = Get-QacNewerInstalled
+    if ($newer) { throw (Get-QacNewerText $newer) }
     $upgraded = [bool](Test-Path -LiteralPath $p.Exe)
+    $same = ($upgraded -and (Compare-QacVersion (Get-QacInstalledVersion) $script:QacVersion) -eq 0)
     $running = @(Get-QacRunning $p.Install)
     if ($running.Count) { throw 'QAC Computer Updater is open. Close it, then run the installer again.' }
 
@@ -814,7 +847,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     }
 
     Step 100 'Done'
-    return @{ ok = $true; warnings = @($warnings); upgraded = $upgraded; install = $p.Install }
+    return @{ ok = $true; warnings = @($warnings); upgraded = $upgraded; reinstalled = [bool]$same; install = $p.Install }
 }
 
 # --- Uninstall -----------------------------------------------------------------------------------

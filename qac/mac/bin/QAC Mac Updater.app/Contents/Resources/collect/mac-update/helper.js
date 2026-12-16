@@ -28,11 +28,15 @@
 // Applications folders and checked again by update-mac.sh before anything is removed, and
 // nothing here runs a command.
 var IS_NODE = (typeof process !== 'undefined') && !!process.versions && !!process.versions.node;
+// The QAC Mac Updater app's own JavaScriptCore (its --run-js mode, see qac/mac/src/QacJsHost.m), for
+// Macs where JavaScript for Automation cannot start. It gives QacHost, the file functions below.
+var IS_HOST = !IS_NODE && typeof QacHost === 'object' && QacHost !== null;
 var readText, exists, plistVersion, writeText;
 // The QAC Mac Updater app sets CHECKUP_QAC: the same steps, in its own plain words.
 function qacMode() {
   try {
     if (IS_NODE) return !!process.env.CHECKUP_QAC;
+    if (IS_HOST) return !!QacHost.env('CHECKUP_QAC');
     ObjC.import('Foundation');
     return !!ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('CHECKUP_QAC'));
   } catch (e) { return false; }
@@ -52,6 +56,22 @@ if (IS_NODE) {
     return m ? m[1] : '';
   };
   writeText = function (p, t) { fs.writeFileSync(p, t, 'utf8'); };
+} else if (IS_HOST) {
+  readText = function (p, max) {
+    var s = p ? QacHost.readText(String(p), max || 33554432) : null;
+    return typeof s === 'string' ? s : null;
+  };
+  exists = function (p) { return !!p && QacHost.exists(String(p)) === true; };
+  // As below: a regular file of at most 4 MB (links are not followed).
+  plistVersion = function (p) {
+    var at = p ? QacHost.attrs(String(p)) : null;
+    if (!at || at.NSFileType !== 'NSFileTypeRegular' || !(at.NSFileSize <= 4194304)) return '';
+    var v = QacHost.plistString(String(p), ['CFBundleShortVersionString', 'CFBundleVersion']);
+    return typeof v === 'string' ? v : '';
+  };
+  writeText = function (p, t) {
+    if (QacHost.writeText(String(p), String(t)) !== true) throw new Error('could not write ' + p);
+  };
 } else {
   ObjC.import('Foundation');
   var attrs = function (p) {
@@ -148,7 +168,10 @@ function anyMatch(list, re) {
 function find(list, fn) { for (var i = 0; i < list.length; i++) if (fn(list[i])) return list[i]; return undefined; }
 var ICON_RX = /^data:image\/png;base64,[A-Za-z0-9+\/]+={0,2}$/;
 function safeIcon(v) { return typeof v === 'string' && v.length < 40000 && ICON_RX.test(v) ? v : null; }
-function isSystemApp(a) { return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple'; }
+// Apple's own apps, and this kit's own QAC Mac Updater (it is updated from the USB stick, and its
+// signature is not a known developer's): never listed, flagged or removed.
+function isSystemApp(a) { return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || isQacApp(a); }
+function isQacApp(a) { return a.bundleId === 'com.qac.macupdater' && a.name === 'QAC Mac Updater'; }
 function sentence(t) {
   t = clean(t);
   if (!t) return '';
@@ -268,6 +291,37 @@ function caskFloor(c) {
   var m = obj(obj(c.depends_on).macos), f = arr(m['>='])[0];
   return typeof f === 'string' && /^\d+(\.\d+)*$/.test(f) ? f : '';
 }
+// Homebrew names older macOS versions in a cask's "variations" (big_sur, arm64_monterey, ...) when
+// they need an older version of the app. The version for this Mac: { version, held }, or null
+// when there are none. A Mac older than every macOS named there gets none of them, and the newest
+// version is held back: it needs a newer macOS (calibre 9 offers nothing for macOS 10.12).
+var MACOS_NAMES = { el_capitan: '10.11', sierra: '10.12', high_sierra: '10.13', mojave: '10.14', catalina: '10.15',
+  big_sur: '11', monterey: '12', ventura: '13', sonoma: '14', sequoia: '15', tahoe: '26' };
+function macosName(v) {
+  var n = verNums(v), k;
+  if (!n.length) return '';
+  for (k in MACOS_NAMES) {
+    if (!Object.prototype.hasOwnProperty.call(MACOS_NAMES, k)) continue;
+    var m = verNums(MACOS_NAMES[k]);
+    if (m[0] === n[0] && (m.length < 2 || m[1] === n[1])) return k;
+  }
+  return '';
+}
+function caskForMac(c, osVersion) {
+  var vars = obj(c.variations), named = {}, oldest = '', k, here;
+  for (k in vars) {
+    if (!Object.prototype.hasOwnProperty.call(vars, k)) continue;
+    var name = k.replace(/^(arm64|x86_64)_/, '');
+    if (!Object.prototype.hasOwnProperty.call(MACOS_NAMES, name)) continue;
+    if (!named[name] || k === name) named[name] = obj(vars[k]);
+    if (!oldest || cmpVer(MACOS_NAMES[name], MACOS_NAMES[oldest]) < 0) oldest = name;
+  }
+  if (!oldest || !verNums(osVersion).length) return null;
+  here = macosName(osVersion);
+  if (here && named[here]) return { version: str(named[here].version).split(',')[0], held: false };
+  if (cmpVer(osVersion, MACOS_NAMES[oldest]) < 0) return { version: str(c.version).split(',')[0], held: true };
+  return null;
+}
 
 // Mac Care casks.py compare_installed, for every app instead of a fixed list: which apps
 // Homebrew's public cask index (formulae.brew.sh/api/cask.json) has a newer version of. Used by
@@ -282,12 +336,16 @@ function indexMatches(apps, index, osVersion) {
   arr(apps).forEach(function (a) { if (isObj(a) && a.file && a.version) want['$' + lc(a.file)] = a; });
   arr(index).forEach(function (c) {
     if (!isObj(c) || !safeToken(c.token) || c.deprecated === true || c.disabled === true) return;
-    var v = str(c.version).split(',')[0];
+    var v = str(c.version).split(',')[0], forMac = caskForMac(c, osVersion), floor = caskFloor(c), held = false;
+    if (forMac) {
+      held = forMac.held;
+      if (/^\d/.test(forMac.version)) v = forMac.version;
+    }
     if (!/^\d/.test(v)) return;
     caskAppFiles(c).forEach(function (f) {
       var k = '$' + lc(f);
       if (!want[k]) return;
-      (cand[k] = cand[k] || []).push({ token: c.token, version: v, floor: caskFloor(c), quits: caskQuits(c) });
+      (cand[k] = cand[k] || []).push({ token: c.token, version: v, floor: floor, held: held, quits: caskQuits(c) });
     });
   });
   Object.keys(cand).forEach(function (k) {
@@ -297,9 +355,12 @@ function indexMatches(apps, index, osVersion) {
       var same = list.filter(function (x) { return x.quits.indexOf(lc(a.bundleId)) >= 0; });
       if (same.length) list = same;
     }
-    if (list.length !== 1 || !newerThanInstalled(list[0].version, a.version)) return;
+    if (list.length !== 1) return;
     var x = list[0];
-    out.push({ app: a, token: x.token, version: clean(x.version, 60), floor: x.floor, blocked: !!(x.floor && cmpVer(osVersion, x.floor) < 0) });
+    // A build number (5071136) is not comparable with a version (1.0.12): no answer.
+    if ((str(x.version).indexOf('.') < 0) !== (str(a.version).indexOf('.') < 0)) return;
+    if (!newerThanInstalled(x.version, a.version)) return;
+    out.push({ app: a, token: x.token, version: clean(x.version, 60), floor: x.held ? '' : x.floor, blocked: x.held || !!(x.floor && cmpVer(osVersion, x.floor) < 0) });
   });
   return out;
 }
@@ -633,7 +694,7 @@ function choices(argv) {
       if (r.source === 'app' && r.path && r.version && !r.updater && !r.caskId && !r.store) mine.push({ row: r, file: r.path.replace(/^.*\//, ''), version: r.version, bundleId: r.bundleId });
     });
     indexMatches(mine, index, os.version).forEach(function (m) {
-      if (m.blocked) { m.app.row.how = 'The newest version (' + m.version + ') needs macOS ' + m.floor + ' or later.'; return; }
+      if (m.blocked) { m.app.row.how = 'The newest version (' + m.version + ') needs ' + (m.floor ? 'macOS ' + m.floor + ' or later.' : 'a newer macOS than this Mac has.'); return; }
       m.app.row.available = m.version;
       m.app.row.newer = true;
     });

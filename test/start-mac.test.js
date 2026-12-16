@@ -638,7 +638,7 @@ test('the Start Check-Up app: a script app that runs natively on either chip, st
 });
 
 test('start window files: plain ASCII scripts with LF line ends; the page loads nothing from the internet and sets Mac data as text only', () => {
-  for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/mac-update/window.js', 'collect/mac-update/start-window.applescript', 'collect/mac-update/jxa-check.js', 'collect/mac-update/window-app.sh', LAUNCHER, path.join(APP, 'Contents', 'Info.plist'), 'tools/make-mac-icon.sh', 'tools/make-mac-icon.applescript']) {
+  for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/mac-update/window.js', 'collect/mac-update/start-window.applescript', 'collect/mac-update/jxa-check.js', 'collect/mac-update/extensions.js', 'collect/mac-update/window-app.sh', LAUNCHER, path.join(APP, 'Contents', 'Info.plist'), 'tools/make-mac-icon.sh', 'tools/make-mac-icon.applescript']) {
     const b = fs.readFileSync(path.join(ROOT, f));
     assert.ok(!b.some((x) => x > 126 || (x < 32 && x !== 10 && !(x === 9 && f.endsWith('.plist')))), f + ' is plain ASCII with LF line ends');
   }

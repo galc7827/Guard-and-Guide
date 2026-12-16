@@ -35,6 +35,11 @@ function fixtures() {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter((f) => /\.json$/.test(f)).sort().map((f) => [f.replace(/\.json$/, ''), JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))]);
 }
+// Problems whose found words start with "No" as an ordinary word (not the answer to a Yes/No question).
+function NO_WORDS(s) {
+  s.network.wifi.security = 'Open'; s.security.antivirus = []; s.security.defender = { antivirusEnabled: false, realtime: false };
+  s.backup = { oneDriveSignedIn: false, oneDriveFolderBackup: false, fileHistoryConfigured: false };
+}
 function scenarios() {
   const wPre = sample('windows10-pre.json');
   const wPost = sample('windows10-post.json');
@@ -77,9 +82,64 @@ function scenarios() {
       steps: [{ key: 'restore-point', state: 'failed', message: 'Could not make a restore point (Access is denied), so nothing was updated.' }],
       programs: [{ name: 'Zoom Workplace', id: 'Zoom.Zoom', action: 'update', version: '6.2.11', available: '7.2.51704', result: 'skipped', code: null, message: 'Not started: no restore point could be made' }] }]]
   ];
+  // Each kind of problem with its own words (variants), and the checks that changed with them.
+  const later = (scan, fn) => mutate(scan, (s) => { s.collectedAt = '2026-12-20T10:00:00Z'; fn(s); });
+  const w8 = (s) => { s.device.cpu = 'Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz'; };
+  list.push(
+    ['a problem appears between two checks', [check(wPost.collectedAt, wPost), check('2026-12-20T10:00:00Z', later(wPost, (s) => {
+      s.security.autoLogin = { enabled: true, user: 'pat' }; s.network.hosts = { entries: [{ ip: '203.0.113.5', host: 'www.paypal.com' }] }; s.security.firewall.enabled = false; s.security.firewall.profiles = { Domain: true, Private: false, Public: false };
+    }))], []],
+    ['windows: firewall off only for workplace networks, password stored, restart, not activated', [check(wPost.collectedAt, mutate(wPost, (s) => {
+      s.security.firewall.enabled = false; s.security.firewall.profiles = { Domain: false, Private: true, Public: true };
+      s.security.autoLogin = { enabled: true, storedPassword: true }; s.updates.rebootPending = true; s.os.activated = false; s.security.guestEnabled = true;
+    }))], []],
+    ['windows: firewall off for home networks, legacy BIOS, Home encryption', [check(wPost.collectedAt, mutate(wPost, (s) => {
+      w8(s); s.win11.indicators = []; s.security.firewall.enabled = false; s.security.firewall.profiles = { Domain: true, Private: false, Public: true };
+      s.device.firmwareMode = 'Legacy BIOS'; s.security.secureBoot = false; s.device.chassis = 'laptop'; s.security.encryption = { enabled: false, status: 'FullyDecrypted', protection: 'Off' };
+    }))], []],
+    ['windows 11 readiness: newest result by release, TPM turned off', [check(wPre.collectedAt, mutate(wPre, (s) => {
+      w8(s); s.security.tpm = { present: false }; s.win11.indicators = [{ key: 'GE25H2', upgEx: 'Green', redReason: 'None' }, { key: 'NI23H2', upgEx: 'Red', redReason: 'TpmVersion UefiSecureBoot' }];
+    }))], []],
+    ['windows: open Wi-Fi, no backup, no antivirus ("No" kept in the detail)', [check(wPost.collectedAt, mutate(wPost, NO_WORDS))], []],
+    ['windows 11 readiness: an old red result the scan rules out', [check(wPre.collectedAt, mutate(wPre, (s) => {
+      w8(s); s.security.secureBoot = true; s.win11.indicators = [{ key: 'UNV', upgEx: 'Red', redReason: 'TpmVersion UefiSecureBoot' }, { key: 'NI22H2', upgEx: 'Green', redReason: 'None' }];
+    }))], []],
+    ['windows: Defender with an old virus list, WEP Wi-Fi, update scan error', [check(wPost.collectedAt, mutate(wPost, (s) => {
+      s.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDate: true }]; s.security.defender = { antivirusEnabled: true, realtime: true, signatureAgeDays: 30 };
+      s.network.wifi.security = 'WEP'; s.updates.scanned = false; s.updates.scanError = 'Windows Update took too long to answer';
+    }))], []],
+    ['mac: damaged part of macOS, Apple update server, SIP partly off, auto updates off', [check(mPre.collectedAt, mutate(mPre, (s) => {
+      s.os.scripting = 'broken'; s.software.appUpdates = { tool: 'index', checked: false, reason: 'parts' }; s.updates.scanned = false;
+      s.updates.scanError = 'could not reach Apple (check the internet connection)'; s.security.sip = true;
+      s.security.sipStatus = 'System Integrity Protection status: enabled (Custom Configuration).\n\nConfiguration:\n\tKext Signing: disabled'; s.updates.autoUpdate = { check: '0' };
+    }))], []],
+    ['mac 10.15, up to date for two months, Homebrew answered late', [check('2026-12-16T10:00:00Z', mutate(mPre, (s) => {
+      s.collectedAt = '2026-12-16T10:00:00Z'; s.os.version = '10.15.7'; s.os.build = '19H2026'; s.device.modelId = 'MacBookPro15,1';
+      s.updates.scanned = true; s.updates.pending = []; s.updates.lastInstalled = '2026-10-25T10:00:00Z'; s.updates.autoUpdate = { check: '1', installSecurity: '0' };
+      s.security.sip = null; s.security.sipStatus = 'garbled'; s.software.appUpdates = { tool: 'index', checked: true, list: [], detail: 'Homebrew did not answer in time' };
+    }))], []],
+    ['turkish: remote-control and cleaner programs with a capital I', [check(wPost.collectedAt, mutate(wPost, (s) => {
+      s.software.apps = s.software.apps.concat([{ name: 'LogMeIn', version: '4.1.0' }, { name: 'IObit Uninstaller', version: '12.0' }, { name: 'Iperius Remote', version: '4.0' }]);
+    }))], []],
+    ['mac newer than Apple supports (patched), no updates waiting on an old system', [check(mPost.collectedAt, mutate(mPost, (s) => {
+      s.os.version = '15.7.2'; s.os.build = '24G325'; s.updates.scanned = true; s.updates.pending = [];
+    })), check('2026-12-20T10:00:00Z', later(mPost, (s) => { s.updates.scanned = true; s.updates.pending = []; }))], []],
+    // macOS 10.12's awk once turned an empty proxy into " "; the kit's own app (not signed by a known
+    // developer) on the Mac; a Time Machine date macOS would not let the check read.
+    ['mac: blank proxy values, the QAC Mac Updater itself, Time Machine date hidden', [check(mPost.collectedAt, mutate(mPost, (s) => {
+      s.network = { proxy: { enabled: false, server: ' ', autoConfigUrl: ' ' }, hosts: { total: 0, entries: [] } };
+      s.software.apps = s.software.apps.concat([{ name: 'QAC Mac Updater', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
+        { name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
+      s.backup = { timeMachine: { destinations: 1, latest: null, dateUnreadable: true }, iCloudSignedIn: false };
+    }))], []]
+  );
   fixtures().forEach(([name, scan]) => list.push(['fixture ' + name, [check(scan.collectedAt || '2026-12-10T12:00:00Z', scan)], []]));
   return list;
 }
+// The scenarios also run with the input as the Windows app reads it: JavaScriptSerializer's own
+// types (Dictionary, Int32 and Decimal numbers), not the port's Q-FromJson ones.
+const RAW_CASES = ['check, update, check (windows 10)', 'mac check, update, check', 'windows 10 with extended security updates',
+  'a problem appears between two checks', 'windows 11 readiness: newest result by release, TPM turned off', 'mac 10.15, up to date for two months, Homebrew answered late'];
 
 const asJson = (v) => JSON.parse(JSON.stringify(v));
 function firstDiff(a, b, p) {
@@ -178,12 +238,24 @@ test('PowerShell model equals the JavaScript model on every scenario', { skip: P
       '$null = Get-QacReportModel -Checks $cases[3]["checks"] -Updates $cases[3]["updates"]   # warm-up: the first call compiles the regular expressions',
       '$sw = [System.Diagnostics.Stopwatch]::StartNew()',
       'foreach ($c in $cases) { $t0 = $sw.ElapsedMilliseconds; $m = Get-QacReportModel -Checks $c["checks"] -Updates $c["updates"]; [void]$out.Add([ordered]@{ name = $c["name"]; ms = ($sw.ElapsedMilliseconds - $t0); model = $m }) }',
+      // As the app reads its files (QacCommon.ps1 Read-QacJsonFile): JavaScriptSerializer's own types.
+      '$ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $ser.MaxJsonLength = [int]::MaxValue; $ser.RecursionLimit = 200',
+      '$rawNames = @(' + RAW_CASES.map((n) => "'" + n.replace(/'/g, "''") + "'").join(', ') + ')',
+      '$raw = New-Object System.Collections.ArrayList',
+      'foreach ($c in $ser.DeserializeObject([System.IO.File]::ReadAllText(' + JSON.stringify(input).replace(/^"|"$/g, "'") + ', [System.Text.Encoding]::UTF8))) { if ($rawNames -contains $c["name"]) { [void]$raw.Add([ordered]@{ name = $c["name"]; model = (Get-QacReportModel -Checks $c["checks"] -Updates $c["updates"]) }) } }',
+      // On a Turkish Windows "I" lower-cases to a dotless i; the model must not change (regular expressions made afresh).
+      '[System.Threading.Thread]::CurrentThread.CurrentCulture = New-Object System.Globalization.CultureInfo "tr-TR"',
+      '$RxCache.Clear(); $QacRxs.Clear(); $BrRxCache.Clear(); $QacRepCache.Clear()',
+      '$turkish = New-Object System.Collections.ArrayList',
+      'foreach ($c in $cases) { if ($c["name"] -like "turkish*" -or $rawNames -contains $c["name"]) { [void]$turkish.Add([ordered]@{ name = $c["name"]; model = (Get-QacReportModel -Checks $c["checks"] -Updates $c["updates"]) }) } }',
+      '[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture',
       '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-      '[Console]::Out.Write((Q-JsonText $out.ToArray()))'
+      '[Console]::Out.Write((Q-JsonText ([ordered]@{ cases = $out.ToArray(); raw = $raw.ToArray(); turkish = $turkish.ToArray() })))'
     ].join('\r\n'));
     const r = spawnSync(PS, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
     assert.equal(r.status, 0, 'PowerShell failed: ' + (r.stderr || '').slice(0, 2000));
-    const got = JSON.parse(r.stdout);
+    const all = JSON.parse(r.stdout);
+    const got = all.cases;
     assert.equal(got.length, cases.length);
     const bad = [];
     let slowest = 0, slowName = '';
@@ -195,6 +267,15 @@ test('PowerShell model equals the JavaScript model on every scenario', { skip: P
       const n = Math.max(1, checks.filter((c) => c.scan && !isNaN(Date.parse(c.at))).length);
       if (got[i].ms / n > slowest) { slowest = got[i].ms / n; slowName = name; }
     });
+    const named = (n) => cases.find((c) => c[0] === n);
+    assert.equal(all.raw.length, RAW_CASES.length);
+    assert.ok(all.turkish.length > RAW_CASES.length);
+    for (const [kind, list] of [['as the app reads it', all.raw], ['on a Turkish Windows', all.turkish]]) {
+      for (const x of list) {
+        const d = firstDiff(asJson(Engine.reportModel(named(x.name)[1], named(x.name)[2])), x.model);
+        if (d) bad.push(x.name + ' (' + kind + ') -> ' + d);
+      }
+    }
     assert.deepEqual(bad, []);
     t.diagnostic('slowest: ' + slowest + ' ms per check (' + slowName + ')');
     assert.ok(slowest < 2000, 'the slowest model took ' + slowest + ' ms per check');
@@ -251,16 +332,41 @@ test('actions fit the platform: no Windows steps on a Mac, no Apple steps on Win
   acts(win).forEach((a) => assert.doesNotMatch(a, /Apple menu|macOS|Time Machine|FileVault|Trash|iCloud|Gatekeeper/, a));
 });
 
+test('engine: a blank proxy is no proxy, the QAC Mac Updater is never an unusual program, a hidden Time Machine date is unknown', () => {
+  const s = JSON.parse(JSON.stringify(sample('mac-2011-post.json')));
+  s.network = { proxy: { enabled: false, server: ' ', autoConfigUrl: ' \t' }, hosts: { total: 0, entries: [] } };
+  s.software.apps = s.software.apps.concat([{ name: 'QAC Mac Updater', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
+    { name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
+  s.backup = { timeMachine: { destinations: 1, latest: null, dateUnreadable: true }, iCloudSignedIn: false };
+  const m = Engine.analyze(s);
+  const by = (id) => m.checksPre.find((c) => c.id === id);
+  assert.notEqual(by('web-redirect').status, 'warn', 'a proxy of only spaces is no proxy: ' + by('web-redirect').value);
+  assert.doesNotMatch(String(by('web-redirect').value), /proxy/);
+  const unusual = String(by('unusual-apps').value);
+  assert.doesNotMatch(unusual, /QAC Mac Updater/);
+  assert.match(unusual, /Not QAC/, 'only the kit\'s own app (its ID and its name) is left out');
+  assert.deepEqual([by('backup').status, by('backup').value], ['unknown', 'Time Machine is set up; macOS did not let the check read when it last backed up']);
+  // A real proxy is still found, and Time Machine with no destination is still "no backup".
+  s.network.proxy = { enabled: true, server: ' 10.0.0.5:3128 ' };
+  s.backup.timeMachine = { destinations: 0, latest: null, dateUnreadable: true };
+  const m2 = Engine.analyze(s);
+  assert.match(m2.checksPre.find((c) => c.id === 'web-redirect').value, /a proxy at 10\.0\.0\.5:3128\)/);
+  assert.equal(m2.checksPre.find((c) => c.id === 'backup').status, 'fail');
+});
+
 test('QAC model: a check that is not fine is headed by what is wrong (KB.qacProblems), a fine one by its name', () => {
   const KB = require('../app/kb.js');
   const mac = sample('mac-2011-pre.json');
   const m = Engine.reportModel([check(mac.collectedAt, mac)], []);
   const byId = (list, id) => list.find((x) => x.id === id);
   assert.equal(byId(m.attention, 'os-support').title, 'System no longer gets security fixes');
-  assert.equal(byId(m.attention, 'browsers').title, 'Web browsers are out of date');
+  // Safari and Chrome that macOS 10.12 can no longer update: not "out of date" (there is no update).
+  assert.equal(byId(m.attention, 'browsers').title, 'Web browsers can no longer be updated');
   assert.equal(byId(m.attention, 'firewall').title, 'Firewall is off');
+  const ck = Engine.checks(Engine.prepare(mac), new Date(mac.collectedAt));
   for (const a of m.attention) {
-    const p = KB.qacProblems[a.id];
+    const k = ck.find((x) => x.id === a.id);
+    const p = (k.variant && KB.qacProblems[a.id + '/' + k.variant]) || KB.qacProblems[a.id];
     assert.ok(p, 'no problem heading for ' + a.id);
     assert.equal(a.title, typeof p === 'string' ? p : p[a.status], a.id);
   }
@@ -270,8 +376,143 @@ test('QAC model: a check that is not fine is headed by what is wrong (KB.qacProb
   const mw = Engine.reportModel([check(w.collectedAt, w)], []);
   assert.equal(byId(mw.attention, 'updates-auto').title, 'Automatic updates are off');
   assert.equal(byId(mw.attention, 'browsers').title, 'A web browser is out of date');
-  // Every heading belongs to a real check.
+  // Every heading belongs to a real check (and "id/variant" to a variant the engine sets).
   const ids = new Set(items.concat(mw.sections.flatMap((s) => s.items)).map((x) => x.id));
   const src = fs.readFileSync(path.join(ROOT, 'app', 'engine.js'), 'utf8');
-  for (const id of Object.keys(KB.qacProblems)) assert.ok(ids.has(id) || src.includes("add('" + id + "'"), 'qacProblems names an unknown check: ' + id);
+  for (const key of Object.keys(KB.qacProblems).concat(Object.keys(KB.qacActions))) {
+    const [id, variant] = key.split('/');
+    assert.ok(ids.has(id) || src.includes("add('" + id + "'"), 'names an unknown check: ' + key);
+    if (variant) assert.ok(src.includes("variant = '" + variant + "'"), 'names a variant the engine never sets: ' + key);
+  }
+});
+
+// A scan changed for one scenario (a copy).
+const wPostWith = (fn) => mutate(sample('windows10-post.json'), fn);
+const macWith = (fn) => mutate(sample('mac-2011-pre.json'), fn);
+const one = (scan) => Engine.reportModel([check(scan.collectedAt, scan)], []);
+const item = (m, id) => m.sections.reduce((a, s) => a.concat(s.items), []).find((x) => x.id === id);
+
+test('QAC model: "what changed" names a new problem by the same heading as "what needs attention"', () => {
+  const before = sample('windows10-post.json');
+  const after = mutate(before, (s) => {
+    s.collectedAt = '2026-12-20T10:00:00Z';
+    s.security.autoLogin = { enabled: true, user: 'pat' };
+    s.network.hosts = { entries: [{ ip: '203.0.113.5', host: 'www.paypal.com' }] };
+  });
+  const m = Engine.reportModel([check(before.collectedAt, before), check(after.collectedAt, after)], []);
+  assert.ok(m.changes.newProblems.length >= 1, JSON.stringify(m.changes));
+  for (const t of m.changes.newProblems) assert.ok(m.attention.some((a) => a.title === t), 'not an attention heading: ' + t);
+  assert.ok(m.changes.newProblems.includes('Signs in without a password'), JSON.stringify(m.changes.newProblems));
+  assert.ok(!m.changes.newProblems.includes('Password needed to sign in'));
+  // Going back the other way: what was fixed keeps the check's name.
+  const back = Engine.reportModel([check(after.collectedAt, after), check('2026-12-21T10:00:00Z', mutate(before, (s) => { s.collectedAt = '2026-12-21T10:00:00Z'; }))], []);
+  assert.ok(back.changes.fixed.includes('Password needed to sign in'), JSON.stringify(back.changes.fixed));
+});
+
+test('QAC model: no detail under a problem heading starts with a Yes or No that would read as denying it', () => {
+  const scans = [sample('windows10-pre.json'), sample('mac-2011-pre.json'),
+    wPostWith((s) => { s.security.autoLogin = { enabled: true, storedPassword: true }; s.updates.rebootPending = true; s.os.activated = false; })];
+  for (const scan of scans) {
+    const m = one(scan);
+    for (const a of m.attention) assert.doesNotMatch(a.detail, /^(yes|no)(?:[:,]|$)/i, a.id + ': ' + a.detail);
+  }
+  // "No" as an ordinary word stays: dropping it would say the opposite under the problem heading.
+  const bare = one(wPostWith(NO_WORDS));
+  assert.equal(item(bare, 'backup').status, 'fail');
+  assert.equal(item(bare, 'backup').detail, 'No backup found');
+  assert.equal(item(bare, 'antivirus').status, 'fail');
+  assert.match(item(bare, 'antivirus').detail, /^No active antivirus/);
+  assert.equal(item(bare, 'wifi-security').title, 'Wi-Fi is not protected');
+  assert.match(item(bare, 'wifi-security').detail, /^No password/);
+  assert.equal(item(one(sample('mac-2011-pre.json')), 'auto-login').detail, 'Signs in automatically as pat');
+  assert.match(item(one(sample('mac-2011-pre.json')), 'storage-type').detail, /^Spinning hard drive \(/);
+  const w = one(scans[2]);
+  assert.equal(item(w, 'auto-login').detail, 'Signs in automatically and the password is stored in plain text');
+  assert.equal(item(w, 'reboot').detail, '');
+  // Fine checks keep their answer, and the technician's report keeps its own words.
+  assert.equal(item(one(sample('windows10-post.json')), 'storage-type').status, 'warn');
+  assert.match(Engine.checks(Engine.prepare(scans[2]), new Date(scans[2].collectedAt)).find((k) => k.id === 'auto-login').value, /^No: /);
+});
+
+test('QAC model: a TPM turned off on a processor Windows 11 supports is in "what needs attention" with the step', () => {
+  const byId = (list, id) => list.find((x) => x.id === id);
+  const off = one(mutate(sample('windows10-pre.json'), (s) => { s.device.cpu = 'Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz'; s.security.tpm = { present: false }; }));
+  const a = byId(off.attention, 'tpm');
+  assert.ok(a, JSON.stringify(off.attention.map((x) => x.id)));
+  assert.equal(a.status, 'warn');
+  assert.equal(a.title, 'Security chip (TPM) is off or missing');
+  assert.equal(a.detail, 'Not found: it may be turned off in the startup settings');
+  assert.match(a.action, /Turn on the security chip \(TPM\)/);
+  // An older processor: nothing the person can turn on, so it stays a note.
+  const old = one(mutate(sample('windows10-pre.json'), (s) => { s.device.cpu = 'Intel(R) Core(TM) i5-6200U CPU @ 2.30GHz'; s.security.tpm = { present: false }; }));
+  assert.ok(!byId(old.attention, 'tpm'));
+  assert.equal(item(old, 'tpm').action, '');
+});
+
+test('QAC model: Mac update steps fit the macOS version (App Store on 10.13 and older, Software Update after)', () => {
+  const old = one(sample('mac-2011-pre.json'));
+  for (const id of ['updates-pending', 'os-latest']) {
+    assert.match(item(old, id).action, /App Store/, id);
+    assert.doesNotMatch(item(old, id).action, /Software Update/, id);
+  }
+  const autoOff = one(macWith((s) => { s.updates.autoUpdate = { check: '0' }; }));
+  assert.match(item(autoOff, 'updates-auto').action, /System Preferences, then App Store/);
+  const mojave = one(macWith((s) => { s.os.version = '10.15.7'; s.os.build = '19H2026'; s.device.modelId = 'MacBookPro15,1'; s.updates.autoUpdate = { check: '0' }; }));
+  assert.match(item(mojave, 'updates-pending').action, /Software Update/);
+  assert.match(item(mojave, 'updates-auto').action, /Software Update/);
+});
+
+test('QAC model: each kind of problem gets advice that can be followed', () => {
+  // A browser that cannot be updated on this macOS: not "update your web browser".
+  const mac = one(sample('mac-2011-pre.json'));
+  assert.match(item(mac, 'browsers').action, /no longer updated/);
+  assert.doesNotMatch(item(mac, 'browsers').action, /^Update your web browser/);
+  // An upgrade that is itself out of support says so; a Mac with no supported macOS is not told to move to one.
+  assert.match(item(mac, 'os-latest').detail, /no longer gets security fixes either/);
+  assert.match(item(mac, 'os-support').action, /No macOS that Apple supports on this Mac/);
+  // Part of macOS damaged: what to do, and the program check points at the heading people see.
+  const parts = one(macWith((s) => { s.os.scripting = 'broken'; s.software.appUpdates = { tool: 'index', checked: false, reason: 'parts' }; }));
+  assert.match(item(parts, 'mac-parts').action, /Recovery/);
+  assert.match(item(parts, 'app-updates').detail, /Part of macOS is damaged/);
+  // iCloud is not suggested as the fix for "only iCloud".
+  assert.doesNotMatch(item(mac, 'backup').action, /iCloud/);
+  // Legacy BIOS: never "turn on Secure Boot" (Windows would stop starting).
+  const legacy = one(wPostWith((s) => { s.device.firmwareMode = 'Legacy BIOS'; s.security.secureBoot = false; s.device.cpu = 'Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz'; s.win11.indicators = []; }));
+  assert.match(item(legacy, 'secure-boot').action, /Do not change its startup settings yourself/);
+  assert.match(item(legacy, 'os-latest').detail, /drive is converted to the newer startup mode/);
+  assert.match(item(legacy, 'os-latest').action, /Ask someone who knows computers/);
+  // Windows 10 on extended security updates: not "soon".
+  const esu = one(sample('windows10-post.json'));
+  assert.equal(item(esu, 'os-support').title, 'System only gets extended security fixes');
+  // Antivirus on but out of date: not "turn on"; Defender's own steps for Defender.
+  const pre = one(sample('windows10-pre.json'));
+  assert.match(item(pre, 'antivirus').action, /^Let your virus protection update/);
+  const def = one(wPostWith((s) => { s.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDate: true }]; s.security.defender = { antivirusEnabled: true, realtime: true, signatureAgeDays: 30 }; }));
+  assert.match(item(def, 'antivirus').action, /Protection updates/);
+  // Automatic sign-in with the password stored: the real steps, and the stored password named.
+  const al = one(wPostWith((s) => { s.security.autoLogin = { enabled: true, storedPassword: true }; }));
+  assert.match(item(al, 'auto-login').action, /netplwiz/);
+  assert.match(item(al, 'auto-login').action, /saved where other programs can read it/);
+  assert.match(one(wPostWith((s) => { s.security.guestEnabled = true; })).attention.find((a) => a.id === 'guest').action, /Account is disabled/);
+  // WEP has a password: not "not protected"; and someone else's Wi-Fi gets advice too.
+  const wep = one(wPostWith((s) => { s.network.wifi.security = 'WEP'; }));
+  assert.equal(item(wep, 'wifi-security').title, 'Wi-Fi protection is easy to break');
+  assert.match(item(wep, 'wifi-security').action, /not your own Wi-Fi/);
+});
+
+test('QAC model: Mac program updates are described without the tool names (Homebrew)', () => {
+  const m = one(macWith((s) => { s.software.appUpdates = { tool: 'index', checked: true, list: [], detail: 'Homebrew did not answer in time' }; }));
+  assert.equal(item(m, 'app-updates').detail, 'All up to date. Some programs could not be checked.');
+  const t = one(macWith((s) => { s.software.appUpdates = { tool: 'homebrew', checked: false, reason: 'timeout' }; }));
+  assert.equal(item(t, 'app-updates').detail, 'Not checked: looking for newer versions took too long');
+  const k = Engine.checks(Engine.prepare(macWith((s) => { s.software.appUpdates = { tool: 'homebrew', checked: true, list: [] }; })), new Date());
+  assert.equal(k.find((x) => x.id === 'app-updates').value, 'All up to date (checked with Homebrew)', 'the technician\'s report keeps the tool name');
+  assert.doesNotMatch(JSON.stringify(one(macWith((s) => { s.software.appUpdates = { tool: 'homebrew', checked: true, list: [] }; })).sections), /Homebrew/);
+});
+
+test('QAC model: Windows Home with encryption off may still have Device Encryption', () => {
+  const m = one(wPostWith((s) => { s.device.chassis = 'laptop'; s.os.edition = 'Core'; s.security.encryption = { enabled: false, status: 'FullyDecrypted', protection: 'Off' }; }));
+  assert.equal(m.optional.length, 1);
+  assert.equal(m.optional[0].detail, 'Off');
+  assert.match(m.optional[0].action, /^If this PC has Device Encryption/);
 });

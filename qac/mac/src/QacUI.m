@@ -767,6 +767,7 @@ static NSString *NavIcon(NSString *page) {
 // (the loop, and the road out of it as the tail).
 @implementation QRail
 - (BOOL)isFlipped { return YES; }
+- (void)resizeSubviewsWithOldSize:(NSSize)o { [super resizeSubviewsWithOldSize:o]; if (_onLayout) _onLayout(); }
 - (void)drawRect:(NSRect)r {
   [QC(kQGreen) setFill];
   NSRectFill(self.bounds);
@@ -944,7 +945,9 @@ NSTextField *QAttrText(NSView *parent, NSAttributedString *s, CGFloat x, CGFloat
   [m addAttribute:NSParagraphStyleAttributeName value:ps range:NSMakeRange(0, m.length)];
   NSTextField *t = [NSTextField wrappingLabelWithString:@""];
   t.selectable = YES;
-  t.allowsEditingTextAttributes = NO;
+  // (a selectable label shows its text in one plain font once clicked, unless it may keep the
+  // styles: it still cannot be edited)
+  t.allowsEditingTextAttributes = YES;
   t.attributedStringValue = m;
   objc_setAssociatedObject(t, &kLineStyleKey, ps, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   NSSize sz = [t.cell cellSizeForBounds:NSMakeRect(0, 0, w, 100000)];

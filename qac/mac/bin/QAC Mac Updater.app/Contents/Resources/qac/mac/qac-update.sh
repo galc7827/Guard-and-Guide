@@ -14,6 +14,9 @@
 # update-mac.sh works in a visit folder of its own (before.json, update.json) inside RUNDIR; when
 # it is done, the log it saved there is copied to DATA/update.json, and RUNDIR/update.done is
 # written (with "saved" in it if there was a new log). Nothing in DATA changes in a dry run.
+# The last line of RUNDIR/progress.jsonl is always an "end" (update-mac.sh writes it; if it stopped
+# without one, this script adds {"t":"end","lost":true}, or one with the reason it could not
+# start), so the app never waits for a step that has ended.
 
 RES="${1:-}"
 RUN="${2:-}"
@@ -29,9 +32,14 @@ fi
 mkdir -p "$RUN" || exit 1
 rm -f "$RUN/update.done"
 printf '%s\n' "$$" > "$RUN/wrapper.pid"
+# has_end: progress.jsonl already has its last line. end_line TEXT: adds it, with TEXT.
+has_end() { grep -q '^{"t":"end"' "$RUN/progress.jsonl" 2>/dev/null; }
+end_line() { has_end || printf '%s\n' "$1" >> "$RUN/progress.jsonl"; }
+# fail_start TEXT: it cannot start; TEXT (plain words, no quotes) says why.
+fail_start() { end_line "{\"t\":\"end\",\"saved\":false,\"dryRun\":false,\"error\":\"$1\"}"; : > "$RUN/update.done"; exit 1; }
 V="$RUN/visits/this-mac"
 rm -rf "$RUN/visits"
-mkdir -p "$V" || exit 1
+mkdir -p "$V" || fail_start "The update step could not start. If your Mac's disk is almost full, free some space, then try again."
 
 LATEST=""
 for d in "$DATA"/checks/*/; do
@@ -41,20 +49,25 @@ done
 if [ -z "$LATEST" ]; then
   printf '%s\n' '{"t":"check","key":"brew","state":"failed"}' > "$RUN/progress.jsonl"
   echo "There is no check of this Mac yet." >&2
-  : > "$RUN/update.done"
-  exit 1
+  fail_start "Your Mac has not been checked yet. Choose Check my Mac first."
 fi
-cp "$LATEST/scan.json" "$V/before.json" || exit 1
+cp "$LATEST/scan.json" "$V/before.json" || fail_start "The update step could not start. If your Mac's disk is almost full, free some space, then try again."
 [ -f "$DATA/update.json" ] && cp "$DATA/update.json" "$V/update.json"
 
+# The app's own program runs the kit's JavaScript (its --run-js mode; see QacJsHost.m), so the
+# step works where JavaScript for Automation cannot start. Not when RES is not inside the app.
+JSH="$(cd "$RES/.." 2>/dev/null && pwd -P)/MacOS/QAC Mac Updater"
+[ -f "$JSH" ] && [ -x "$JSH" ] || JSH=""
 CHILD=""
 trap '[ -n "$CHILD" ] && kill -TERM "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; exit 143' TERM INT HUP
 # (The app is "the window": it is also what macOS asks about when a program cannot be changed.)
-CHECKUP_QAC=1 CHECKUP_HOST="QAC Mac Updater" bash "$RES/collect/update-mac.sh" --embed "$RUN" ${WATCH:+--watch-pid "$WATCH"} --visit "$V" $DRY < /dev/null > "$RUN/update.out" 2>&1 &
+CHECKUP_JS_HOST="$JSH" CHECKUP_QAC=1 CHECKUP_HOST="QAC Mac Updater" bash "$RES/collect/update-mac.sh" --embed "$RUN" ${WATCH:+--watch-pid "$WATCH"} --visit "$V" $DRY < /dev/null > "$RUN/update.out" 2>&1 &
 CHILD=$!
 { wait "$CHILD"; } 2>/dev/null
 RC=$?
 CHILD=""
+# It stopped without its last line (it was ended, or broke): the app is told the step stopped.
+end_line '{"t":"end","saved":false,"lost":true}'
 
 RESULT=""
 if [ -z "$DRY" ] && [ -f "$V/update.json" ] && [ "$(head -c 1 "$V/update.json" 2>/dev/null)" = "{" ]; then

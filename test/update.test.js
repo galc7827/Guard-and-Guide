@@ -191,7 +191,7 @@ test('update window: every screen builds and renders', { skip: !onWindows && 'Wi
   const f = fixtures();
   try {
     fs.writeFileSync(path.join(f.kit, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
-    for (const [screen, net] of [['choose'], ['confirm'], ['work'], ['done'], ['open'], ['risk'], ['win11'], ['norestore'], ['offline', OFFLINE]]) {
+    for (const [screen, net] of [['choose'], ['confirm'], ['work'], ['done'], ['hold'], ['open'], ['risk'], ['win11'], ['norestore'], ['offline', OFFLINE]]) {
       const png = path.join(process.env.CHECKUP_SHOTS || f.tmp, screen + '.png');
       const r = ps(['-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Nickname', 'Pat\'s laptop', '-PretendWindows10', '-PretendCpu', 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz', '-Preview', png, '-PreviewScreen', screen], net);
       assert.equal(r.status, 0, screen + ': ' + r.stderr + r.stdout);
@@ -199,6 +199,9 @@ test('update window: every screen builds and renders', { skip: !onWindows && 'Wi
       const b = fs.readFileSync(png);
       assert.equal(b.subarray(1, 4).toString(), 'PNG', screen);
       assert.ok(b.length > 20000, screen + ' picture is not blank');
+      // Never "Restart now" while a firmware update may still be running.
+      if (screen === 'done') assert.match(r.stdout, /Its button: Restart now/);
+      if (screen === 'hold') assert.match(r.stdout, /Its button: Close/);
     }
   } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
 });
@@ -415,8 +418,9 @@ test('internet: checked with Windows\' test page, and connection error codes are
 
 // Offers only Windows Settings lists, with Windows' update engine stood in for: what the person
 // sees is plain words (never an ID or Windows' own reason names), an offer Windows holds with no
-// progress is left after a while so the step finishes, and one that is downloading is not.
-test('Windows Settings offers: plain words, a held offer does not hold up the step, a download is waited for', win, () => {
+// progress, or whose percentage stops moving, is left after a while so the step finishes, and one
+// whose download keeps moving is not.
+test('Windows Settings offers: plain words, a held or frozen offer does not hold up the step, a moving download is waited for', win, () => {
   const wu = path.join(ROOT, 'collect', 'update', 'windows_update.ps1').replace(/'/g, "''");
   const r = psFile([
     "$ast = [Management.Automation.Language.Parser]::ParseFile('" + wu + "', [ref]$null, [ref]$null)",
@@ -435,13 +439,21 @@ test('Windows Settings offers: plain words, a held offer does not hold up the st
     "'held secs ok=' + ((((Get-Date) - $t0).TotalSeconds -ge 3) -and (((Get-Date) - $t0).TotalSeconds -lt 30))",
     "foreach ($s in $global:said) { 'said: ' + $s }",
     "foreach ($p in $o.Pending) { 'pending: ' + $p }",
-    // 2. Downloading, at the same percentage for longer than the stall time: waited for until the deadline.
+    // 2. Downloading, stuck at the same percentage for longer than the stall time: left then, not at the deadline.
     "$global:said.Clear(); $global:offer = [pscustomobject]@{ UpdateId = 'b1:1'; Title = '2026-12 Cumulative Update Preview for Windows 11'; AttentionRequiredInfo = [pscustomobject]@{ Reason = 'None' }; CurrentAction = 'Download'; ActionResult = $null; ActionProgress = [pscustomobject]@{ Action = 'Download'; Progress = 0.4 } }",
+    '$o = New-Outcome; $t0 = Get-Date',
+    'Watch-SettingsOffers -Manager $m -Administrator $null -Offers @($global:offer) -Deadline ([DateTime]::UtcNow.AddMinutes(5)) -Outcome $o -PollSeconds 1 -StallSeconds 3',
+    // A percentage on screen: Windows may still be working, so it is given twice the stall time.
+    "'frozen secs ok=' + ((((Get-Date) - $t0).TotalSeconds -ge 6) -and (((Get-Date) - $t0).TotalSeconds -lt 30))",
+    "foreach ($p in $o.Pending) { 'pending: ' + ($p -replace 'for \\d+ seconds', 'for N seconds') }",
+    // 3. Downloading and moving every poll: waited for until the deadline, longer than the stall time.
+    "$global:offer = [pscustomobject]@{ UpdateId = 'b1:1'; Title = '2026-12 Cumulative Update Preview for Windows 11'; AttentionRequiredInfo = [pscustomobject]@{ Reason = 'None' }; CurrentAction = 'Download'; ActionResult = $null; ActionProgress = [pscustomobject]@{ Action = 'Download'; Progress = 0.1 } }",
+    "$m | Add-Member -Force ScriptMethod GetApplicableUpdates { $global:offer.ActionProgress.Progress = [math]::Min(0.99, $global:offer.ActionProgress.Progress + 0.01); , @($global:offer) }",
     '$o = New-Outcome; $t0 = Get-Date',
     'Watch-SettingsOffers -Manager $m -Administrator $null -Offers @($global:offer) -Deadline ([DateTime]::UtcNow.AddSeconds(7)) -Outcome $o -PollSeconds 1 -StallSeconds 2',
     "'download waited=' + (((Get-Date) - $t0).TotalSeconds -ge 6)",
-    "foreach ($p in $o.Pending) { 'pending: ' + $p }",
-    // 3. Every reason Windows can give is said in words, never by its own name.
+    "foreach ($p in $o.Pending) { 'pending: ' + ($p -replace '\\d+%', 'N%') }",
+    // 4. Every reason Windows can give is said in words, never by its own name.
     "$names = 'None','SeekerUpdate','ReadyToReboot','NeedNonMeteredNetwork','NeedUserAgreementForMeteredNetwork','NeedNetwork','NeedMoreSpace','BatterySaverEnabled','NeedUserInteraction','NeedUserAgreementForPolicy','CompatibilityError','NeedUserInteractionForEula','NeedUserInteractionForCta','Regulated','ExternalReboot','OtherUpdate','BlockedByProvider','BlockedByPostRebootFailure','UserEngaged','BlockedByBattery','Exclusivity','BlockedBySerialization','ConflictClass','BlockedByAdminApproval','BlockedByTooManyAttempts','BlockedByFailure','Demotion','BlockedByActiveHours','ScheduledForMaintenance','PolicyScheduledInstallTime','BlockedByOobe','DeferredDuringOobe','DeferredForSustainableTime','BlockedByAppClose','BlockedByAppRestart','OtherUpdateReverting','RepairInProgress','WaitingForLeadingUpdate','Undefined','SomethingNew'",
     "'raw reasons=' + @($names | Where-Object { (Get-SettingsReasonText $_) -cmatch '[a-z][A-Z]' }).Count",
   ].join('\r\n'));
@@ -451,8 +463,10 @@ test('Windows Settings offers: plain words, a held offer does not hold up the st
     'held secs ok=True',
     'said: Windows Settings: An optional Windows update (Windows waits until it thinks nobody is using the computer).',
     'pending: An optional Windows update (Windows did not start it: Windows waits until it thinks nobody is using the computer. Install it later from Settings > Windows Update > Download & install)',
+    'frozen secs ok=True',
+    'pending: 2026-12 Cumulative Update Preview for Windows 11 (its download stayed at 40% for N seconds; Windows may finish it by itself, or install it later from Settings > Windows Update)',
     'download waited=True',
-    'pending: 2026-12 Cumulative Update Preview for Windows 11 (still downloading in Windows Update, 40%; it continues in the background)',
+    'pending: 2026-12 Cumulative Update Preview for Windows 11 (still downloading in Windows Update, N%; it continues in the background)',
     'raw reasons=0']);
   assert.doesNotMatch(r.stdout, /a6bcbeb7|UserEngaged/, 'no IDs or Windows\' own names');
 });
@@ -762,7 +776,7 @@ if ($Mode -eq 'flow') {
     $doc = [IO.File]::ReadAllText($file) | ConvertFrom-Json
     Check 'update.json in the visit folder' ([IO.File]::Exists($file) -and @($doc.runs).Count -eq 2) ('runs=' + @($doc.runs).Count)
     Check 'no top-level window besides the host' ($app.Windows.Count -eq 1) (@($app.Windows | ForEach-Object { $_.GetType().Name + ':' + $_.Title + ':' + $_.Content }) -join ';')
-    Check 'done text names the app, not Start Check-Up' ($S.NextText.Text -notmatch 'Start Check-Up|AFTER' -and $S.NextText.Text -match 'checks your computer') $S.NextText.Text
+    Check 'done text names the app, not Start Check-Up' ($S.NextText.Text -notmatch 'Start Check-Up|AFTER' -and $S.NextText.Text -match 'checks your computer|press Check again') $S.NextText.Text
 } else {
     Set-PreviewState $Mode
     Pump 0.5
@@ -775,6 +789,11 @@ if ($Mode -eq 'flow') {
         $all = New-Object System.Collections.ArrayList
         Collect $S.win $all
         Check 'QAC look: the restart card has the restart buttons' ($all -contains 'Restart to finish' -and $S.BtnMain.Content -eq 'Restart now' -and $S.BtnSecond.Content -eq 'Later' -and $S.BtnSecond.IsVisible) ($all -join ' | ')
+    }
+    if ($Look -eq 'qac' -and $Mode -eq 'hold') {
+        $all = New-Object System.Collections.ArrayList
+        Collect $S.win $all
+        Check 'QAC look: a firmware update that may be running: leave the PC on, no Restart now' ($all -contains 'Leave this PC on' -and $all -notcontains 'Restart to finish' -and $S.BtnMain.Content -eq 'Continue' -and -not $S.BtnSecond.IsVisible -and $S.NextText.Text -notmatch 'Restart the PC') ($all -join ' | ')
     }
     Check 'no top-level window besides the host' ($app.Windows.Count -eq 1) (@($app.Windows | ForEach-Object { $_.GetType().Name + ':' + $_.Title + ':' + $_.Content }) -join ';')
     Shot $Mode
@@ -825,11 +844,216 @@ test('embedded mode: the update screens run inside another window (choose, confi
       check(r, 'QAC look ' + mode);
       assert.match(r.stdout, /CHECK\|QAC look: /, 'QAC look ' + mode + ' checked its look');
     };
-    for (const mode of ['flow', 'done', 'norestore']) qac(mode);
+    for (const mode of ['flow', 'done', 'norestore', 'hold']) qac(mode);
     for (const n of ['loading', 'choose', 'confirm', 'work', 'done', 'risk', 'win11', 'open', 'offline', 'qac-choose', 'qac-work', 'qac-done', 'qac-norestore']) {
       const b = fs.readFileSync(path.join(shots, 'embed-' + n + '.png'));
       assert.equal(b.subarray(1, 4).toString(), 'PNG', n);
       assert.ok(b.length > 8000, n + ' picture is not blank');
     }
   } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
+});
+
+// ------------------------------------------------------------ the audit's fixes (update step) --
+
+// A stand-in for one of PC Care's scripts: each line is a result line (@@WTS_STEP@@ and its JSON).
+const careScript = (lines, tail) => lines.map((l) => "Write-Output ('@@WTS_STEP@@' + '" + JSON.stringify(l).replace(/'/g, "''") + "')").concat(tail || []).join('\r\n');
+
+test('update step: what a copied script says is true (stopped part-way, nothing to do, offline, firmware still running)', win, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-care-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'update'));
+    const put = (name, lines, tail) => fs.writeFileSync(path.join(dir, 'update', name), careScript(lines, tail), 'utf8');
+    // Stopped part-way: its last line is progress, then it throws (its error text is not shown).
+    put('stale.ps1', [{ state: 'downloading', message: 'Downloading 2 of 5: 2026-12 Cumulative Update (40% of all)', progress: 0.4 }], ["throw 'Windows Update download failed (result code 4).'"]);
+    put('noop.ps1', [{ state: 'running', message: 'Searching' }, { state: 'bypassed', message: 'Bypassed - Windows found no updates for this PC, including optional, Preview and Windows version updates.', progress: 1 }]);
+    put('current.ps1', [{ state: 'done', message: 'Microsoft 365 Apps 16.0.1 is already up to date; Click-to-Run checked and found no newer version.', progress: 1 }]);
+    put('changed.ps1', [{ state: 'done', message: 'Microsoft 365 Apps installed version changed from 16.0.1 to 16.0.2. No restart is currently required.', progress: 1 }]);
+    put('firmware.ps1', [{ state: 'attention', message: 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.' }]);
+    put('installed.ps1', [{ state: 'attention', message: 'Installed 2 update(s); 1 need attention: Preview (Windows did not start it). Restart, then run setup again for anything Windows offers next.', restart_required: true }]);
+    put('other.ps1', [{ state: 'attention', message: 'Dell driver updates ended with exit 3. Review them in Dell Command Update.' }]);
+    put('flashing.ps1', [{ state: 'running', message: 'Applying Dell BIOS, firmware, and driver updates; required vendor dependencies may also be installed.' }], ['exit 1']);
+    // Still flashing when the step's time limit stops it.
+    put('slowflash.ps1', [{ state: 'running', message: 'Applying Dell BIOS, firmware, and driver updates; required vendor dependencies may also be installed.' }], ['Start-Sleep -Seconds 60']);
+    const run = (file, key, limit) => [
+      "$t = @{ kind = 'office'; title = 'x'; state = 'running'; detail = ''; noop = $false }",
+      "Invoke-CareScript $t '" + key + "' '" + file + "' '' " + (limit || 60),
+      "$s = $U.Run.steps[-1]",
+      "'" + file + "|' + $s.state + '|' + $s.message + '|' + $t.state + '|' + $t.detail + '|' + $t.noop + '|' + [bool]$U.PowerHold"];
+    const r = psFile(coreInit(dir, dir) + [
+      RUN, '$U.Personal = $true; $U.PowerHold = $false']
+      .concat(run('stale.ps1', 'windows-updates'), run('flashing.ps1', 'drivers'), '$U.PowerHold = $false', run('slowflash.ps1', 'drivers', 3), '$U.PowerHold = $false', run('noop.ps1', 'windows-updates'), run('current.ps1', 'office'), run('changed.ps1', 'office'),
+        ["$env:CHECKUP_NET_URL = '" + OFFLINE + "'"],
+        run('installed.ps1', 'windows-updates'), run('other.ps1', 'drivers'), run('firmware.ps1', 'drivers')).join('\r\n'));
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const got = Object.fromEntries(r.stdout.trim().split(/\r?\n/).map((l) => l.split('|')).map((p) => [p[0], p.slice(1)]));
+    const STOPPED = 'It stopped before it finished. Restart the PC, then run the update step again.';
+    assert.deepEqual(got['stale.ps1'], ['failed', STOPPED, 'failed', STOPPED, 'False', 'False'], 'never its last progress line as the result');
+    // Stopped while BIOS or firmware work may have been going on: no "restart", and nothing offers one.
+    assert.equal(got['flashing.ps1'][0], 'attention');
+    assert.match(got['flashing.ps1'][3], /^A firmware update may still be finishing/);
+    assert.equal(got['flashing.ps1'][5], 'True');
+    assert.equal(got['slowflash.ps1'][0], 'attention');
+    assert.match(got['slowflash.ps1'][1], /^Firmware update status is uncertain\. Do not restart or turn off this PC\. The update tool was stopped part-way\.$/);
+    assert.match(got['slowflash.ps1'][3], /^A firmware update may still be finishing/);
+    assert.equal(got['slowflash.ps1'][5], 'True', 'stopped at the time limit mid-flash: nothing offers a restart');
+    // Found nothing to do: done, marked as no change; update.json keeps the script's words, the window says them plainly.
+    assert.deepEqual(got['noop.ps1'], ['done', 'Bypassed - Windows found no updates for this PC, including optional, Preview and Windows version updates.', 'done',
+      'Windows found no updates for this PC, including optional, Preview and Windows version updates.', 'True', 'False']);
+    assert.equal(got['current.ps1'][4], 'True', 'already up to date is no change');
+    assert.equal(got['changed.ps1'][4], 'False', 'a new version is a change');
+    // Offline at the end: installed updates and the firmware warning are kept; anything else is put down to the connection.
+    assert.match(got['installed.ps1'][1], /^Installed 2 update\(s\); 1 need attention/);
+    assert.equal(got['installed.ps1'][3], 'Installed 2 updates; 1 needs attention: Preview (Windows did not start it). Restart, then run the updates again for anything Windows offers next.');
+    assert.equal(got['other.ps1'][1], LOST);
+    assert.equal(got['other.ps1'][5], 'False');
+    assert.match(got['firmware.ps1'][1], /^Firmware update status is uncertain/);
+    assert.match(got['firmware.ps1'][3], /^A firmware update may still be finishing\. Leave this PC on and plugged in/);
+    assert.equal(got['firmware.ps1'][5], 'True', 'nothing offers a restart afterwards');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('plain words: what QAC Computer Updater shows has no codes, package ids or technician\'s words', win, () => {
+  const msgs = [
+    'Bypassed - Windows found no updates for this PC, including optional, Preview and Windows version updates.',
+    'Installed 1 update(s); 1 need attention: 2026-12 Cumulative Update (Download failed, 0x80070643). Restart, then run setup again for anything Windows offers next.',
+    'No installed version change after 45 minutes while Office was updating (Office 16.0.1). Restart if needed; verify before handoff.',
+    'HP installed eligible SoftPaqs, but other driver recommendations remain for technician review.',
+    'HP found recommendations but none qualified for AutoInstallable application (exit 256). Review manually.',
+    'HP reports eligible SoftPaqs installed; restart is required. Recheck remaining recommendations afterward.',
+    'Lenovo package n2ixr23w requests a full shutdown, not a restart. Inspect the vendor result before any power action.',
+    'It did not finish (code 0x80070643).',
+    'Its uninstaller finished (code -2147024891), but it is still installed. Remove it in Settings > Apps.',
+    'Dell Command | Update is installed but its version or location could not be confirmed; review it manually and recheck.',
+    'Dell driver updates ended with exit 3. Review them in Dell Command Update.',
+    'Dell update operation ended (exit 1) and requires a restart to complete. Restart, then recheck.',
+    'Lenovo driver r1abc23 failed (exit 5, the installer said no); continuing.',
+    'Lenovo n2ixr23w needs AC power and a safe battery reserve; review manually.',
+    'Dell Command | Update installer ended with exit code 1603. Recheck or update it manually.',
+    'Dell Command Update is not a verified 5.x CLI. Update the utility before automatic servicing.',
+    'Windows Update search was incomplete (result code 4). Check the network and Windows Update service, then retry.',
+    'Windows Update could not search (0x80070422): the Windows Update service is switched off.',
+    'Lenovo package n2ixr23w reported success with exit 0 but no restart action; verify in the vendor tool.',
+    'Microsoft 365 Apps 16.0.1 is already up to date; Click-to-Run checked and found no newer version.',
+    'Lenovo: 3 installed, 1 need review, 2 BIOS/firmware wait, 2 not eligible. Review: n2ixr23w, r1abc23.',
+    'Lenovo driver r1abc23 failed (exit 5, INSTALLER_FAILURE); continuing.',
+    'Lenovo update n2ixr23w did not start (DOWNLOAD_FAILED); nothing installed, continuing.',
+    'Bypassed - Click-to-Run Office (Microsoft 365, 2021 or later) is not installed, so no Office change was needed.',
+    "The Dell scan didn't finish, so nothing was installed. Run setup again to retry.",
+    'Lenovo BIOS/firmware update n2ixr23w waits for BitLocker to be off; run setup again afterwards.',
+    'Dell Command | Update needs the Microsoft .NET 8 Desktop Runtime first; install it and recheck.'];
+  const out = core(['$U.Personal = $true'].concat(msgs.map((m) => "Get-TaskText '" + m.replace(/'/g, "''") + "'"), [
+    "Get-TaskText 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'",
+    "Get-TaskText 'Updated to 2.56.1.2'",
+    // The kit's own window (a technician's) keeps the scripts' words.
+    "$U.Personal = $false; Get-TaskText 'Bypassed - Windows found no updates.'"]));
+  assert.equal(out.length, msgs.length + 3);
+  for (const s of out.slice(0, msgs.length + 1)) {
+    assert.doesNotMatch(s, /Bypassed|handoff|technician|SoftPaq|AutoInstallable|Click-to-Run|\bexit\b|code|0x[0-9a-f]|-214\d{7}|n2ixr23w|r1abc23|setup again|manually|recheck|\(s\)|vendor (tool|result)|  /i, s);
+    assert.match(s, /^[A-Z]/, s);
+    assert.doesNotMatch(s, /\. [a-z]/, 'every sentence starts with a capital: ' + s);
+    assert.doesNotMatch(s, /Office Office|[A-Z]{3,}_[A-Z_]+|need review|not eligible|Review:/, s);
+  }
+  const said = (m) => out[msgs.indexOf(m)];
+  assert.equal(said(msgs[6]), 'A Lenovo update needs a full shutdown instead of a restart. When the updates are done, shut the PC down from the Start menu, then turn it on again.');
+  assert.equal(said(msgs[20]), 'Lenovo: 3 installed, 1 did not install, 2 BIOS or firmware updates waiting, 2 skipped.');
+  assert.equal(said(msgs[21]), 'A Lenovo driver failed; continuing.');
+  assert.equal(said(msgs[22]), 'A Lenovo update did not start; nothing installed, continuing.');
+  assert.equal(said(msgs[23]), 'Office (Microsoft 365, 2021 or later) is not installed, so no Office change was needed.');
+  assert.equal(said(msgs[24]), "The Dell scan didn't finish, so nothing was installed. Run the updates again.");
+  assert.equal(said(msgs[25]), 'A Lenovo BIOS/firmware update waits for BitLocker to be off. Run the updates again afterwards.');
+  assert.equal(said(msgs[26]), 'Dell Command | Update needs the Microsoft .NET 8 Desktop Runtime first; install it and run the updates again.');
+  assert.equal(out[1], 'Installed 1 update; 1 needs attention: 2026-12 Cumulative Update (Download failed). Restart, then run the updates again for anything Windows offers next.');
+  assert.match(out[msgs.length], /^A firmware update may still be finishing\. Leave this PC on and plugged in for at least an hour before you restart it or turn it off\.$/);
+  assert.equal(out[msgs.length + 1], 'Updated to 2.56.1.2');
+  assert.equal(out[msgs.length + 2], 'Bypassed - Windows found no updates.');
+});
+
+// Functions from a file, loaded by name (the file itself is not run).
+const fnsFrom = (file, names) => [
+  "$ast = [Management.Automation.Language.Parser]::ParseFile('" + file.replace(/'/g, "''") + "', [ref]$null, [ref]$null)",
+  "foreach ($n in '" + names.join("', '") + "') {",
+  "  Invoke-Expression ($ast.Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text }"];
+
+test('QAC done card: "installed" only for what changed; nothing to do says it was already up to date', win, () => {
+  const ui = path.join(ROOT, 'collect', 'UpdateWindow.ps1');
+  const r = psFile(fnsFrom(ui, ['Get-Plural', 'Get-QacDoneLine']).concat([
+    "function T($kind, $state, $noop, $action) { @{ kind = $kind; state = $state; noop = $noop; item = @{ action = $action } } }",
+    "Get-QacDoneLine @((T 'restore' 'done' $false ''), (T 'office' 'done' $true ''), (T 'windows' 'done' $true ''))",
+    "Get-QacDoneLine @((T 'restore' 'done' $false ''), (T 'program' 'done' $false 'update'), (T 'windows' 'done' $true ''))",
+    "Get-QacDoneLine @((T 'restore' 'done' $false ''), (T 'program' 'done' $false 'remove'), (T 'program' 'done' $true 'update'), (T 'windows' 'done' $false ''), (T 'office' 'done' $false ''))",
+    "Get-QacDoneLine @((T 'restore' 'done' $false ''), (T 'program' 'done' $true 'remove'))",
+    "Get-QacDoneLine @((T 'restore' 'done' $false ''))"]).join('\r\n'));
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['Everything was already up to date', '1 update installed', '2 updates installed and 1 program removed',
+    'Everything was already up to date', 'Everything you chose is done']);
+  const src = fs.readFileSync(ui, 'utf8');
+  assert.match(src, /\$S\.result\.restart -and -not \$win11 -and -not \$hold\) \{\r?\n\s+\$S\.BtnMain\.Content = 'Restart now'/, 'no "Restart now" while a firmware update may be running');
+  assert.doesNotMatch(src, /This app then checks your computer again by itself/, 'nothing reopens the app after a restart, so it does not say so');
+  // The kit's next screen does not say to restart while a firmware update may be running.
+  assert.match(fs.readFileSync(path.join(ROOT, 'collect', 'Update-Windows.ps1'), 'utf8'), /\$global:CheckupRestartNeeded = \(\[bool\]\$result\.restart -and -not \[bool\]\$result\.powerHold\)/);
+  // Opened again after a restart (or Windows 11 setup), the app checks only when asked.
+  const reopen = src.split(/\r?\n/).filter((l) => /open this app again/.test(l));
+  assert.ok(reopen.length >= 2, 'the restart and Windows 11 lines are found');
+  for (const l of reopen) {
+    assert.doesNotMatch(l, /checks your computer (again )?by itself|open this app again: it checks/, l);
+    assert.match(l, /press Check again/, l);
+  }
+});
+
+test('Office: open Office apps are named and asked to be closed; its words are plain and its last line is always a result', win, () => {
+  const office = path.join(ROOT, 'collect', 'update', 'office_update.ps1');
+  const r = psFile(fnsFrom(office, ['Get-OpenOfficeApps', 'Join-OfficeAppNames', 'Get-OfficeAppsOpenText']).concat([
+    "$script:OfficeAppNames = [ordered]@{ WINWORD = 'Word'; EXCEL = 'Excel'; OUTLOOK = 'Outlook'; POWERPNT = 'PowerPoint' }",
+    "function Get-Process { param([string[]]$Name, $ErrorAction) foreach ($n in 'OUTLOOK', 'WINWORD', 'notepad') { if ($Name -contains $n) { [pscustomobject]@{ ProcessName = $n } } } }",
+    "(Get-OpenOfficeApps) -join ','",
+    "Get-OfficeAppsOpenText -Names @('Word') -MinutesLeft 1",
+    "Get-OfficeAppsOpenText -Names @(Get-OpenOfficeApps) -MinutesLeft 30",
+    "Get-OfficeAppsOpenText -Names @('Word', 'Excel', 'Outlook') -MinutesLeft 0"]).join('\r\n'));
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['Word,Outlook',
+    'Word is open. Save your work and close it so Office can finish updating. Waiting up to 1 more minute.',
+    'Word and Outlook are open. Save your work and close them so Office can finish updating. Waiting up to 30 more minutes.',
+    'Word, Excel and Outlook are open. Save your work and close them so Office can finish updating.']);
+  const src = fs.readFileSync(office, 'utf8');
+  assert.doesNotMatch(src, /handoff|retry the finishing step/, 'no technician\'s words');
+  assert.match(src, /^trap \{/m, 'whatever stops it, its last line says so');
+  assert.doesNotMatch(src, /\bthrow "\$officeName Click-to-Run/, 'a failed request ends with a result line, not an exception');
+});
+
+test('Windows Update: whatever stops it part-way, its last line is a plain result, said once', win, () => {
+  const wu = path.join(ROOT, 'collect', 'update', 'windows_update.ps1');
+  const r = psFile(fnsFrom(wu, ['Get-WuaFailureReason', 'Get-WuaStopText']).concat([
+    "function E($msg, $hr) { @{ Exception = @{ Message = $msg; HResult = $(if ($hr) { $hr } else { -2146233087 }) } } }",
+    "Get-WuaStopText (E 'Windows Update download failed (result code 4). Retry to process remaining updates.')",
+    "Get-WuaStopText (E 'Windows Update installation exceeded its protected time limit and was asked to stop.')",
+    "Get-WuaStopText (E 'Windows Update installation failed (result code 4).')",
+    "Get-WuaStopText (E 'x' ([int]'0x80072EE7'))",
+    "Get-WuaStopText (E 'Something odd')"]).join('\r\n'));
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.deepEqual(r.stdout.trim().split(/\r?\n/), [
+    'Windows Update could not download the updates. Restart the PC, then run the update step again.',
+    'Windows Update took too long and was stopped. Restart the PC, then run the update step again.',
+    'Windows Update could not install the updates. Restart the PC, then run the update step again.',
+    LOST,
+    'Windows Update stopped before it finished. Restart the PC, then run the update step again.']);
+  const src = fs.readFileSync(wu, 'utf8');
+  assert.match(src, /\} catch \{\r?\n(?:\s+#.*\r?\n)+\s+Write-Output \("Stopped: \{0\}" -f \$_\.Exception\.Message\)\r?\n\s+if \(-not \$script:ResultWritten\) \{\r?\n\s+try \{ Write-StepProgress -State 'attention'[^\n]*Get-WuaStopText[^\n]*\r?\n\s+\}\r?\n\s+throw\r?\n\} finally \{/);
+});
+
+test('hidden start: its folder is locked to SYSTEM, Administrators and this account; the account it runs as can only read it', win, () => {
+  const got = core([
+    "$h = Get-HiddenCommand (Join-Path $env:SystemRoot 'System32\\cmd.exe') '/c exit 0' 'S-1-5-19'",
+    '$acl = Get-Acl -LiteralPath $h.dir',
+    "'protected=' + $acl.AreAccessRulesProtected",
+    "$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
+    "foreach ($rule in $acl.Access) { $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value; if ($sid -eq $me) { $sid = 'ME' }; 'rule=' + $sid + ':' + $rule.FileSystemRights + ':' + $rule.AccessControlType }",
+    "'vbs=' + (Test-Path -LiteralPath (Join-Path $h.dir 'run.vbs'))",
+    'Remove-Item $h.dir -Recurse -Force']);
+  assert.equal(got[0], 'protected=True', 'nothing is inherited from ProgramData');
+  const rules = got.filter((l) => l.startsWith('rule=')).sort();
+  assert.deepEqual(rules, ['rule=ME:FullControl:Allow', 'rule=S-1-5-19:ReadAndExecute, Synchronize:Allow', 'rule=S-1-5-18:FullControl:Allow', 'rule=S-1-5-32-544:FullControl:Allow'].sort());
+  assert.ok(!rules.some((l) => /S-1-5-32-545|S-1-1-0|S-1-3-0/.test(l)), 'no rule for Users, Everyone or CREATOR OWNER');
+  assert.equal(got[got.length - 1], 'vbs=True');
+  const src = fs.readFileSync(CORE, 'utf8');
+  assert.match(src, /\[IO\.FileMode\]::CreateNew/, 'run.vbs is made new, never one already there');
 });

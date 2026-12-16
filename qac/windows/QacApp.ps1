@@ -117,7 +117,7 @@ $script:StepWords = @{
 
 # ------------------------------------------------------------------ helpers --
 
-function Format-Elapsed([TimeSpan]$T) {
+function Format-QacElapsed([TimeSpan]$T) {
     $s = [int][Math]::Floor($T.TotalSeconds)
     if ($s -lt 60) { return "$s seconds" }
     $m = [int][Math]::Floor($s / 60)
@@ -202,8 +202,11 @@ function Set-Bar([double]$Fraction, [bool]$Now = $false) {
 }
 
 # A question or notice over the window. OnYes runs when the main button is pressed.
-function Show-Dialog([string]$Title, [string]$Text, [string]$YesText, [string]$NoText, [scriptblock]$OnYes = $null) {
+# Mode names the question ('stop': stop the check; 'stopclose': stop it and close), so it can be
+# taken away when it is no longer true (Complete-QacCheck).
+function Show-QacDialog([string]$Title, [string]$Text, [string]$YesText, [string]$NoText, [scriptblock]$OnYes = $null, [string]$Mode = '') {
     $S = $script:QS
+    $S.dialogMode = $Mode
     $S.DlgTitle.Text = $Title
     $S.DlgText.Text = $Text
     $S.DlgYes.Content = $YesText
@@ -213,11 +216,12 @@ function Show-Dialog([string]$Title, [string]$Text, [string]$YesText, [string]$N
     [void]$S.DlgYes.Focus()
 }
 
-function Close-Dialog([bool]$Yes) {
+function Close-QacDialog([bool]$Yes) {
     $S = $script:QS
     $S.Overlay.Visibility = 'Collapsed'
     $act = $S.dialogYes
     $S.dialogYes = $null
+    $S.dialogMode = ''
     if ($Yes -and $act) { & $act }
 }
 
@@ -228,6 +232,7 @@ function Show-Page([string]$Name) {
     # Nothing typed on the Passwords page is kept once it is left.
     if ($S.page -eq 'passwords' -and $Name -ne 'passwords') { Clear-QacPasswordPage }
     $S.page = $Name
+    $S.historyDetail = $false
     $S.ReportScroll.Visibility = 'Collapsed'
     $S.CheckScreen.Visibility = 'Collapsed'
     $S.UpdatesBorder.Visibility = 'Collapsed'
@@ -285,10 +290,37 @@ function Invoke-QacNav([string]$Name) {
     if ($S.navQuiet) { return }
     # While a check runs, Overview shows it; the other pages can still be looked at.
     if ($Name -eq 'overview' -and $S.checking) { Show-Page 'checking'; return }
+    # A check that went wrong while another page was being looked at: Overview shows that, once.
+    if ($Name -eq 'overview' -and $S.errorUnseen) { $S.errorUnseen = $false; Show-Page 'checking'; return }
+    # The page already shown: Overview and History are drawn again (from one past check, History
+    # goes back to the list); the others stay as they are (nothing typed is lost).
+    if ($Name -eq $S.page -and $Name -ne 'overview' -and $Name -ne 'history') { return }
     Show-Page $Name
 }
 
+# The sidebar. A page opens when its item becomes checked (mouse, keyboard or a screen reader), and
+# also when the item already checked is pressed again (to leave one past check in History, or the
+# page that says a check went wrong). A press on an item not yet checked gives Checked and then
+# Click: the page is drawn once.
+function Invoke-QacNavChecked([string]$Name) {
+    $S = $script:QS
+    if ($S.navQuiet) { return }
+    $S.navChecked = @{ name = $Name; at = [Environment]::TickCount }
+    Invoke-QacNav $Name
+}
+function Invoke-QacNavClick([string]$Name) {
+    $S = $script:QS
+    $c = $S.navChecked
+    $S.navChecked = $null
+    if ($c -and $c.name -eq $Name -and [Math]::Abs([Environment]::TickCount - $c.at) -lt 1000) { return }
+    Invoke-QacNav $Name
+}
+
 # ------------------------------------------------------------- the report --
+
+# Each past check's result, kept while the app runs (Get-QacReportModel's Options.Cache): after a
+# check, or for one past check in History, only what is new is worked out again.
+$script:QacModelCache = @{}
 
 # The report model for the checks given (the last one is what the report is about): the real
 # Get-QacReportModel (QacEngine.ps1). It throws when the report cannot be made; the callers say so.
@@ -296,7 +328,7 @@ function Invoke-QacNav([string]$Name) {
 function Get-QacModelFor($Checks, $Updates) {
     if (@($Checks).Count -eq 0) { return $null }
     if ($script:Q.Preview -and -not $script:Q.PreviewReal) { return (Get-QacReportModelStub $Checks $Updates @{}) }
-    return (Get-QacReportModel -Checks @($Checks) -Updates @($Updates))
+    return (Get-QacReportModel -Checks @($Checks) -Updates @($Updates) -Options @{ Cache = $script:QacModelCache })
 }
 
 # Reads the saved checks and update runs again and makes the model for the newest check.
@@ -325,7 +357,7 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
         'history' { Show-Page 'history' }
         'openCheck' {
             $m = Get-QacModelAt $Arg
-            if ($m) { Show-QacCheckDetail $S.ReportPanel $m; $S.detailModel = $m; $S.ReportScroll.ScrollToTop(); Invoke-KitStagger $S.ReportPanel }
+            if ($m) { Show-QacCheckDetail $S.ReportPanel $m; $S.detailModel = $m; $S.historyDetail = $true; $S.ReportScroll.ScrollToTop(); Invoke-KitStagger $S.ReportPanel }
         }
         'saveReport' {
             $m = $S.model
@@ -354,12 +386,17 @@ function Save-QacReportFile($Model) {
         if ($dlg.ShowDialog($S.win) -ne $true) { return $false }
         # A byte order mark, so Notepad and every printer program read it as UTF-8.
         [IO.File]::WriteAllText($dlg.FileName, (ConvertTo-QacReportText $Model), (New-Object Text.UTF8Encoding($true)))
-        $S.SaveNote.Text = 'Saved: ' + $dlg.FileName
-        $S.SaveNote.Foreground = Get-Brush '#166534'
-        $S.SaveNote.Visibility = 'Visible'
+        # Said where the button was pressed: on Settings under its button, elsewhere in a notice.
+        if ($S.page -eq 'settings') {
+            $S.SaveNote.Text = 'Saved: ' + $dlg.FileName
+            $S.SaveNote.Foreground = Get-Brush '#166534'
+            $S.SaveNote.Visibility = 'Visible'
+        } else {
+            Show-QacDialog 'Report saved' ('It is saved as "' + [IO.Path]::GetFileName($dlg.FileName) + '" in ' + [IO.Path]::GetDirectoryName($dlg.FileName) + '.') 'OK' ''
+        }
         return $true
     } catch {
-        Show-Dialog 'The report could not be saved' ('Choose another folder and try again. (' + ($_.Exception.Message -replace '\s+', ' ') + ')') 'OK' ''
+        Show-QacDialog 'The report could not be saved' ('Choose another folder and try again. (' + ($_.Exception.Message -replace '\s+', ' ') + ')') 'OK' ''
         return $false
     }
 }
@@ -370,7 +407,7 @@ function Start-QacCheck([bool]$Again) {
     $S = $script:QS
     if ($S.checking) { Show-Page 'checking'; return }
     if ($S.updateBusy) {
-        Show-Dialog 'Updates are running' 'Wait for the updates to finish, then check your computer again.' 'OK' ''
+        Show-QacDialog 'Updates are running' 'Wait for the updates to finish, then check your computer again.' 'OK' ''
         return
     }
     if (-not [IO.File]::Exists($S.paths.AssessScript)) {
@@ -391,14 +428,17 @@ function Start-QacCheck([bool]$Again) {
     $stamp = Get-Date -Format 'yyyy-MM-dd HHmmss'
     $file = [IO.Path]::Combine($S.paths.ChecksDir, $stamp + '\scan.json')
     $S.checking = $true
+    $S.errorUnseen = $false
+    Set-QacUpdatesLock
     Show-Page 'checking'
+    $S.BtnBackReport.Visibility = 'Collapsed'
     $S.BarPanel.Visibility = 'Visible'
     $S.ListCard.Visibility = 'Visible'
     $S.BtnStop.Visibility = 'Visible'
     $S.BtnRetry.Visibility = 'Collapsed'
     Set-BigIcon $S.BigIcon 'running'
     if ($Again) { $S.ChkTitle.Text = 'Checking your computer again' } else { $S.ChkTitle.Text = 'Checking your computer' }
-    $S.ChkSub.Text = 'This takes about a minute or two. Nothing on your computer is changed, and you can keep using it.'
+    $S.ChkSub.Text = 'This usually takes a few minutes. Nothing on your computer is changed, and you can keep using it.'
     $S.groupState = @()
     foreach ($g in $script:ScanGroups) { $S.groupState += @{ state = 'pending'; detail = '' } }
     $S.groupIndex = -1
@@ -481,32 +521,44 @@ function Complete-QacCheck {
     try { $c.proc.Dispose() } catch {}
     $c.proc = $null
     $S.checking = $false
+    # A "stop the check?" question still open is no longer true: it goes.
+    if (($S.dialogMode -eq 'stop' -or $S.dialogMode -eq 'stopclose') -and $S.Overlay.Visibility -eq 'Visible') { Close-QacDialog $false }
+    Set-QacUpdatesLock
+    # Only the check page moves on to the report: a person looking at another page (Passwords,
+    # Updates, Settings) is left there.
+    $onCheck = ($S.page -eq 'checking')
     if ($c.stopped) {
         try { $dir = [IO.Path]::GetDirectoryName($c.file); if ([IO.Directory]::Exists($dir) -and @([IO.Directory]::GetFileSystemEntries($dir)).Count -eq 0) { [IO.Directory]::Delete($dir) } } catch {}
-        Show-Page 'overview'
+        if ($onCheck) { Show-Page 'overview' }
         return
     }
     if ($c.done -and [IO.File]::Exists($c.file)) {
         $S.autoOk = $true
         Update-QacData
-        Show-Page 'overview'
+        if ($onCheck) { Show-Page 'overview' }
+        elseif ($S.page -eq 'history' -and -not $S.historyDetail) { Show-Page 'history' }
+        elseif ($S.page -eq 'updates' -and -not $S.updatesStarted) { Start-QacUpdates }
         if ($S.autoClose) { $S.closing = $true; $S.win.Close() }
         return
     }
-    if ($c.fatal) { Show-ErrorScreen 'The check could not be saved' ($c.fatal + ' Try again.'); return }
+    if ($S.page -eq 'updates' -and -not $S.updatesStarted) { Start-QacUpdates }
+    if ($c.fatal) { Show-ErrorScreen 'The check could not be saved' ($c.fatal + ' Try again.') (-not $onCheck); return }
     $why = ''
     if ($err) { $why = (@($err -split "`r?`n" | Where-Object { $_.Trim() }) | Select-Object -First 2) -join ' '; $why = ($why -replace '\s+', ' ').Trim(); if ($why.Length -gt 300) { $why = $why.Substring(0, 300) + '...' } }
     $where = ''
     if ($c.step -and $script:StepWords[$c.step]) { $where = 'It stopped while: ' + $script:StepWords[$c.step].Split('.')[0] + '. ' }
     $text = $where + 'Try again. If it keeps happening, restart the computer first.'
     if ($why) { $text += ' (It said: ' + $why + ')' }
-    Show-ErrorScreen 'The check stopped before it finished' $text
+    Show-ErrorScreen 'The check stopped before it finished' $text (-not $onCheck)
 }
 
-function Show-ErrorScreen([string]$Title, [string]$Text) {
+# The check page says what went wrong, with Try again (and a way back to the last report when there
+# is one). Later: another page is being looked at, so it is shown when Overview is next opened.
+function Show-ErrorScreen([string]$Title, [string]$Text, [bool]$Later = $false) {
     $S = $script:QS
     $S.checking = $false
-    Show-Page 'checking'
+    Set-QacUpdatesLock
+    if ($Later) { $S.errorUnseen = $true } else { $S.errorUnseen = $false; Show-Page 'checking' }
     Set-BigIcon $S.BigIcon 'failed'
     $S.ChkTitle.Text = $Title
     $S.ChkSub.Text = $Text
@@ -514,6 +566,7 @@ function Show-ErrorScreen([string]$Title, [string]$Text) {
     $S.ListCard.Visibility = 'Collapsed'
     $S.BtnStop.Visibility = 'Collapsed'
     $S.BtnRetry.Visibility = 'Visible'
+    $S.BtnBackReport.Visibility = $(if ($S.model -and -not $S.reportFailed) { 'Visible' } else { 'Collapsed' })
     if ($S.autoClose) { $S.closing = $true; $S.win.Close() }
 }
 
@@ -558,7 +611,7 @@ function Update-ScanText {
     $S = $script:QS
     $c = $S.child
     if (-not $c -or -not $c.started) { return }
-    $el = Format-Elapsed ((Get-Date) - $c.started)
+    $el = Format-QacElapsed ((Get-Date) - $c.started)
     $text = ''
     if ($el) { $text = $el + ' so far' }
     if ($c.steps -gt 0) {
@@ -584,6 +637,16 @@ function Show-UpdatesNote([string]$Title, [string]$Text) {
     $S.UpdatesHost.Content = $g
 }
 
+# While a check runs, updates cannot start: the update screens are greyed, with a note saying why
+# (before they are opened, Start-QacUpdates says it instead). And a check never starts while
+# updates run (Start-QacCheck).
+function Set-QacUpdatesLock {
+    $S = $script:QS
+    $lock = [bool]$S.checking
+    $S.UpdatesHost.IsEnabled = -not $lock
+    $S.UpdatesLock.Visibility = $(if ($lock -and $S.updatesStarted) { 'Visible' } else { 'Collapsed' })
+}
+
 # Opening the Updates page builds the kit's update window inside it (once per run). The update
 # script has to be dot-sourced at the top level of this file (the loop at the bottom does it): its
 # functions must stay where the window's handlers can find them. This only asks the loop to.
@@ -606,6 +669,7 @@ function Start-QacUpdates {
         return
     }
     $S.updatesStarted = $true
+    Set-QacUpdatesLock
     $S.wantUpdates = $true
     $S.frame.Continue = $false
 }
@@ -631,6 +695,11 @@ $script:QacOnDone = {
 
 function Update-SettingsPage {
     $S = $script:QS
+    # A note from an earlier visit is not news any more.
+    $S.SaveNote.Visibility = 'Collapsed'
+    # A reminder day still waiting to be saved is saved now, before the boxes are reset from the
+    # settings: otherwise the waiting tick would save the old day back.
+    if ($S.dayTimer -and $S.dayTimer.IsEnabled) { Save-QacReminderChoice }
     $S.quiet = $true
     $S.ReminderBox.IsChecked = [bool]$S.settings.reminder
     $S.DayBox.SelectedItem = [int]$S.settings.reminderDay
@@ -701,8 +770,21 @@ function Remove-QacHelperChoice {
     else { Set-QacHelperNote 'It could not be saved. Please try again.' '#B42318' }
 }
 
+# A new reminder day is saved a moment after the last change: going through the days with the arrow
+# keys does not change Windows' scheduled task at every step (which can take a second or two).
+function Request-QacReminderSave {
+    $S = $script:QS
+    if ($S.quiet) { return }
+    $S.dayTimer.Stop()
+    $S.dayTimer.Start()
+    $S.ReminderNote.Text = 'Saving...'
+    $S.ReminderNote.Foreground = Get-Brush '#5E6A62'
+    $S.ReminderNote.Visibility = 'Visible'
+}
+
 function Save-QacReminderChoice {
     $S = $script:QS
+    if ($S.dayTimer) { $S.dayTimer.Stop() }
     if ($S.quiet) { return }
     $on = ($S.ReminderBox.IsChecked -eq $true)
     $day = 1
@@ -755,7 +837,7 @@ function Initialize-QacWindow {
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
             'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'DayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder',
             'HelperNameBox', 'HelperContactBox', 'BtnHelperSave', 'BtnHelperRemove', 'HelperNote',
-            'Overlay', 'DlgTitle', 'DlgText', 'DlgNo', 'DlgYes')) {
+            'Overlay', 'DlgTitle', 'DlgText', 'DlgNo', 'DlgYes', 'BtnBackReport', 'UpdatesLock')) {
         $S[$n] = $win.FindName($n)
     }
     $icon = Get-QacFrame $paths.Icon 32
@@ -774,16 +856,27 @@ function Initialize-QacWindow {
     $win.Width = [Math]::Min($win.Width, $maxW); $win.Height = [Math]::Min($win.Height, $maxH)
     if ($env:QAC_PREVIEW_SIZE) { $win.Width = $maxW; $win.Height = $maxH }
 
-    $S.NavOverview.Add_Checked({ Invoke-QacNav 'overview' })
-    $S.NavUpdates.Add_Checked({ Invoke-QacNav 'updates' })
-    $S.NavHistory.Add_Checked({ Invoke-QacNav 'history' })
-    $S.NavPasswords.Add_Checked({ Invoke-QacNav 'passwords' })
-    $S.NavAi.Add_Checked({ Invoke-QacNav 'ai' })
-    $S.NavSettings.Add_Checked({ Invoke-QacNav 'settings' })
-    $S.BtnStop.Add_Click({ Show-Dialog 'Stop the check?' 'Nothing has been saved yet. You can check again later.' 'Stop the check' 'Keep going' { Stop-QacCheck } })
+    $S.NavOverview.Add_Checked({ Invoke-QacNavChecked 'overview' })
+    $S.NavUpdates.Add_Checked({ Invoke-QacNavChecked 'updates' })
+    $S.NavHistory.Add_Checked({ Invoke-QacNavChecked 'history' })
+    $S.NavPasswords.Add_Checked({ Invoke-QacNavChecked 'passwords' })
+    $S.NavAi.Add_Checked({ Invoke-QacNavChecked 'ai' })
+    $S.NavSettings.Add_Checked({ Invoke-QacNavChecked 'settings' })
+    $S.NavOverview.Add_Click({ Invoke-QacNavClick 'overview' })
+    $S.NavUpdates.Add_Click({ Invoke-QacNavClick 'updates' })
+    $S.NavHistory.Add_Click({ Invoke-QacNavClick 'history' })
+    $S.NavPasswords.Add_Click({ Invoke-QacNavClick 'passwords' })
+    $S.NavAi.Add_Click({ Invoke-QacNavClick 'ai' })
+    $S.NavSettings.Add_Click({ Invoke-QacNavClick 'settings' })
+    $S.BtnStop.Add_Click({ Show-QacDialog 'Stop the check?' 'Nothing has been saved yet. You can check again later.' 'Stop the check' 'Keep going' { Stop-QacCheck } 'stop' })
     $S.BtnRetry.Add_Click({ Start-QacCheck $false })
+    $S.BtnBackReport.Add_Click({ $script:QS.errorUnseen = $false; Show-Page 'overview' })
     $S.ReminderBox.Add_Click({ Save-QacReminderChoice })
-    $S.DayBox.Add_SelectionChanged({ Save-QacReminderChoice })
+    $dayTimer = New-Object Windows.Threading.DispatcherTimer
+    $dayTimer.Interval = [TimeSpan]::FromMilliseconds(700)
+    $dayTimer.Add_Tick({ Save-QacReminderChoice })
+    $S.dayTimer = $dayTimer
+    $S.DayBox.Add_SelectionChanged({ Request-QacReminderSave })
     $S.BtnSave.Add_Click({ Invoke-QacSaveLatest })
     $S.BtnHelperSave.Add_Click({ Save-QacHelperChoice })
     $S.BtnHelperRemove.Add_Click({ Remove-QacHelperChoice })
@@ -791,8 +884,8 @@ function Initialize-QacWindow {
     foreach ($tb in @($S.HelperNameBox, $S.HelperContactBox)) {
         $tb.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Save-QacHelperChoice } })
     }
-    $S.DlgYes.Add_Click({ Close-Dialog $true })
-    $S.DlgNo.Add_Click({ $script:QS.dialogMode = ''; Close-Dialog $false })
+    $S.DlgYes.Add_Click({ Close-QacDialog $true })
+    $S.DlgNo.Add_Click({ $script:QS.dialogMode = ''; Close-QacDialog $false })
     $S.OverallBox.Add_SizeChanged({ Set-Bar $script:QS.frac $true })
     Register-KitPressFeedback
     $timer = New-Object Windows.Threading.DispatcherTimer
@@ -806,18 +899,21 @@ function Initialize-QacWindow {
         if ($S.closing) { return }
         if ($S.updateBusy) {
             $e.Cancel = $true
-            Show-Dialog 'Updates are still running' 'Closing now could leave an update half done. Wait for the updates to finish, then close this window.' 'OK' ''
+            Show-QacDialog 'Updates are still running' 'Closing now could leave an update half done. Wait for the updates to finish, then close this window.' 'OK' ''
             return
         }
         if ($S.checking) {
             $e.Cancel = $true
-            if ($S.Overlay.Visibility -eq 'Visible') { return }
-            Show-Dialog 'Stop the check and close?' 'Nothing has been saved yet. You can check again later.' 'Stop and close' 'Keep going' { $script:QS.closing = $true; Stop-QacCheck; $script:QS.win.Close() }
+            # Already asking this; any other question is replaced by it.
+            if ($S.Overlay.Visibility -eq 'Visible' -and $S.dialogMode -eq 'stopclose') { return }
+            Show-QacDialog 'Stop the check and close?' 'Nothing has been saved yet. You can check again later.' 'Stop and close' 'Keep going' { $script:QS.closing = $true; Stop-QacCheck; $script:QS.win.Close() } 'stopclose'
         }
     })
     $win.Add_Closed({
         $S = $script:QS
         try { Clear-QacPasswordPage $true } catch {}
+        # A reminder day picked just before closing is still saved.
+        try { if ($S.dayTimer.IsEnabled) { Save-QacReminderChoice } } catch {}
         $S.exit = $true
         try { $S.timer.Stop() } catch {}
         try { $S.frame.Continue = $false } catch {}
@@ -845,7 +941,7 @@ function Set-QacPreview([string]$Screen) {
             $S.checking = $true
             Set-BigIcon $S.BigIcon 'running'
             $S.ChkTitle.Text = 'Checking your computer'
-            $S.ChkSub.Text = 'This takes about a minute or two. Nothing on your computer is changed, and you can keep using it.'
+            $S.ChkSub.Text = 'This usually takes a few minutes. Nothing on your computer is changed, and you can keep using it.'
             $S.groupState = @(); foreach ($g in $script:ScanGroups) { $S.groupState += @{ state = 'pending'; detail = '' } }
             $S.groupIndex = -1
             $S.child = @{ steps = 0; total = 26; started = (Get-Date).AddSeconds(-74); file = '' }
@@ -869,7 +965,7 @@ function Set-QacPreview([string]$Screen) {
         'ai' { Show-Page 'ai'; Show-QacAiPage $S.AiPanel
             # (Further down the page: QAC_PREVIEW_SCROLL, pixels.)
             if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.AiScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
-        'dialog' { Show-Page 'overview'; Show-QacOverviewPage $S.ReportPanel $S.model; Show-Dialog 'Stop the check?' 'Nothing has been saved yet. You can check again later.' 'Stop the check' 'Keep going' }
+        'dialog' { Show-Page 'overview'; Show-QacOverviewPage $S.ReportPanel $S.model; Show-QacDialog 'Stop the check?' 'Nothing has been saved yet. You can check again later.' 'Stop the check' 'Keep going' $null 'stop' }
         default { Show-Page 'overview'; Show-QacOverviewPage $S.ReportPanel $S.model }
     }
     $win = $S.win
@@ -946,18 +1042,30 @@ function Save-QacPicture {
     $S.win.Close()
 }
 
+# When the app opens: the report from the saved checks (Overview or History is drawn again if it
+# is still the page shown), then the check -Auto check asks for.
+function Open-QacFirstReport {
+    $S = $script:QS
+    Update-QacData
+    if ($S.page -eq 'overview' -or $S.page -eq 'history') { Show-Page $S.page }
+    if ($script:Q.Auto -eq 'check' -and -not $S.autoStarted) { $S.autoStarted = $true; Start-QacCheck $false }
+}
+
 # ---------------------------------------------------------------------- run --
 
 Initialize-QacWindow
 if ($script:Q.Preview) {
     Set-QacPreview $script:Q.PreviewScreen
 } else {
-    Update-QacData
-    Show-Page 'overview'
-    if ($script:Q.Auto -eq 'check') {
-        $script:QS.autoClose = $true
-        $script:QS.win.Add_ContentRendered({ if (-not $script:QS.autoStarted) { $script:QS.autoStarted = $true; Start-QacCheck $false } })
-    }
+    # The window shows at once ("Getting your report ready"); the saved checks are read and the
+    # report made as soon as it has drawn.
+    Show-QacLoadingPage $script:QS.ReportPanel
+    if ($script:Q.Auto -eq 'check') { $script:QS.autoClose = $true }
+    $script:QS.win.Add_ContentRendered({
+        if ($script:QS.loadStarted) { return }
+        $script:QS.loadStarted = $true
+        [void]$script:QS.win.Dispatcher.BeginInvoke([Action]{ Open-QacFirstReport }, [Windows.Threading.DispatcherPriority]::Background)
+    })
 }
 $script:QS.win.Show()
 

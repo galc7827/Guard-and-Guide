@@ -168,7 +168,19 @@ function buildMacFixture(dir, opts) {
   S('sysctl', 'case "$2" in hw.model) echo MacBookPro8,1 ;; machdep.cpu.brand_string) echo "Intel(R) Core(TM) i5-2415M CPU @ 2.30GHz" ;;\n' +
     '  hw.memsize) echo 4294967296 ;; hw.physicalcpu) echo 2 ;; kern.boottime) echo "{ sec = 1764000000, usec = 0 } Mon Nov 24 16:00:00 2025" ;; *) exit 1 ;; esac');
   S('system_profiler', '[ "$1" = SPAirPortDataType ] && { cat "' + D + '/airport.txt"; exit 0; }\ncase "$2" in SPHardwareDataType) cat "' + D + '/hw.xml" ;; SPPowerDataType) cat "' + D + '/power.xml" ;; esac');
-  S('diskutil', 'case "$3" in /) cat "' + D + '/di-root.xml" ;; disk0) cat "' + D + '/di-disk0.xml" ;; *) exit 1 ;; esac');
+  if (opts.coreStorage) {
+    // The startup disk is a Core Storage volume (disk2) on real disks: FileVault on one disk
+    // (Sierra), or a Fusion Drive made of an SSD (disk0) and a hard disk (disk1).
+    const fusion = opts.coreStorage === 'fusion';
+    write(path.join(stub, 'di-root.xml'), dictPlist([['FilesystemName', 'Journaled HFS+'], ['ParentWholeDisk', 'disk2'], ['SolidState', false], ['SMARTStatus', 'Not Supported']]));
+    write(path.join(stub, 'di-disk0.xml'), dictPlist([['BusProtocol', 'PCI'], ['MediaName', 'APPLE SSD SM0128F'], ['SMARTStatus', 'Verified'], ['SolidState', true], ['TotalSize', 121332826112]]));
+    write(path.join(stub, 'di-disk1.xml'), dictPlist([['BusProtocol', 'SATA'], ['MediaName', 'APPLE HDD ST1000DM003'], ['SMARTStatus', opts.failing ? 'Failing' : 'Verified'], ['SolidState', false], ['TotalSize', 1000204886016]]));
+    write(path.join(stub, 'dl-disk2.txt'), '/dev/disk2 (internal, virtual):\n   #:                       TYPE NAME                    SIZE       IDENTIFIER\n' +
+      '   0:                  Apple_HFS Macintosh HD           +1.1 TB     disk2\n                                 Logical Volume on ' + (fusion ? 'disk0s2, disk1s2' : 'disk1s2') + '\n' +
+      '                                 8A1B2C3D-0000-1111-2222-333344445555\n                                 ' + (fusion ? 'Unencrypted Fusion Drive' : 'Unlocked Encrypted') + '\n');
+    S('diskutil', 'case "$1 $2 $3" in "info -plist /") cat "' + D + '/di-root.xml" ;; "info -plist disk0") ' + (fusion ? 'cat "' + D + '/di-disk0.xml"' : 'exit 1') + ' ;;\n' +
+      '  "info -plist disk1") cat "' + D + '/di-disk1.xml" ;; "list disk2 ") cat "' + D + '/dl-disk2.txt" ;; *) exit 1 ;; esac');
+  } else S('diskutil', 'case "$3" in /) cat "' + D + '/di-root.xml" ;; disk0) cat "' + D + '/di-disk0.xml" ;; *) exit 1 ;; esac');
   S('df', 'cat "' + D + '/df.txt"');
   S('ioreg', 'case "$*" in *IOPlatformExpertDevice*) echo \'    "IOPlatformUUID" = "ABCD1234-EF56-7890-ABCD-1234567890AB"\' ;; *AppleSmartBattery*) cat "' + D + '/ioreg.txt" ;; esac');
   S('softwareupdate', (opts.slowUpdates ? 'sleep 20\n' : '') + 'cat "' + D + '/su.txt"');
@@ -178,7 +190,9 @@ function buildMacFixture(dir, opts) {
   S('csrutil', 'echo "System Integrity Protection status: enabled."');
   S('nvram', 'exit 1');
   S('pgrep', 'exit 1');
-  S('tmutil', 'exit 1');
+  // Without Full Disk Access (macOS 10.14 and later) tmutil names the destination but not the backups.
+  S('tmutil', opts.tmBlocked ? 'case "$1" in destinationinfo) printf "====================================================\\nName          : Backup Disk\\nKind          : Local\\nMount Point   : /Volumes/Backup Disk\\nID            : 1234\\n" ;;\n' +
+    '  *) echo "tmutil: $1 requires Full Disk Access privileges." >&2; exit 1 ;; esac' : 'exit 1');
   S('profiles', 'echo "Enrolled via DEP: No"; echo "MDM enrollment: No"');
   S('file', 'case "$2" in *"Microsoft Word"*) echo "Mach-O executable i386" ;; *) echo "Mach-O 64-bit executable x86_64" ;; esac');
   S('dscl', 'case "$*" in\n' +
@@ -282,6 +296,7 @@ function makeMac(opts) {
   write(path.join(stick, 'collect', 'assess-mac.sh'), fs.readFileSync(path.join(ROOT, 'collect', 'assess-mac.sh'), 'utf8'));
   write(path.join(stick, 'collect', 'mac-update', 'helper.js'), fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'helper.js'), 'utf8'));
   write(path.join(stick, 'collect', 'mac-update', 'jxa-check.js'), fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'jxa-check.js'), 'utf8'));
+  write(path.join(stick, 'collect', 'mac-update', 'extensions.js'), fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'extensions.js'), 'utf8'));
   fs.mkdirSync(path.join(stick, 'app'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'app', 'open-report.html'), path.join(stick, 'app', 'open-report.html'));
   fs.copyFileSync(path.join(ROOT, 'Check-Up Reports.html'), path.join(stick, 'Check-Up Reports.html'));
@@ -514,6 +529,32 @@ test('Mac collector: waiting updates from macOS 10.15 and later are named plainl
   }
 });
 
+// Core Storage (FileVault on Sierra, Fusion Drives): the startup disk is virtual and has no health
+// status, so health and type come from the real disks under it. Without Full Disk Access the date of
+// the last Time Machine backup cannot be read, and the collector says so instead of leaving it blank.
+test('Mac collector: drive health on Core Storage and Fusion Drives; Time Machine without Full Disk Access', { skip: !bashPath && 'bash not found' }, () => {
+  const one = (opts) => {
+    const mac = makeMac(opts);
+    try {
+      const r = mac.run(['pre']);
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      const c = dirs(mac.data)[0];
+      return readJson(path.join(mac.data, c, dirs(path.join(mac.data, c))[0], 'before.json'));
+    } finally { mac.cleanup(); }
+  };
+  const fv = one({ coreStorage: 'filevault' });
+  assert.deepEqual(fv.storage.system, { name: 'APPLE HDD ST1000DM003', type: 'HDD', health: 'Verified', fileSystem: 'Journaled HFS+', bus: 'SATA',
+    diskBytes: 1000204886016, sizeKB: 487350920, freeKB: 12582912 });
+  assert.equal(fv.backup.timeMachine.dateUnreadable, false, 'tmutil gave no answer, but was not blocked');
+  const fusion = one({ coreStorage: 'fusion', tmBlocked: true });
+  assert.deepEqual(fusion.storage.system, { name: 'Fusion Drive', type: 'HDD', health: 'Verified', fileSystem: 'Journaled HFS+', bus: 'PCI',
+    diskBytes: 1121537712128, sizeKB: 487350920, freeKB: 12582912 });
+  assert.deepEqual(fusion.backup.timeMachine, { autoBackup: null, destinations: 1, latest: null, dateUnreadable: true });
+  const failing = one({ coreStorage: 'fusion', failing: true });
+  assert.equal(failing.storage.system.health, 'Failing', 'a failing disk inside a Fusion Drive is reported');
+  assert.equal(Engine.analyze(failing).checksPre.find((x) => x.id === 'disk-health').status, 'fail');
+});
+
 test('Mac collector: hung update check times out; a junk serial falls back to the hardware ID', { skip: !bashPath && 'bash not found' }, () => {
   const mac = makeMac({ slowUpdates: true, timeout: '2', serial: '0000000000' });
   try {
@@ -601,6 +642,14 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
       if (b.icon !== null) assert.match(b.icon, /^data:image\/png;base64,[A-Za-z0-9+/=]+$/);
     }
     assert.ok(j.storage.system && j.storage.system.sizeGB > 0);
+    // Memory is what is installed (the chips), not what Windows can use after built-in graphics
+    // takes its share: an 8 GB PC must not read 7 GB.
+    const mem = spawnSync('powershell.exe', ['-NoProfile', '-Command',
+      '$s = 0; foreach ($m in @(Get-CimInstance Win32_PhysicalMemory)) { $s += [double]$m.Capacity }; $u = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory; "$s $u"'],
+    { encoding: 'utf8', timeout: 60000 });
+    const [chips, usable] = mem.stdout.trim().split(/\s+/).map(Number);
+    assert.equal(j.device.ramGB, Math.round(Math.max(chips || 0, usable) / 1073741824 * 10) / 10, 'installed memory');
+    assert.ok(j.device.ramGB >= Math.floor(usable / 1073741824 * 10) / 10, 'never less than usable memory');
     assert.ok(Array.isArray(j.software.extensions) && Array.isArray(j.software.browserProfiles));
     for (const e of j.software.extensions) {
       assert.deepEqual(Object.keys(e).sort(), ['browser', 'enabled', 'icon', 'id', 'name', 'overrides', 'profile', 'user', 'version']);
@@ -751,5 +800,67 @@ test('Windows program icons: an .ico that keeps its sizes as PNG pictures is rea
     const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', timeout: 60000 });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(fs.readFileSync(out, 'utf8'), '32x32 220,20,30');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// The check runs as administrator. A winget.exe in the person's own AppData (or anywhere on Path)
+// can be swapped by any program they run, so as administrator it must never be the one started.
+test('Windows winget: as administrator only the signed App Installer under Program Files is used', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const src = fs.readFileSync(path.join(ROOT, 'collect', 'Assess-Windows.ps1'), 'utf8');
+  const fn = /\r?\nfunction Find-Winget \{[\s\S]*?\r?\n\}\r?\n/.exec(src);
+  assert.ok(fn, 'Find-Winget is in Assess-Windows.ps1');
+  const body = fn[0];
+  const stop = body.indexOf('if ($IsAdmin) { return $null }');
+  assert.ok(stop > 0, 'administrator stops before the per-user lookups');
+  for (const s of ['LOCALAPPDATA', 'Get-Command']) assert.ok(body.indexOf(s) > stop, s + ' only when not administrator');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-wg-'));
+  try {
+    // A planted winget.exe in a fake AppData that is also on Path; Program Files has no App Installer.
+    const local = path.join(tmp, 'Local');
+    const planted = path.join(local, 'Microsoft', 'WindowsApps', 'winget.exe');
+    fs.mkdirSync(path.dirname(planted), { recursive: true });
+    fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), planted);
+    fs.mkdirSync(path.join(tmp, 'PF', 'WindowsApps'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'fn.ps1'), body, 'utf8');
+    const script = path.join(tmp, 'run.ps1');
+    fs.writeFileSync(script, [
+      '. "' + path.join(tmp, 'fn.ps1') + '"',
+      '$env:LOCALAPPDATA = "' + local + '"; $env:ProgramFiles = "' + path.join(tmp, 'PF') + '"; $env:Path = "' + path.dirname(planted) + ';" + $env:Path',
+      '$IsAdmin = $true; $a = Find-Winget',
+      '$IsAdmin = $false; $u = Find-Winget',
+      '"admin=[$a]"; "user=[$u]"', ''].join('\r\n'), 'utf8');
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /admin=\[\]/, 'administrator: the planted winget is not used');
+    assert.ok(r.stdout.toLowerCase().includes('user=[' + planted.toLowerCase() + ']'), 'not administrator: the person\'s own winget\n' + r.stdout);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// Windows 10's PowerShell 5.1 may offer only TLS 1.0, which the PowerShell Gallery refuses: the
+// Lenovo helper adds TLS 1.2 before it downloads or loads Lenovo's module.
+test('Lenovo driver helper turns on TLS 1.2 before any download', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const src = fs.readFileSync(path.join(ROOT, 'collect', 'update', 'lenovo_client_update.ps1'), 'utf8');
+  const fn = /\r?\nfunction Enable-LenovoTls12 \{[\s\S]*?\r?\n\}\r?\n/.exec(src);
+  assert.ok(fn, 'Enable-LenovoTls12 is in lenovo_client_update.ps1');
+  for (const entry of ['Invoke-LenovoClientDownload', 'Invoke-LenovoClientUpdate']) {
+    const body = new RegExp('\\nfunction ' + entry + ' \\{[\\s\\S]*?\\r?\\n\\}\\r?\\n').exec(src);
+    assert.ok(body, entry);
+    const on = body[0].indexOf('Enable-LenovoTls12');
+    assert.ok(on > 0 && on < body[0].indexOf('Resolve-LenovoModule') && on < body[0].indexOf('Import-Module'), entry + ' turns on TLS 1.2 first');
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-tls-'));
+  try {
+    fs.writeFileSync(path.join(tmp, 'fn.ps1'), fn[0], 'utf8');
+    const script = path.join(tmp, 'run.ps1');
+    fs.writeFileSync(script, [
+      '. "' + path.join(tmp, 'fn.ps1') + '"',
+      '[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls; Enable-LenovoTls12',
+      '"old=" + [int][Net.ServicePointManager]::SecurityProtocol',
+      '[Net.ServicePointManager]::SecurityProtocol = 0; Enable-LenovoTls12',
+      '"default=" + [int][Net.ServicePointManager]::SecurityProtocol', ''].join('\r\n'), 'utf8');
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /old=3264\b/, 'TLS 1.0 kept and TLS 1.2 added\n' + r.stdout);
+    assert.match(r.stdout, /default=0\b/, 'the system default is left alone');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

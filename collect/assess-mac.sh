@@ -407,6 +407,20 @@ scan_ok() { [ -s "$1" ] && [ "$(LC_ALL=C tr -d ' \t\r\n' < "$1" | head -c 1)" = 
 JXA=""; JXA_SAID=""; JXA_DONE=""
 jxa_ok() { jxa_check; [ "$JXA" = ok ]; }
 jxa_bad() { jxa_check; [ "$JXA" = mobiledevice ] || [ "$JXA" = broken ]; }
+# The kit's JavaScript (mac-update/helper.js, mac-update/extensions.js) runs under JavaScript for
+# Automation. In the QAC Mac Updater app its own JavaScriptCore runs it instead (CHECKUP_JS_HOST,
+# the app's program with --run-js), which also works where JXA cannot start.
+JS_HOST=""
+if [ -n "${CHECKUP_JS_HOST:-}" ] && [ -x "$CHECKUP_JS_HOST" ] && [ "$("$CHECKUP_JS_HOST" --run-js check 2>/dev/null < /dev/null)" = "ok" ]; then
+  JS_HOST=$CHECKUP_JS_HOST
+fi
+js_ok() { [ -n "$JS_HOST" ] || { command -v osascript >/dev/null 2>&1 && ! jxa_bad; }; }
+# run_js helper|extensions ARGS...
+run_js() {
+  local n="$1"; shift
+  if [ -n "$JS_HOST" ]; then "$JS_HOST" --run-js "$n" "$@"
+  else osascript -l JavaScript "$SCRIPT_DIR/mac-update/$n.js" "$@"; fi
+}
 jxa_check() {
   local v major rest minor out
   [ -n "$JXA_DONE" ] && return 0
@@ -445,8 +459,8 @@ jxa_words() {
 # comes from a USB stick, so it is never copied into the page's script as it is.
 update_log() {
   local u="$1/update.json" t
-  if [ -f "$u" ] && command -v osascript >/dev/null 2>&1 && ! jxa_bad; then
-    t=$(osascript -l JavaScript "$SCRIPT_DIR/mac-update/helper.js" log "$u" 2>/dev/null < /dev/null)
+  if [ -f "$u" ] && js_ok; then
+    t=$(run_js helper log "$u" 2>/dev/null < /dev/null)
     case "$t" in "{"*"}") printf '%s' "$t"; return ;; esac
   fi
   printf 'null'
@@ -557,8 +571,8 @@ sp() { printf '%s\n' "$1" >> "$SW/progress.jsonl"; }
 # "bad":N,"at":"..."}, or nothing when it cannot be read.
 update_run() {
   local t
-  [ -f "$1/update.json" ] && command -v osascript >/dev/null 2>&1 && ! jxa_bad || return 0
-  t=$(osascript -l JavaScript "$SCRIPT_DIR/mac-update/helper.js" state "$1/update.json" 2>/dev/null < /dev/null)
+  [ -f "$1/update.json" ] && js_ok || return 0
+  t=$(run_js helper state "$1/update.json" 2>/dev/null < /dev/null)
   case "$t" in "{"*"}") printf '%s' "$t" ;; esac
 }
 # Whether the update step is done: it ran, and its latest run had no problem and was not stopped.
@@ -803,8 +817,9 @@ start_window_mode() {
   fi
   trap 'sw_cleanup' EXIT
   trap 'exit 129' HUP
-  # Said once in the window too: what this Mac cannot do because of it.
-  if jxa_bad; then
+  # Said once in the window too: what this Mac cannot do because of it (nothing, where the QAC
+  # app's own JavaScript engine does that work).
+  if [ -z "$JS_HOST" ] && jxa_bad; then
     _esc "$(jxa_words)"
     sp "{\"t\":\"notice\",\"title\":\"A part of macOS is not working\",\"message\":\"$ESC\"}"
   fi
@@ -940,7 +955,7 @@ gd_update() {
 
 gui_dialogs() {
   local prompt item choice vn vt notes
-  if jxa_bad; then gd_say "A part of macOS is not working" "$(jxa_words)" > /dev/null; fi
+  if [ -z "$JS_HOST" ] && jxa_bad; then gd_say "A part of macOS is not working" "$(jxa_words)" > /dev/null; fi
   while :; do
     VISIT=$(latest_visit)
     if [ -n "$VISIT" ]; then
@@ -1194,10 +1209,59 @@ PARENT=$(pkey "$DI" ParentWholeDisk)
 PSTORE=$(pkey "$DI" APFSPhysicalStore)
 PHYS="$PARENT"
 [ -n "$PSTORE" ] && PHYS=$(printf '%s' "$PSTORE" | sed 's/s[0-9]*$//')
+# Core Storage (FileVault on Mac OS X 10.12 and earlier, Fusion Drives, some 10.13 hard disks):
+# the startup disk is a virtual one with no health status. The real disks are the ones it is
+# built on, which "diskutil list" names ("Logical Volume on disk0s2, disk1s2") and "diskutil info"
+# lists under "PV UUID".
+CS_DISKS=""
+if [ -z "$PSTORE" ] && [ -n "$PARENT" ]; then
+  CS_DISKS=$(diskutil list "$PARENT" 2>/dev/null | sed -n 's/^.*Logical Volume on \(disk[0-9].*\)$/\1/p' | head -n 1 | tr ',' '\n')
+  [ -n "$CS_DISKS" ] || CS_DISKS=$(diskutil info "$PARENT" 2>/dev/null | awk '
+      /PV UUID/ { f = 1 }
+      f { if (match($0, /\(disk[0-9]+s[0-9]+\)/)) print substr($0, RSTART + 1, RLENGTH - 2); else if ($0 !~ /PV UUID/) f = 0 }')
+  CS_DISKS=$(printf '%s\n' "$CS_DISKS" | sed 's/[[:space:]]//g; s/s[0-9][0-9]*$//' | grep '^disk[0-9][0-9]*$' | grep -vx "$PARENT" | awk '!s[$0]++' | head -n 4)
+fi
 DW=""
-[ -n "$PHYS" ] && DW=$(diskutil info -plist "$PHYS" 2>/dev/null)
-SSD=$(pkey "$DW" SolidState); [ -n "$SSD" ] || SSD=$(pkey "$DI" SolidState)
-SMART=$(pkey "$DW" SMARTStatus); [ -n "$SMART" ] || SMART=$(pkey "$DI" SMARTStatus)
+SSD=""; SMART=""; DNAME=""; DBUS=""; DBYTES=""
+if [ -n "$CS_DISKS" ]; then
+  # Health: failing if any disk is; verified only if every disk is. Type: SSD only if every
+  # disk is one (a Fusion Drive includes a hard disk).
+  CS_N=0; CS_ALLSSD=true; CS_ANYHDD=false; CS_FAIL=""; CS_OTHER=""; CS_ALLOK=true; CS_BYTES=0
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    x=$(diskutil info -plist "$d" 2>/dev/null)
+    [ -n "$x" ] || continue
+    CS_N=$((CS_N + 1))
+    if [ -z "$DW" ]; then DW="$x"; DNAME=$(pkey "$x" MediaName); DBUS=$(pkey "$x" BusProtocol); fi
+    case "$(pkey "$x" SolidState)" in true) ;; false) CS_ALLSSD=false; CS_ANYHDD=true ;; *) CS_ALLSSD=false ;; esac
+    h=$(pkey "$x" SMARTStatus)
+    case "$h" in
+      Verified) ;;
+      *[Ff]ail*) CS_ALLOK=false; [ -n "$CS_FAIL" ] || CS_FAIL="$h" ;;
+      *) CS_ALLOK=false; [ -n "$CS_OTHER" ] || CS_OTHER="$h" ;;
+    esac
+    b=$(pkey "$x" TotalSize)
+    case "$b" in ''|*[!0-9]*) ;; *) CS_BYTES=$(awk -v a="$CS_BYTES" -v b="$b" 'BEGIN { printf "%.0f", a + b }') ;; esac
+  done <<EOF
+$CS_DISKS
+EOF
+  if [ "$CS_N" -gt 0 ]; then
+    if [ -n "$CS_FAIL" ]; then SMART="$CS_FAIL"; elif [ "$CS_ALLOK" = true ]; then SMART=Verified; else SMART="$CS_OTHER"; fi
+    if [ "$CS_ALLSSD" = true ]; then SSD=true; elif [ "$CS_ANYHDD" = true ]; then SSD=false; fi
+    [ "$CS_N" -gt 1 ] && DNAME="Fusion Drive"
+    [ "$CS_BYTES" != 0 ] && DBYTES="$CS_BYTES"
+  fi
+fi
+if [ -z "$DW" ]; then
+  [ -n "$PHYS" ] && DW=$(diskutil info -plist "$PHYS" 2>/dev/null)
+  SSD=$(pkey "$DW" SolidState)
+  SMART=$(pkey "$DW" SMARTStatus)
+  DNAME=$(pkey "$DW" MediaName)
+  DBUS=$(pkey "$DW" BusProtocol)
+  DBYTES=$(pkey "$DW" TotalSize)
+fi
+[ -n "$SSD" ] || SSD=$(pkey "$DI" SolidState)
+[ -n "$SMART" ] || SMART=$(pkey "$DI" SMARTStatus)
 DF=$(df -Pk / 2>/dev/null | awk 'NR == 2 { print $2 " " $4 }')
 VOL_KB=${DF% *}
 FREE_KB=${DF#* }
@@ -1206,12 +1270,12 @@ case "$SSD" in true) DTYPE=SSD ;; false) DTYPE=HDD ;; *) DTYPE="" ;; esac
 
 jo storage
 jo system
-js name "$(pkey "$DW" MediaName)"
+js name "$DNAME"
 js type "$DTYPE"
 js health "$SMART"
 js fileSystem "$(pkey "$DI" FilesystemName)"
-js bus "$(pkey "$DW" BusProtocol)"
-jn diskBytes "$(pkey "$DW" TotalSize)"
+js bus "$DBUS"
+jn diskBytes "$DBYTES"
 jn sizeKB "$VOL_KB"
 jn freeKB "$FREE_KB"
 jc
@@ -1365,6 +1429,8 @@ if [ -f "$IH" ]; then
   while IFS="$TAB" read -r E_NAME E_VER E_DATE E_PROC E_TYPE; do
     [ -n "$E_NAME" ] || continue
     [ "$E_VER" = "-" ] && E_VER=""
+    # (Apple writes a version of just a space for some updates, such as Device Support Update.)
+    case "$E_VER" in *[![:space:]]*) ;; *) E_VER="" ;; esac
     [ "$E_PROC" = "-" ] && E_PROC=""
     [ "$E_TYPE" = "-" ] && E_TYPE=""
     [ "$E_DATE" = "-" ] && E_DATE=""
@@ -1582,7 +1648,6 @@ jac
 section "Browser extensions"
 US=$(printf '\037')
 EXT_USER="${CHECKUP_USER:-$(id -un 2>/dev/null)}"
-EXT_JS="$TMPD/ext.js"
 EXT_OUT="$TMPD/ext.txt"
 EXT_ARGS=()
 AS="$HOME/Library/Application Support"
@@ -1591,263 +1656,14 @@ for pair in "Google Chrome|Google/Chrome" "Microsoft Edge|Microsoft Edge" "Brave
 done
 [ -d "$AS/Firefox/Profiles" ] && EXT_ARGS[${#EXT_ARGS[@]}]="firefox" && EXT_ARGS[${#EXT_ARGS[@]}]="Mozilla Firefox" && EXT_ARGS[${#EXT_ARGS[@]}]="$AS/Firefox/Profiles"
 [ -n "$TMPD" ] && [ -d "$TMPD" ] && : > "$EXT_OUT" 2>/dev/null
-if [ ${#EXT_ARGS[@]} -gt 0 ] && jxa_bad; then
+if [ ${#EXT_ARGS[@]} -gt 0 ] && [ -z "$JS_HOST" ] && jxa_bad; then
   adderr "Browser extensions: not read, because a part of macOS that this check uses does not start (see Damaged parts of macOS)"
-elif [ ${#EXT_ARGS[@]} -gt 0 ] && [ -n "$TMPD" ] && [ -d "$TMPD" ] && command -v osascript >/dev/null 2>&1; then
-  cat > "$EXT_JS" <<'CHECKUP_JS_END'
-// Computer Check-Up Kit: reads browser extension details (read-only).
-// Runs under macOS JXA (osascript -l JavaScript FILE ARGS) and under node (tests).
-// Args come in threes: kind (chromium|firefox), browser name, folder. Prints one record per line,
-// fields separated by character 31, values cleaned of tabs, newlines and control characters.
-var IS_NODE = (typeof process !== 'undefined') && !!process.versions && !!process.versions.node;
-var readText, listDir, exists;
-if (IS_NODE) {
-  var fs = require('fs');
-  readText = function (p, max) { try { if (fs.statSync(p).size > (max || 1048576)) return null; return fs.readFileSync(p, 'utf8'); } catch (e) { return null; } };
-  listDir = function (p) { try { return fs.readdirSync(p); } catch (e) { return []; } };
-  exists = function (p) { try { fs.statSync(p); return true; } catch (e) { return false; } };
-} else {
-  ObjC.import('Foundation');
-  readText = function (p, max) {
-    try {
-      var at = ObjC.deepUnwrap($.NSFileManager.defaultManager.attributesOfItemAtPathError($(p), $()));
-      if (!at || typeof at.NSFileSize !== 'number' || at.NSFileSize > (max || 1048576)) return null;
-      var s = ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError($(p), $.NSUTF8StringEncoding, $()));
-      return typeof s === 'string' ? s : null;
-    } catch (e) { return null; }
-  };
-  listDir = function (p) {
-    try {
-      var a = ObjC.deepUnwrap($.NSFileManager.defaultManager.contentsOfDirectoryAtPathError($(p), $()));
-      return Object.prototype.toString.call(a) === '[object Array]' ? a : [];
-    } catch (e) { return []; }
-  };
-  exists = function (p) { try { return !!$.NSFileManager.defaultManager.fileExistsAtPath($(p)); } catch (e) { return false; } };
-}
-
-var US = String.fromCharCode(31);
-var MAX_TOTAL = 200, MAX_PER_PROFILE = 60, MAX_HOSTS = 50;
-
-function clean(v) {
-  if (v === null || v === undefined) return '';
-  return String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/^\s+|\s+$/g, '').slice(0, 300);
-}
-function parseJson(t) {
-  if (typeof t !== 'string') return null;
-  if (t.charCodeAt(0) === 0xFEFF) t = t.slice(1);
-  try { return JSON.parse(t); } catch (e) { return null; }
-}
-function isObj(v) { return v !== null && typeof v === 'object' && Object.prototype.toString.call(v) === '[object Object]'; }
-function isArr(v) { return Object.prototype.toString.call(v) === '[object Array]'; }
-function get(o, k) { return isObj(o) && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; }
-function getPath(o, keys) {
-  for (var i = 0; i < keys.length; i++) { o = get(o, keys[i]); if (o === undefined) return undefined; }
-  return o;
-}
-function join(a, b) { return a.replace(/\/+$/, '') + '/' + b; }
-function lastPart(p) { var n = p.replace(/\/+$/, ''); return n.slice(n.lastIndexOf('/') + 1); }
-function outPath(p) { return (IS_NODE && process.platform === 'win32') ? p.replace(/\\/g, '/') : p; }
-
-function verCmp(a, b) {
-  var pa = a.split(/[._\-]/), pb = b.split(/[._\-]/), n = Math.max(pa.length, pb.length), i, x, y;
-  for (i = 0; i < n; i++) {
-    x = parseInt(pa[i], 10); y = parseInt(pb[i], 10);
-    if (isNaN(x)) x = 0;
-    if (isNaN(y)) y = 0;
-    if (x > y) return 1;
-    if (x < y) return -1;
-  }
-  return 0;
-}
-
-function resolveName(manifest, verDir) {
-  var name = get(manifest, 'name');
-  if (typeof name !== 'string') return '';
-  var m = /^__MSG_(.+)__$/.exec(name);
-  if (!m) return name;
-  var key = m[1].toLowerCase(), locs = [], dl = get(manifest, 'default_locale'), i, k, msgs, msg;
-  if (typeof dl === 'string' && dl) locs.push(dl);
-  locs.push('en');
-  locs.push('en_US');
-  for (i = 0; i < locs.length; i++) {
-    if (/[\/\\:]|\.\./.test(locs[i])) continue;
-    msgs = parseJson(readText(join(verDir, '_locales/' + locs[i] + '/messages.json')));
-    if (!isObj(msgs)) continue;
-    for (k in msgs) {
-      if (Object.prototype.hasOwnProperty.call(msgs, k) && k.toLowerCase() === key) {
-        msg = get(msgs[k], 'message');
-        if (typeof msg === 'string' && clean(msg)) return msg;
-      }
-    }
-  }
-  return name;
-}
-
-function pickIcon(manifest, verDir) {
-  var icons = get(manifest, 'icons');
-  if (!isObj(icons)) return '';
-  var pairs = [], order = [], k, i, j, rel, full;
-  for (k in icons) {
-    if (Object.prototype.hasOwnProperty.call(icons, k) && /^\d{1,5}$/.test(k) && typeof icons[k] === 'string') pairs.push({ size: parseInt(k, 10), rel: icons[k] });
-  }
-  var wants = [32, 48];
-  for (i = 0; i < wants.length; i++) for (j = 0; j < pairs.length; j++) if (pairs[j].size === wants[i]) order.push(pairs[j]);
-  var big = pairs.filter(function (p) { return p.size >= 16 && p.size !== 32 && p.size !== 48; }).sort(function (a, b) { return a.size - b.size; });
-  var small = pairs.filter(function (p) { return p.size < 16; }).sort(function (a, b) { return b.size - a.size; });
-  order = order.concat(big, small);
-  for (i = 0; i < order.length; i++) {
-    rel = order[i].rel;
-    if (/(^|[\/\\])\.\.([\/\\]|$)/.test(rel) || rel.indexOf(':') >= 0) continue;
-    full = join(verDir, rel.replace(/\\/g, '/').replace(/^\/+/, ''));
-    if (exists(full)) return full;
-  }
-  return '';
-}
-
-function enabledOf(settingsList, id) {
-  var found = false, off = false, i, e, st, dr;
-  for (i = 0; i < settingsList.length; i++) {
-    e = get(settingsList[i], id);
-    if (!isObj(e)) continue;
-    found = true;
-    st = get(e, 'state');
-    if (st !== undefined && st !== null && String(st) === '0') off = true;
-    dr = get(e, 'disable_reasons');
-    if (isArr(dr)) { if (dr.length > 0) off = true; }
-    else if (typeof dr === 'number') { if (dr !== 0) off = true; }
-  }
-  if (!found) return '';
-  return off ? '0' : '1';
-}
-
-function overridesOf(manifest) {
-  var o = [], cso = get(manifest, 'chrome_settings_overrides'), hp, sp, nt;
-  if (isObj(cso)) {
-    if (isObj(get(cso, 'search_provider'))) o.push('search');
-    hp = get(cso, 'homepage');
-    if (typeof hp === 'string' && clean(hp)) o.push('homepage');
-    sp = get(cso, 'startup_pages');
-    if (isArr(sp) && sp.length > 0) o.push('startup');
-  }
-  nt = getPath(manifest, ['chrome_url_overrides', 'newtab']);
-  if (nt !== undefined && nt !== null && nt !== '') o.push('newtab');
-  return o.join(',');
-}
-
-function notifHost(key) {
-  var k = String(key).split(',')[0];
-  k = k.replace(/^[A-Za-z][A-Za-z0-9+.\-]*:\/\//, '').replace(/^\[\*\.\]/, '').replace(/^\*\./, '').replace(/[\/?#].*$/, '').replace(/:\d+$/, '');
-  k = k.replace(/^\s+|\s+$/g, '').toLowerCase();
-  if (k === '' || k.length > 253 || !/^[^\s:\/\\*,\[\]@]+$/.test(k)) return '';
-  return k;
-}
-function urlHost(u) {
-  var m = /^[A-Za-z][A-Za-z0-9+.\-]*:\/\/(?:[^\/@?#\\\s]*@)?([^\/:?#\[\]{}\\@\s]{1,253})(?:[\/:?#\\]|$)/.exec(String(u));
-  return m ? m[1].toLowerCase() : '';
-}
-
-function profileOrder(a, b) {
-  if (a === 'Default') return b === 'Default' ? 0 : -1;
-  if (b === 'Default') return 1;
-  return parseInt(a.slice(8), 10) - parseInt(b.slice(8), 10);
-}
-
-function doChromium(browser, dir, out, state) {
-  var profs = listDir(dir).filter(function (n) { return /^(Default|Profile \d+)$/.test(n); }).sort(profileOrder);
-  var pi, p, pdir, prefs, sprefs, settings, notif, seen, ex, key, e, h, td, sn, su, extRoot, ids, ii, id, idDir, vers, vi, best, manifest, name, ver, icon, per;
-  for (pi = 0; pi < profs.length; pi++) {
-    p = profs[pi];
-    pdir = join(dir, p);
-    prefs = parseJson(readText(join(pdir, 'Preferences'), 33554432));
-    sprefs = parseJson(readText(join(pdir, 'Secure Preferences'), 33554432));
-    if (isObj(prefs)) {
-      notif = []; seen = {};
-      ex = getPath(prefs, ['profile', 'content_settings', 'exceptions', 'notifications']);
-      if (isObj(ex)) {
-        for (key in ex) {
-          if (notif.length >= MAX_HOSTS) break;
-          if (!Object.prototype.hasOwnProperty.call(ex, key)) continue;
-          e = ex[key];
-          if (!isObj(e) || e.setting !== 1) continue;
-          h = notifHost(key);
-          if (h && !seen['$' + h]) { seen['$' + h] = true; notif.push(h); }
-        }
-      }
-      td = getPath(prefs, ['default_search_provider_data', 'template_url_data']);
-      sn = get(td, 'short_name');
-      su = get(td, 'url');
-      out.push(['P', browser, p, typeof sn === 'string' ? clean(sn) : '', typeof su === 'string' ? urlHost(su) : '', notif.join(',')].join(US));
-    }
-    settings = [getPath(sprefs, ['extensions', 'settings']), getPath(prefs, ['extensions', 'settings'])];
-    extRoot = join(pdir, 'Extensions');
-    ids = listDir(extRoot).sort();
-    per = 0;
-    for (ii = 0; ii < ids.length; ii++) {
-      if (per >= MAX_PER_PROFILE || state.total >= MAX_TOTAL) break;
-      id = ids[ii];
-      if (!/^[a-z]{32}$/.test(id)) continue;
-      idDir = join(extRoot, id);
-      vers = listDir(idDir);
-      best = null;
-      for (vi = 0; vi < vers.length; vi++) {
-        if (!exists(join(join(idDir, vers[vi]), 'manifest.json'))) continue;
-        if (best === null || verCmp(vers[vi], best) > 0) best = vers[vi];
-      }
-      if (best === null) continue;
-      manifest = parseJson(readText(join(join(idDir, best), 'manifest.json')));
-      if (!isObj(manifest)) continue;
-      name = clean(resolveName(manifest, join(idDir, best))) || clean(id);
-      if (!name) continue;
-      ver = get(manifest, 'version');
-      ver = (typeof ver === 'string' && clean(ver)) ? clean(ver) : clean(best);
-      icon = pickIcon(manifest, join(idDir, best));
-      out.push(['X', browser, p, id, name, ver, enabledOf(settings, id), overridesOf(manifest), outPath(icon)].join(US));
-      per++;
-      state.total++;
-    }
-  }
-}
-
-function doFirefox(browser, dir, out, state) {
-  var profs = listDir(dir).sort(), pi, data, addons, ai, a, per, name, id, act;
-  for (pi = 0; pi < profs.length; pi++) {
-    data = parseJson(readText(join(join(dir, profs[pi]), 'extensions.json'), 16777216));
-    addons = get(data, 'addons');
-    if (!isArr(addons)) continue;
-    per = 0;
-    for (ai = 0; ai < addons.length; ai++) {
-      if (per >= MAX_PER_PROFILE || state.total >= MAX_TOTAL) break;
-      a = addons[ai];
-      if (!isObj(a) || a.type !== 'extension' || a.location !== 'app-profile') continue;
-      // Firefox's own hidden add-ons (New Tab is kept in the profile since Firefox 140) are
-      // part of Firefox: not shown under Add-ons, and not the owner's to remove.
-      if (a.hidden === true || a.isSystem === true) continue;
-      name = clean(getPath(a, ['defaultLocale', 'name']));
-      id = clean(a.id);
-      if (!id) continue;
-      if (!name) name = id;
-      act = a.active === true ? '1' : (a.active === false ? '0' : '');
-      out.push(['X', browser, profs[pi], id, name, clean(a.version), act, '', ''].join(US));
-      per++;
-      state.total++;
-    }
-  }
-}
-
-function run(argv) {
-  var out = [], state = { total: 0 }, i;
-  for (i = 0; i + 2 < argv.length; i += 3) {
-    try {
-      if (String(argv[i]) === 'chromium') doChromium(String(argv[i + 1]), String(argv[i + 2]), out, state);
-      else if (String(argv[i]) === 'firefox') doFirefox(String(argv[i + 1]), String(argv[i + 2]), out, state);
-    } catch (e) {}
-  }
-  return out.join('\n') + '\n';
-}
-if (IS_NODE) process.stdout.write(run(process.argv.slice(2)));
-CHECKUP_JS_END
+elif [ ${#EXT_ARGS[@]} -gt 0 ] && [ -n "$TMPD" ] && [ -d "$TMPD" ] && js_ok; then
   # One quick attempt with a time limit; the program only reads a few small files.
-  osascript -l JavaScript "$EXT_JS" "${EXT_ARGS[@]}" > "$EXT_OUT" 2>/dev/null </dev/null &
+  # (Not through run_js: EXT_PID must be the reader itself, so that it can be stopped.)
+  if [ -n "$JS_HOST" ]; then "$JS_HOST" --run-js extensions "${EXT_ARGS[@]}" > "$EXT_OUT" 2>/dev/null </dev/null &
+  else osascript -l JavaScript "$SCRIPT_DIR/mac-update/extensions.js" "${EXT_ARGS[@]}" > "$EXT_OUT" 2>/dev/null </dev/null &
+  fi
   EXT_PID=$!
   EXT_N=0
   while kill -0 "$EXT_PID" 2>/dev/null; do
@@ -1914,8 +1730,9 @@ AU_BREW=none      # none, skipped, root, done, timeout
 AU_INDEX=failed   # skipped, ok, failed
 BREW_JSON="-"
 IDX_JSON="-"
-if [ "$QUICK" = "1" ] || jxa_bad || [ "$OFFLINE" = "1" ]; then
-  # (Without internet there is nothing to ask. Where JavaScript for Automation cannot start, nothing could read the answers.)
+if [ "$QUICK" = "1" ] || ! js_ok || [ "$OFFLINE" = "1" ]; then
+  # (Without internet there is nothing to ask. Where no JavaScript can run (JavaScript for Automation
+  # does not start, and the QAC app's own engine is not there), nothing could read the answers.)
   [ -n "$BREW" ] && AU_BREW=skipped
   AU_INDEX=skipped
 elif [ -n "$TMPD" ] && [ -d "$TMPD" ]; then
@@ -1960,9 +1777,9 @@ elif [ -n "$TMPD" ] && [ -d "$TMPD" ]; then
 fi
 AU_OK=""; AU_B=0; AU_I=0
 AU_TXT="$TMPD/app-updates.txt"
-if [ "$BREW_JSON$IDX_JSON" != "--" ] && command -v osascript >/dev/null 2>&1 && ! jxa_bad; then
+if [ "$BREW_JSON$IDX_JSON" != "--" ] && js_ok; then
   printf '[%s]\n' "$APPS_UPD" > "$TMPD/apps.json"
-  osascript -l JavaScript "$SCRIPT_DIR/mac-update/helper.js" -o "$AU_TXT" appupdates "$TMPD/apps.json" "$IDX_JSON" "$OS_VER" "$BREW_JSON" > /dev/null 2>&1 < /dev/null
+  run_js helper -o "$AU_TXT" appupdates "$TMPD/apps.json" "$IDX_JSON" "$OS_VER" "$BREW_JSON" > /dev/null 2>&1 < /dev/null
   [ -f "$AU_TXT" ] && IFS="$US" read -r AU_OK AU_B AU_I < "$AU_TXT"
 fi
 [ "$AU_OK" = "OK" ] || { AU_B=0; AU_I=0; }
@@ -1972,7 +1789,7 @@ AU_TOOL=index
 AU_WHY=""; AU_DETAIL=""
 if [ "$AU_B" != "1" ] && [ "$AU_I" != "1" ]; then
   if [ "$QUICK" = "1" ]; then AU_WHY=skipped
-  elif jxa_bad; then AU_WHY=parts
+  elif ! js_ok; then AU_WHY=parts
   elif [ "$OFFLINE" = "1" ]; then AU_WHY=failed
   elif [ "$AU_BREW" = "timeout" ]; then AU_WHY=timeout
   else AU_WHY=failed; fi
@@ -2032,7 +1849,8 @@ $(printf '%s\n' "$PROXY_TXT" | awk -v u="$US" '
     else if (se == 1 && sh != "") srv = hostport(sh, sp)
     else if (ke == 1 && kh != "") srv = hostport(kh, kp)
     if (pe == 1) pac = pu
-    gsub(/[[:cntrl:]]/, " ", srv); gsub(/[[:cntrl:]]/, " ", pac)
+    # (Not [[:cntrl:]]: the awk of macOS 10.12 matches it between every two characters.)
+    gsub(/[\001-\037\177]/, " ", srv); gsub(/[\001-\037\177]/, " ", pac)
     print en u substr(srv, 1, 300) u substr(pac, 1, 300)
   }')
 EOF
@@ -2164,19 +1982,34 @@ jc
 
 section "Backups"
 TM_AUTO=$(pref /Library/Preferences/com.apple.TimeMachine AutoBackup)
-TM_DESTS=$(tmutil destinationinfo 2>/dev/null | grep -c '^Name')
-TM_LATEST=$(tmutil latestbackup 2>/dev/null | tail -n 1 | sed -n 's/.*\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)-\([0-9]\{2\}\)\([0-9]\{2\}\)\([0-9]\{2\}\).*/\1T\2:\3:\4/p')
+# From macOS 10.14, tmutil's backup list and Time Machine's settings file need Full Disk Access,
+# which this check does not have. Then the date of the last backup cannot be read, which is not
+# the same as "no recent backup": dateUnreadable says so.
+TM_DENIED=false
+tm_denied() { case "$1" in *"Full Disk Access"*|*"not permitted"*|*"privileges"*) TM_DENIED=true ;; esac; }
+TM_DI=$(tmutil destinationinfo 2>&1)
+tm_denied "$TM_DI"
+TM_DESTS=$(printf '%s\n' "$TM_DI" | grep -c '^Name')
+TM_LB=$(tmutil latestbackup 2>&1)
+tm_denied "$TM_LB"
+TM_LATEST=$(printf '%s\n' "$TM_LB" | sed -n 's/.*\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)-\([0-9]\{2\}\)\([0-9]\{2\}\)\([0-9]\{2\}\).*/\1T\2:\3:\4/p' | tail -n 1)
 if [ -z "$TM_LATEST" ]; then
   TM_LATEST=$(defaults read /Library/Preferences/com.apple.TimeMachine Destinations 2>/dev/null \
     | awk '/SnapshotDates/ { f = 1; next } f && /\)/ { f = 0 } f' | tail -n 1 \
     | sed -n 's/.*"\([0-9-]*\) \([0-9:]*\) +0000".*/\1T\2Z/p')
 fi
+# The settings file is there but cannot be opened: blocked by macOS privacy protection.
+TM_PLIST="$R/Library/Preferences/com.apple.TimeMachine.plist"
+if [ -e "$TM_PLIST" ] && ! head -c 1 "$TM_PLIST" >/dev/null 2>&1; then TM_DENIED=true; fi
+TM_UNREADABLE=false
+[ -z "$TM_LATEST" ] && [ "$TM_DENIED" = true ] && TM_UNREADABLE=true
 if defaults read MobileMeAccounts Accounts 2>/dev/null | grep -q AccountID; then ICLOUD=true; else ICLOUD=false; fi
 jo backup
 jo timeMachine
 js autoBackup "$TM_AUTO"
 jn destinations "$TM_DESTS"
 js latest "$TM_LATEST"
+jb dateUnreadable "$TM_UNREADABLE"
 jc
 jb iCloudSignedIn "$ICLOUD"
 jc

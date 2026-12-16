@@ -378,9 +378,22 @@ function Test-QacOverlap([string]$A, [string]$B) {
     return ($x.StartsWith($y) -or $y.StartsWith($x) -or $x.Contains($y) -or $y.Contains($x))
 }
 
-# The detail and the explanation of a report item, with a repeated line left out.
+# True when Detail adds nothing to Title: the same words, or words the heading already has in it
+# (whole, or as its last word: "Off" in "Firewall is off"). A detail with more in it is kept.
+function Test-QacInTitle([string]$Title, [string]$Detail) {
+    $t = ($Title.ToLowerInvariant() -replace '[\s.\u2026]+$', '').Trim()
+    $d = ($Detail.ToLowerInvariant() -replace '[\s.\u2026]+$', '').Trim()
+    if (-not $t -or -not $d) { return $false }
+    if ($t -eq $d -or $t.EndsWith(' ' + $d)) { return $true }
+    return ($d.Length -ge 8 -and $t.Contains($d))
+}
+
+# The detail and the explanation of a report item, with a repeated line left out: a detail that
+# only says the heading again ("No backup found" under "No backup found", "Off" under "Firewall is
+# off"), or a detail and an explanation that say the same.
 function Get-QacTexts($Item) {
     $d = "$($Item.detail)".Trim(); $e = "$($Item.explain)".Trim()
+    if ($d -and (Test-QacInTitle "$($Item.title)" $d)) { $d = '' }
     if ($d -and $e -and (Test-QacOverlap $d $e)) { if ($d.Length -ge $e.Length) { $e = '' } else { $d = '' } }
     return @{ detail = $d; explain = $e }
 }
@@ -455,6 +468,19 @@ function Get-QacWorst($Items) {
     }
     return $w
 }
+# For the "at a glance" tiles: the worst of the items, but when none of them is a problem and one
+# could not be read, that one (status 'unknown'), so a tile never says "on" for what was not checked.
+function Get-QacGlanceWorst($Items) {
+    $w = Get-QacWorst $Items
+    if ($w -and "$($w.status)" -ne 'pass') { return $w }
+    foreach ($i in @($Items)) { if ($i -and "$($i.status)" -eq 'unknown') { return $i } }
+    return $w
+}
+# What such a tile says then: nothing in it could be checked, or not all of it.
+function Get-QacUnreadText($Items) {
+    foreach ($i in @($Items)) { if ($i -and "$($i.status)" -eq 'pass') { return 'Could not check everything' } }
+    return 'Could not be checked'
+}
 
 # ------------------------------------------------------------------ report --
 
@@ -512,8 +538,9 @@ function Add-QacHero($Panel, $Model, [bool]$Buttons) {
     [void]$Panel.Children.Add($card)
 }
 
-# One "at a glance" tile: an icon, a status dot, what it is and how it is.
-function New-QacGlance([string]$Icon, [string]$Tile, [string]$Label, $Worst, [string]$Good, [string]$Bad) {
+# One "at a glance" tile: an icon, a status dot, what it is and how it is (Unread: when something
+# in it could not be checked and nothing else is wrong).
+function New-QacGlance([string]$Icon, [string]$Tile, [string]$Label, $Worst, [string]$Good, [string]$Bad, [string]$Unread = 'Could not check everything') {
     $card = New-QacCard '18,18,18,18'
     $sp = New-Object Windows.Controls.StackPanel
     $top = New-Object Windows.Controls.Grid
@@ -521,6 +548,7 @@ function New-QacGlance([string]$Icon, [string]$Tile, [string]$Label, $Worst, [st
     $dot = 'pending'; $value = 'Not known yet'
     if ($Worst) {
         if ("$($Worst.status)" -eq 'pass') { $dot = 'good'; $value = $Good }
+        elseif ("$($Worst.status)" -eq 'unknown') { $Tile = 'grey'; $value = $Unread }
         else { $Tile = 'amber'; $dot = Get-QacDotKind "$($Worst.status)"; $value = $Bad }
     } else { $Tile = 'grey' }
     $t = New-QacTile $Icon $Tile 40
@@ -549,21 +577,26 @@ function Add-QacGlance($Panel, $Model) {
     Add-QacColumns $g @('*', '16', '*', '16', '*', '16', '*')
     $tiles = New-Object System.Collections.ArrayList
     # Windows updates
-    $w = Get-QacWorst @('os-support', 'updates-pending', 'updates-recent', 'updates-auto' | ForEach-Object { Get-QacItem $Model $_ })
+    $its = @('os-support', 'updates-pending', 'updates-recent', 'updates-auto' | ForEach-Object { Get-QacItem $Model $_ })
+    $w = Get-QacGlanceWorst $its
     $bad = 'Needs a look'
     if ($w -and "$($w.id)" -eq 'updates-pending' -and "$($w.detail)") { $bad = "$($w.detail)" }
-    [void]$tiles.Add((New-QacGlance 'monitor' 'green' 'Windows updates' $w 'Up to date' $bad))
+    [void]$tiles.Add((New-QacGlance 'monitor' 'green' 'Windows updates' $w 'Up to date' $bad (Get-QacUnreadText $its)))
     # Programs
     $sw = @(); foreach ($s in @($Model.sections)) { if ("$($s.key)" -eq 'software') { $sw = @($s.items) } }
-    $w = Get-QacWorst $sw
-    [void]$tiles.Add((New-QacGlance 'apps' 'blue' 'Programs' $w 'All good' 'Needs a look'))
-    # Protection
-    $w = Get-QacWorst @((Get-QacItem $Model 'antivirus'), (Get-QacItem $Model 'firewall'))
-    $bad = 'Needs a look'; if ($w) { $bad = "$($w.title) needs a look" }
-    [void]$tiles.Add((New-QacGlance 'shield' 'green' 'Protection' $w 'Antivirus and firewall on' $bad))
+    $w = Get-QacGlanceWorst $sw
+    [void]$tiles.Add((New-QacGlance 'apps' 'blue' 'Programs' $w 'All good' 'Needs a look' (Get-QacUnreadText $sw)))
+    # Protection. A problem's title is already a whole sentence ("Firewall is off").
+    $av = Get-QacItem $Model 'antivirus'; $fw = Get-QacItem $Model 'firewall'
+    $w = Get-QacGlanceWorst @($av, $fw)
+    $bad = 'Needs a look'; if ($w -and "$($w.title)".Trim()) { $bad = "$($w.title)".Trim() }
+    $avOk = ($av -and "$($av.status)" -eq 'pass'); $fwOk = ($fw -and "$($fw.status)" -eq 'pass')
+    $unread = $(if ($avOk) { 'Antivirus on. The firewall could not be checked' } elseif ($fwOk) { 'Firewall on. Antivirus could not be checked' } else { 'Could not be checked' })
+    [void]$tiles.Add((New-QacGlance 'shield' 'green' 'Protection' $w 'Antivirus and firewall on' $bad $unread))
     # Storage: "14 GB free of 476 GB", with a bar of how full the drive is.
     $space = Get-QacItem $Model 'disk-space'
-    $w = Get-QacWorst @($space, (Get-QacItem $Model 'disk-health'))
+    $its = @($space, (Get-QacItem $Model 'disk-health'))
+    $w = Get-QacGlanceWorst $its
     $free = $null; $size = $null; $spaceText = ''
     if ($space -and "$($space.detail)" -match '^([\d.,]+) GB free of ([\d.,]+) GB') {
         $spaceText = $Matches[1] + ' GB free of ' + $Matches[2] + ' GB'
@@ -572,7 +605,9 @@ function Add-QacGlance($Panel, $Model) {
     $good = $(if ($spaceText) { $spaceText } else { 'Plenty of space' })
     $bad = 'Drive needs a look'
     if ($space -and "$($space.status)" -ne 'pass' -and "$($space.status)" -ne 'unknown' -and $spaceText) { $bad = $spaceText }
-    $st = New-QacGlance 'drive' 'green' 'Storage' $w $good $bad
+    $unread = Get-QacUnreadText $its
+    if ($space -and "$($space.status)" -eq 'pass' -and $spaceText) { $unread = $spaceText }
+    $st = New-QacGlance 'drive' 'green' 'Storage' $w $good $bad $unread
     if ($null -ne $free -and $size -gt 0 -and $free -le $size) {
         $used = [Math]::Max(0.0, [Math]::Min(1.0, 1 - $free / $size))
         $bar = New-Object Windows.Controls.Grid
@@ -596,6 +631,21 @@ function Add-QacGlance($Panel, $Model) {
         [void]$g.Children.Add($tiles[$i])
     }
     [void]$Panel.Children.Add($g)
+}
+
+# What the update runs between two checks did, for the "what changed" card. Each line is already a
+# sentence ("Updated Zoom", "Removed CCleaner", "Made a restore point", "Installed Windows updates"):
+# up to three are shown as they are; with more, the programs updated and removed are counted.
+function Get-QacUpdatedRows($Lines) {
+    $up = @(@($Lines) | Where-Object { $_ } | ForEach-Object { "$_" })
+    if ($up.Count -le 3) { return $up }
+    $prog = @($up | Where-Object { $_ -like 'Updated *' -and $_ -ne 'Updated drivers' })
+    $rem = @($up | Where-Object { $_ -like 'Removed *' })
+    $out = New-Object System.Collections.ArrayList
+    if ($prog.Count -gt 1) { [void]$out.Add(("$($prog.Count) programs updated")) } else { foreach ($x in $prog) { [void]$out.Add($x) } }
+    if ($rem.Count -gt 1) { [void]$out.Add(("$($rem.Count) programs removed")) } else { foreach ($x in $rem) { [void]$out.Add($x) } }
+    foreach ($x in $up) { if ($prog -notcontains $x -and $rem -notcontains $x) { [void]$out.Add($x) } }
+    return $out.ToArray()
 }
 
 # What changed since the check before: the two scores as small signs, better or lower by how much,
@@ -625,10 +675,9 @@ function Add-QacChanges($Panel, $Model) {
     [void]$sp.Children.Add((New-QacSignText $line 20 '#15201A'))
     $rows = New-Object System.Collections.ArrayList
     foreach ($x in @($ch.fixed | Where-Object { $_ })) { [void]$rows.Add(@('good', "$x")) }
-    foreach ($x in @($ch.newProblems | Where-Object { $_ })) { [void]$rows.Add(@('attention', "$x")) }
-    $up = @($ch.updated | Where-Object { $_ })
-    if ($up.Count -gt 3) { [void]$rows.Add(@('good', ("$($up.Count) programs updated"))) }
-    else { foreach ($x in $up) { [void]$rows.Add(@('good', "$x")) } }
+    # A new problem's title is a whole sentence ("Firewall is off").
+    foreach ($x in @($ch.newProblems | Where-Object { $_ })) { [void]$rows.Add(@('attention', ('New: ' + $x))) }
+    foreach ($x in @(Get-QacUpdatedRows $ch.updated)) { [void]$rows.Add(@('good', "$x")) }
     foreach ($r in $rows) {
         $rg = New-Object Windows.Controls.Grid
         $rg.Margin = '0,10,0,0'
@@ -935,8 +984,7 @@ function Add-QacBigCard($Panel, $Lead, [string]$Title, [string]$Text, [string]$M
     if ($More) { $p2 = New-QacWrapText $More 15 '#5E6A62'; $p2.Margin = '0,8,0,0'; [void]$sp.Children.Add($p2) }
     $row = New-Object Windows.Controls.StackPanel
     $row.Orientation = 'Horizontal'; $row.Margin = '0,26,0,0'
-    [void]$row.Children.Add($Button)
-    [void]$sp.Children.Add($row)
+    if ($Button) { [void]$row.Children.Add($Button); [void]$sp.Children.Add($row) }
     $card.Child = $sp
     [void]$Panel.Children.Add($card)
 }
@@ -946,7 +994,7 @@ function Add-QacBigCard($Panel, $Lead, [string]$Title, [string]$Text, [string]$M
 function Show-QacOverviewPage($Panel, $Model) {
     $Panel.Children.Clear()
     if (-not $Model) {
-        Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Welcome to QAC Computer Updater' 'This app looks over your computer, tells you in plain words how it is doing, and helps keep it up to date.' 'A check takes about a minute. It only looks: it does not change anything, and nothing leaves your computer.' (New-QacButton 'Check my computer' $true 'check')
+        Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Welcome to QAC Computer Updater' 'This app looks over your computer, tells you in plain words how it is doing, and helps keep it up to date.' 'A check usually takes a few minutes. It only looks: it does not change anything, and nothing leaves your computer.' (New-QacButton 'Check my computer' $true 'check')
         Add-QacFooter $Panel
         return
     }
@@ -957,6 +1005,12 @@ function Show-QacOverviewPage($Panel, $Model) {
     Add-QacOptional $Panel $Model
     Add-QacSections $Panel $Model 'latest'
     Add-QacFooter $Panel
+}
+
+# While the app opens: the saved checks are being read and the report made.
+function Show-QacLoadingPage($Panel) {
+    $Panel.Children.Clear()
+    Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Getting your report ready' 'This takes a moment.' '' $null
 }
 
 # Overview or History when the saved checks are there but the report could not be made from them.
@@ -1157,7 +1211,8 @@ function ConvertTo-QacReportText($Model) {
     if ($ch) {
         [void]$L.Add('WHAT CHANGED SINCE ' + (Format-QacShort "$($ch.from)").ToUpper())
         [void]$L.Add("  Score: $($ch.scoreBefore) -> $($ch.scoreAfter)")
-        foreach ($grp in @(@('fixed', 'Fixed'), @('newProblems', 'New problems'), @('updated', 'Updated'))) {
+        # Each is a whole sentence: "Fixed: Firewall", "New: Firewall is off", "Done: Removed CCleaner".
+        foreach ($grp in @(@('fixed', 'Fixed'), @('newProblems', 'New'), @('updated', 'Done'))) {
             foreach ($it in @($ch.($grp[0]) | Where-Object { $_ })) { foreach ($x in (ConvertTo-QacWrapped ($grp[1] + ': ' + $it) 74 '  ')) { [void]$L.Add($x) } }
         }
         [void]$L.Add('')
@@ -1181,7 +1236,10 @@ function ConvertTo-QacReportText($Model) {
         [void]$L.Add('')
         [void]$L.Add('OPTIONAL EXTRA STEPS (they do not change the score)')
         foreach ($a in $opt) {
-            foreach ($x in (ConvertTo-QacWrapped ('- ' + $a.title + ': ' + $a.detail) 74 '  ')) { [void]$L.Add($x) }
+            # (Some details are empty: then the title alone, never a bare "Title:".)
+            $line = '- ' + $a.title
+            if ("$($a.detail)".Trim() -ne '') { $line += ': ' + $a.detail }
+            foreach ($x in (ConvertTo-QacWrapped $line 74 '  ')) { [void]$L.Add($x) }
             if ($a.action) { foreach ($x in (ConvertTo-QacWrapped ('If you want to: ' + $a.action) 70 '       ')) { [void]$L.Add($x) } }
         }
         [void]$L.Add('')

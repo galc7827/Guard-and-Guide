@@ -40,7 +40,7 @@
   .preview.combined iframe { height: calc(100% - 38px); margin-top: 38px; }
   .step h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
   .step h2 span { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
-  .drops { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .drops { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 10px; gap: 10px; }
   .drop { border: 2px dashed #cbd5e1; border-radius: 10px; padding: 12px; cursor: pointer; text-align: center; background: #f8fafc; min-height: 96px; display: flex; flex-direction: column; justify-content: center; }
   .drop.over { border-color: var(--accent); background: var(--soft); }
   .drop.loaded { border-style: solid; border-color: #99f6e4; background: var(--soft); text-align: left; }
@@ -50,13 +50,13 @@
   label.f { display: block; margin: 8px 0 3px; font-size: 12px; font-weight: 600; color: #334155; }
   input[type=text], input[type=date], textarea, select { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--ink); }
   textarea { min-height: 70px; resize: vertical; }
-  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 10px; gap: 10px; }
   .sub { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 10px 0 6px; }
   .list label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 2px; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
   .list label input { margin-top: 3px; flex: none; }
   .list .worse { color: #b45309; }
   .empty-note { color: var(--muted); font-size: 13px; font-style: italic; }
-  .rec { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; padding: 8px 2px; border-bottom: 1px solid #f1f5f9; }
+  .rec { display: grid; grid-template-columns: auto 1fr; grid-gap: 4px 8px; gap: 4px 8px; padding: 8px 2px; border-bottom: 1px solid #f1f5f9; }
   .rec .t { font-weight: 600; }
   .rec .meta { grid-column: 2; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .rec select { width: auto; padding: 2px 6px; font-size: 12px; }

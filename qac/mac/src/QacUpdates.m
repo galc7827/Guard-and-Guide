@@ -48,6 +48,15 @@ static NSString *ElapsedText(double sec) {
 
 // ------------------------------------------------------------------ data from the script
 - (NSString *)macosWhere { return Str(self.D[@"macos"][@"where"]).length ? Str(self.D[@"macos"][@"where"]) : @"settings"; }
+- (BOOL)storeSeparate {
+  NSDictionary *as = [self.D[@"appStore"] isKindOfClass:[NSDictionary class]] ? self.D[@"appStore"] : nil;
+  return ![as[@"separate"] isKindOfClass:[NSNumber class]] || [as[@"separate"] boolValue];
+}
+// Where the macOS updates are finished, in words: "in Software Update in System Settings", ...
+- (NSString *)macosPlace {
+  NSString *w = [self macosWhere];
+  return [w isEqualToString:@"settings"] ? @"in Software Update in System Settings" : [w isEqualToString:@"preferences"] ? @"in Software Update in System Preferences" : @"on the App Store's Updates page";
+}
 
 - (void)updLoad:(NSDictionary *)d {
   if (self.D) return;
@@ -71,8 +80,10 @@ static NSString *ElapsedText(double sec) {
     for (NSDictionary *p in mac[@"pending"]) if (Str(p[@"title"]).length && !Truthy(p[@"major"])) now++;
     macOn = now > 0;
   }
+  // The App Store's own step only where it is separate (on macOS 10.12 and 10.13 the macOS step
+  // opens the App Store's Updates page, which has both; the card is not shown there).
   NSInteger apps = [self.D[@"appStore"][@"apps"] integerValue];
-  self.sysOn = [@{@"macos": @(macOn), @"store": @(apps > 0)} mutableCopy];
+  self.sysOn = [@{@"macos": @(macOn), @"store": @([self storeSeparate] && apps > 0)} mutableCopy];
   self.updScreen = @"choose";
   self.rowSegs = [NSMutableDictionary dictionary];
   if (Truthy(self.D[@"dryRun"])) self.updDry = YES;
@@ -240,7 +251,7 @@ static NSArray *CheckText(NSString *s) {
   QCard *c1 = [self sysCard:y key:@"macos" title:@"macOS updates" desc:desc notes:notes];
   y = NSMaxY(c1.frame) + 14;
   NSDictionary *as = [D[@"appStore"] isKindOfClass:[NSDictionary class]] ? D[@"appStore"] : nil;
-  if (!as || ![as[@"separate"] isKindOfClass:[NSNumber class]] || [as[@"separate"] boolValue]) {
+  if ([self storeSeparate]) {
     NSInteger n = [as[@"apps"] integerValue];
     QCard *c2 = [self sysCard:y key:@"store" title:@"App Store apps" desc:@"Opens the App Store's Updates page. Click Update All there."
       notes:@[@[n > 0 ? [NSString stringWithFormat:@"%@ on this Mac came from the App Store.", QPlural(n, @"app", @"apps")] : @"No apps from the App Store were found."]]];
@@ -348,16 +359,22 @@ static NSArray *CheckText(NSString *s) {
   for (NSInteger i = 0; i < (NSInteger)self.programs.count; i++) {
     NSMutableDictionary *r = self.programs[i];
     if (![self rowShown:r]) continue;
-    QRow *c = QMakeRow(list, y, 76, shown > 0, nil, NULL, i);
+    NSArray *opts = OptionsFor(r);
+    CGFloat segW = opts.count ? opts.count * 72 + 4 : 80, textW = QW - 76 - segW - 44;
+    NSString *meta = MetaText(r);
+    if (Truthy(r[@"ignored"])) meta = meta.length ? [meta stringByAppendingString:@" \u00B7 ignored before"] : @"Ignored before";
+    // The whole line is shown, on two lines or more when it needs them: a reason cut off in the
+    // middle ("so the Mac cannot che...") tells a person nothing.
+    CGFloat mh = ceil([meta boundingRectWithSize:NSMakeSize(textW, 1000) options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName: QF(14, NO)}].size.height);
+    CGFloat h = MAX(76, 40 + mh + 16);
+    QRow *c = QMakeRow(list, y, h, shown > 0, nil, NULL, i);
     shown++;
     self.rowSegs[@(i)] = c;
     NSString *path = Str(r[@"path"]);
     NSImage *icon = path.length && QExists(path) ? [[NSWorkspace sharedWorkspace] iconForFile:path] : [[NSWorkspace sharedWorkspace] iconForFileType:@"public.unix-executable"];
-    NSImageView *iv = [[NSImageView alloc] initWithFrame:NSMakeRect(20, 18, 40, 40)];
+    NSImageView *iv = [[NSImageView alloc] initWithFrame:NSMakeRect(20, floor((h - 40) / 2), 40, 40)];
     iv.image = icon;
     [c addSubview:iv];
-    NSArray *opts = OptionsFor(r);
-    CGFloat segW = opts.count ? opts.count * 72 + 4 : 80, textW = QW - 76 - segW - 44;
     NSTextField *nm = QLine(c, Str(r[@"name"]), QF(16, YES), QC(kQInk), 76, 14, textW, NSTextAlignmentLeft);
     NSArray *b = Badge(r);
     if (b) {
@@ -365,12 +382,10 @@ static NSArray *CheckText(NSString *s) {
       nm.frame = NSMakeRect(76, 14, nw, nm.frame.size.height);
       QMakePill(c, b[0], b[1], 76 + nw + 10, 15, 12);
     }
-    NSString *meta = MetaText(r);
-    if (Truthy(r[@"ignored"])) meta = meta.length ? [meta stringByAppendingString:@" \u00B7 ignored before"] : @"Ignored before";
-    NSTextField *mt = QLine(c, meta, QF(14, NO), QC(kQText4), 76, 40, textW, NSTextAlignmentLeft);
+    NSTextField *mt = QText(c, meta, QF(14, NO), QC(kQText4), 76, 40, textW);
     mt.toolTip = meta;
     if (opts.count) {
-      NSSegmentedControl *seg = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(QW - segW - 20, 22, segW, 30)];
+      NSSegmentedControl *seg = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(QW - segW - 20, floor((h - 30) / 2) - 1, segW, 30)];
       seg.segmentCount = opts.count;
       seg.segmentStyle = NSSegmentStyleRounded;
       if (@available(macOS 10.14, *)) seg.selectedSegmentBezelColor = QC(kQGreen);
@@ -386,10 +401,10 @@ static NSArray *CheckText(NSString *s) {
       seg.action = @selector(rowAction:);
       [c addSubview:seg];
     } else {
-      QLine(c, @"By hand", QF(14, NO), QC(kQText4), QW - 120, 28, 100, NSTextAlignmentRight);
+      QLine(c, @"By hand", QF(14, NO), QC(kQText4), QW - 120, floor((h - 20) / 2), 100, NSTextAlignmentRight);
     }
     [self colorRow:i];
-    y += 76;
+    y += h;
   }
   if (!shown) {
     [list removeFromSuperview];
@@ -419,7 +434,7 @@ static NSArray *CheckText(NSString *s) {
     else if ([a isEqualToString:@"update"] && Truthy(r[@"canUpdate"])) [up addObject:r];
     else if ([a isEqualToString:@"remove"] && Truthy(r[@"canRemove"])) [rm addObject:r];
   }
-  if ([self.sysOn[@"store"] boolValue]) [sys addObject:@"App Store apps"];
+  if ([self.sysOn[@"store"] boolValue] && [self storeSeparate]) [sys addObject:@"App Store apps"];
   if ([self.sysOn[@"macos"] boolValue]) [sys addObject:@"macOS updates"];
   return @{@"updates": up, @"removals": rm, @"ignores": ig, @"system": sys};
 }
@@ -455,7 +470,7 @@ static NSArray *CheckText(NSString *s) {
       [progs addObject:@{@"name": Str(r[@"name"]), @"id": i, @"action": @"ignore", @"path": Str(r[@"path"])}];
     }
   }
-  return @{@"programs": progs, @"macosUpdates": @([self.sysOn[@"macos"] boolValue]), @"appStore": @([self.sysOn[@"store"] boolValue])};
+  return @{@"programs": progs, @"macosUpdates": @([self.sysOn[@"macos"] boolValue]), @"appStore": @([self.sysOn[@"store"] boolValue] && [self storeSeparate])};
 }
 
 - (NSString *)softwareUpdateName {
@@ -531,7 +546,7 @@ static NSArray *CheckText(NSString *s) {
   n = [NSMutableArray array];
   for (NSDictionary *r in sel[@"ignores"]) [n addObject:Str(r[@"name"])];
   if (n.count) [lines addObject:[NSString stringWithFormat:@"Ignore %@: %@. They are not suggested again.", QPlural(n.count, @"program", @"programs"), QJoin(n)]];
-  if ([self.sysOn[@"store"] boolValue]) [lines addObject:@"Open the App Store's updates. Click Update All there."];
+  if ([self.sysOn[@"store"] boolValue] && [self storeSeparate]) [lines addObject:@"Open the App Store's updates. Click Update All there."];
   if ([self.sysOn[@"macos"] boolValue]) [lines addObject:[NSString stringWithFormat:@"%@ Install the macOS updates there; it may ask for the Mac's password, and the Mac may restart.", [[self macosWhere] isEqualToString:@"appstore"] ? @"Then open the App Store's updates for macOS." : @"Then open Software Update."]];
   [lines addObject:@"This can take a while. Quit the programs being updated or removed first: an open one waits for you to quit it. Nothing restarts by itself, and no password is typed for you."];
   NSAlert *a = [[NSAlert alloc] init];
@@ -658,35 +673,60 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
   NSString *nextText = nil, *summary = @"Working... please leave this window open.", *overall = current ? [NSString stringWithFormat:@"Step %ld of %lu", (long)current, (unsigned long)self.tasks.count] : @"Starting";
   NSString *mainTitle = @"";
   BOOL finishBySelf = NO;
+  BOOL celebrate = NO;
   if (ended) {
     NSDictionary *end = self.endInfo ?: @{};
     NSInteger bad = 0, skipped = 0;
-    for (NSDictionary *t in self.tasks) { NSString *s = Str(t[@"state"]); if ([s isEqualToString:@"failed"] || [s isEqualToString:@"attention"]) bad++; if ([s isEqualToString:@"skipped"]) skipped++; }
-    BOOL stopped = self.updStopping && skipped > 0, lost = Truthy(end[@"lost"]);
-    if (lost) { icon = @"failed"; title = @"The update step stopped"; sub = @"It stopped before it finished. What was done so far was saved. Open Updates again to finish."; }
-    else if (stopped) { icon = @"attention"; title = [@"Stopped" stringByAppendingString:bad ? [NSString stringWithFormat:@", with %@ to check", QPlural(bad, @"thing", @"things")] : @""];
-      sub = [NSString stringWithFormat:@"%@ skipped. Open Updates again to do %@.", QPlural(skipped, @"item was", @"items were"), skipped == 1 ? @"it" : @"them"]; }
-    else if (bad) { icon = @"attention"; title = [NSString stringWithFormat:@"Done, with %@ to check", QPlural(bad, @"thing", @"things")]; sub = @"Everything else finished. The items marked below need a look; the report lists them too."; }
-    else { icon = @"done"; title = self.tasks.count ? @"Your Mac is up to date" : @"All done"; sub = skipped ? [NSString stringWithFormat:@"%@ skipped. Everything else has finished.", QPlural(skipped, @"app was", @"apps were")] : self.tasks.count ? @"Everything you chose has finished." : @"Your choices were saved. Apps you chose to ignore are not suggested again."; }
-    NSDateFormatter *f = [[NSDateFormatter alloc] init];
-    f.dateFormat = @"h:mm a";
-    overall = [@"Finished " stringByAppendingString:[f stringFromDate:[NSDate date]]];
-    BOOL opened1 = NO, opened2 = NO;
+    BOOL opened1 = NO, opened2 = NO;   // macOS updates, App Store updates: opened for the person to finish
     for (NSDictionary *t in self.tasks) {
       NSString *st = Str(t[@"state"]);
+      if ([st isEqualToString:@"failed"] || [st isEqualToString:@"attention"]) bad++;
+      if ([st isEqualToString:@"skipped"]) skipped++;
       BOOL o = [st isEqualToString:@"started"] || [st isEqualToString:@"done"];
       if ([Str(t[@"key"]) isEqualToString:@"macos-updates"] && o) opened1 = YES;
       if ([Str(t[@"key"]) isEqualToString:@"app-store"] && o) opened2 = YES;
     }
+    BOOL dryEnd = Truthy(end[@"dryRun"]) || self.updDry;
+    BOOL stopped = self.updStopping && skipped > 0, lost = Truthy(end[@"lost"]), early = Truthy(end[@"early"]);
+    NSString *skippedText = skipped ? [NSString stringWithFormat:@"%@ skipped. ", QPlural(skipped, @"item was", @"items were")] : @"";
+    if (early) {
+      // it ended before there was anything to choose: nothing was looked at or changed
+      icon = @"failed"; title = @"Could not look for updates";
+      sub = Str(end[@"error"]).length ? Str(end[@"error"]) : @"The update step stopped before it could look for updates. Try again later. If it keeps happening, restart your Mac first.";
+    } else if (lost) {
+      icon = @"failed"; title = @"The update step stopped";
+      sub = self.tasks.count ? @"It stopped before it finished, so some of what you chose may not have been done. Open Updates again to see what is left."
+                             : @"It stopped before anything was changed. Open Updates again to try again.";
+    }
+    else if (stopped) { icon = @"attention"; title = [@"Stopped" stringByAppendingString:bad ? [NSString stringWithFormat:@", with %@ to check", QPlural(bad, @"thing", @"things")] : @""];
+      sub = [NSString stringWithFormat:@"%@ skipped. Open Updates again to do %@.", QPlural(skipped, @"item was", @"items were"), skipped == 1 ? @"it" : @"them"]; }
+    else if (bad) { icon = @"attention"; title = [NSString stringWithFormat:@"Done, with %@ to check", QPlural(bad, @"thing", @"things")]; sub = @"Everything else finished. The items marked below need a look; the report lists them too."; }
+    else if (!dryEnd && (opened1 || opened2)) {
+      // opened, not installed: they are installed only when the person finishes them there
+      icon = @"attention";
+      title = opened1 ? @"Almost done: finish the macOS updates" : @"Almost done: finish the App Store updates";
+      sub = [skippedText stringByAppendingString:opened1 ? [NSString stringWithFormat:@"The rest has finished. The macOS updates are waiting %@: they are installed only when you finish them there.", [self macosPlace]]
+                                                       : @"The rest has finished. The App Store updates are waiting on its Updates page: they are installed only when you click Update All there."];
+    }
+    else if (skipped) { icon = @"done"; title = [NSString stringWithFormat:@"Done, %@ skipped", QPlural(skipped, @"item", @"items")]; sub = @"Everything else you chose has finished. Open Updates again to do the rest."; }
+    else { icon = @"done"; title = @"All done"; sub = self.tasks.count ? @"Everything you chose has finished." : @"Your choices were saved. Apps you chose to ignore are not suggested again."; celebrate = self.tasks.count > 0 && !dryEnd; }
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.dateFormat = @"h:mm a";
+    overall = early ? @"" : [@"Finished " stringByAppendingString:[f stringFromDate:[NSDate date]]];
     NSString *after = @"Then press Check again: the app looks at your Mac once more and shows what changed.";
     nextText = Truthy(end[@"auto"]) ? @"The app now looks at your Mac once more and shows what changed." : @"Press Check again. The app looks at your Mac once more and shows what changed.";
-    BOOL dryEnd = Truthy(end[@"dryRun"]) || self.updDry;
     if (dryEnd) nextText = Truthy(end[@"auto"]) ? @"This was a practice run, so nothing on your Mac was changed. The app now looks at your Mac once more." : @"This was a practice run, so nothing on your Mac was changed.";
-    else if (opened1) { nextText = [@"Finish the macOS updates in Software Update; the Mac may restart. " stringByAppendingString:after]; finishBySelf = YES; }
+    else if (opened1) {
+      NSString *how = [[self macosWhere] isEqualToString:@"appstore"] ? @"Finish the macOS updates on the App Store's Updates page (click Update All there); the Mac may restart. "
+                                                                      : [NSString stringWithFormat:@"Finish the macOS updates %@; the Mac may restart. ", [self macosPlace]];
+      if (opened2) how = [how stringByAppendingString:@"Then finish the App Store updates: click Update All on its Updates page. "];
+      nextText = [how stringByAppendingString:after]; finishBySelf = YES;
+    }
     else if (opened2) { nextText = [@"Finish the App Store updates: click Update All there. " stringByAppendingString:after]; finishBySelf = YES; }
-    if (lost) nextText = nil;
-    if (Str(end[@"error"]).length) summary = Str(end[@"error"]);
-    else if (Truthy(end[@"dryRun"]) || self.updDry) summary = @"Dry run: nothing was changed.";
+    if (lost || early) nextText = nil;
+    if (early) summary = @"Nothing on your Mac was changed.";
+    else if (Str(end[@"error"]).length) summary = Str(end[@"error"]);
+    else if (dryEnd) summary = @"Dry run: nothing was changed.";
     else if (Truthy(end[@"saved"])) summary = @"Saved.";
     else summary = @"";
     mainTitle = Truthy(end[@"auto"]) ? @"Check again now" : Truthy(end[@"again"]) ? @"Check again" : @"Back to Overview";
@@ -709,8 +749,8 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
     if (!self.celebrated) {
       self.celebrated = YES;
       [ic drawInAfter:0.05];
-      BOOL dry = Truthy(self.endInfo[@"dryRun"]) || self.updDry;
-      if ([icon isEqualToString:@"done"] && !dry && self.tasks.count && QMotion()) {
+      // a light celebration only when everything chosen was done (qac/DESIGN.md)
+      if (celebrate && QMotion()) {
         QConfetti *cf = [[QConfetti alloc] initWithFrame:self.content.bounds];
         cf.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [self.content addSubview:cf positioned:NSWindowAbove relativeTo:nil];
@@ -821,12 +861,15 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
       if (!Str(t[@"detail"]).length) t[@"detail"] = @"Did not run";
     }
   }
-  if (!self.D) {   // there was nothing to choose
+  if (!self.D) {   // it ended before there was anything to choose: say so (nothing was changed)
     self.D = [NSMutableDictionary dictionary];
+    NSMutableDictionary *e = [end mutableCopy];
+    e[@"early"] = @YES;
+    end = e;
   }
   // Afterwards the Mac is checked again by itself (to show what changed), unless the update step
   // failed, or a macOS or App Store update was opened for the person to finish first.
-  BOOL again = !Truthy(end[@"lost"]) && !Str(end[@"error"]).length, systemStep = NO;
+  BOOL again = !Truthy(end[@"lost"]) && !Truthy(end[@"early"]) && !Str(end[@"error"]).length, systemStep = NO;
   for (NSDictionary *t in self.tasks) {
     NSString *st = Str(t[@"state"]);
     if (([Str(t[@"key"]) isEqualToString:@"macos-updates"] || [Str(t[@"key"]) isEqualToString:@"app-store"]) && ([st isEqualToString:@"started"] || [st isEqualToString:@"done"])) systemStep = YES;

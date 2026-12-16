@@ -38,8 +38,10 @@ function Write-StepProgress {
         progress = if ($null -eq $Progress) { $null } else { [math]::Round([double]$Progress, 2) }
         restart_required = [bool]$RestartRequired
     }
+    if ($State -in @('done', 'bypassed', 'attention', 'ready')) { $script:ResultWritten = $true }
     Write-Output ('@@WTS_STEP@@' + ($payload | ConvertTo-Json -Compress))
 }
+$script:ResultWritten = $false
 
 # WUA requires callbacks even when this script polls the asynchronous job.
 # The fixed no-op callback is held until End* and CleanUp have completed.
@@ -91,6 +93,21 @@ function Search-WuaUpdates {
         $result = $next
     }
     return $result
+}
+
+# Why the step stopped part-way, in plain words, for its last line (the throw itself is not shown).
+function Get-WuaStopText {
+    param($ErrorRecord)
+    $lost = 'This PC lost its internet connection. Connect it and run the update step again.'
+    $reason = ''
+    try { $reason = Get-WuaFailureReason -ErrorRecord $ErrorRecord } catch {}
+    if ($reason -eq $lost) { return $lost }
+    $text = [string]$ErrorRecord.Exception.Message
+    if ($text -match 'time limit') { return 'Windows Update took too long and was stopped. Restart the PC, then run the update step again.' }
+    if ($text -match '(?i)download') { return 'Windows Update could not download the updates. Restart the PC, then run the update step again.' }
+    if ($text -match '(?i)install') { return 'Windows Update could not install the updates. Restart the PC, then run the update step again.' }
+    if ($text -match '(?i)search') { return 'Windows Update could not check for updates. Restart the PC, then run the update step again.' }
+    return 'Windows Update stopped before it finished. Restart the PC, then run the update step again.'
 }
 
 function Get-WuaFailureReason {
@@ -505,9 +522,12 @@ function Get-SettingsOfferTitle {
 
 # Waits while Windows works on the approved offers. An offer Windows holds with
 # no progress at all (for example "UserEngaged": Windows decided someone is
-# using the PC, seen on a real run with nobody at it) is waited on for
-# StallSeconds only, so the update step always finishes; it is then listed
-# with the reason and how to finish it from Settings.
+# using the PC, seen on a real run with nobody at it), or whose percentage
+# stops moving, is waited on for StallSeconds only (twice that while Windows
+# shows a percentage: an install can sit still for a while during servicing),
+# so the update step always finishes; it is then listed with what is known and
+# how to finish it from Settings. A download or install that keeps moving is
+# waited for.
 function Watch-SettingsOffers {
     param($Manager, $Administrator, $Offers, [datetime]$Deadline, $Outcome, [int]$PollSeconds = 5, [int]$IdleSeconds = 300, [int]$StallSeconds = 300)
     $open = [ordered]@{}
@@ -518,6 +538,7 @@ function Watch-SettingsOffers {
     $state = @{}
     $seen = @{}
     $stalled = $false
+    $stillFor = 0
     $lastNews = ''
     $newsAt = $started
     while ($open.Count -gt 0 -and [DateTime]::UtcNow -lt $Deadline) {
@@ -577,16 +598,22 @@ function Watch-SettingsOffers {
         }
         if (-not $sawActivity -and ([DateTime]::UtcNow - $started).TotalSeconds -ge $IdleSeconds) { break }
         # Any download or install moving, or any change in why Windows waits, is news.
-        $working = $false
         $news = ''
         foreach ($id in @($open.Keys)) {
             $item = $state[$id]
             if ($null -eq $item) { continue }
-            if ($null -ne $item.ActionProgress) { $working = $true }
             $news += ('{0}|{1}|{2}|{3};' -f $id, [string]$item.CurrentAction, $(if ($null -ne $item.ActionProgress) { [string]$item.ActionProgress.Progress } else { '' }), [string]$item.AttentionRequiredInfo.Reason)
         }
         if ($news -ne $lastNews) { $lastNews = $news; $newsAt = [DateTime]::UtcNow }
-        if ($sawActivity -and -not $working -and ([DateTime]::UtcNow - $newsAt).TotalSeconds -ge $StallSeconds) {
+        # Nothing new for StallSeconds: Windows is holding it. An offer with a
+        # percentage gets twice as long, since Windows may still be working on it.
+        $working = $false
+        foreach ($id in @($open.Keys)) {
+            if ($null -ne $state[$id] -and $null -ne $state[$id].ActionProgress) { $working = $true }
+        }
+        $limit = if ($working) { 2 * $StallSeconds } else { $StallSeconds }
+        $stillFor = ([DateTime]::UtcNow - $newsAt).TotalSeconds
+        if ($sawActivity -and $stillFor -ge $limit) {
             $stalled = $true
             break
         }
@@ -599,6 +626,14 @@ function Watch-SettingsOffers {
         } elseif ($reason -eq 'ExternalReboot') {
             $Outcome.Restart = $true
             $Outcome.Pending.Add(("{0} (Windows needs a restart before it installs this)" -f $open[$id]))
+        } elseif ($stalled -and $null -ne $item -and $null -ne $item.ActionProgress) {
+            $value = [double]$item.ActionProgress.Progress
+            if ($value -le 1) { $value = $value * 100 }
+            # Only what is known: it did not move for that long (Windows may still be on it).
+            $noun = if ([string]$item.ActionProgress.Action -match 'Download') { 'download' } else { 'install' }
+            $minutes = [int][math]::Round($stillFor / 60)
+            $span = if ($stillFor -lt 60) { '{0} seconds' -f [int]$stillFor } elseif ($minutes -eq 1) { '1 minute' } else { '{0} minutes' -f $minutes }
+            $Outcome.Pending.Add(("{0} (its {1} stayed at {2}% for {3}; Windows may finish it by itself, or install it later from Settings > Windows Update)" -f $open[$id], $noun, [int][math]::Max(0, [math]::Min(100, $value)), $span))
         } elseif ($null -ne $item -and $null -ne $item.ActionProgress) {
             # Windows carries on after the step ends (seen on a lab VM: the
             # Preview update kept installing once the time limit passed).
@@ -1305,6 +1340,14 @@ try {
         $installedPrefix = "Installed {0} update(s): " -f $installedTitles.Count
         Write-StepProgress -State 'done' -Progress 1 -RestartRequired $restartRequired -Message ($installedPrefix + (Get-NameListText -Names $installedNames -Budget (178 - $installedPrefix.Length - $restartMessage.Length)) + '.' + $restartMessage)
     }
+} catch {
+    # Its last line is the result the update window shows: never a progress line such as
+    # "Downloading 2 of 5". A cause already said (a failed search) is not said again.
+    Write-Output ("Stopped: {0}" -f $_.Exception.Message)
+    if (-not $script:ResultWritten) {
+        try { Write-StepProgress -State 'attention' -Progress 1 -RestartRequired ([bool]$restartRequired) -Message (Get-WuaStopText -ErrorRecord $_) } catch { }
+    }
+    throw
 } finally {
     # A Windows version update that is installed and waiting for its restart
     # must not have the Windows Update service stopped under it: that ended

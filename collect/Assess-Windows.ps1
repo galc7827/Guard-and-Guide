@@ -593,7 +593,18 @@ Invoke-Section 'Computer' {
     $arch = $env:PROCESSOR_ARCHITEW6432
     if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
     $device.arch = $arch
-    $device.ramGB = Get-Round $cs.TotalPhysicalMemory 1GB
+    # Installed memory: the sum of the memory chips. TotalPhysicalMemory is what Windows can use,
+    # which leaves out memory kept for built-in graphics (up to 2 GB on some AMD laptops), so an
+    # 8 GB PC would read 6 or 7 GB. It is only used when the chips are not listed (some virtual PCs).
+    $usable = $cs.TotalPhysicalMemory
+    $installed = $null
+    try {
+        $sum = [double]0
+        foreach ($m in @(Get-Wmi 'Win32_PhysicalMemory')) { if ($m -and $m.Capacity) { $sum += [double]$m.Capacity } }
+        if ($sum -gt 0) { $installed = $sum }
+    } catch {}
+    if ($null -eq $installed -or ("$usable" -ne '' -and $installed -lt [double]$usable)) { $installed = $usable }
+    $device.ramGB = Get-Round $installed 1GB
     $device.firmware = "$($bios.SMBIOSBIOSVersion)".Trim()
     $device.firmwareDate = ConvertTo-IsoDate $bios.ReleaseDate
     $device.chassis = 'desktop'
@@ -1631,27 +1642,50 @@ Invoke-Section 'Browser extensions' {
 # nothing is installed or changed, though it refreshes its own catalog. Only the "winget" source
 # is used, so no Microsoft Store terms are needed, and none are accepted for the owner.
 function Find-Winget {
+    # This check runs as administrator. winget's usual shortcut, in the person's own
+    # AppData\Local\Microsoft\WindowsApps, and anything else on Path can be replaced by any program
+    # they run, so as administrator only the App Installer's own folder under Program Files is used
+    # (only administrators can change it), and only a winget.exe signed by Microsoft.
+    $signed = {
+        param([string]$Exe)
+        try {
+            if (-not [IO.File]::Exists($Exe)) { return $false }
+            $sig = Get-AuthenticodeSignature -FilePath $Exe -ErrorAction Stop
+            return ($sig.Status -eq 'Valid' -and "$($sig.SignerCertificate.Subject)" -match 'O=Microsoft Corporation')
+        } catch { return $false }
+    }
+    $apps = [IO.Path]::GetFullPath([IO.Path]::Combine("$env:ProgramFiles", 'WindowsApps')).TrimEnd('\') + '\'
+    foreach ($all in @($true, $false)) {
+        if ($all -and -not $IsAdmin) { continue }
+        try {
+            if ($all) { $pk = @(Get-AppxPackage -AllUsers -Name 'Microsoft.DesktopAppInstaller' -ErrorAction Stop) }
+            else { $pk = @(Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' -ErrorAction Stop) }
+            $pk = @($pk | Where-Object { $_.PackageFamilyName -eq 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe' -and "$($_.InstallLocation)" -ne '' } |
+                Sort-Object @{ Expression = { try { [version]"$($_.Version)" } catch { [version]'0.0' } } } -Descending)
+            foreach ($p in $pk) {
+                $exe = [IO.Path]::GetFullPath([IO.Path]::Combine([string]$p.InstallLocation, 'winget.exe'))
+                if ($exe.StartsWith($apps, [StringComparison]::OrdinalIgnoreCase) -and (& $signed $exe)) { return $exe }
+            }
+        } catch {}
+    }
+    # The newest App Installer folder, when the package list is not available.
+    try {
+        $dirs = @([IO.Directory]::GetDirectories($apps, 'Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe'))
+        [Array]::Sort($dirs, [StringComparer]::OrdinalIgnoreCase)
+        [Array]::Reverse($dirs)
+        foreach ($d in $dirs) {
+            $exe = [IO.Path]::Combine($d, 'winget.exe')
+            if (& $signed $exe) { return $exe }
+        }
+    } catch {}
+    if ($IsAdmin) { return $null }
+    # Not administrator: the person's own winget, which runs with their own rights only.
     try {
         $c = @(Get-Command 'winget.exe' -CommandType Application -ErrorAction Stop)
         if ($c.Count -gt 0 -and $c[0].Definition) { return $c[0].Definition }
     } catch {}
     $p = [IO.Path]::Combine("$env:LOCALAPPDATA", 'Microsoft\WindowsApps\winget.exe')
     if ("$env:LOCALAPPDATA" -ne '' -and [IO.File]::Exists($p)) { return $p }
-    # An administrator account that has never signed in here has no winget shortcut; use the
-    # App Installer's own folder (the newest one, signed by Microsoft) instead.
-    try {
-        $root = [IO.Path]::Combine("$env:ProgramFiles", 'WindowsApps')
-        $dirs = @([IO.Directory]::GetDirectories($root, 'Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe'))
-        [Array]::Sort($dirs, [StringComparer]::OrdinalIgnoreCase)
-        [Array]::Reverse($dirs)
-        foreach ($d in $dirs) {
-            $exe = [IO.Path]::Combine($d, 'winget.exe')
-            if ([IO.File]::Exists($exe)) {
-                $sig = Get-AuthenticodeSignature -FilePath $exe -ErrorAction Stop
-                if ($sig.Status -eq 'Valid' -and "$($sig.SignerCertificate.Subject)" -match 'O=Microsoft Corporation') { return $exe }
-            }
-        }
-    } catch {}
     return $null
 }
 

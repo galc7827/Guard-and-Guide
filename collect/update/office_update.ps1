@@ -134,6 +134,41 @@ function Test-OfficeDoneFlag {
     return $false
 }
 
+# Office apps that are open hold up its update: with forceappshutdown=false (nobody's work is
+# closed for them) Office waits until they are closed. Names as people know them.
+$script:OfficeAppNames = [ordered]@{
+    WINWORD = 'Word'; EXCEL = 'Excel'; OUTLOOK = 'Outlook'; POWERPNT = 'PowerPoint'; ONENOTE = 'OneNote'
+    MSACCESS = 'Access'; MSPUB = 'Publisher'; VISIO = 'Visio'; WINPROJ = 'Project'; lync = 'Skype for Business'
+}
+function Get-OpenOfficeApps {
+    $open = @()
+    $running = @(Get-Process -Name @($script:OfficeAppNames.Keys) -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName })
+    foreach ($key in $script:OfficeAppNames.Keys) {
+        if ($running -contains $key) { $open += $script:OfficeAppNames[$key] }
+    }
+    return $open
+}
+
+# "Word", "Word and Outlook", "Word, Excel and Outlook".
+function Join-OfficeAppNames {
+    param([string[]]$Names)
+    $list = @($Names)
+    if ($list.Count -le 1) { return ($list -join '') }
+    return (($list[0..($list.Count - 2)] -join ', ') + ' and ' + $list[-1])
+}
+
+# Asks for the open Office apps to be closed, in words that fit a progress line.
+function Get-OfficeAppsOpenText {
+    param([string[]]$Names, [int]$MinutesLeft)
+    $list = @($Names)
+    $verb = if ($list.Count -eq 1) { 'is' } else { 'are' }
+    $them = if ($list.Count -eq 1) { 'it' } else { 'them' }
+    $text = "$(Join-OfficeAppNames $list) $verb open. Save your work and close $them so Office can finish updating."
+    if ($MinutesLeft -gt 0) { $text += " Waiting up to $MinutesLeft more minute$(if ($MinutesLeft -ne 1) { 's' })." }
+    if ($text.Length -gt 180) { $text = "Office apps are open. Save your work and close them so Office can finish updating." }
+    return $text
+}
+
 function Get-RestartRequired {
     foreach ($path in @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
@@ -167,6 +202,14 @@ foreach ($specialFolder in @(
     }
 }
 
+# Whatever stops this script part-way, its last line says so in plain words: without it the update
+# window would show the last progress line ("Starting...") as if that were the result.
+trap {
+    Write-Output ("Stopped: {0}" -f $_.Exception.Message)
+    Write-StepProgress -State 'attention' -Progress 1 -Message 'Office could not finish its update. Close all Office apps (including Outlook), then run the updates again.'
+    exit 1
+}
+
 if ($null -eq $officeClient) {
     Write-StepProgress -State 'bypassed' -Progress 1 -Message 'Bypassed - Click-to-Run Office (Microsoft 365, 2021 or later) is not installed, so no Office change was needed.'
     exit 0
@@ -178,14 +221,17 @@ $beforeVersion = Get-OfficeVersion
 try { Clear-OfficeDoneFlag } catch {}
 $detectionBefore = 0L
 try { $detectionBefore = Get-OfficeDetectionTime } catch {}
-Write-StepProgress -State 'running' -Progress $null -Message "$officeName version $beforeVersion was detected. Starting its quiet update request."
+Write-Output "$officeName version $beforeVersion was detected."
+Write-StepProgress -State 'running' -Progress $null -Message "Asking $officeName to check for updates."
 $process = Start-Process -FilePath $officeClient -ArgumentList $officeArguments -WindowStyle Hidden -Wait -PassThru
 if ($null -eq $process -or $process.ExitCode -ne 0) {
     $exitCode = if ($null -eq $process) { 'unavailable' } else { [string]$process.ExitCode }
-    throw "$officeName Click-to-Run update request failed with exit code $exitCode. Confirm Office is closed, verify internet access, then retry the finishing step."
+    Write-Output "$officeName Click-to-Run update request failed with exit code $exitCode."
+    Write-StepProgress -State 'attention' -Progress 1 -Message 'Office could not start its update. Close all Office apps (including Outlook), check the internet connection, then run the updates again.'
+    exit 1
 }
 
-Write-StepProgress -State 'monitoring' -Progress $null -Message 'Click-to-Run returned without a launch error. Monitoring the installed Office version for up to 15 minutes.'
+Write-StepProgress -State 'monitoring' -Progress $null -Message 'Office is checking for updates. This can take up to 15 minutes.'
 $monitorStarted = [DateTime]::UtcNow
 $afterVersion = $beforeVersion
 $lastActivity = ''
@@ -226,9 +272,16 @@ while (([DateTime]::UtcNow - $monitorStarted).TotalSeconds -lt $monitorLimitSeco
         Write-StepProgress -State 'done' -Progress 1 -RestartRequired $restartRequired -Message "$officeName ${afterVersion}: marked finished by the technician; Office had started no update."
         exit 0
     }
-    $activity = 'The request is still being monitored.'
+    $activity = 'Office is still working on its update.'
     $elapsed = [int]([DateTime]::UtcNow - $monitorStarted).TotalSeconds
     try { $activity = Get-OfficeUpdateActivity -BeforeVersion $beforeVersion -ElapsedSeconds $elapsed -CheckedAt $detectionSeenAt -LimitSeconds $monitorLimitSeconds } catch {}
+    # Once Office has an update to install, open Office apps hold it up: ask for them to be closed.
+    $openApps = @()
+    if ($updateStarted) { try { $openApps = @(Get-OpenOfficeApps) } catch {} }
+    if ($openApps.Count -gt 0) {
+        $left = [math]::Max(1, [int][math]::Ceiling(($monitorLimitSeconds - $elapsed) / 60))
+        $activity = Get-OfficeAppsOpenText -Names $openApps -MinutesLeft $left
+    }
     # Report what Office is doing as it changes, and at least every 30 seconds.
     if ($activity -ne $lastActivity -or ([DateTime]::UtcNow - $lastReported).TotalSeconds -ge 30) {
         Write-StepProgress -State 'monitoring' -Progress $null -Message $activity
@@ -239,8 +292,18 @@ while (([DateTime]::UtcNow - $monitorStarted).TotalSeconds -lt $monitorLimitSeco
 
 $afterVersion = Get-OfficeVersion
 $restartRequired = Get-RestartRequired
-if ($monitorLimitSeconds -gt 900) {
-    Write-StepProgress -State 'attention' -Progress 1 -RestartRequired $restartRequired -Message "No installed version change after 45 minutes while Office was updating (Office $afterVersion). Restart if needed; verify before handoff."
+# Open Office apps are named as the reason only once Office started its update;
+# before that, an open app may not be why it stopped.
+$openApps = @()
+if ($updateStarted) { try { $openApps = @(Get-OpenOfficeApps) } catch {} }
+Write-Output "No installed version change (Office $afterVersion; waited $([int]($monitorLimitSeconds / 60)) minutes)."
+if ($openApps.Count -gt 0) {
+    $verb = if ($openApps.Count -eq 1) { 'was' } else { 'were' }
+    $text = "Office did not finish updating because $(Join-OfficeAppNames $openApps) $verb open. Close all Office apps (including Outlook), then run the updates again."
+    if ($text.Length -gt 180) { $text = 'Office did not finish updating because Office apps were open. Close all Office apps (including Outlook), then run the updates again.' }
+    Write-StepProgress -State 'attention' -Progress 1 -RestartRequired $restartRequired -Message $text
+} elseif ($updateStarted) {
+    Write-StepProgress -State 'attention' -Progress 1 -RestartRequired $restartRequired -Message ('Office did not finish updating within {0} minutes. Restart the PC, then run the updates again.' -f [int]($monitorLimitSeconds / 60))
 } else {
-    Write-StepProgress -State 'attention' -Progress 1 -RestartRequired $restartRequired -Message "No installed version change after 15 minutes (Office $afterVersion). Close Office apps or restart if needed; verify before handoff."
+    Write-StepProgress -State 'attention' -Progress 1 -RestartRequired $restartRequired -Message 'Office did not start its update within 15 minutes. Close all Office apps (including Outlook), then run the updates again.'
 }

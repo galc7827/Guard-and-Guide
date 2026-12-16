@@ -9,8 +9,11 @@
 #   -Preview <page>     development: show one page of the window (welcome, working, done, error)
 #   -SavePng <file>     with -Preview: save the window as a picture and exit
 #   -AutoStart          development and tests: press Install by itself and close the window when it is done (the exit code says how it went)
+#                       (or at once when a newer version is already installed: exit 2, nothing changed)
 #
-# Exit codes: 0 installed, 2 cancelled, 3 failed (the window said why); with -Unattended a failure is 1. Pure ASCII.
+# Exit codes: 0 installed, 2 cancelled (or closed after it said a newer version is already here),
+# 3 failed (the window said why); with -Unattended a failure is 1, and 4 when a newer version is
+# already installed (nothing is changed). Pure ASCII.
 param(
     [switch]$Unattended,
     [switch]$CopyWindows11,
@@ -26,6 +29,11 @@ if (-not $Source) { $Source = Get-QacSourceRoot $here }
 $Source = [IO.Path]::GetFullPath($Source)
 
 if ($Unattended) {
+    $newer = Get-QacNewerInstalled
+    if ($newer) {
+        Write-Output (Get-QacNewerText $newer)
+        exit 4
+    }
     try {
         $r = Invoke-QacInstall $Source ([bool]$CopyWindows11) $null
         foreach ($w in $r.warnings) { Write-Output ('Warning: ' + $w) }
@@ -224,8 +232,28 @@ foreach ($b in @(
 )) { [void](El 'Bullets').Children.Add((New-Bullet $b)) }
 
 $showInstalled = $installedVersion
-if ($Preview -eq 'welcome-upgrade') { $showInstalled = '1.0.0' }
-if ($showInstalled) {
+if ($Preview -eq 'welcome-upgrade') { $showInstalled = 'an earlier version' }
+if ($Preview -eq 'welcome-same') { $showInstalled = $script:QacVersion }
+if ($Preview -eq 'welcome-newer') { $showInstalled = '99.0.0' }
+# Compared with this installer's version: an older USB stick never quietly puts an older version back.
+$versionCmp = $null
+if ($showInstalled) { $versionCmp = Compare-QacVersion $showInstalled $script:QacVersion }
+$newerInstalled = ($versionCmp -eq 1)
+if ($newerInstalled) {
+    (El 'WelcomeTitle').Text = 'A newer version is already here'
+    (El 'WelcomeIntro').Visibility = 'Collapsed'
+    (El 'Bullets').Visibility = 'Collapsed'
+    (El 'UpgradeNote').Visibility = 'Visible'
+    (El 'UpgradeText').Text = (Get-QacNewerText $showInstalled) + ' You can close this window.'
+    (El 'BtnPrimary').Visibility = 'Collapsed'
+    (El 'BtnSecondary').Content = 'Close'
+    (El 'BtnSecondary').Margin = '0'
+} elseif ($versionCmp -eq 0) {
+    (El 'WelcomeTitle').Text = 'Ready to install again'
+    (El 'UpgradeNote').Visibility = 'Visible'
+    (El 'UpgradeText').Text = 'This version of QAC Computer Updater is already on this computer. This will install it again. Your settings and past checks are kept.'
+    (El 'BtnPrimary').Content = 'Install again'
+} elseif ($showInstalled) {
     (El 'WelcomeTitle').Text = 'Ready to update'
     (El 'UpgradeNote').Visibility = 'Visible'
     (El 'UpgradeText').Text = 'QAC Computer Updater is already on this computer. This will update it. Your settings and past checks are kept.'
@@ -234,7 +262,7 @@ if ($showInstalled) {
 
 $sampleWin11 = ($Preview -like 'welcome*' -and $Preview -ne 'welcome-plain')
 if ($sampleWin11 -and -not $win11) { $win11 = @{ Dir = 'sample'; Bytes = [long]8.5GB }; $win11Room = $true; $free = [long]120GB }
-if ($win11) {
+if ($win11 -and -not $newerInstalled) {
     (El 'Win11Card').Visibility = 'Visible'
     if ($win11Room) {
         (El 'Win11Check').Content = 'Also copy the Windows 11 files from the USB stick (' + (Format-QacSize $win11.Bytes) + ')'
@@ -253,12 +281,12 @@ if (Get-Command New-StatusIcon -ErrorAction SilentlyContinue) {
 }
 
 Show-Page 'Welcome'
-$state = @{ exit = 2; page = 'welcome' }
+$state = @{ exit = 2; page = $(if ($newerInstalled) { 'newer' } else { 'welcome' }) }
 
 function Show-Done($result) {
     Show-Page 'Done'
     $state.page = 'done'
-    $word = $(if ($result.upgraded) { 'updated' } else { 'installed' })
+    $word = $(if ($result.reinstalled) { 'installed again' } elseif ($result.upgraded) { 'updated' } else { 'installed' })
     (El 'DoneTitle').Text = 'QAC Computer Updater is ' + $word
     (El 'DoneSub').Text = 'You can find it in the Start menu.'
     (El 'WarnList').Children.Clear()
@@ -305,7 +333,7 @@ $timer.Add_Tick({
 function Start-Install {
     Show-Page 'Working'
     $state.page = 'working'
-    (El 'WorkTitle').Text = $(if ($installedVersion) { 'Updating' } else { 'Installing' })
+    (El 'WorkTitle').Text = $(if ($versionCmp -eq 0 -or -not $installedVersion) { 'Installing' } else { 'Updating' })
     (El 'BtnPrimary').Visibility = 'Collapsed'
     (El 'BtnSecondary').Visibility = 'Collapsed'
     $copy = [bool]((El 'Win11Check').IsChecked -and (El 'Win11Check').IsEnabled)
@@ -367,6 +395,6 @@ if ($Preview) {
     }
 }
 
-if ($AutoStart) { $win.Add_ContentRendered({ if ($state.page -eq 'welcome') { Start-Install } }) }
+if ($AutoStart) { $win.Add_ContentRendered({ if ($state.page -eq 'welcome') { Start-Install } elseif ($state.page -eq 'newer') { $win.Close() } }) }
 [void]$win.ShowDialog()
 exit $state.exit

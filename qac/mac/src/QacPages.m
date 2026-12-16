@@ -97,6 +97,23 @@ static NSString *Worst(NSArray *items) {
   }
   return w;
 }
+// How bad a status is, for the Storage tile: fail, then warn, then not known, then fine.
+static NSInteger StatusRank(NSString *s) {
+  if ([s isEqualToString:@"fail"]) return 3;
+  if ([s isEqualToString:@"warn"]) return 2;
+  if ([s isEqualToString:@"unknown"]) return 1;
+  return 0;
+}
+// Whether any of some items could not be checked.
+static BOOL HasUnknown(NSArray *items) {
+  for (NSDictionary *it in items) if ([QStr(it[@"status"]) isEqualToString:@"unknown"]) return YES;
+  return NO;
+}
+// The title of the first item with the status ST (the model's own words for what is wrong).
+static NSString *WorstTitle(NSArray *items, NSString *st) {
+  for (NSDictionary *it in items) if ([QStr(it[@"status"]) isEqualToString:st] && QStr(it[@"title"]).length) return QStr(it[@"title"]);
+  return @"Needs your attention";
+}
 static NSArray *ItemsOf(NSDictionary *m, NSString *key) {
   for (NSDictionary *s in m[@"sections"]) if ([QStr(s[@"key"]) isEqualToString:key]) return [s[@"items"] isKindOfClass:[NSArray class]] ? s[@"items"] : @[];
   return @[];
@@ -116,13 +133,21 @@ static NSArray *SectionLook(NSString *key) {
   return d[key ?: @""] ?: @[@"info", @""];
 }
 
-static NSString *GradeWords(NSString *g) {
+// The word beside the grade: from the model's condition, as the headline is (and as Windows does),
+// so the pill and the headline never disagree.
+static NSString *GradeWords(NSString *g, NSString *condition) {
+  if ([condition isEqualToString:@"good"]) return @"Good";
+  if ([condition isEqualToString:@"fair"]) return @"Fair";
+  if ([condition isEqualToString:@"poor"]) return @"Needs work";
   if ([g isEqualToString:@"A"]) return @"Great";
   if ([g isEqualToString:@"B"]) return @"Good";
   if ([g isEqualToString:@"C"]) return @"Fair";
   return @"Needs work";
 }
-static NSString *GradeKind(NSString *g) {
+static NSString *GradeKind(NSString *g, NSString *condition) {
+  if ([condition isEqualToString:@"good"]) return @"good";
+  if ([condition isEqualToString:@"fair"]) return @"attention";
+  if ([condition isEqualToString:@"poor"]) return @"problem";
   if ([g isEqualToString:@"A"] || [g isEqualToString:@"B"]) return @"good";
   if ([g isEqualToString:@"C"]) return @"attention";
   return @"problem";
@@ -225,7 +250,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   QCard *hero = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
   QSign *sign = QMakeSign(hero, 0, score, @"Score", @"Out of 100", 76, 32, 0, 150);
   if (self.entering) { sign.progress = QMotion() ? 0 : 1; [sign countUpAfter:0.12]; }
-  NSString *pt = [NSString stringWithFormat:@"Grade %@ \u00B7 %@", grade, GradeWords(grade)];
+  NSString *cond = QStr(m[@"condition"]);
+  NSString *pt = [NSString stringWithFormat:@"Grade %@ \u00B7 %@", grade, GradeWords(grade, cond)];
   CGFloat leftW = sign.plateSize.width, leftH = sign.plateSize.height + 12 + 26;
   CGFloat x0 = 32 + leftW + 32, w = QW - x0 - 32;
   QFlip *right = [[QFlip alloc] initWithFrame:NSMakeRect(x0, 0, w, 10)];
@@ -259,7 +285,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   right.frame = NSMakeRect(x0, 28 + (inner - ry) / 2, w, ry);
   CGFloat ly = 28 + (inner - leftH) / 2;
   [sign setFrameOrigin:NSMakePoint(32 - kQSignMargin, ly - kQSignMargin)];
-  QCard *pill = QMakePill(hero, pt, GradeKind(grade), 0, ly + sign.plateSize.height + 12, 13);
+  QCard *pill = QMakePill(hero, pt, GradeKind(grade, cond), 0, ly + sign.plateSize.height + 12, 13);
   [pill setFrameOrigin:NSMakePoint(32 + floor((leftW - pill.frame.size.width) / 2), pill.frame.origin.y)];
   hero.frame = NSMakeRect(0, y, QW, hh);
   y = NSMaxY(hero.frame) + 28;
@@ -268,37 +294,50 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   {
     NSArray *sys = ItemsOf(m, @"system"), *sw = ItemsOf(m, @"software"), *sec = ItemsOf(m, @"security");
     NSString *sysW = Worst(sys), *swW = Worst(sw), *secW = Worst(sec);
+    // A part that is not fine says what is wrong in the model's own words (the item's title is then
+    // already the problem, as in the list below). A part where something could not be checked is
+    // never shown as fine: a grey mark, and words that say so.
     NSString *sysV = @"Up to date";
-    if (![sysW isEqualToString:@"pass"]) {
-      NSString *bad = @"";
-      for (NSDictionary *it in sys) if ([QStr(it[@"status"]) isEqualToString:sysW]) { bad = QStr(it[@"id"]); break; }
-      NSDictionary *words = @{@"os-support": @"No longer gets security fixes", @"os-latest": @"A newer macOS can be installed", @"updates-pending": @"Updates are waiting",
-                              @"updates-recent": @"Not updated for a while", @"updates-auto": @"Automatic updates are off"};
-      sysV = words[bad] ?: @"Needs your attention";
+    if (![sysW isEqualToString:@"pass"]) sysV = WorstTitle(sys, sysW);
+    else if (HasUnknown(sys)) {
+      sysW = @"unknown";
+      sysV = [QStr(ItemOf(m, @"system", @"updates-pending")[@"status"]) isEqualToString:@"unknown"] ? @"Could not check for updates" : @"Some parts not checked";
     }
     NSInteger swN = 0;
     for (NSDictionary *it in sw) if ([@[@"warn", @"fail"] containsObject:QStr(it[@"status"])]) swN++;
     NSString *swV = swN ? (swN == 1 ? @"1 thing to look at" : [NSString stringWithFormat:@"%ld things to look at", (long)swN]) : @"All up to date";
+    if (!swN && HasUnknown(sw)) {
+      swW = @"unknown";
+      swV = [QStr(ItemOf(m, @"software", @"app-updates")[@"status"]) isEqualToString:@"unknown"] ? @"Updates not checked" : @"Some apps not checked";
+    }
     NSString *secV;
-    if ([secW isEqualToString:@"pass"]) {
+    if ([secW isEqualToString:@"pass"] && HasUnknown(sec)) {
+      secW = @"unknown";
+      NSMutableArray *names = [NSMutableArray array];
+      for (NSDictionary *it in sec) if ([QStr(it[@"status"]) isEqualToString:@"unknown"]) [names addObject:QStr(it[@"title"])];
+      secV = names.count == 1 && QStr(names[0]).length ? [NSString stringWithFormat:@"Not checked: %@", QStr(names[0])] : @"Some settings not checked";
+    } else if ([secW isEqualToString:@"pass"]) {
       NSDictionary *fw = ItemOf(m, @"security", @"firewall"), *fv = ItemOf(m, @"security", @"encryption");
       BOOL fwOn = [QStr(fw[@"status"]) isEqualToString:@"pass"], fvOn = [QStr(fv[@"detail"]) hasPrefix:@"On"];
       secV = fwOn && fvOn ? @"Firewall and FileVault on" : fwOn ? @"Firewall on" : @"Turned on";
-    } else {
-      NSString *bad = @"";
-      for (NSDictionary *it in sec) if ([QStr(it[@"status"]) isEqualToString:secW]) { bad = QStr(it[@"id"]); break; }
-      NSDictionary *words = @{@"antivirus": @"Malware protection is out of date", @"firewall": @"The firewall is off", @"gatekeeper": @"The app safety check is off",
-                              @"sip": @"System Integrity Protection is off"};
-      secV = words[bad] ?: @"Needs your attention";
-    }
-    NSDictionary *disk = ItemOf(m, @"health", @"disk-space");
+    } else secV = WorstTitle(sec, secW);
+    // Storage: the free space, unless the drive's health is worse (then that is what it says).
+    NSDictionary *disk = ItemOf(m, @"health", @"disk-space"), *dh = ItemOf(m, @"health", @"disk-health");
     NSString *dd = QStr(disk[@"detail"]);
     NSRange pr = [dd rangeOfString:@" ("];
     NSString *stV = pr.location != NSNotFound ? [dd substringToIndex:pr.location] : (dd.length ? dd : @"Not known");
     double freePct = -1;
     if (pr.location != NSNotFound) freePct = [[dd substringFromIndex:pr.location + 2] doubleValue];
     NSString *stW = disk ? QStr(disk[@"status"]) : @"info";
-    NSArray *tiles = @[@[@"monitor", @"macOS updates", sysV, sysW], @[@"grid", @"Apps", swV, swW], @[@"shield", @"Protection", secV, secW], @[@"drive", @"Storage", stV, [stW isEqualToString:@"info"] ? @"pass" : stW]];
+    if ([stW isEqualToString:@"info"]) stW = @"pass";
+    NSString *dhW = QStr(dh[@"status"]);
+    // Only a drive that is failing or needs attention wins; "not reported" keeps the free space and its bar.
+    if (StatusRank(dhW) >= 2 && StatusRank(dhW) > StatusRank(stW)) {
+      stW = dhW;
+      stV = QStr(dh[@"title"]).length ? QStr(dh[@"title"]) : stV;
+      freePct = -1;
+    }
+    NSArray *tiles = @[@[@"monitor", @"macOS updates", sysV, sysW], @[@"grid", @"Apps", swV, swW], @[@"shield", @"Protection", secV, secW], @[@"drive", @"Storage", stV, stW]];
     CGFloat tw = floor((QW - 3 * 16) / 4), th = 0;
     NSMutableArray *cards = [NSMutableArray array];
     for (NSInteger i = 0; i < 4; i++) {
@@ -345,7 +384,9 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     NSArray *upd = [ch[@"updated"] isKindOfClass:[NSArray class]] ? ch[@"updated"] : @[];
     if (fixed.count == 1) [items addObject:@[@"pass", [@"Fixed: " stringByAppendingString:QStr(fixed[0])]]];
     else if (fixed.count) [items addObject:@[@"pass", [NSString stringWithFormat:@"%lu things fixed", (unsigned long)fixed.count]]];
-    if (upd.count) [items addObject:@[@"pass", upd.count == 1 ? [QStr(upd[0]) stringByAppendingString:@" updated"] : [NSString stringWithFormat:@"%lu apps updated", (unsigned long)upd.count]]];
+    // what the updates did: each line as the model says it ("Updated Firefox", "Removed MacKeeper")
+    if (upd.count && upd.count <= 3) { for (id u in upd) if (QStr(u).length) [items addObject:@[@"pass", QStr(u)]]; }
+    else if (upd.count) [items addObject:@[@"pass", [NSString stringWithFormat:@"%lu changes made by the updates", (unsigned long)upd.count]]];
     for (id p in np) [items addObject:@[@"fail", [@"New: " stringByAppendingString:QStr(p)]]];
     NSInteger open = [ch[@"stillOpen"] integerValue];
     if (open > 0) [items addObject:@[@"warn", open == 1 ? @"1 still to look at" : [NSString stringWithFormat:@"%ld still to look at", (long)open]]];
@@ -461,7 +502,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       NSString *w = Worst(items);
       CGFloat px = QW - 22 - 20 - 14;
       QMakeLineIcon(r, open ? @"chevrondown" : @"chevron", kQFaint, QW - 22 - 20, 24, 20);
-      QCard *pl = QMakePill(r, nBad ? [NSString stringWithFormat:@"%ld to look at", (long)nBad] : @"All good", nBad ? TextColorKind(w) : @"good", 0, 22, 13);
+      BOOL notAll = !nBad && HasUnknown(items);
+      QCard *pl = QMakePill(r, nBad ? [NSString stringWithFormat:@"%ld to look at", (long)nBad] : notAll ? @"Not all checked" : @"All good", nBad ? TextColorKind(w) : notAll ? @"neutral" : @"good", 0, 22, 13);
       px -= pl.frame.size.width;
       [pl setFrameOrigin:NSMakePoint(px, 22)];
       QLine(r, QStr(s[@"title"]), QF(16, YES), QC(kQInk), 78, 13, px - 78 - 12, NSTextAlignmentLeft);
@@ -738,7 +780,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     c = [self settingsCard:@"Uninstall" text:@"Quit the app, then open the Applications folder and drag QAC Mac Updater to the Trash. If you used the monthly reminder, turn it off above first. Your saved checks stay in the folder named under Privacy; drag that folder to the Trash too if you do not want them." y:y right:0];
   }
   y = NSMaxY(c.frame) + 20;
-  QLine(col, @"QAC Mac Updater, version 1.0.1", QF(13, NO), QC(kQText4), 4, y, 300, NSTextAlignmentLeft);
+  QLine(col, @"QAC Mac Updater, version 1.0.2", QF(13, NO), QC(kQText4), 4, y, 300, NSTextAlignmentLeft);
   QLine(col, @"Made to help keep your Mac safe and up to date", QF(13, NO), QC(kQText4), QW - 404, y, 400, NSTextAlignmentRight);
   [self endColumn:y + 20];
 }
@@ -776,9 +818,11 @@ static NSDictionary *StepWords(void) {
     self.groupIndex = gi;
     self.stepCount++;
   } else if ([t isEqualToString:@"done"]) { self.checkEnded = YES; for (NSInteger i = 0; i < 6; i++) self.groupStates[i] = @"done"; }
-  else if ([t isEqualToString:@"fatal"]) self.checkErr = QStr(m[@"message"]);
+  // A "fatal" line's message is the collector's raw text (it can hold a file path): it is never shown.
+  // qac-check.sh turns it into the plain error of the "end" line and keeps the raw text in last-check-error.txt.
+  else if ([t isEqualToString:@"fatal"]) { }
   else if ([t isEqualToString:@"warn"]) { if (QStr(m[@"message"]).length) [self.warns addObject:QStr(m[@"message"])]; }
-  else if ([t isEqualToString:@"end"]) { if (QStr(m[@"error"]).length && !self.checkErr.length) self.checkErr = QStr(m[@"error"]); }
+  else if ([t isEqualToString:@"end"]) { if (QStr(m[@"error"]).length) self.checkErr = QStr(m[@"error"]); }
   [self rebuild];
 }
 

@@ -20,10 +20,11 @@
 #include <unistd.h>
 
 static NSString *const kName = @"QAC Mac Updater";
-static NSString *const kVersion = @"1.0.1";
+static NSString *const kVersion = @"1.0.2";
 
 @implementation QApp {
   NSTask *_lastTask;
+  NSTask *_runTask;      // the script of the check or the updates now running (qac-check.sh, qac-update.sh)
   double _nextSecond;
   NSString *_lastBuilt, *_lastKey;
   BOOL _forceQuit;
@@ -96,6 +97,8 @@ static NSString *JSONString(NSString *t) {
 - (void)makeRail:(CGFloat)h {
   QRail *rail = [[QRail alloc] initWithFrame:NSMakeRect(0, 0, kQRailW, h)];
   rail.autoresizingMask = NSViewHeightSizable;
+  __weak QApp *me = self;
+  rail.onLayout = ^{ [me layoutHelpCard]; };
   self.railView = rail;
   // the badge and the app's name, under the window's buttons
   NSSize bs = [QBadge sizeFor:22];
@@ -132,7 +135,7 @@ static NSString *JSONString(NSString *t) {
   self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
   [rail addSubview:self.railBusy];
   // at the foot: the version, and above it who to ask
-  NSTextField *v = QLine(rail, @"Version 1.0.1", QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
+  NSTextField *v = QLine(rail, @"Version 1.0.2", QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
   self.railVersion = v;
   [self placeHelpCard];
@@ -162,10 +165,26 @@ static NSString *JSONString(NSString *t) {
     for (NSTextField *t in @[self.helpName, self.helpContact]) { t.selectable = NO; t.allowsEditingTextAttributes = NO; }
     CGFloat ch = NSMaxY(self.helpContact.frame) + 14;
     card.frame = NSMakeRect(16, self.railVersion.frame.origin.y - 24 - ch, kQRailW - 32, ch);
-    card.autoresizingMask = NSViewMinYMargin;
     [self.railView addSubview:card];
     self.helpCard = card;
+    [self layoutHelpCard];
   }
+}
+
+// The card sits above the version, but never over the pages' buttons: on a short window it moves
+// up to just under them, and when there is no room at all (or the words "Checking your Mac..."
+// need the place) it is not shown.
+- (void)layoutHelpCard {
+  QCard *card = self.helpCard;
+  if (!card || !self.railVersion) return;
+  CGFloat ch = card.frame.size.height, navBottom = 0;
+  for (NSString *k in self.navButtons) navBottom = MAX(navBottom, NSMaxY([self.navButtons[k] frame]));
+  CGFloat top = self.railVersion.frame.origin.y - 24 - ch;
+  BOOL room = top >= navBottom + 12;
+  if (!room && navBottom + 12 + ch <= self.railVersion.frame.origin.y - 8) { top = navBottom + 12; room = YES; }
+  [card setFrameOrigin:NSMakePoint(16, top)];
+  BOOL busyText = self.railBusy.stringValue.length > 0 && NSIntersectsRect(card.frame, self.railBusy.frame);
+  card.hidden = !room || busyText;
 }
 
 - (void)navClicked:(QNav *)b {
@@ -183,6 +202,7 @@ static NSString *JSONString(NSString *t) {
     b.enabled = !busy;
   }
   QSetText(self.railBusy, busy ? (self.checkRunning || [self.curPage isEqualToString:@"checking"] ? @"Checking your Mac. The other pages are available again when it finishes." : @"Updating. The other pages are available again when it finishes.") : @"", nil);
+  [self layoutHelpCard];
 }
 
 - (void)setClosable:(BOOL)flag {
@@ -230,7 +250,9 @@ static NSString *JSONString(NSString *t) {
   self.win.releasedWhenClosed = NO;
   // Never brought back by macOS on the next start (with whatever page was showing).
   self.win.restorable = NO;
-  self.win.contentMinSize = NSMakeSize(kQRailW + QW + 2 * 20, 640);
+  // (On a small screen, such as a 13-inch MacBook set to larger text, the window is as big as the
+  // screen allows: the page then scrolls sideways too, see layoutContent.)
+  self.win.contentMinSize = NSMakeSize(MIN(kQRailW + QW + 2 * 20, w), MIN(640, h));
   self.win.delegate = self;
   self.win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
   self.win.backgroundColor = QC(kQPaper);
@@ -246,16 +268,17 @@ static NSString *JSONString(NSString *t) {
   // the page: a scroll view with a document and, in it, a column of fixed width
   self.scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, w - kQRailW, h)];
   self.scroll.hasVerticalScroller = YES;
+  self.scroll.hasHorizontalScroller = YES;
+  self.scroll.autohidesScrollers = YES;
   self.scroll.drawsBackground = YES;
   self.scroll.backgroundColor = QC(kQPaper);
   self.scroll.borderType = NSNoBorder;
   self.scroll.automaticallyAdjustsContentInsets = NO;
   self.scroll.contentInsets = NSEdgeInsetsMake(0, 0, 0, 0);
+  // (layoutContent keeps the document at least as wide as the column, and the column in its middle)
   self.doc = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w - kQRailW, h)];
-  self.doc.autoresizingMask = NSViewWidthSizable;
   self.scroll.documentView = self.doc;
   self.col = [[QFlip alloc] initWithFrame:NSMakeRect(0, kQTop, QW, 100)];
-  self.col.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin;
   [self.doc addSubview:self.col];
   [content addSubview:self.scroll];
   // the sidebar over the page (a scroll view may draw past its own edge, under a neighbour)
@@ -326,11 +349,25 @@ static NSString *JSONString(NSString *t) {
   }
   self.barText.frame = NSMakeRect(32, (kQBarH - 20) / 2, MAX(100, x - 44), 20);
   [self.bar.superview addSubview:self.bar positioned:NSWindowAbove relativeTo:nil];
+  [self placeColumn];
+}
+
+// The page's document is as wide as the space for it, but never narrower than the column and its
+// margins (it scrolls sideways instead of cutting off the right of the page); the column is in its
+// middle.
+- (void)placeColumn {
+  CGFloat dw = MAX(self.scroll.contentSize.width, QW + 2 * 20);
+  NSRect d = self.doc.frame;
+  if (fabs(d.size.width - dw) > 0.5) self.doc.frame = NSMakeRect(0, 0, dw, d.size.height);
+  [self.col setFrameOrigin:NSMakePoint(MAX(20, floor((dw - QW) / 2)), kQTop)];
 }
 
 // ------------------------------------------------------------------ pages
 - (void)show:(NSString *)page {
   if ([self isBusy]) return;
+  // Updates again while it is open: it stays as it is (the choices made are kept, no new search).
+  // Once the run has ended, Updates again starts a fresh search (the end screens say to do that).
+  if ([page isEqualToString:@"updates"] && self.updActive && !self.updEnded && [self.curPage isEqualToString:@"updates"]) { [self updateRail]; return; }
   if ([page isEqualToString:@"updates"]) { [self goUpdates]; return; }
   if (self.updActive) [self cancelUpdates];
   [self newModelPage];
@@ -338,7 +375,12 @@ static NSString *JSONString(NSString *t) {
   [self rebuild];
 }
 
-- (void)newModelPage { [self loadModel]; }
+// Another page: the report is made again only when the saved checks or the update log changed
+// since it was made (it runs the engine over every saved check, which takes a while on an old Mac).
+- (void)newModelPage {
+  if (self.model && [[self modelSignature] isEqualToString:self.modelSig]) return;
+  [self loadModel];
+}
 
 // Draws the page now showing from its state.
 - (void)rebuild {
@@ -382,7 +424,7 @@ static NSString *JSONString(NSString *t) {
 // A builder is done: the column is y tall.
 - (void)endColumn:(CGFloat)y {
   CGFloat clipH = self.scroll.contentView.bounds.size.height;
-  CGFloat dw = self.scroll.contentView.bounds.size.width;
+  CGFloat dw = MAX(self.scroll.contentSize.width, QW + 2 * 20);
   self.col.frame = NSMakeRect(MAX(20, floor((dw - QW) / 2)), kQTop, QW, y);
   self.doc.frame = NSMakeRect(0, 0, dw, MAX(kQTop + y + 48, clipH));
 }
@@ -397,10 +439,12 @@ static NSString *JSONString(NSString *t) {
   self.runN++;
   self.runDir = [self.workDir stringByAppendingFormat:@"/run-%d", self.runN];
   [[NSFileManager defaultManager] createDirectoryAtPath:self.runDir withIntermediateDirectories:YES attributes:nil error:nil];
-  self.linesDone = 0;
+  self.progressAt = 0;
 }
 
-- (void)spawnScript:(NSString *)script args:(NSArray *)args extraEnv:(NSDictionary *)extra {
+// Starts SCRIPT with bash, with no window and nothing read from it; returns its task (which has
+// not started if it could not be started: tick then sees it is not running).
+- (NSTask *)spawnScript:(NSString *)script args:(NSArray *)args extraEnv:(NSDictionary *)extra {
   NSTask *t = [[NSTask alloc] init];
   t.arguments = [@[script] arrayByAddingObjectsFromArray:args];
   NSMutableDictionary *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
@@ -411,6 +455,7 @@ static NSString *JSONString(NSString *t) {
   t.standardError = [NSFileHandle fileHandleWithNullDevice];
   if (!QLaunch(t, @"/bin/bash")) NSLog(@"could not start %@", script);
   _lastTask = t;
+  return t;
 }
 
 - (void)startCheck:(BOOL)again thenUpdates:(BOOL)thenUpd {
@@ -434,8 +479,8 @@ static NSString *JSONString(NSString *t) {
   self.checkErr = @"";
   self.checkStarted = [[NSDate date] timeIntervalSince1970];
   NSDictionary *env = [[self envVal:@"QAC_QUICK"] length] ? @{@"QAC_QUICK": @"1"} : @{};
-  [self spawnScript:[self.resDir stringByAppendingPathComponent:@"qac/mac/qac-check.sh"]
-               args:@[self.resDir, self.runDir, self.dataDir, [NSString stringWithFormat:@"%d", self.myPid]] extraEnv:env];
+  _runTask = [self spawnScript:[self.resDir stringByAppendingPathComponent:@"qac/mac/qac-check.sh"]
+                          args:@[self.resDir, self.runDir, self.dataDir, [NSString stringWithFormat:@"%d", self.myPid]] extraEnv:env];
   self.checkRunning = YES;
   self.gotoAt = 0;
   [self setClosable:NO];
@@ -479,7 +524,7 @@ static NSString *JSONString(NSString *t) {
   self.celebrated = NO;
   NSMutableArray *args = [NSMutableArray arrayWithObjects:self.resDir, self.runDir, self.dataDir, [NSString stringWithFormat:@"%d", self.myPid], nil];
   if (self.updDry) [args addObject:@"--dry-run"];
-  [self spawnScript:[self.resDir stringByAppendingPathComponent:@"qac/mac/qac-update.sh"] args:args extraEnv:@{}];
+  _runTask = [self spawnScript:[self.resDir stringByAppendingPathComponent:@"qac/mac/qac-update.sh"] args:args extraEnv:@{}];
   self.curPage = @"updates";
   [self rebuild];
 }
@@ -542,20 +587,52 @@ static NSString *JSONString(NSString *t) {
   }
 }
 
+// The new whole lines of the run's progress.jsonl, from where the last read stopped (progressAt,
+// in bytes). Each line is read by itself: a line that is not good UTF-8 (a character cut in
+// half) is read as Latin-1 instead, so it can never hide the lines after it.
 - (void)readProgress {
-  if (!self.runDir.length) return;
-  NSString *txt = QReadFile([self.runDir stringByAppendingPathComponent:@"progress.jsonl"]);
-  if (!txt) return;
-  NSArray *parts = [txt componentsSeparatedByString:@"\n"];
-  // the last piece may be half written; it is read next time
-  for (NSInteger i = self.linesDone; i < (NSInteger)parts.count - 1; i++) {
-    self.linesDone = i + 1;
-    if ([parts[i] length]) [self onRunLine:parts[i]];
+  NSString *dir = self.runDir;
+  if (!dir.length) return;
+  NSData *d = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"progress.jsonl"]];
+  if (!d) return;
+  const char *b = d.bytes;
+  NSUInteger n = d.length, at = self.progressAt;
+  if (at > n) at = 0;
+  while (at < n) {
+    const char *nl = memchr(b + at, '\n', n - at);
+    if (!nl) break;   // the last piece may be half written; it is read next time
+    NSUInteger len = (NSUInteger)(nl - (b + at));
+    NSString *line = [[NSString alloc] initWithBytes:b + at length:len encoding:NSUTF8StringEncoding]
+                  ?: [[NSString alloc] initWithBytes:b + at length:len encoding:NSISOLatin1StringEncoding];
+    at += len + 1;
+    self.progressAt = at;
+    if (line.length) [self onRunLine:line];
+    if (![self.runDir isEqualToString:dir]) return;   // the line started another run
   }
+}
+
+// Whether the app is waiting for the "end" line of a check or of the updates.
+- (BOOL)waitingForEnd {
+  return self.checkRunning || (self.updActive && !self.updEnded);
+}
+
+// A script that has ended (or never started) without its last line: the page says so plainly and
+// gives a way back, so the window is never stuck waiting for it.
+- (void)checkRunGone {
+  if (![self waitingForEnd] || !_runTask || _runTask.isRunning) return;
+  [self readProgress];   // its last lines, written just before it ended
+  if (![self waitingForEnd]) { _runTask = nil; return; }
+  _runTask = nil;
+  if (self.checkRunning)
+    [self onRunLine:@"{\"t\":\"end\",\"error\":\"The check stopped before it finished. Try again. If it keeps happening, restart your Mac first.\"}"];
+  else if ([self.curPage isEqualToString:@"updates"])
+    [self onRunLine:@"{\"t\":\"end\",\"lost\":true,\"saved\":false}"];
+  else { self.updActive = NO; [self setClosable:YES]; [self updateRail]; }
 }
 
 - (void)tick {
   [self readProgress];
+  [self checkRunGone];
   double now = [[NSDate date] timeIntervalSince1970];
   if (self.gotoAt > 0 && now >= self.gotoAt) [self finishCheckAfter];
   if (self.closePending && now - self.closeSince >= 1.0) [self finishClose];
@@ -591,24 +668,26 @@ static NSString *JSONString(NSString *t) {
   QSetText(self.settingsNote, msg, ok ? QC(0x166534) : QC(0x9F1F14));
 }
 
-// Settings > Uninstall: the uninstaller the installer keeps in the data folder (it asks itself
-// whether to keep the past checks, quits this app and removes it).
+// Settings > Uninstall: the uninstaller the installer keeps in the data folder. This app asks the
+// whole question first (and Cancel changes nothing, with the app still open); the uninstaller is
+// then told the answer, so it asks nothing more, and this app closes (the uninstaller removes it).
 - (void)uninstallPressed:(id)s {
   NSString *script = [self.dataDir stringByAppendingPathComponent:@"uninstall-qac-mac.sh"];
   if (!QExists(script)) return;
   NSAlert *a = [[NSAlert alloc] init];
   a.messageText = @"Uninstall QAC Mac Updater?";
-  a.informativeText = @"This removes the app and its monthly reminder from this Mac. You are asked next whether to keep your past checks.";
-  [a addButtonWithTitle:@"Uninstall"];
+  a.informativeText = @"This removes the app and its monthly reminder from this Mac.\n\nDo you want to keep your past computer checks, in case you install it again later?";
+  [a addButtonWithTitle:@"Keep my checks"];
+  [a addButtonWithTitle:@"Remove everything"];
   [a addButtonWithTitle:@"Cancel"];
   [a beginSheetModalForWindow:self.win completionHandler:^(NSModalResponse r) {
-    if (r != NSAlertFirstButtonReturn) return;
-    NSMutableArray *args = [NSMutableArray array];
+    if (r != NSAlertFirstButtonReturn && r != NSAlertSecondButtonReturn) return;
+    NSMutableArray *args = [NSMutableArray arrayWithObject:r == NSAlertFirstButtonReturn ? @"--keep-checks" : @"--remove-checks"];
     for (NSString *x in [[self envVal:@"QAC_UNINSTALL_ARGS"] componentsSeparatedByString:@" "]) if (x.length) [args addObject:x];
     NSMutableDictionary *env = [NSMutableDictionary dictionary];
     for (NSString *k in @[@"QAC_APPS_DIR", @"QAC_AGENTS_DIR", @"QAC_DATA_DIR"]) if ([[self envVal:k] length]) env[k] = [self envVal:k];
     [self spawnScript:script args:args extraEnv:env];
-    // The uninstaller removes this app, so this app closes now (it asks its own questions).
+    // The uninstaller removes this app, so this app closes now (the question has been answered).
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
   }];
 }
@@ -656,6 +735,17 @@ static NSString *JSONString(NSString *t) {
 }
 
 // ------------------------------------------------------------------ test control
+// Every label in V (and in the views in it), as "text=WORDS" lines, for the state file of a test.
+- (void)appendTexts:(NSView *)v to:(NSMutableString *)o {
+  for (NSView *x in v.subviews) {
+    if (x.hidden) continue;
+    if ([x isKindOfClass:[NSTextField class]] && ![x isKindOfClass:[NSSecureTextField class]] && [(NSTextField *)x stringValue].length)
+      [o appendFormat:@"text=%@\n", [[(NSTextField *)x stringValue] stringByReplacingOccurrencesOfString:@"\n" withString:@" "]];
+    else if ([x isKindOfClass:[QIcon class]]) [o appendFormat:@"icon=%@\n", ((QIcon *)x).kind ?: @""];
+    [self appendTexts:x to:o];
+  }
+}
+
 - (void)logControl:(NSString *)t {
   NSString *p = [self.controlDir stringByAppendingPathComponent:@"log.txt"];
   NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:p];
@@ -669,6 +759,7 @@ static NSString *JSONString(NSString *t) {
 //   goto overview|history|passwords|ai|settings|updates|check|checkagain   open a page, start a check
 //   pw TEXT | pwshow | pwhide | pwexample N | pwclear   the Passwords page (never logged)
 //   main | second                  press the bar's buttons      yes   answer a question "Start" / "OK"
+//   answer N   press the Nth button of the question on show    winsize W H   the window's content size
 //   action NAME|update|remove|keep|ignore    choose for one program    sys macos|store on|off
 //   filter suggested|updates|all    search TEXT    savereport    savesettings DAY on|off
 //   savehelper NAME|CONTACT  (types them into Settings' boxes and presses Save)    removehelper
@@ -685,13 +776,21 @@ static NSString *JSONString(NSString *t) {
     if ([s hasPrefix:@"pw"]) { [self pwTest:s]; continue; }
     if ([s hasPrefix:@"goto "]) {
       NSString *n = [s substringFromIndex:5];
-      if ([n isEqualToString:@"updates"]) [self goUpdates];
+      if ([n isEqualToString:@"updates"]) [self show:@"updates"];   // as the sidebar's Updates
       else if ([n isEqualToString:@"check"]) [self startCheck:NO thenUpdates:NO];
       else if ([n isEqualToString:@"checkagain"]) [self startCheck:YES thenUpdates:NO];
       else [self show:n];
     } else if ([s isEqualToString:@"main"]) [self mainPressed:nil];
     else if ([s isEqualToString:@"second"]) [self secondPressed:nil];
     else if ([s isEqualToString:@"yes"]) [self testConfirmYes];
+    else if ([s hasPrefix:@"answer "]) {   // the Nth button of the question on show
+      NSWindow *sh = self.win.attachedSheet;
+      NSInteger k = [[s substringFromIndex:7] integerValue];
+      if (sh && k >= 1) { [self.win endSheet:sh returnCode:NSAlertFirstButtonReturn + k - 1]; [sh orderOut:nil]; }
+    } else if ([s hasPrefix:@"winsize "]) {   // the window's content made W x H
+      NSArray *p = [[s substringFromIndex:8] componentsSeparatedByString:@" "];
+      if (p.count == 2) [self.win setContentSize:NSMakeSize([p[0] doubleValue], [p[1] doubleValue])];
+    }
     else if ([s hasPrefix:@"action "]) {
       NSArray *p = [[s substringFromIndex:7] componentsSeparatedByString:@"|"];
       if (p.count == 2) [self testSetAction:p[0] action:p[1]];
@@ -747,6 +846,10 @@ static NSString *JSONString(NSString *t) {
         [o appendFormat:@"helpboxes=%@ | %@\nhelpremove=%d\nhelpnote=%@\n", self.helpNameBox.stringValue, self.helpContactBox.stringValue,
           self.helpRemove && !self.helpRemove.hidden, self.helperNote ?: @""];
       [o appendFormat:@"open=%@\n", [[self.openRows allObjects] componentsJoinedByString:@","] ?: @""];
+      // the words on the page, top to bottom (not on the Passwords page, which may show what was typed)
+      if (![self.curPage isEqualToString:@"passwords"]) [self appendTexts:self.col to:o];
+      [o appendFormat:@"helpcard=%@\n", !self.helpCard ? @"-" : self.helpCard.hidden ? @"hidden" : NSStringFromRect(self.helpCard.frame)];
+      [o appendFormat:@"doc=%.0f clip=%.0f colx=%.0f\n", self.doc.frame.size.width, self.scroll.contentSize.width, self.col.frame.origin.x];
       QWriteFile([self.controlDir stringByAppendingPathComponent:@"state.txt"], o);
     } else if ([s isEqualToString:@"quit"]) { _forceQuit = YES; [NSApp terminate:nil]; }
   }
@@ -831,6 +934,8 @@ static NSString *JSONString(NSString *t) {
 @end
 
 int main(int argc, const char *argv[]) {
+  // The scripts' JavaScript runner (no window): see QacJsHost.m.
+  if (argc >= 2 && strcmp(argv[1], "--run-js") == 0) return QRunJsHost(argc, argv);
   @autoreleasepool {
     NSApplication *app = [NSApplication sharedApplication];
     [app setActivationPolicy:NSApplicationActivationPolicyRegular];

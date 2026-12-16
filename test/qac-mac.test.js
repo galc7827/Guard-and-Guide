@@ -137,6 +137,7 @@ test('qac/mac/bin: the prebuilt app is the one these sources and the kit\'s file
   const res = path.join(MAC, 'bin', 'QAC Mac Updater.app', 'Contents', 'Resources');
   const pairs = [['collect/assess-mac.sh', 'collect/assess-mac.sh'], ['collect/update-mac.sh', 'collect/update-mac.sh'], ['collect/rules.json', 'collect/rules.json'],
     ['collect/mac-update/helper.js', 'collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'collect/mac-update/jxa-check.js'],
+    ['collect/mac-update/extensions.js', 'collect/mac-update/extensions.js'],
     ['app/kb.js', 'app/kb.js'], ['app/engine.js', 'app/engine.js'], ['app/password.js', 'app/password.js'], ['qac/mac/qac-check.sh', 'qac/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'qac/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'qac/mac/reminder.sh']];
   for (const [inside, kit] of pairs) assert.equal(sha(lf(path.join(res, inside))), sha(lf(path.join(ROOT, kit))), inside + ' in the app is not the kit\'s current file (rebuild the app)');
   // ...always with LF line ends, whatever checkout it was built from.
@@ -419,6 +420,8 @@ printf '%s\\n' 'noise that is not protocol'
 [ -f "$CK_OUT/slow" ] && { echo $$ > "$CK_OUT/pid"; sleep 30; }
 printf '%s\\n' '@@CHECKUP@@{"t":"step","name":"Storage"}'
 [ -f "$CK_OUT/fail" ] && { echo "Something broke" >&2; exit 1; }
+[ -f "$CK_OUT/nospace" ] && { echo "assess-mac.sh: line 812: /x/y: No space left on device" >&2; exit 1; }
+[ -f "$CK_OUT/quiet" ] && exit 0
 printf '%s\\n' '@@CHECKUP@@{"t":"step","name":"Saving"}'
 mkdir -p "$DATA/Test Mac - ABCD/2026-12-15 1000"
 echo '{"schema":"checkup/1","phase":"pre","platform":"macos"}' > "$DATA/Test Mac - ABCD/2026-12-15 1000/before.json"
@@ -434,7 +437,7 @@ function makeCheck() {
   const runDir = path.join(dir, 'run');
   const data = path.join(dir, 'data');
   const env = Object.assign({}, process.env, { CK_OUT: posix(out) });
-  const start = (extraEnv) => spawn(bashPath, [posix(path.join(MAC, 'qac-check.sh')), posix(res), posix(runDir), posix(data)], { env: Object.assign({}, env, extraEnv || {}), stdio: 'ignore' });
+  const start = (extraEnv, r) => spawn(bashPath, [posix(path.join(MAC, 'qac-check.sh')), posix(r || res), posix(runDir), posix(data)], { env: Object.assign({}, env, extraEnv || {}), stdio: 'ignore' });
   const progress = () => lines(path.join(runDir, 'progress.jsonl')).map((l) => JSON.parse(l));
   return { dir, out, runDir, data, start, progress, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
@@ -470,14 +473,62 @@ test('qac-check.sh: passes the check\'s lines on and saves checks/<stamp>/scan.j
   }
 });
 
-test('qac-check.sh: when the check fails nothing is saved and the last line says why', { skip }, async () => {
+const TRY = 'Try again. If it keeps happening, restart your Mac first.';
+test('qac-check.sh: when the check fails nothing is saved and the last line says why, in plain words (the raw line is kept aside)', { skip }, async () => {
   const c = makeCheck();
   try {
     write(path.join(c.out, 'fail'), '');
     assert.equal(await exited(c.start()), 1);
-    const last = c.progress().at(-1);
+    const got = c.progress();
+    const last = got.at(-1);
     assert.equal(last.t, 'end');
-    assert.equal(last.error, 'Something broke');
+    assert.equal(last.error, 'The check stopped before it finished. ' + TRY, 'never the raw error line');
+    assert.equal(got.filter((l) => l.t === 'end').length, 1, 'one last line');
+    assert.equal(fs.existsSync(path.join(c.data, 'checks')), false);
+    assert.equal(read(path.join(c.data, 'last-check-error.txt')).trim(), 'Something broke', 'kept for whoever helps');
+    // A full disk says so.
+    fs.rmSync(path.join(c.out, 'fail'));
+    write(path.join(c.out, 'nospace'), '');
+    assert.equal(await exited(c.start()), 1);
+    assert.equal(c.progress().at(-1).error, "Your Mac's disk is full. Free some space, then try again.");
+    // A check that ends without a word still gets its last line.
+    fs.rmSync(path.join(c.out, 'nospace'));
+    write(path.join(c.out, 'quiet'), '');
+    assert.equal(await exited(c.start()), 1);
+    assert.deepEqual(c.progress().at(-1), { t: 'end', error: 'The check stopped before it finished. ' + TRY });
+  } finally {
+    c.cleanup();
+  }
+});
+
+test('qac-check.sh: it always ends with a last line the app can show: a missing part, or a disk with no room', { skip }, async () => {
+  const c = makeCheck();
+  try {
+    // the app's own files are not all there
+    assert.equal(await exited(c.start({}, path.join(c.dir, 'nothing'))), 2);
+    assert.deepEqual(c.progress(), [{ t: 'end', error: 'The check could not start because part of the app is missing. Install QAC Mac Updater again.' }]);
+    // the disk is almost full (df says 50 MB free) when the check stops
+    const stub = path.join(c.dir, 'stub');
+    write(path.join(stub, 'df'), '#!/bin/bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/disk1 100000000 99948800 51200 100% /"\n', 0o755);
+    write(path.join(c.out, 'quiet'), '');
+    const p = spawn(bashPath, ['-c', 'export PATH="' + posix(stub) + ':$PATH"; bash "$@"', 'bash', posix(path.join(MAC, 'qac-check.sh')), posix(path.join(c.dir, 'res')), posix(c.runDir), posix(c.data)],
+      { env: Object.assign({}, process.env, { CK_OUT: posix(c.out) }), stdio: 'ignore' });
+    assert.equal(await exited(p), 1);
+    assert.deepEqual(c.progress().at(-1), { t: 'end', error: "Your Mac's disk is full. Free some space, then try again." });
+  } finally {
+    c.cleanup();
+  }
+});
+
+test('qac-check.sh: ended from outside (the app quitting), it still writes its last line', { skip: skip || (process.platform === 'win32' && 'signals do not reach Git Bash from node') }, async () => {
+  const c = makeCheck();
+  try {
+    write(path.join(c.out, 'slow'), '');
+    const p = c.start();
+    await waitFor(() => c.progress().some((l) => l.t === 'step'), 20000, 'the first step');
+    p.kill('SIGTERM');
+    await exited(p);
+    assert.deepEqual(c.progress().at(-1), { t: 'end', stopped: true });
     assert.equal(fs.existsSync(path.join(c.data, 'checks')), false);
   } finally {
     c.cleanup();
@@ -527,7 +578,7 @@ function makeUpdateMac() {
   const S = (name, body) => write(path.join(bin, name), '#!/bin/bash\n' + body + '\n', 0o755);
   for (const f of ['update-mac.sh', 'rules.json']) write(path.join(res, 'collect', f), read(path.join(ROOT, 'collect', f)));
   for (const f of fs.readdirSync(path.join(ROOT, 'collect', 'mac-update'))) {
-    if (['helper.js', 'jxa-check.js', 'window.html'].includes(f)) write(path.join(res, 'collect', 'mac-update', f), read(path.join(ROOT, 'collect', 'mac-update', f)));
+    if (['helper.js', 'jxa-check.js', 'extensions.js', 'window.html'].includes(f)) write(path.join(res, 'collect', 'mac-update', f), read(path.join(ROOT, 'collect', 'mac-update', f)));
   }
   for (const [rel, [id, ver]] of Object.entries({ 'Applications/Safari.app': ['com.apple.Safari', '26.1'], 'Applications/zoom.us.app': ['us.zoom.xos', '6.4.0'] })) {
     write(path.join(root, rel, 'Contents', 'Info.plist'), infoPlist(id, ver));
@@ -681,9 +732,60 @@ test('qac-update.sh: with no check yet it says so and does nothing', { skip }, a
     assert.equal(await exited(p), 1);
     assert.ok(fs.existsSync(path.join(mac.runDir, 'update.done')));
     assert.equal(fs.existsSync(path.join(mac.data, 'update.json')), false);
+    assert.deepEqual(mac.progress().at(-1), { t: 'end', saved: false, dryRun: false, error: 'Your Mac has not been checked yet. Choose Check my Mac first.' }, 'the app is told, not left waiting');
   } finally {
     mac.cleanup();
   }
+});
+
+test('qac-update.sh: when the update step cannot start, the last line says why in plain words', { skip }, async () => {
+  const mac = makeUpdateMac();
+  try {
+    // A Mac whose JavaScript for Automation does not start (as on old Macs with a mismatched part).
+    write(path.join(mac.bin, 'osascript'), '#!/bin/bash\nexit 1\n', 0o755);
+    assert.equal(await exited(mac.wrapper()), 1);
+    const got = mac.progress();
+    assert.deepEqual(got.filter((l) => l.t === 'end'), [{ t: 'end', saved: false, dryRun: false, error: 'The update step cannot run on this Mac: a part of macOS it needs does not start. Update your apps by hand for now.' }]);
+    assert.ok(!/JavaScript for Automation|osascript|MobileDevice/.test(JSON.stringify(got)), 'no jargon');
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('qac-update.sh: when update-mac.sh stops without its last line, the app is told the step stopped', { skip }, async () => {
+  const mac = makeUpdateMac();
+  try {
+    write(path.join(mac.res, 'collect', 'update-mac.sh'), '#!/bin/bash\nwhile [ $# -gt 0 ]; do [ "$1" = --embed ] && { shift; E="$1"; }; shift; done\nprintf \'%s\\n\' \'{"t":"check","key":"brew","state":"running"}\' >> "$E/progress.jsonl"\nexit 3\n');
+    assert.equal(await exited(mac.wrapper()), 3);
+    assert.deepEqual(mac.progress().map((l) => l.t), ['check', 'end']);
+    assert.deepEqual(mac.progress().at(-1), { t: 'end', saved: false, lost: true });
+    assert.equal(read(path.join(mac.runDir, 'update.done')).trim(), '');
+  } finally {
+    mac.cleanup();
+  }
+  // ...and one that ends properly gets no second last line
+  const ok = makeUpdateMac();
+  try {
+    const p = ok.wrapper();
+    await choose(ok, PLAN);
+    assert.equal(await exited(p), 0);
+    assert.equal(ok.progress().filter((l) => l.t === 'end').length, 1);
+  } finally {
+    ok.cleanup();
+  }
+});
+
+test('update-mac.sh: "still version X" points to App Management only on macOS 13 and later, where it exists; early stops tell the app', () => {
+  const upd = read(path.join(ROOT, 'collect', 'update-mac.sh'));
+  const i = upd.indexOf('It is still version $v. If macOS showed a message about App Management');
+  assert.ok(i > 0);
+  assert.match(upd.slice(i - 80, i), /if \[ "\$OS_MAJOR" -ge 13 \]; then finish_program "\$i" failed 0 "$/);
+  assert.ok(upd.slice(i, i + 400).includes('else finish_program "$i" failed 0 "It is still version $v. Open the app and let it update itself, or update it from inside the app."; fi'));
+  // In the app (--embed), each way the update step stops early writes its last line itself.
+  const early = upd.slice(upd.indexOf('# --------------------------------------------------------------------- setup --'), upd.indexOf('# ------------------------------------------------------------ the choices --'));
+  assert.ok((early.match(/stop_early "/g) || []).length >= 6, 'every early stop in the app says why');
+  const fn = upd.slice(upd.indexOf('stop_early() {'), upd.indexOf('\n}\n', upd.indexOf('stop_early() {')));
+  assert.ok(fn.includes('[ -n "$EMBED" ] && [ -d "$EMBED" ]') && fn.includes('>> "$EMBED/progress.jsonl"') && fn.includes('\\"t\\":\\"end\\"'), fn);
 });
 
 // ------------------------------------------------------------------ the app, on a Mac
@@ -702,7 +804,7 @@ test('build-app.sh: on a Mac it makes a universal native app for macOS 10.12 or 
     assert.match(ver, /LC_VERSION_MIN_MACOSX[\s\S]{0,60}version 10\.12/, 'the Intel program runs on macOS 10.12');
     assert.equal(machoMinMacOS(fs.readFileSync(exe), 0x01000007), '10.12', 'the test\'s own reader agrees with otool');
     const res = path.join(app, 'Contents', 'Resources');
-    for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/rules.json', 'collect/mac-update/helper.js', 'collect/mac-update/jxa-check.js',
+    for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/rules.json', 'collect/mac-update/helper.js', 'collect/mac-update/jxa-check.js', 'collect/mac-update/extensions.js',
       'app/engine.js', 'app/kb.js', 'app/password.js', 'qac/mac/qac-check.sh', 'qac/mac/qac-update.sh', 'qac/mac/reminder.sh', 'AppIcon.icns']) {
       assert.ok(fs.existsSync(path.join(res, f)), f);
     }
@@ -858,6 +960,130 @@ test('qac/mac: the Learn about AI links refuse any other address (compiled and a
   }
 });
 
+// ------------------------------------------------------------------ what the window says and does (audit)
+const between = (src, from, to) => { const i = src.indexOf(from); const j = src.indexOf(to, i + from.length); assert.ok(i >= 0 && j > i, from); return src.slice(i, j); };
+
+test('qac/mac: the window never waits for a script that has stopped, and a bad byte cannot hide the progress', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  // Every tick looks after the running script: if it ended (or never started) without its last
+  // line, the page gets a plain "end" of its own, which gives a way back.
+  assert.match(main, /- \(void\)tick \{\s*\[self readProgress\];\s*\[self checkRunGone\];/);
+  const gone = between(main, '- (void)checkRunGone {', '- (void)tick {');
+  assert.match(gone, /if \(!\[self waitingForEnd\] \|\| !_runTask \|\| _runTask\.isRunning\) return;\s*\[self readProgress\];/, 'its own last lines are read first');
+  assert.ok(gone.includes('The check stopped before it finished. Try again. If it keeps happening, restart your Mac first.'));
+  assert.ok(gone.includes('{\\"t\\":\\"end\\",\\"lost\\":true,\\"saved\\":false}'));
+  assert.match(main, /- \(BOOL\)waitingForEnd \{\s*return self\.checkRunning \|\| \(self\.updActive && !self\.updEnded\);/);
+  assert.equal((main.match(/_runTask = \[self spawnScript:\[self\.resDir stringByAppendingPathComponent:@"qac\/mac\/qac-(check|update)\.sh"\]/g) || []).length, 2, 'the check and the updates are both watched');
+  // progress.jsonl: whole lines from where the last read stopped, each decoded by itself
+  const rp = between(main, '- (void)readProgress {', '// Whether the app is waiting');
+  assert.match(rp, /NSData dataWithContentsOfFile:/);
+  assert.match(rp, /encoding:NSUTF8StringEncoding\]\s*\?: \[\[NSString alloc\] initWithBytes:b \+ at length:len encoding:NSISOLatin1StringEncoding\]/);
+  assert.ok(!rp.includes('QReadFile'), 'not the whole file as strict UTF-8');
+  // The updates: an end before there was anything to choose is "Could not look for updates".
+  const upd = read(path.join(SRC, 'QacUpdates.m'));
+  const done = between(upd, '- (void)showDone:', '\n@end');
+  assert.match(done, /if \(!self\.D\) \{[\s\S]{0,200}e\[@"early"\] = @YES;/);
+  assert.match(done, /BOOL again = !Truthy\(end\[@"lost"\]\) && !Truthy\(end\[@"early"\]\)/);
+});
+
+test('qac/mac: the Updates end screen says only what is true; the App Store choice is there only where it is its own step', () => {
+  const upd = read(path.join(SRC, 'QacUpdates.m'));
+  const work = between(upd, '- (void)buildWork {', '- (void)showDone:');
+  assert.ok(!work.includes('Your Mac is up to date'), 'never claimed: other updates may be waiting');
+  for (const w of ['Could not look for updates', 'The update step stopped', 'Almost done: finish the macOS updates', 'Almost done: finish the App Store updates', 'All done']) assert.ok(work.includes('@"' + w + '"'), w);
+  assert.ok(!work.includes('What was done so far was saved'), 'a step that stopped has not saved its log');
+  // opened (not installed) macOS or App Store updates are not "done", and get no celebration
+  assert.ok(work.indexOf('(opened1 || opened2)') < work.indexOf('title = @"All done"'));
+  assert.match(work, /celebrate = self\.tasks\.count > 0 && !dryEnd; \}/);
+  assert.equal((work.match(/celebrate = (?!NO;)/g) || []).length, 1, 'only the all-done branch celebrates');
+  assert.match(work, /if \(celebrate && QMotion\(\)\) \{/);
+  // where to finish them, on this Mac's own macOS
+  assert.ok(!work.includes('in Software Update;'));
+  assert.match(upd, /- \(NSString \*\)macosPlace \{[\s\S]{0,300}@"in Software Update in System Settings"[\s\S]{0,100}@"in Software Update in System Preferences"[\s\S]{0,60}@"on the App Store's Updates page"/);
+  // macOS 10.12 and 10.13: no hidden App Store switch left on
+  assert.match(upd, /- \(BOOL\)storeSeparate \{[\s\S]{0,200}return !\[as\[@"separate"\] isKindOfClass:\[NSNumber class\]\] \|\| \[as\[@"separate"\] boolValue\];/);
+  assert.match(upd, /@"store": @\(\[self storeSeparate\] && apps > 0\)/);
+  for (const s of ['[sys addObject:@"App Store apps"]', '@"appStore": @(', 'Open the App Store\'s updates. Click Update All there.']) {
+    const at = upd.indexOf(s);
+    assert.ok(at > 0 && upd.slice(at - 120, at + 120).includes('[self storeSeparate]'), s);
+  }
+});
+
+test('qac/mac: the Overview says what the model says: its titles, "New: " problems, nothing fine that was not checked', () => {
+  const pages = read(path.join(SRC, 'QacPages.m'));
+  const tiles = between(pages, '// ---- at a glance: four tiles', '// ---- before and after');
+  // what is wrong: the item's own title (already the problem, by status), never a word list by id
+  for (const w of ['No longer gets security fixes', 'Automatic updates are off', 'The firewall is off']) assert.ok(!pages.includes(w), w);
+  assert.match(tiles, /if \(!\[sysW isEqualToString:@"pass"\]\) sysV = WorstTitle\(sys, sysW\);/);
+  assert.match(tiles, /\} else secV = WorstTitle\(sec, secW\);/);
+  // not checked is not fine: a grey mark and words that say so
+  for (const [part, w] of [['sys', 'Could not check for updates'], ['sw', 'Updates not checked'], ['sec', 'Some settings not checked']]) {
+    assert.ok(tiles.includes('HasUnknown(' + part + ')'), part);
+    assert.ok(tiles.includes('@"' + w + '"'), w);
+  }
+  assert.equal((tiles.match(/W = @"unknown";/g) || []).length, 3);
+  // storage: a failing drive comes before the free space
+  assert.match(tiles, /ItemOf\(m, @"health", @"disk-health"\)/);
+  // ...but only when it is bad (warn/fail): "not reported by this drive" keeps the free space and its bar
+  assert.match(tiles, /if \(StatusRank\(dhW\) >= 2 && StatusRank\(dhW\) > StatusRank\(stW\)\) \{/);
+  assert.ok(!/if \(StatusRank\(dhW\) > StatusRank\(stW\)\)/.test(tiles));
+  // the grade's word is the condition's, as the headline's is, with the same words as Windows
+  assert.match(pages, /GradeWords\(grade, cond\)/);
+  const gw = between(pages, 'static NSString *GradeWords(', 'static NSString *GradeKind(');
+  assert.match(gw, /if \(\[condition isEqualToString:@"good"\]\) return @"Good";/);
+  assert.match(gw, /if \(\[condition isEqualToString:@"fair"\]\) return @"Fair";/);
+  assert.match(gw, /if \(\[condition isEqualToString:@"poor"\]\) return @"Needs work";/);
+  assert.match(pages, /GradeKind\(grade, cond\)/);
+  // before and after: the model's lines as they are, never "X updated" or "N apps updated"
+  const ba = between(pages, '// ---- before and after', '// ---- what needs your attention');
+  assert.ok(!ba.includes('@" updated"') && !ba.includes('apps updated'));
+  assert.match(ba, /for \(id u in upd\) if \(QStr\(u\)\.length\) \[items addObject:@\[@"pass", QStr\(u\)\]\];/);
+  assert.match(ba, /\[@"New: " stringByAppendingString:QStr\(p\)\]/);
+});
+
+test('qac/mac: a failed check shows only the plain error of the last line, never the raw "fatal" text (it can hold a path)', () => {
+  const pages = read(path.join(SRC, 'QacPages.m'));
+  const cl = between(pages, '- (void)checkLine:(NSDictionary *)m {', '// A status line at the right of a row');
+  // the fatal line is read but its message is never kept or shown
+  assert.match(cl, /else if \(\[t isEqualToString:@"fatal"\]\) \{ \}/);
+  const fatal = cl.slice(cl.indexOf('@"fatal"'), cl.indexOf('@"warn"'));
+  assert.ok(!fatal.includes('checkErr') && !fatal.includes('m[@"message"]'), 'the fatal message is not kept');
+  // the end line's plain error always wins
+  assert.match(cl, /else if \(\[t isEqualToString:@"end"\]\) \{ if \(QStr\(m\[@"error"\]\)\.length\) self\.checkErr = QStr\(m\[@"error"\]\); \}/);
+  // checkErr is only ever set from the end line (and cleared when a check starts)
+  const sets = (pages + read(path.join(SRC, 'QacMain.m')) + read(path.join(SRC, 'QacUpdates.m'))).match(/self\.checkErr = [^;]+;/g) || [];
+  assert.deepEqual(sets.sort(), ['self.checkErr = @"";', 'self.checkErr = QStr(m[@"error"]);'].sort());
+});
+
+test('qac/mac: small screens, the Updates item, the report, Uninstall and clicked text (audit)', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const ui = read(path.join(SRC, 'QacUI.m'));
+  // a 1024-point screen: the page scrolls sideways instead of being cut off; the help card never covers the pages
+  assert.match(main, /self\.scroll\.hasHorizontalScroller = YES;/);
+  assert.match(main, /CGFloat dw = MAX\(self\.scroll\.contentSize\.width, QW \+ 2 \* 20\);/);
+  assert.match(main, /self\.win\.contentMinSize = NSMakeSize\(MIN\(kQRailW \+ QW \+ 2 \* 20, w\), MIN\(640, h\)\);/);
+  const card = between(main, '- (void)layoutHelpCard {', '- (void)navClicked:');
+  assert.match(card, /BOOL room = top >= navBottom \+ 12;/);
+  assert.match(card, /card\.hidden = !room \|\| busyText;/);
+  assert.match(main, /rail\.onLayout = \^\{ \[me layoutHelpCard\]; \};/);
+  // Updates clicked again while it is open keeps the choices
+  // ...only while the run has not ended: on an end screen, Updates again starts a fresh search
+  assert.match(main, /if \(\[page isEqualToString:@"updates"\] && self\.updActive && !self\.updEnded && \[self\.curPage isEqualToString:@"updates"\]\) \{ \[self updateRail\]; return; \}\s*if \(\[page isEqualToString:@"updates"\]\) \{ \[self goUpdates\]; return; \}/);
+  // another page does not run the engine again unless the saved checks or the log changed
+  assert.match(main, /- \(void\)newModelPage \{\s*if \(self\.model && \[\[self modelSignature\] isEqualToString:self\.modelSig\]\) return;\s*\[self loadModel\];/);
+  assert.match(read(path.join(SRC, 'QacModel.m')), /- \(void\)loadModel \{\s*self\.modelSig = \[self modelSignature\];/);
+  // Uninstall: the whole question is asked here; Cancel leaves everything (and the app) as it was
+  const un = between(main, '- (void)uninstallPressed:', '- (void)saveReportNow {');
+  assert.ok(!un.includes('You are asked next'));
+  for (const b of ['Keep my checks', 'Remove everything', 'Cancel']) assert.ok(un.includes('[a addButtonWithTitle:@"' + b + '"]'), b);
+  assert.match(un, /if \(r != NSAlertFirstButtonReturn && r != NSAlertSecondButtonReturn\) return;/);
+  assert.match(un, /r == NSAlertFirstButtonReturn \? @"--keep-checks" : @"--remove-checks"/);
+  assert.ok(un.indexOf('return;') < un.indexOf('[NSApp terminate:nil]'));
+  // a clicked label keeps its styles (it still cannot be edited)
+  const at = between(ui, 'NSTextField *QAttrText(', '\n}\n');
+  assert.match(at, /t\.selectable = YES;[\s\S]{0,200}t\.allowsEditingTextAttributes = YES;/);
+});
+
 test('qac/mac: "Learn about AI" is in the sidebar after "Password strength", with the light bulb of qac/shared/AI.md', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
@@ -868,4 +1094,103 @@ test('qac/mac: "Learn about AI" is in the sidebar after "Password strength", wit
   assert.match(ui, /@"passwords": @"lock", @"ai": @"bulb", @"settings": @"sliders"/);
   const bulb = read(AI_MD).match(/icon: a light bulb[^`]*`([^`]+)`/)[1];
   assert.ok(ui.includes('@"bulb": @[@"' + bulb + '"]'), 'the bulb is the path of AI.md');
+});
+
+// On some older Macs JavaScript for Automation cannot start at all (a newer iPhone and iPad support
+// part from a later Apple update, seen on a real macOS 10.12.6 Mac): the update step and parts of the
+// check then ran nothing. The app's own JavaScriptCore runs the kit's JavaScript instead.
+test('qac/mac: the kit\'s JavaScript runs in the app\'s own engine (--run-js), only its own programs, used by the check and the update step', () => {
+  const host = read(path.join(MAC, 'src', 'QacJsHost.m'));
+  assert.match(host, /@\{ @"helper": @"collect\/mac-update\/helper\.js",\s*@"extensions": @"collect\/mac-update\/extensions\.js" \}/, 'a fixed list of its own programs');
+  assert.match(host, /\[\[NSBundle mainBundle\] resourcePath\]/, 'read from inside the app');
+  assert.ok(!/argv\[2\]\]?\s*\]?\s*encoding|contentsOfFile:\s*name|stringByAppendingPathComponent:name/.test(host), 'never a path from the command line');
+  assert.match(host, /\^bool\(NSString \*p\)/, 'yes/no reach JavaScript as true/false, not 1/0 (BOOL is a number on Intel Macs)');
+  const main = read(path.join(MAC, 'src', 'QacMain.m'));
+  const m = main.indexOf('int main(int argc');
+  assert.ok(m >= 0 && main.indexOf('"--run-js"', m) > m && main.indexOf('"--run-js"', m) < main.indexOf('NSApplication', m), 'handled before any window starts');
+  for (const f of ['helper.js', 'extensions.js']) {
+    const t = read(path.join(ROOT, 'collect', 'mac-update', f));
+    assert.match(t, /var IS_HOST = !IS_NODE && typeof QacHost === 'object' && QacHost !== null;/, f);
+    assert.match(t, /\} else if \(IS_HOST\) \{\n  readText = function \(p, max\) \{/, f + ': its own file functions');
+  }
+  const upd = read(path.join(ROOT, 'collect', 'update-mac.sh'));
+  assert.match(upd, /if \[ -z "\$JS_HOST" \] && \[ "\$\(osascript -l JavaScript "\$UI_DIR\/jxa-check\.js"/, 'JXA is needed only without the app\'s engine');
+  assert.match(upd, /if \[ -n "\$JS_HOST" \]; then "\$JS_HOST" --run-js helper -o "\$out" "\$@"/);
+  const chk = read(path.join(ROOT, 'collect', 'assess-mac.sh'));
+  assert.ok(!/osascript -l JavaScript "\$SCRIPT_DIR\/mac-update\/helper\.js"/.test(chk), 'the check runs helper.js through run_js');
+  assert.ok(!/CHECKUP_JS_END/.test(chk), 'the extension reader is a file of its own (the app can run only its own files)');
+  assert.match(chk, /"\$JS_HOST" --run-js extensions "\$\{EXT_ARGS\[@\]\}"/);
+  // Where JavaScript for Automation is broken but the app's engine is there, nothing is skipped or
+  // reported as impossible: every jxa_bad use outside js_ok also needs no JS_HOST.
+  chk.split('\n').forEach((line, i) => {
+    if (!/jxa_bad/.test(line) || /^jxa_bad\(\)|^js_ok\(\)/.test(line)) return;
+    assert.match(line, /\[ -z "\$JS_HOST" \] && jxa_bad/, 'assess-mac.sh line ' + (i + 1) + ': ' + line.trim());
+  });
+  assert.match(chk, /if \[ "\$QUICK" = "1" \] \|\| ! js_ok \|\| \[ "\$OFFLINE" = "1" \]; then/, 'program updates are looked up with the app\'s engine');
+  for (const f of ['qac-update.sh', 'qac-check.sh']) assert.match(read(path.join(MAC, f)), /JSH="\$\(cd "\$RES\/\.\." 2>\/dev\/null && pwd -P\)\/MacOS\/QAC Mac Updater"[\s\S]*CHECKUP_JS_HOST="\$JSH"/, f);
+});
+
+// macOS 10.12's awk (version 20070501) matches [[:cntrl:]] between every two characters: an empty
+// proxy address came out as " " and the report said web traffic was redirected.
+test('Mac scripts: no awk program uses [[:cntrl:]] (it is broken in the awk of macOS 10.12)', () => {
+  const files = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== 'bin') walk(p); } else if (/\.sh$/.test(e.name)) files.push(p); } };
+  walk(path.join(ROOT, 'collect')); walk(path.join(ROOT, 'qac')); walk(path.join(ROOT, 'tools'));
+  assert.ok(files.length > 5);
+  for (const f of files) {
+    read(f).split('\n').forEach((l, i) => {
+      if (/\[\[:cntrl:\]\]/.test(l) && !/^\s*#/.test(l)) assert.ok(/^\s*\*?\[\[:cntrl:\]\]\*?\)|case |tr /.test(l) || !/gsub|sub\(|match\(|~ \/|split\(/.test(l), path.relative(ROOT, f) + ':' + (i + 1) + ' uses [[:cntrl:]] in awk');
+    });
+  }
+});
+
+test('qac/mac: --run-js gives the same answers as node, writes files, and refuses other programs (compiled and run on a Mac)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-jshost-'));
+  try {
+    const app = path.join(dir, 'T.app', 'Contents');
+    write(path.join(app, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>T</string><key>CFBundleIdentifier</key><string>test.qac.jshost</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n');
+    for (const f of ['helper.js', 'extensions.js']) write(path.join(app, 'Resources', 'collect', 'mac-update', f), read(path.join(ROOT, 'collect', 'mac-update', f)));
+    write(path.join(dir, 'main.m'), '#import <Foundation/Foundation.h>\nint QRunJsHost(int argc, const char *argv[]);\nint main(int argc, const char *argv[]) { return QRunJsHost(argc, argv); }\n');
+    fs.mkdirSync(path.join(app, 'MacOS'), { recursive: true });
+    const exe = path.join(app, 'MacOS', 'T');
+    const c = spawnSync('/usr/bin/clang', ['-fobjc-arc', '-Wall', '-Werror', '-mmacosx-version-min=10.12', '-Werror=unguarded-availability', '-framework', 'Foundation', '-framework', 'JavaScriptCore',
+      '-arch', 'x86_64', '-arch', 'arm64', path.join(MAC, 'src', 'QacJsHost.m'), path.join(dir, 'main.m'), '-o', exe], { encoding: 'utf8' });
+    assert.equal(c.status, 0, c.stderr);
+    const runHost = (args, env) => spawnSync(exe, ['--run-js', ...args], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
+    const runNode = (file, args, env) => spawnSync(process.execPath, [path.join(ROOT, 'collect', 'mac-update', file), ...args], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
+    assert.equal(runHost(['check']).stdout, 'ok\n');
+    if (fs.existsSync('/usr/bin/arch') && spawnSync('/usr/bin/arch', ['-x86_64', '/usr/bin/true']).status === 0) {
+      assert.equal(spawnSync('/usr/bin/arch', ['-x86_64', exe, '--run-js', 'check'], { encoding: 'utf8' }).stdout, 'ok\n', 'Intel as well');
+    }
+    // helper.js: the state of an update log, and a merge written to a file.
+    const upd = path.join(dir, 'update.json');
+    fs.writeFileSync(upd, JSON.stringify({ version: 1, runs: [{ startedAt: '2026-12-16T05:00:00Z', programs: [{ name: 'Zoom', action: 'update', result: 'done' }, { name: 'X', action: 'update', result: 'failed' }], steps: [] }] }));
+    const st = runHost(['helper', 'state', upd]);
+    assert.equal(st.status, 0, st.stderr);
+    assert.equal(st.stdout, runNode('helper.js', ['state', upd]).stdout);
+    assert.match(st.stdout, /"bad":1/);
+    const runF = path.join(dir, 'run.json');
+    fs.writeFileSync(runF, JSON.stringify({ startedAt: '2026-12-16T06:00:00Z', programs: [] }));
+    const out = path.join(dir, 'merged.json');
+    const mg = runHost(['helper', '-o', out, 'merge', upd, runF]);
+    assert.equal(mg.status, 0, mg.stderr);
+    assert.equal(read(out), runNode('helper.js', ['merge', upd, runF]).stdout, 'written as node prints it');
+    assert.equal(runHost(['helper', 'state', path.join(dir, 'none.json')]).stdout, 'null\n');
+    assert.equal(runHost(['helper', 'nosuchmode']).status, 1, 'a thrown error is exit 1');
+    // extensions.js: a Firefox profile.
+    const prof = path.join(dir, 'Profiles');
+    write(path.join(prof, 'abc.default-release', 'extensions.json'), JSON.stringify({ schemaVersion: 35, addons: [{ id: 'one@example', type: 'extension', location: 'app-profile', active: true, version: '1.2', defaultLocale: { name: 'One' } }] }));
+    const ex = runHost(['extensions', 'firefox', 'Mozilla Firefox', prof]);
+    assert.equal(ex.status, 0, ex.stderr);
+    assert.match(ex.stdout, /one@example/);
+    assert.equal(ex.stdout.replace(/\n+$/, ''), runNode('extensions.js', ['firefox', 'Mozilla Firefox', prof]).stdout.replace(/\n+$/, ''));
+    // Only its own programs.
+    for (const bad of ['../../../etc/hosts', '/etc/hosts', 'helper.js', 'window', '']) {
+      const r = runHost([bad]);
+      assert.equal(r.status, 2, bad);
+      assert.equal(r.stdout, '', bad);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

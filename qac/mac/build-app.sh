@@ -21,7 +21,7 @@ KIT="$(cd "$HERE/../.." && pwd)"
 DEST="${1:-$HERE/bin}"
 NAME="QAC Mac Updater"
 APP="$DEST/$NAME.app"
-VERSION="1.0.1"
+VERSION="1.0.2"
 
 mkdir -p "$DEST"
 rm -rf "$APP"

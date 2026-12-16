@@ -29,6 +29,7 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
   programs: { total, flagged: [ { name, version, kind, verdict, why } ], leftAlone: [ name ] },
   changes: null | { from: ISO, afterUpdate: bool, scoreBefore, scoreAfter, gradeBefore, gradeAfter,
                     fixed: [ title ], newProblems: [ title ], stillOpen: n, updated: [ text ] },
+                    // newProblems: the same problem heading as attention ("Firewall is off"), not the check's name
   history: [ { kind: 'check', at, score, grade, summary }
            | { kind: 'update', at, summary } ] }      // newest first
 ```

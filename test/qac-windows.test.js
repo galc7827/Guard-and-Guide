@@ -73,7 +73,7 @@ test('the build script puts the program where the installer looks for it, with n
 
 // Runs a PowerShell snippet after loading the helpers; the snippet writes one JSON value.
 const helpers = (body, env) => {
-  const script = "$ErrorActionPreference = 'Stop'; . '" + path.join(WIN, 'QacCommon.ps1') + "'; " + body;
+  const script = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; . '" + path.join(WIN, 'QacCommon.ps1') + "'; " + body;
   const r = ps(['-Command', script], { env: Object.assign({}, process.env, env || {}) });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   return JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
@@ -745,6 +745,187 @@ test('History: the scores so far, then every check and update newest first; chec
   assert.ok(out.empty.includes('Nothing here yet'), 'with nothing saved yet');
 });
 
+// The model's titles for checks that are not fine are whole problem statements ("Firewall is off"):
+// the page builds sentences that read right with them, and never says "on" for what was not read.
+test('report words: a problem title is a whole sentence (tile, what changed, attention), a detail that only repeats it is left out, and nothing unread is called "on"', { skip, timeout: 120000 }, () => {
+  const out = withPages(lookLoad + `
+    function Get-GlanceTexts($Model) { $q = New-Object Windows.Controls.StackPanel; Add-QacGlance $q $Model; $script:texts.Clear(); Read-QacPage $q; return @($script:texts) }
+    function New-M($items) { @{ sections = @(@{ key = 'protection'; items = @($items) }) } }
+    $bad = Get-GlanceTexts (New-M @(@{ id = 'antivirus'; status = 'warn'; title = 'Malware protection is out of date'; detail = 'Out of date' }, @{ id = 'firewall'; status = 'pass'; title = 'Firewall'; detail = 'On' }))
+    $fwOff = Get-GlanceTexts (New-M @(@{ id = 'antivirus'; status = 'pass'; title = 'Antivirus'; detail = 'On' }, @{ id = 'firewall'; status = 'fail'; title = 'Firewall is off'; detail = 'Off' }))
+    $unread = Get-GlanceTexts (New-M @(@{ id = 'antivirus'; status = 'pass'; title = 'Antivirus'; detail = 'On' }, @{ id = 'firewall'; status = 'unknown'; title = 'Firewall'; detail = '' }))
+    $none = Get-GlanceTexts (New-M @(@{ id = 'antivirus'; status = 'unknown'; title = 'Antivirus'; detail = '' }, @{ id = 'firewall'; status = 'unknown'; title = 'Firewall'; detail = '' }))
+    $good = Get-GlanceTexts (New-M @(@{ id = 'antivirus'; status = 'pass'; title = 'Antivirus'; detail = 'On' }, @{ id = 'firewall'; status = 'pass'; title = 'Firewall'; detail = 'On' }))
+    $upd = Get-GlanceTexts @{ sections = @(@{ key = 'system'; items = @(@{ id = 'os-support'; status = 'pass'; title = 'Windows support' }, @{ id = 'updates-pending'; status = 'unknown'; title = 'Waiting updates' }) }) }
+    $disk = Get-GlanceTexts @{ sections = @(@{ key = 'health'; items = @(@{ id = 'disk-space'; status = 'pass'; title = 'Free disk space'; detail = '412 GB free of 500 GB (82%)' }, @{ id = 'disk-health'; status = 'unknown'; title = 'Drive health' }) }) }
+    # What changed: new problems and what an update run did.
+    $ch = @{ from = '2026-11-15T10:00:00Z'; afterUpdate = $true; scoreBefore = 49; scoreAfter = 59; fixed = @('Firewall'); newProblems = @('No backup found')
+      updated = @('Removed Ask Toolbar', 'Removed CCleaner', 'Updated Zoom Workplace', 'Made a restore point', 'Updated Microsoft Office', 'Installed Windows updates', 'Updated Spotify') }
+    $p = New-Object Windows.Controls.StackPanel; Add-QacChanges $p @{ changes = $ch }
+    $script:texts.Clear(); Read-QacPage $p; $many = @($script:texts)
+    $ch.updated = @('Removed MacKeeper'); $p = New-Object Windows.Controls.StackPanel; Add-QacChanges $p @{ changes = $ch }
+    $script:texts.Clear(); Read-QacPage $p; $one = @($script:texts)
+    $ch.updated = @('Updated Zoom', 'Updated Spotify', 'Updated drivers', 'Installed Windows updates'); $p = New-Object Windows.Controls.StackPanel; Add-QacChanges $p @{ changes = $ch }
+    $script:texts.Clear(); Read-QacPage $p; $four = @($script:texts)
+    # The attention card and the saved report: the heading, then what was found only when it adds something.
+    $att = @(@{ id = 'backup'; status = 'fail'; title = 'No backup found'; detail = 'No backup found'; explain = 'A copy of the files kept somewhere else.'; action = 'Set up a backup.' },
+             @{ id = 'firewall'; status = 'fail'; title = 'Firewall is off'; detail = 'Off'; explain = 'Blocks unwanted connections.'; action = 'Turn it on.' },
+             @{ id = 'antivirus'; status = 'warn'; title = 'Malware protection is out of date'; detail = 'Microsoft Defender is on, but its virus list is out of date'; explain = 'Watches for viruses.'; action = 'Let it update.' })
+    $p = New-Object Windows.Controls.StackPanel; Add-QacAttention $p @{ attention = $att }
+    $script:texts.Clear(); Read-QacPage $p; $cards = @($script:texts)
+    $ch.updated = @('Removed CCleaner')
+    $rep = ConvertTo-QacReportText @{ score = 59; grade = 'D'; headline = 'x'; lastChecked = '2026-12-13T10:00:00Z'; changes = $ch; attention = $att; sections = @(); programs = @{ flagged = @(); leftAlone = @() }; history = @() }
+    $keep = Get-QacTexts @{ title = 'Firewall'; detail = 'On'; explain = 'Blocks unwanted connections.' }
+    $more = Get-QacTexts @{ title = 'Windows version'; detail = 'Windows version 22H2 is still supported'; explain = '' }
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ bad = $bad; fwOff = $fwOff; unread = $unread; none = $none; good = $good; upd = $upd; disk = $disk; many = $many; one = $one; four = $four; cards = $cards; rep = $rep; keep = $keep; more = $more }`);
+  const all = [].concat(out.bad, out.fwOff, out.unread, out.none, out.good, out.upd, out.disk, out.many, out.one, out.four, out.cards);
+  assert.ok(!all.some((x) => /needs a look/i.test(x) && x !== 'Needs a look'), 'no "<problem> needs a look": ' + all.join(' | '));
+  assert.ok(out.bad.includes('Malware protection is out of date'), out.bad.join(' | '));
+  assert.ok(out.fwOff.includes('Firewall is off'), out.fwOff.join(' | '));
+  assert.ok(out.unread.includes('Antivirus on. The firewall could not be checked') && !out.unread.includes('Antivirus and firewall on'), out.unread.join(' | '));
+  assert.ok(out.none.includes('Could not be checked'), out.none.join(' | '));
+  assert.ok(out.good.includes('Antivirus and firewall on'), out.good.join(' | '));
+  assert.ok(out.upd.includes('Could not check everything') && !out.upd.includes('Up to date'), 'waiting updates not read: not "Up to date": ' + out.upd.join(' | '));
+  assert.ok(out.disk.includes('412 GB free of 500 GB'), 'the free space read is still shown: ' + out.disk.join(' | '));
+  assert.ok(out.many.includes('New: No backup found'), 'a new problem reads "New: <heading>": ' + out.many.join(' | '));
+  for (const want of ['3 programs updated', '2 programs removed', 'Made a restore point', 'Installed Windows updates']) assert.ok(out.many.includes(want), want + ': ' + out.many.join(' | '));
+  assert.ok(!out.many.some((x) => /^7 /.test(x)), 'only programs are counted as programs');
+  assert.ok(out.one.includes('Removed MacKeeper') && !out.one.some((x) => / updated$/.test(x) && /^Removed/.test(x)), out.one.join(' | '));
+  assert.ok(out.four.includes('2 programs updated') && out.four.includes('Updated drivers') && out.four.includes('Installed Windows updates'), out.four.join(' | '));
+  assert.equal(out.cards.filter((x) => x === 'No backup found').length, 1, 'the heading is not repeated under itself: ' + out.cards.join(' | '));
+  assert.ok(!out.cards.includes('Off'), '"Off" under "Firewall is off" adds nothing');
+  assert.ok(out.cards.includes('Microsoft Defender is on, but its virus list is out of date'), 'a detail that says more is kept');
+  assert.equal((out.rep.match(/No backup found/g) || []).length, 2, 'the saved report: once under attention, once under what changed: ' + out.rep);
+  assert.match(out.rep, /New: No backup found/);
+  assert.match(out.rep, /Done: Removed CCleaner/);
+  assert.doesNotMatch(out.rep, /Updated: Removed|New problems:/);
+  assert.equal(out.keep.detail, 'On', 'a fine check keeps what was found ("Firewall": "On")');
+  assert.equal(out.more.detail, 'Windows version 22H2 is still supported', 'a detail with more than the heading is kept');
+});
+
+// The window's own flow (QacApp.ps1), run with its real functions and stand-ins for the page and the
+// check: what happens when a check ends while another page is shown, or while "Stop the check?" is open.
+const appFns = (names) => `
+    $ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(WIN, 'QacApp.ps1')}', [ref]$null, [ref]$null)
+    foreach ($f in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+      if (@(${names.map((n) => "'" + n + "'").join(', ')}) -contains $f.Name) { . ([scriptblock]::Create($f.Extent.Text)) }
+    }`;
+test('the window: a finished check moves on to the report only from the check page; a stale "Stop the check?" goes; the sidebar item already shown still works; updates wait for a check', { skip, timeout: 120000 }, () => {
+  const out = helpers(appFns(['Show-QacDialog', 'Close-QacDialog', 'Invoke-QacNav', 'Invoke-QacNavChecked', 'Invoke-QacNavClick', 'Complete-QacCheck', 'Show-ErrorScreen', 'Set-QacUpdatesLock']) + `
+    $script:shown = New-Object System.Collections.ArrayList
+    function Show-Page([string]$Name) { $script:QS.page = $Name; $script:QS.historyDetail = $false; [void]$script:shown.Add($Name) }
+    function Update-QacData { $script:QS.model = @{ score = 1 } }
+    function Start-QacUpdates { [void]$script:shown.Add('start-updates') }
+    function Set-BigIcon { }
+    function New-Part { @{ Text = ''; Visibility = 'Collapsed'; Content = ''; IsEnabled = $true } }
+    function New-S([string]$Page) {
+      $dir = Join-Path $env:TEMP ('qacflow-' + [guid]::NewGuid()); [void](New-Item -ItemType Directory $dir); $file = Join-Path $dir 'scan.json'; Set-Content $file '{}'
+      $S = @{ page = $Page; checking = $true; model = $null; reportFailed = $false; updatesStarted = $false; autoClose = $false; dialogMode = ''; navQuiet = $false
+        child = @{ file = $file; done = @{ t = 'done' }; fatal = $null; stopped = $false; proc = $null; errTask = $null; step = '' } }
+      foreach ($n in 'DlgTitle', 'DlgText', 'DlgYes', 'DlgNo', 'Overlay', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'ListCard', 'BtnStop', 'BtnRetry', 'BtnBackReport', 'UpdatesHost', 'UpdatesLock') { $S[$n] = New-Part }
+      $S.DlgYes = [pscustomobject]$S.DlgYes; $S.DlgYes | Add-Member -MemberType ScriptMethod -Name Focus -Value { $true }
+      $script:QS = $S; $script:shown.Clear(); return $S
+    }
+    $r = @{}
+    # On the check page: on to Overview. On Passwords: left there.
+    $S = New-S 'checking'; Complete-QacCheck; $r.fromCheck = @($script:shown)
+    $S = New-S 'passwords'; Complete-QacCheck; $r.fromPw = @($script:shown); $r.pwPage = $S.page
+    # Updates page waiting for the check: the updates open once it is done.
+    $S = New-S 'updates'; Complete-QacCheck; $r.fromUpd = @($script:shown)
+    # "Stop the check?" open when the check finishes: it goes.
+    $S = New-S 'checking'; Show-QacDialog 'Stop the check?' 'Nothing has been saved yet.' 'Stop the check' 'Keep going' { } 'stop'; Complete-QacCheck
+    $r.dlg = [string]$S.Overlay.Visibility; $r.mode = $S.dialogMode
+    # Another question (not about stopping) stays.
+    $S = New-S 'checking'; Show-QacDialog 'Report saved' 'x' 'OK' ''; Complete-QacCheck; $r.other = [string]$S.Overlay.Visibility
+    # A check that went wrong while Passwords was shown: not pulled away; Overview shows it once.
+    $S = New-S 'passwords'; $S.model = @{ score = 1 }; $S.child.done = $null; $S.child.fatal = 'It could not be saved.'; Complete-QacCheck
+    $r.errPage = $S.page; Invoke-QacNav 'overview'; $r.errNext = $S.page; $r.back = [string]$S.BtnBackReport.Visibility
+    # On the error page, Overview (already checked) goes to the report.
+    $script:shown.Clear(); Invoke-QacNavClick 'overview'; $r.fromErr = @($script:shown)
+    # One press on an item not yet checked: Checked then Click, drawn once.
+    $script:shown.Clear(); Invoke-QacNavChecked 'history'; Invoke-QacNavClick 'history'; $r.once = @($script:shown)
+    # Pressed again (from one past check): History again. Passwords pressed again: nothing (nothing typed is lost).
+    $script:shown.Clear(); $S.historyDetail = $true; Invoke-QacNavClick 'history'; $S.page = 'passwords'; Invoke-QacNavClick 'passwords'; $r.again = @($script:shown)
+    # While a check runs, the update screens are greyed with a note.
+    $S = New-S 'updates'; $S.updatesStarted = $true; Set-QacUpdatesLock; $r.lock = @([bool]$S.UpdatesHost.IsEnabled, [string]$S.UpdatesLock.Visibility)
+    $S.checking = $false; Set-QacUpdatesLock; $r.unlock = @([bool]$S.UpdatesHost.IsEnabled, [string]$S.UpdatesLock.Visibility)
+    ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
+  assert.deepEqual(out.fromCheck, ['overview']);
+  assert.deepEqual(out.fromPw, [], 'a person on Passwords is left there (what they typed is kept)');
+  assert.equal(out.pwPage, 'passwords');
+  assert.deepEqual(out.fromUpd, ['start-updates']);
+  assert.deepEqual([out.dlg, out.mode], ['Collapsed', ''], 'the stale "Stop the check?" goes');
+  assert.equal(out.other, 'Visible', 'another question stays');
+  assert.equal(out.errPage, 'passwords');
+  assert.equal(out.errNext, 'checking', 'Overview shows what went wrong');
+  assert.equal(out.back, 'Visible', 'with a way back to the report');
+  assert.deepEqual(out.fromErr, ['overview'], 'Overview pressed on the error page goes to the report');
+  assert.deepEqual(out.once, ['history']);
+  assert.deepEqual(out.again, ['history']);
+  assert.deepEqual(out.lock, [false, 'Visible']);
+  assert.deepEqual(out.unlock, [true, 'Collapsed']);
+});
+
+test('the window: each past check is worked out once (the model cache), the window shows before the report is made, a reminder day is saved once the choosing stops, and a saved report says so', () => {
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  const fn = app.match(/function Get-QacModelFor[\s\S]*?\n\}/)[0];
+  assert.match(fn, /Get-QacReportModel -Checks @\(\$Checks\) -Updates @\(\$Updates\) -Options @\{ Cache = \$script:QacModelCache \}/);
+  assert.match(app, /\$script:QacModelCache = @\{\}/);
+  const run = app.slice(app.indexOf('Initialize-QacWindow\r\nif') >= 0 ? app.indexOf('Initialize-QacWindow\r\nif') : app.indexOf('Initialize-QacWindow\nif'));
+  assert.ok(run.indexOf('Show-QacLoadingPage') > 0 && run.indexOf('Show-QacLoadingPage') < run.indexOf('.win.Show()'), 'the window shows "Getting your report ready" first');
+  assert.ok(run.indexOf('Update-QacData') < 0 || run.indexOf('Update-QacData') > run.indexOf('.win.Show()'), 'the saved checks are not read before the window shows');
+  assert.match(app, /function Open-QacFirstReport \{[\s\S]*?Update-QacData/);
+  assert.match(app, /\$S\.DayBox\.Add_SelectionChanged\(\{ Request-QacReminderSave \}\)/);
+  assert.match(app, /\$dayTimer\.Interval = \[TimeSpan\]::FromMilliseconds\(700\)/);
+  assert.match(app, /Show-QacDialog 'Report saved'/);
+  assert.doesNotMatch(app + fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /about a minute/, 'a check takes a few minutes, said the same everywhere');
+  assert.match(fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /A check usually takes a few minutes\./);
+});
+
+// The Updates page dot-sources the kit's update scripts into the app's own scope, so a function of the
+// same name there replaces the app's (as Show-Dialog and Format-Elapsed once did: every question then
+// went to the hidden update window, and the check's clock stopped).
+test('the window: no function of the app has the name of one in the update scripts it loads (they would replace it)', { skip, timeout: 120000 }, () => {
+  const appFiles = ['QacApp', 'QacPages', 'QacCommon', 'QacWindow.xaml', 'QacPassword', 'QacPasswordPage', 'QacAiPage', 'QacEngine'].map((n) => path.join(WIN, n + '.ps1'));
+  const updFiles = ['Update-Windows', 'UpdateWindow', 'UpdateCore'].map((n) => path.join(ROOT, 'collect', n + '.ps1'));
+  const names = (files) => `@(foreach ($p in @(${files.map((f) => "'" + f + "'").join(', ')})) {
+      $ast = [Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null)
+      $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name.ToLowerInvariant() } })`;
+  const r = ps(['-Command', `$app = ${names(appFiles)}; $upd = ${names(updFiles)}
+    ConvertTo-Json -Compress -InputObject @{ app = $app.Count; upd = $upd.Count; both = @($app | Where-Object { $upd -contains $_ } | Sort-Object -Unique) }`]);
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim());
+  assert.ok(out.app > 50 && out.upd > 20, 'the functions were read');
+  assert.deepEqual(out.both, [], 'rename the app\'s copy (Qac in the name)');
+});
+
+test('the window: a reminder day still waiting to be saved is saved when Settings opens again, not lost', { skip, timeout: 120000 }, () => {
+  const out = helpers(appFns(['Update-SettingsPage', 'Save-QacReminderChoice']) + `
+    function Get-Brush { 'brush' }
+    function Update-QacHelperBoxes { }
+    function Write-QacSettings($Paths, $Values) { [void]$script:writes.Add([int]$Values.reminderDay); return @{ reminder = $Values.reminder; reminderDay = $Values.reminderDay } }
+    function Set-QacReminder { @{ ok = $true } }
+    $script:writes = New-Object System.Collections.ArrayList
+    Add-Type -AssemblyName WindowsBase; $timer = New-Object Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromSeconds(30)
+    $part = { [pscustomobject]@{ Text = ''; Visibility = 'Collapsed'; Foreground = $null; IsChecked = $true; SelectedItem = $null; IsEnabled = $true; Opacity = 1.0 } }
+    $S = @{ quiet = $false; paths = @{}; settings = @{ reminder = $true; reminderDay = 1 }; dayTimer = $timer }
+    foreach ($n in 'SaveNote', 'ReminderBox', 'DayBox', 'DayRow', 'ReminderNote') { $S[$n] = & $part }
+    $script:QS = $S
+    # Day 15 picked, Settings left and opened again before the timer ticks.
+    $S.DayBox.SelectedItem = 15; $timer.Start()
+    Update-SettingsPage
+    $r = @{ writes = @($script:writes); day = [int]$S.DayBox.SelectedItem; saved = [int]$S.settings.reminderDay; waiting = $timer.IsEnabled }
+    # With nothing waiting, opening Settings saves nothing.
+    $script:writes.Clear(); Update-SettingsPage; $r.idle = @($script:writes)
+    ConvertTo-Json -Compress -InputObject $r`);
+  assert.deepEqual(out.writes, [15], 'the waiting day is saved');
+  assert.equal(out.saved, 15);
+  assert.equal(out.day, 15, 'and the box shows it');
+  assert.equal(out.waiting, false, 'nothing is left to save the old day back');
+  assert.deepEqual(out.idle, []);
+});
+
 // ---------------------------------------------------------------- pictures of each page
 
 // ---------------------------------------------------------------- Passwords page and motion
@@ -907,7 +1088,8 @@ test('Learn about AI: in the sidebar after Password strength, with the light bul
   assert.match(xaml, /<ScrollViewer x:Name="AiScreen" Visibility="Collapsed"[^>]*>\s*<StackPanel x:Name="AiPanel" MaxWidth="1000" Margin="40,32,40,48"\/>/);
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   assert.match(app, /\. \(\[IO\.Path\]::Combine\(\$PSScriptRoot, 'QacAiPage\.ps1'\)\)/);
-  assert.match(app, /\$S\.NavAi\.Add_Checked\(\{ Invoke-QacNav 'ai' \}\)/);
+  assert.match(app, /\$S\.NavAi\.Add_Checked\(\{ Invoke-QacNavChecked 'ai' \}\)/);
+  assert.match(app, /\$S\.NavAi\.Add_Click\(\{ Invoke-QacNavClick 'ai' \}\)/);
   assert.match(app, /'ai' \{ \$S\.AiScreen\.Visibility = 'Visible' \}/);
   assert.match(app, /'ai' \{ \$S\.NavAi\.IsChecked = \$true \}/);
   assert.match(app, /if \(\$Name -eq 'ai'\) \{ Show-QacAiPage \$S\.AiPanel; \$S\.AiScreen\.ScrollToTop\(\) \}/);

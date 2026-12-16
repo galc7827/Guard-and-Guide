@@ -1225,3 +1225,119 @@ test('typed answers: a newer scan wins over older saved form fields', () => {
   assert.deepEqual(Engine.savedFields({ fields: blank, seen: { client: 'Pat', nickname: '', otherWork: '' } }, answers), { client: '', nickname: 'Den PC', otherWork: 'Cleaned the fan' }, 'a field you cleared stays cleared');
   assert.equal(Engine.savedFields({ fields: { client: 'Patricia' }, seen: answers }, answers).client, 'Patricia');
 });
+
+// ------------------------------------------------- audit fixes: checks that say what is true
+
+const rowOf = (s, id, ref) => Engine.checks(Engine.prepare(s), ref || new Date(s.collectedAt)).find((k) => k.id === id);
+const win10With = (fn) => { const s = clone(sample('windows10-pre.json')); s.device.cpu = 'Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz'; s.security.tpm = { present: true, version: '2.0' }; s.security.secureBoot = true; s.win11 = { indicators: [] }; fn(s); return s; };
+
+test('Windows 11 readiness: Windows\' newest result counts (by release, not by name), and the scan can rule out an old red mark', () => {
+  // NI23H2 (2023) sorts after GE25H2 as text, but GE25H2 is the newer result.
+  const greenNow = win10With((s) => { s.win11.indicators = [{ key: 'GE25H2', upgEx: 'Green', redReason: 'None' }, { key: 'NI23H2', upgEx: 'Red', redReason: 'TpmVersion UefiSecureBoot' }]; });
+  assert.equal(Engine.win11Eligibility(Engine.prepare(greenNow)).verdict, 'yes');
+  const redNow = win10With((s) => { s.win11.indicators = [{ key: 'NI23H2', upgEx: 'Green', redReason: 'None' }, { key: 'GE24H2', upgEx: 'Red', redReason: 'CpuFms' }]; });
+  assert.equal(Engine.win11Eligibility(Engine.prepare(redNow)).verdict, 'no', 'the newer red result is the one that counts');
+  // UNV is the newest of all; its TPM and Secure Boot reasons are wrong when the scan finds both on.
+  const ruledOut = win10With((s) => { s.win11.indicators = [{ key: 'UNV', upgEx: 'Red', redReason: 'TpmVersion UefiSecureBoot' }, { key: 'GE25H2', upgEx: 'Green', redReason: 'None' }]; });
+  const e = Engine.win11Eligibility(Engine.prepare(ruledOut));
+  assert.deepEqual([e.verdict, e.blockers, e.fixable], ['yes', [], []]);
+  assert.equal(rowOf(ruledOut, 'tpm').value, 'TPM 2.0');
+  assert.equal(rowOf(ruledOut, 'os-latest').value, 'Windows 11 upgrade available (free)');
+});
+
+test('Windows 11 readiness: no TPM found on a supported processor says it may be turned off, not that there is none', () => {
+  const s = win10With((x) => { x.security.tpm = { present: false }; });
+  assert.equal(rowOf(s, 'tpm').value, 'Not found: it may be turned off in the startup settings');
+  assert.equal(rowOf(s, 'tpm').status, 'warn', 'something the person can do, so it gets advice');
+  assert.equal(rowOf(s, 'os-latest').value, 'Windows 11 not possible yet: no TPM 2.0 security chip found (it may be turned off in the startup settings)');
+  const old = win10With((x) => { x.security.tpm = { present: false }; x.device.cpu = 'Intel(R) Core(TM) i5-6200U CPU @ 2.30GHz'; });
+  assert.equal(rowOf(old, 'tpm').value, 'None found');
+  assert.equal(rowOf(old, 'tpm').status, 'info');
+  // Legacy BIOS: the drive must be converted first, which is not "a settings change".
+  const legacy = win10With((x) => { x.device.firmwareMode = 'Legacy BIOS'; x.security.secureBoot = false; });
+  assert.equal(rowOf(legacy, 'os-latest').value, 'Windows 11 possible after the drive is converted to the newer startup mode (UEFI)');
+  assert.equal(rowOf(legacy, 'os-latest').variant, 'fixable');
+  assert.equal(rowOf(legacy, 'secure-boot').variant, 'legacy');
+});
+
+test('Windows firewall: the workplace (Domain) setting alone is not "off"; one kind of network off is said in plain words', () => {
+  const fw = (profiles) => { const s = clone(sample('windows10-pre.json')); s.security.firewall = { profiles, products: [], enabled: !Object.keys(profiles).some((k) => profiles[k] === false) }; return rowOf(s, 'firewall'); };
+  const dom = fw({ Domain: false, Private: true, Public: true });
+  assert.deepEqual([dom.status, dom.value], ['pass', 'On for home and public networks']);
+  const pub = fw({ Domain: true, Private: true, Public: false });
+  assert.deepEqual([pub.status, pub.value, pub.variant, pub.hold], ['fail', 'Off for public networks', 'partial', 'the firewall is off for some networks']);
+  assert.equal(fw({ Domain: false, Private: false, Public: true }).value, 'Off for home or work networks');
+  const all = fw({ Domain: false, Private: false, Public: false });
+  assert.deepEqual([all.status, all.value, all.hold], ['fail', 'Off', 'the firewall is off']);
+  assert.deepEqual([fw({ Domain: true, Private: false, Public: false }).value], ['Off'], 'off wherever a home PC goes');
+  const s = clone(sample('windows10-pre.json'));
+  assert.ok(Engine.score(Engine.checks(Engine.prepare(s), new Date(s.collectedAt))).holds.includes('the firewall is off for some networks'));
+});
+
+test('System Integrity Protection: a custom configuration is partly off, and macOS\'s own words are never shown', () => {
+  const sip = (sipOn, text) => { const s = clone(sample('mac-2011-post.json')); s.security.sip = sipOn; s.security.sipStatus = text; return rowOf(s, 'sip'); };
+  const custom = sip(true, 'System Integrity Protection status: enabled (Custom Configuration).\n\nConfiguration:\n\tKext Signing: disabled');
+  assert.deepEqual([custom.status, custom.value], ['warn', 'Partly turned off']);
+  const oclp = sip(null, 'System Integrity Protection status: unknown (Custom Configuration).\n\nConfiguration:\n\tKext Signing: disabled\n\nThis is an unsupported configuration');
+  assert.deepEqual([oclp.status, oclp.value], ['warn', 'Partly turned off']);
+  const odd = sip(null, 'csrutil: something unexpected');
+  assert.deepEqual([odd.status, odd.value], ['unknown', 'Unknown']);
+  assert.deepEqual([sip(true, 'System Integrity Protection status: enabled.').value, sip(false, 'System Integrity Protection status: disabled.').status], ['On', 'fail']);
+});
+
+test('update checks: Apple\'s server not answering is not "offline", and a system with no more updates is not told to update', () => {
+  const s = clone(sample('mac-2011-pre.json'));
+  s.updates.scanned = false;
+  s.updates.scanError = 'could not reach Apple (check the internet connection)';
+  assert.equal(rowOf(s, 'updates-pending').value, 'Not checked: Apple\'s update server did not answer');
+  s.updates.scanError = 'Not connected to the internet';
+  assert.equal(rowOf(s, 'updates-pending').value, 'Not checked: the Mac was not connected to the internet');
+  // Sierra gets no more updates: nothing waiting (or not checked) means there is nothing to install.
+  const r = rowOf(s, 'updates-recent');
+  assert.equal(r.status, 'info');
+  assert.match(r.value, /^Mar 30, 2018 \(.+\); this system no longer gets updates$/);
+  s.updates.scanned = true;
+  s.updates.pending = [{ name: 'Security Update 2019-006' }];
+  assert.equal(rowOf(s, 'updates-recent').status, 'fail', 'updates still waiting can be installed');
+});
+
+test('update checks: a supported Mac with nothing waiting is up to date, even two months after the last update', () => {
+  const s = clone(sample('mac-2011-pre.json'));
+  Object.assign(s.os, { version: '15.7.2', build: '24G325' });
+  s.device.modelId = 'MacBookPro15,1';
+  s.collectedAt = '2026-12-16T10:00:00Z';
+  s.updates.lastInstalled = '2026-10-25T10:00:00Z';
+  s.updates.scanned = true;
+  s.updates.pending = [];
+  assert.equal(rowOf(s, 'updates-recent').status, 'pass');
+  s.updates.scanned = false;
+  assert.equal(rowOf(s, 'updates-recent').status, 'warn', 'not checked: the age alone decides');
+});
+
+test('newest macOS for this Mac: a patched Mac running a newer one, and an upgrade that is itself out of support', () => {
+  const s = clone(sample('mac-2011-post.json'));
+  Object.assign(s.os, { version: '15.7.2', build: '24G325' });
+  assert.match(rowOf(s, 'os-latest').value, /^Yes: it runs macOS .*15\.7\.2.*, newer than Apple supports on this Mac$/);
+  assert.equal(rowOf(sample('mac-2011-post.json'), 'os-latest').value, 'Yes: macOS High Sierra is the newest for this Mac');
+  assert.equal(rowOf(sample('mac-2011-pre.json'), 'os-latest').value, 'Can upgrade to macOS High Sierra (it no longer gets security fixes either)');
+});
+
+test('Windows Home with encryption off: "not available" only when nothing was read about the drive', () => {
+  const s = clone(sample('windows10-post.json'));
+  s.security.encryption = { enabled: false, status: 'FullyDecrypted', protection: 'Off' };
+  const r = rowOf(s, 'encryption');
+  assert.deepEqual([r.value, r.variant], ['Off', 'home']);
+  s.security.encryption = { enabled: false };
+  assert.equal(rowOf(s, 'encryption').value, 'Off (not available on this Windows Home PC)');
+});
+
+test('update log: Windows Update\'s result numbers and "review update history" are said in plain words', () => {
+  const log = Engine.updateLogReview({ runs: [{ startedAt: '2026-12-13T19:00:00Z', finishedAt: '2026-12-13T19:30:00Z', programs: [], steps: [
+    { key: 'windows-updates', state: 'attention', message: 'Installed 2 update(s); 2 need attention: 2026-11 Cumulative Update (KB5068781) (result 4, 0x80070002); Security Intelligence Update (KB2267602) (Install failed, 0x800F0922); Driver (Install failed, no error code); Feature update (result 4, 0x80072EE7).' },
+    { key: 'drivers', state: 'failed', message: 'Windows Update installation did not complete (result code 4). Review update history, then retry.' }] }] }, {});
+  const said = JSON.stringify(log);
+  assert.doesNotMatch(said, /0x[0-9a-f]{8}|result \d|result code|no error code|Install failed|Review update history/i);
+  assert.match(said, /Cumulative Update \(KB5068781\);/);
+  assert.match(said, /Feature update \(the PC was not connected to the internet\)/, 'an offline code still becomes plain words');
+  assert.match(said, /Try Windows Update again after a restart\./);
+});

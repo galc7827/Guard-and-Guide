@@ -252,3 +252,26 @@ test('report page: notes from AFTER show even after an earlier blank auto-save',
   assert.deepEqual([els.client.value, els.nickname.value, els.otherWork.value], ['Robin Lee', 'Den laptop', 'Cleaned the fan']);
   assert.match(els.frame.srcdoc, /What I did[\s\S]*Cleaned the fan/);
 });
+
+// Safari before 14.1 (the newest Safari on macOS 10.12 to 10.15 is older) ignores "gap" on flex
+// rows, so the report's spacing must not depend on it; grids also carry the old "grid-gap" name.
+test('report spacing does not rely on flex gap, which old Safari ignores', () => {
+  const html = build(sample('mac-2011-pre.json'), sample('mac-2011-post.json'));
+  const css = html.slice(html.indexOf('<style>') + 7, html.indexOf('</style>'));
+  const rules = [];
+  css.replace(/([^{}]+)\{([^{}]*)\}/g, (m, sel, body) => { rules.push({ sel: sel.trim(), body }); return m; });
+  assert.ok(rules.length > 50, 'CSS rules read');
+  for (const r of rules) {
+    if (/display:(inline-)?flex/.test(r.body)) assert.doesNotMatch(r.body, /(^|;)\s*(row-|column-)?gap:/, 'flex rule uses gap: ' + r.sel);
+    if (/display:grid/.test(r.body) && /(^|;)\s*gap:/.test(r.body)) assert.match(r.body, /grid-gap:/, 'grid rule without grid-gap: ' + r.sel);
+    if (/(^|[\s,}])(\.answers|\.st|\.hero|\.answer|\.prog)\s*$/.test(r.sel)) assert.doesNotMatch(r.body, /(^|;)gap:/, r.sel);
+  }
+  const has = (sel, decl) => assert.ok(rules.some((r) => r.sel.split(',').map((x) => x.trim()).indexOf(sel) >= 0 && r.body.indexOf(decl) >= 0), sel + ' {' + decl + '}');
+  has('.st>.ic', 'margin-right:.35em');
+  has('.hero-pic', 'margin-right:22px');
+  has('.answer>*+*', 'margin-left:12px');
+  has('.answers>*+*', 'margin-top:10px');
+  has('.prog>*+*', 'margin-left:12px');
+  has('h2>.ic', 'margin-right:10px');
+  has('.tips li>*+*', 'margin-left:12px');
+});

@@ -255,7 +255,11 @@
     });
     return a ? safeIcon(a.icon) : null;
   }
-  function isSystemApp(a) { return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple'; }
+  // Apple's own apps, and this kit's own QAC Mac Updater (updated from the USB stick; its signature is
+  // not a known developer's, so it would otherwise be listed as an unusual program).
+  function isSystemApp(a) {
+    return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || (a.bundleId === 'com.qac.macupdater' && a.name === 'QAC Mac Updater');
+  }
 
   // Every program worth a second look: known unwanted programs, remote-control apps, outdated
   // ones, programs matching KB.appFlags, and programs whose maker is unknown (no publisher on
@@ -504,9 +508,12 @@
     const redirects = entries.filter((e) => !LOOPBACK.test(ip(e)) && !LOCAL_IP.test(ip(e)));
     const local = entries.filter((e) => !LOOPBACK.test(ip(e)) && LOCAL_IP.test(ip(e))).length;
     const total = num(h.total) != null ? num(h.total) : entries.length;
-    const on = px.enabled === true || !!px.autoConfigUrl;
+    // A value of only spaces is no value (macOS 10.12's awk once turned an empty one into " ").
+    const pxVal = (v) => (typeof v === 'string' ? v.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') : (v ? String(v) : ''));
+    const pxServer = pxVal(px.server), pxPac = pxVal(px.autoConfigUrl);
+    const on = px.enabled === true || !!pxPac;
     return {
-      proxy: on ? String(px.server || px.autoConfigUrl || 'a proxy') : null,
+      proxy: on ? (pxServer || pxPac || 'a proxy') : null,
       known: px.enabled != null || px.autoConfigUrl != null || h.total != null || entries.length > 0,
       redirects, local, blocked: Math.max(0, total - redirects.length - local)
     };
@@ -607,30 +614,47 @@
     memory: 'less than 4 GB of memory', systemdrivesize: 'drive smaller than 64 GB', directx: 'graphics not supported', wddm: 'graphics not supported'
   };
 
+  // Windows' own readiness results are kept per target release, under codenames (CO21H2, NI22H2,
+  // NI23H2, GE24H2, GE25H2, ...; UNV is the newest, release-independent one). Their order is by
+  // release, not by name: "NI23H2" sorts after "GE25H2" as text.
+  function indicatorRank(key) {
+    const k = String(key || '').toUpperCase();
+    if (k === 'UNV') return 10000;
+    const m = k.match(/^[A-Z]{2}(\d\d)H([12])$/);
+    return m ? parseInt(m[1], 10) * 10 + parseInt(m[2], 10) : 0;
+  }
+  // When the PC's security chip (TPM) is not found but its processor is one Windows 11 supports,
+  // the chip is almost always built into the processor and only turned off in the startup settings.
+  const TPM_OFF_TEXT = 'no TPM 2.0 security chip found (it may be turned off in the startup settings)';
+
   function win11Eligibility(s) {
     const blockers = [];
     const fixable = [];
     const notes = [];
     let windowsSays = null;
+    const tpm = s.security.tpm;
+    const cpu = cpuWin11(s.device.cpu);
+    const tpm2 = tpm.present === true && /^2/.test(String(tpm.version || ''));
+    const noTpm = tpm.present === false && cpu === true ? TPM_OFF_TEXT : 'no TPM 2.0 security chip';
     const ind = s.win11.indicators.filter((i) => i && (i.upgEx || i.redReason));
     if (ind.length) {
-      const latest = ind.slice().sort((a, b) => String(a.key).localeCompare(String(b.key))).pop();
+      const latest = ind.slice().sort((a, b) => indicatorRank(a.key) - indicatorRank(b.key) || String(a.key).localeCompare(String(b.key))).pop();
       if (/red/i.test(latest.upgEx)) windowsSays = 'red';
       else if (/green|yellow/i.test(latest.upgEx)) windowsSays = 'green';
       String(latest.redReason || '').split(/[\s,;]+/).filter((r) => r && lc(r) !== 'none').forEach((r) => {
-        const text = RED_REASONS[lc(r)] || r;
-        if (/secure boot/i.test(text)) fixable.push(text); else blockers.push(text);
+        let text = RED_REASONS[lc(r)] || r;
+        // A reason this check-up's own findings rule out is from an older run of Windows' check.
+        if (/TPM/.test(text)) { if (tpm2) return; text = noTpm; }
+        if (/secure boot/i.test(text)) { if (s.security.secureBoot !== true) fixable.push(text); } else blockers.push(text);
       });
     }
-    const tpm = s.security.tpm;
-    if (tpm.present === false) blockers.push('no TPM 2.0 security chip');
+    if (tpm.present === false) blockers.push(noTpm);
     else if (tpm.version && !/^2/.test(String(tpm.version))) blockers.push('TPM is version ' + tpm.version + ' (2.0 needed)');
     if (s.device.firmwareMode === 'Legacy BIOS') fixable.push('running in legacy BIOS mode (UEFI with Secure Boot needed)');
     const ram = num(s.device.ramGB);
     if (ram != null && ram < 3.8) blockers.push('less than 4 GB of memory');
     const disk = num(s.storage.system.diskSizeGB) || num(s.storage.system.sizeGB);
     if (disk != null && disk < 60) blockers.push('drive smaller than 64 GB');
-    const cpu = cpuWin11(s.device.cpu);
     if (cpu === false && !blockers.some((b) => /processor/.test(b))) blockers.push('processor (' + s.device.cpu + ') is not on Microsoft\'s supported list');
     if (cpu === null && windowsSays !== 'green') notes.push('processor support could not be confirmed');
 
@@ -940,11 +964,11 @@
   // Optional extras: shown, with what to do, but never counted in the score either way.
   const UNSCORED = { encryption: true };
   // Serious problems limit the score however much else is fine: [highest score, in plain words].
-  // For os-support the key is the support state, and checks() gives the words.
+  // For os-support the key is the support state. Without words here, checks() gives them (hold).
   const CAPS = {
     'os-support': { no: [35], esu: [69], ending: [84] },
     antivirus: { fail: [39, 'there is no working virus protection'], warn: [64, 'virus protection is out of date'] },
-    firewall: { fail: [59, 'the firewall is off'] },
+    firewall: { fail: [59] },
     'disk-health': { fail: [39, 'the drive is failing'], warn: [69, 'the drive is showing signs of trouble'] },
     'updates-auto': { fail: [59, 'automatic updates are turned off'] },
     'updates-recent': { fail: [59, 'no system updates have been installed for months'] },
@@ -1017,18 +1041,30 @@
     out[out.length - 1].hold = os.support.state === 'no' ? sysName + ' no longer gets security fixes'
       : os.support.state === 'esu' ? sysName + ' only gets extended security fixes, until ' + os.support.esuText
         : os.support.state === 'ending' ? sysName + ' stops getting security fixes on ' + os.support.text : '';
+    // The QAC apps head and advise each kind of problem in its own words (KB.qacProblems/qacActions "id/variant").
+    if (os.support.state === 'esu') out[out.length - 1].variant = 'esu';
+    // A Mac whose newest macOS (as Apple supports it) gets no security fixes either cannot "move to a version that does".
+    else if (mac && os.support.state === 'no' && os.upgrade.known && (os.upgrade.atNewest || (os.upgrade.targetSupport && os.upgrade.targetSupport.state === 'no'))) out[out.length - 1].variant = 'last';
 
     if (mac) {
       const up = os.upgrade;
       if (!up.known) add('os-latest', 'system', 'Newest system this computer can run', 'unknown', 'Model ' + (s.device.modelId || '?') + ' is not in this kit\'s list');
+      // Past the newest Apple supports on this model: installed with a patcher.
+      else if (up.atNewest && cmpVer(os.key, up.target) > 0) add('os-latest', 'system', 'Newest system this computer can run', 'pass', 'Yes: it runs ' + os.label + ', newer than Apple supports on this Mac');
       else if (up.atNewest) add('os-latest', 'system', 'Newest system this computer can run', 'pass', 'Yes: ' + up.targetName + ' is the newest for this Mac');
-      else add('os-latest', 'system', 'Newest system this computer can run', 'warn', 'Can upgrade to ' + up.targetName);
+      else add('os-latest', 'system', 'Newest system this computer can run', 'warn', 'Can upgrade to ' + up.targetName + (up.targetSupport && up.targetSupport.state === 'no' ? ' (it no longer gets security fixes either)' : ''));
     } else if (os.upgrade.known) {
       const up = os.upgrade;
       if (up.elig) {
         const v = up.elig.verdict;
         if (v === 'yes') add('os-latest', 'system', 'Newest system this computer can run', 'warn', 'Windows 11 upgrade available (free)');
-        else if (v === 'fixable') add('os-latest', 'system', 'Newest system this computer can run', 'warn', 'Windows 11 possible after a settings change: ' + joinList(up.elig.fixable));
+        else if (v === 'fixable') {
+          // Leaving legacy BIOS mode needs the drive converted first (or Windows stops starting).
+          add('os-latest', 'system', 'Newest system this computer can run', 'warn', s.device.firmwareMode === 'Legacy BIOS'
+            ? 'Windows 11 possible after the drive is converted to the newer startup mode (UEFI)'
+            : 'Windows 11 possible after a settings change: ' + joinList(up.elig.fixable));
+          out[out.length - 1].variant = 'fixable';
+        } else if (v === 'no' && up.elig.blockers.every((b) => b === TPM_OFF_TEXT)) add('os-latest', 'system', 'Newest system this computer can run', 'info', 'Windows 11 not possible yet: ' + TPM_OFF_TEXT);
         else if (v === 'no') add('os-latest', 'system', 'Newest system this computer can run', 'info', 'Windows 11 not supported: ' + joinList(up.elig.blockers));
         else add('os-latest', 'system', 'Newest system this computer can run', 'unknown', 'Windows 11 support unclear');
       } else if (up.atNewest) add('os-latest', 'system', 'Newest system this computer can run', 'pass', 'Yes (' + os.label + ')');
@@ -1041,15 +1077,28 @@
       add('updates-pending', 'system', 'Updates waiting to install', n ? 'warn' : 'pass', n ? plural(n, 'update') + ' waiting' : 'None');
     } else {
       const err = String(u.scanError || '');
-      const offline = /could not be reached|internet|not connected|offline/i.test(err) || (err.match(/0x[0-9a-f]{8}|-214\d{7}/gi) || []).some(offlineCode);
+      // Only what says the computer was offline: a Mac that is online but whose update server did
+      // not answer is told so (the collector's words for that also mention the internet).
+      const apple = /could not reach apple|apple did not answer/i.test(err);
+      const offline = !apple && (/could not be reached|not connected|offline|no internet/i.test(err) || (err.match(/0x[0-9a-f]{8}|-214\d{7}/gi) || []).some(offlineCode));
       add('updates-pending', 'system', 'Updates waiting to install', 'unknown',
-        offline ? 'Not checked: the ' + (mac ? 'Mac' : 'PC') + ' was not connected to the internet' : 'Not checked' + (err ? ' (' + err + ')' : ''));
+        offline ? 'Not checked: the ' + (mac ? 'Mac' : 'PC') + ' was not connected to the internet'
+          : apple ? 'Not checked: Apple\'s update server did not answer' : 'Not checked' + (err ? ' (' + err + ')' : ''));
     }
 
     const last = toDate(u.lastInstalled);
     if (last) {
       const age = (ref - last) / DAY;
-      add('updates-recent', 'system', 'Last system update installed', age <= 45 ? 'pass' : age <= 120 ? 'warn' : 'fail', fmtDay(last) + ' (' + ago(last, ref) + ')');
+      const when = fmtDay(last) + ' (' + ago(last, ref) + ')';
+      const waiting = u.scanned === true && u.pending.length > 0;
+      // A system that no longer gets updates cannot be brought up to date by updating (os-support
+      // says so); one that was just checked and has nothing waiting is up to date, as Apple and
+      // Microsoft can go a couple of months between updates.
+      if (os.support.state === 'no' && !waiting) add('updates-recent', 'system', 'Last system update installed', 'info', when + '; this system no longer gets updates');
+      else {
+        const upToDate = u.scanned === true && !waiting && /^(yes|ending|esu)$/.test(os.support.state);
+        add('updates-recent', 'system', 'Last system update installed', age <= (upToDate ? 120 : 45) ? 'pass' : age <= 120 ? 'warn' : 'fail', when);
+      }
     } else add('updates-recent', 'system', 'Last system update installed', 'unknown', 'Unknown');
 
     if (mac) {
@@ -1083,8 +1132,12 @@
       else if (xpd && (ref - xpd) / DAY > 365) add('antivirus', 'security', 'Built-in malware protection (XProtect)', 'warn', 'Version ' + xp + ', last updated ' + fmtDay(xpd) + extra);
       else add('antivirus', 'security', 'Built-in malware protection (XProtect)', 'pass', 'Version ' + xp + (xpd ? ', updated ' + fmtDay(xpd) : '') + extra);
       if (sec.gatekeeper != null) add('gatekeeper', 'security', 'App safety check (Gatekeeper)', sec.gatekeeper ? 'pass' : 'fail', sec.gatekeeper ? 'On' : 'Off');
-      if (sec.sip != null) add('sip', 'security', 'System Integrity Protection', sec.sip ? 'pass' : 'fail', sec.sip ? 'On' : 'Off');
-      else if (sec.sipStatus) add('sip', 'security', 'System Integrity Protection', 'warn', sec.sipStatus);
+      // sipStatus is what macOS said (csrutil status). "Custom Configuration" means parts of it are
+      // turned off, also when it starts "enabled"; anything else unexpected is not shown as it is.
+      const sipText = String(sec.sipStatus || '');
+      if (/custom configuration/i.test(sipText) && sec.sip !== false) add('sip', 'security', 'System Integrity Protection', 'warn', 'Partly turned off');
+      else if (sec.sip != null) add('sip', 'security', 'System Integrity Protection', sec.sip ? 'pass' : 'fail', sec.sip ? 'On' : 'Off');
+      else if (sipText) add('sip', 'security', 'System Integrity Protection', 'unknown', 'Unknown');
     } else {
       const avs = sec.antivirus;
       const def = sec.defender;
@@ -1100,6 +1153,7 @@
       const oldList = () => {
         add('antivirus', 'security', 'Antivirus', 'warn', 'Microsoft Defender is on, but ' + (age > 1 ? 'its virus list is ' + age + ' days old' : 'its virus list is out of date') + offText);
         out[out.length - 1].defender = true;
+        out[out.length - 1].variant = 'defender';
       };
       if (good.length) {
         if (good.every(isDefender) && age != null && age > 7) oldList();
@@ -1119,11 +1173,22 @@
       else add('firewall', 'security', 'Firewall', 'unknown', 'Unknown');
     } else {
       const third = fw.products.filter((p) => p.enabled && !/windows|microsoft/i.test(p.name));
-      const offProfiles = Object.keys(fw.profiles).filter((k) => fw.profiles[k] === false);
+      // Windows keeps a firewall setting per kind of network. The Domain one is only used on a
+      // company network the PC is joined to, so with Private and Public on, a home PC is protected.
+      const main = Object.keys(fw.profiles).filter((k) => typeof fw.profiles[k] === 'boolean' && lc(k) !== 'domain');
+      const offMain = main.filter((k) => fw.profiles[k] === false);
+      const NETS = { private: 'home or work', public: 'public' };
       if (fw.enabled === true) add('firewall', 'security', 'Firewall', 'pass', 'On');
       else if (third.length) add('firewall', 'security', 'Firewall', 'pass', joinList(third.map((p) => p.name)) + ' (on)');
-      else if (fw.enabled === false) add('firewall', 'security', 'Firewall', 'fail', 'Off for ' + joinList(offProfiles) + ' networks');
-      else add('firewall', 'security', 'Firewall', 'unknown', 'Unknown');
+      else if (fw.enabled === false && main.length && !offMain.length) add('firewall', 'security', 'Firewall', 'pass', 'On for home and public networks');
+      else if (fw.enabled === false && offMain.length && offMain.length < main.length) {
+        add('firewall', 'security', 'Firewall', 'fail', 'Off for ' + joinList(offMain.map((k) => NETS[lc(k)] || k)) + ' networks');
+        out[out.length - 1].variant = 'partial';
+        out[out.length - 1].hold = 'the firewall is off for some networks';
+      } else if (fw.enabled === false) {
+        add('firewall', 'security', 'Firewall', 'fail', 'Off');
+        out[out.length - 1].hold = 'the firewall is off';
+      } else add('firewall', 'security', 'Firewall', 'unknown', 'Unknown');
     }
 
     const e = sec.encryption;
@@ -1135,18 +1200,28 @@
     else if (/progress|encrypting/i.test(e.status || '')) add('encryption', 'security', encTitle, 'info', 'Encrypting now');
     else if (/suspend/i.test(e.status || '') || (lc(e.protection) === 'off' && /fullyencrypted/i.test(e.status || ''))) add('encryption', 'security', encTitle, 'warn', 'Suspended (not protecting)');
     else if (e.enabled === false) {
-      if (winHome && !num(e.shellValue)) add('encryption', 'security', encTitle, 'info', 'Off (not available on this Windows Home PC)');
-      else add('encryption', 'security', encTitle, 'info', 'Off');
+      // On Windows Home only some PCs have Device Encryption, and this check cannot tell which:
+      // "not available" only when nothing at all was read about the drive.
+      if (winHome && !num(e.shellValue) && !e.status) add('encryption', 'security', encTitle, 'info', 'Off (not available on this Windows Home PC)');
+      else {
+        add('encryption', 'security', encTitle, 'info', 'Off');
+        if (winHome) out[out.length - 1].variant = 'home';
+      }
     } else add('encryption', 'security', encTitle, 'unknown', mac ? 'Unknown' : 'Not checked (needs administrator)');
 
     if (!mac) {
       if (sec.secureBoot === true) add('secure-boot', 'security', 'Secure Boot', 'pass', 'On');
-      else if (s.device.firmwareMode === 'Legacy BIOS') add('secure-boot', 'security', 'Secure Boot', 'warn', 'Off (legacy BIOS mode)');
-      else if (sec.secureBoot === false) add('secure-boot', 'security', 'Secure Boot', 'warn', 'Off');
+      else if (s.device.firmwareMode === 'Legacy BIOS') {
+        add('secure-boot', 'security', 'Secure Boot', 'warn', 'Off (legacy BIOS mode)');
+        out[out.length - 1].variant = 'legacy';
+      } else if (sec.secureBoot === false) add('secure-boot', 'security', 'Secure Boot', 'warn', 'Off');
       else add('secure-boot', 'security', 'Secure Boot', 'unknown', 'Unknown');
       const t = sec.tpm;
       if (t.present === true && /^2/.test(String(t.version || ''))) add('tpm', 'security', 'TPM security chip', 'pass', 'TPM 2.0');
       else if (t.present === true) add('tpm', 'security', 'TPM security chip', 'info', 'TPM ' + (t.version || '(version unknown)'));
+      // A processor that Windows 11 supports nearly always has a TPM built in, turned off in the
+      // startup settings: something the person can do, so it is a warning with advice.
+      else if (t.present === false && cpuWin11(s.device.cpu) === true) add('tpm', 'security', 'TPM security chip', 'warn', 'Not found: it may be turned off in the startup settings');
       else if (t.present === false) add('tpm', 'security', 'TPM security chip', 'info', 'None found');
       const uac = sec.uac;
       if (uac.enabled === false) add('uac', 'security', 'User Account Control', 'fail', 'Off');
@@ -1200,6 +1275,8 @@
       const bad = bs.filter((b) => b.state !== 'ok');
       const value = bs.map((b) => b.short + ' ' + b.version.split(' ')[0] + (b.esr ? ' ESR' : '') + (b.state !== 'ok' ? ' (' + (b.state === 'frozen' ? 'no longer updated' : b.state === 'update' ? 'update available' : 'out of date') + ')' : '')).join(', ');
       add('browsers', 'software', 'Web browsers up to date', !ok.length ? 'fail' : bad.length ? 'warn' : 'pass', value);
+      // One that can no longer be updated on this system needs other advice than "update it".
+      if (bs.some((b) => b.state === 'frozen')) out[out.length - 1].variant = 'frozen';
     } else add('browsers', 'software', 'Web browsers up to date', 'unknown', 'None found');
     const review = appReview(s);
     // What these lists would also name without the owner's "Ignore".
@@ -1217,19 +1294,25 @@
     const old = oldSoftware(s);
     add('old-software', 'software', 'Outdated, unsafe software', old.length ? 'warn' : 'pass', found(old, oldSoftware(all)));
     const au = appUpdateReview(s);
+    // The words for the people using the computer (the QAC apps): the same, without the names of
+    // the tools the check used (Homebrew), which mean nothing to them.
+    const plainAs = (text) => { if (text !== out[out.length - 1].value) out[out.length - 1].plain = text; };
     if (au && au.checked) {
+      const found = au.list.length ? plural(au.list.length, 'program') + ' can be updated: ' + joinList(au.list.map((x) => x.name), 6)
+        : appUpdateReview(all).list.length ? 'Nothing to do (left as they are, by choice: ' + joinList(appUpdateReview(all).list.map((x) => x.name), 6) + ')' : '';
       add('app-updates', 'software', 'Program updates', au.list.length ? 'warn' : 'pass',
-        withDetail(au.list.length ? plural(au.list.length, 'program') + ' can be updated: ' + joinList(au.list.map((x) => x.name), 6)
-          : appUpdateReview(all).list.length ? 'Nothing to do (left as they are, by choice: ' + joinList(appUpdateReview(all).list.map((x) => x.name), 6) + ')'
-            : au.tool === APP_UPD_TOOLS.winget ? 'All up to date' : 'All up to date (checked with ' + au.tool + ')', au.detail));
+        withDetail(found || (au.tool === APP_UPD_TOOLS.winget ? 'All up to date' : 'All up to date (checked with ' + au.tool + ')'), au.detail));
+      plainAs(withDetail(found || 'All up to date', /homebrew/i.test(au.detail) ? 'some programs could not be checked' : au.detail));
     } else if (au && au.reason === 'parts') {
       add('app-updates', 'software', 'Program updates', 'unknown', 'Not checked: a part of macOS that this check uses does not start (see Damaged parts of macOS)');
+      plainAs('Not checked: a part of macOS that this check uses does not start (see "Part of macOS is damaged")');
     } else if (au && (au.reason === 'timeout' || au.reason === 'failed')) {
       const winget = au.tool === APP_UPD_TOOLS.winget;
       add('app-updates', 'software', 'Program updates', 'unknown', au.reason === 'timeout' ? (winget ? 'Not checked: looking for newer versions took too long' : 'Not checked: ' + au.tool + ' did not answer in time')
         : au.tool === APP_UPD_TOOLS.index ? 'Not checked: ' + au.tool + ' could not be downloaded (no internet connection?)'
           : winget ? 'Not checked: could not look for newer versions (no internet connection?)'
             : 'Not checked: ' + au.tool + ' could not check (no internet connection?)');
+      plainAs(au.reason === 'timeout' ? 'Not checked: looking for newer versions took too long' : 'Not checked: could not look for newer versions (no internet connection?)');
     }
     if (s.software.extensions.length || s.software.browserProfiles.length) {
       const addons = addonReview(s);
@@ -1257,7 +1340,10 @@
     }
     const net = networkReview(s);
     if (net) {
-      if (net.security) add('wifi-security', 'network', 'Wi-Fi security', net.security.status, net.security.value + (net.wifi.ssid ? ' on "' + net.wifi.ssid + '"' : ''));
+      if (net.security) {
+        add('wifi-security', 'network', 'Wi-Fi security', net.security.status, net.security.value + (net.wifi.ssid ? ' on "' + net.wifi.ssid + '"' : ''));
+        if (net.security.level === 'wep') out[out.length - 1].variant = 'wep';
+      }
       else if (net.wifiBlocked && (!net.active || /wi-?fi|wireless|wlan|airport/i.test(net.active))) add('wifi-security', 'network', 'Wi-Fi security', 'unknown', 'Not checked: Windows only shows Wi-Fi details when location is turned on');
       else if (net.active && !net.wifi) add('wifi-security', 'network', 'Wi-Fi security', 'info', 'Not on Wi-Fi (connected by ' + net.active + ')');
       if (net.signal) add('wifi-signal', 'network', 'Wi-Fi signal where the computer is', net.signal.status, net.signal.value);
@@ -1331,6 +1417,9 @@
       const dests = num(tm.destinations) || 0;
       if (latest && (ref - latest) / DAY <= 14) add('backup', 'backup', 'Backups', 'pass', 'Time Machine, last backup ' + fmtDay(latest));
       else if (latest) add('backup', 'backup', 'Backups', 'warn', 'Time Machine last backed up ' + fmtDay(latest) + ' (' + ago(latest, ref) + ')');
+      // macOS's privacy protection can hide the date (the check is not allowed to read it): that is
+      // not "no recent backup".
+      else if (dests > 0 && tm.dateUnreadable === true) add('backup', 'backup', 'Backups', 'unknown', 'Time Machine is set up; macOS did not let the check read when it last backed up');
       else if (dests > 0) add('backup', 'backup', 'Backups', 'warn', 'Time Machine set up, but no recent backup could be confirmed');
       else if (full.length) add('backup', 'backup', 'Backups', 'pass', joinList(full) + ' installed (check it is running)');
       else if (b.iCloudSignedIn || sync.length) add('backup', 'backup', 'Backups', 'warn', 'Only cloud sync (' + joinList((b.iCloudSignedIn ? ['iCloud'] : []).concat(sync)) + '), not a full backup');
@@ -1722,6 +1811,10 @@
   function plainMsg(s) {
     const offline = (m, code) => (offlineCode(code) ? OFFLINE_TEXT : m);
     return String(s || '')
+      // Windows Update's per-update results: "KB1 (result 4, 0x80070002)", "KB2 (Install failed, 0x800F0922)".
+      .replace(/\s*\((?:result \d+|[A-Za-z]+ failed), (0x[0-9a-f]{8}|-214\d{7}|no error code)\)/gi, (m, code) => (offlineCode(code) ? ' (' + OFFLINE_TEXT + ')' : ''))
+      .replace(/\s*\(result code -?\d+\)/gi, '')
+      .replace(/Review update history, then retry\.?/gi, 'Try Windows Update again after a restart.')
       .replace(/\((?:(?:exit code|error code|exit|code|error|Windows servicing error)\s+)?(0x[0-9a-f]{8}|-214\d{7})\)/gi, (m, code) => (offlineCode(code) ? '(' + OFFLINE_TEXT + ')' : m))
       .replace(/(?:\b(?:exit code|error code|error|code)\s+)?(0x[0-9a-f]{8}|-214\d{7})\b(?!\))/gi, (m, code, off, str) => (/[\w(]/.test(str.charAt(off + m.length - code.length - 1)) ? m : offline(m, code))) // (no look-behind: older JavaScriptCore cannot load one)
       .replace(/\s*\((?:code|exit code|exit|error code|error|Windows servicing error)\s+(?:0x[0-9a-f]+|-?\d+)\)/gi, '')
@@ -2877,11 +2970,38 @@
 
   const QAC_HEADLINE = { good: 'Your computer is in good shape', fair: 'Your computer is in fair shape: a few things need attention', poor: 'Your computer has some important problems' };
   const QAC_BAD = (st) => st === 'warn' || st === 'fail';
-  // A check's heading in the QAC model: when it is not fine, what is wrong (KB.qacProblems), else its name.
-  const qacTitle = (k) => {
-    const p = QAC_BAD(k.status) ? KB.qacProblems[k.id] : '';
-    return (!p ? '' : typeof p === 'string' ? p : p[k.status] || '') || k.title;
-  };
+  // The QAC model's words for a check come from KB.qacProblems (heading) and KB.qacActions (what to
+  // do). An entry is found under "id/variant" when the check has a variant (a kind of problem with
+  // its own words), else under its id. It is text, or an object keyed by platform (windows, mac,
+  // and macOld for macOS 10.13 and older, which have no Software Update settings) and/or by status
+  // (fail, warn). where = { mac, old }.
+  function qacText(table, k, where) {
+    let e = k.variant && table[k.id + '/' + k.variant] != null ? table[k.id + '/' + k.variant] : table[k.id];
+    for (let i = 0; i < 4 && e && typeof e === 'object'; i++) {
+      e = where.mac && where.old && e.macOld != null ? e.macOld : where.mac && e.mac != null ? e.mac : !where.mac && e.windows != null ? e.windows : e[k.status];
+    }
+    return typeof e === 'string' ? e : '';
+  }
+  function qacWhere(s) {
+    const key = s.isMac ? macKey(s.os.version) : '';
+    return { mac: !!s.isMac, old: !!key && cmpVer(key, '10.14') < 0 };
+  }
+  // A check's heading: when it is not fine, what is wrong, else its name.
+  const qacTitle = (k, where) => (QAC_BAD(k.status) && qacText(KB.qacProblems, k, where)) || k.title;
+  const qacAction = (k, where) => (QAC_BAD(k.status) ? qacText(KB.qacActions, k, where) : '');
+  // What was found, in the people's words (k.plain when the technician's differ). Under a problem
+  // heading a leading "Yes"/"No" (the answer to the check's name) would read as denying it. Only
+  // a bare answer word ("No", "No: ...", "No, ...") goes; "No backup found" keeps its "No".
+  function qacDetail(k) {
+    let v = String(k.plain != null ? k.plain : k.value || '');
+    const m = QAC_BAD(k.status) ? v.match(/^(yes|no)(?:[:,]\s*|$)/i) : null;
+    if (m) {
+      v = v.slice(m[0].length);
+      v = v.charAt(0).toUpperCase() + v.slice(1);
+    }
+    return v;
+  }
+  const qacItem = (k, where) => ({ id: k.id, status: k.status, title: qacTitle(k, where), detail: qacDetail(k), explain: KB.checkHelp[k.id] || '', action: qacAction(k, where) });
 
   function qacTime(v) { const d = toDate(v); return d ? d.getTime() : null; }
   function qacRunTime(r) { return qacTime(r.finishedAt) || qacTime(r.startedAt) || 0; }
@@ -2971,21 +3091,16 @@
     const condition = poor ? 'poor' : t.left ? 'fair' : 'good';
     const os = osInfo(s, cur.ref);
     const dev = deviceSummary(s, cur.ref);
-    const action = (k) => {
-      const a = QAC_BAD(k.status) ? KB.qacActions[k.id] : '';
-      return !a ? '' : typeof a === 'string' ? a : a[s.isMac ? 'mac' : 'windows'] || '';
-    };
+    const where = qacWhere(s);
     const order = cur.cks.map((k, i) => ({ k, i })).filter((x) => QAC_BAD(x.k.status))
       .sort((a, b) => (a.k.status === b.k.status ? 0 : a.k.status === 'fail' ? -1 : 1) || (WEIGHTS[b.k.id] || 1) - (WEIGHTS[a.k.id] || 1) || a.i - b.i);
-    const attention = order.map((x) => ({ id: x.k.id, status: x.k.status, title: qacTitle(x.k), detail: x.k.value, explain: KB.checkHelp[x.k.id] || '', action: action(x.k) }));
+    const attention = order.map((x) => qacItem(x.k, where));
     // Extra steps that can be taken but are not expected (and not scored): encryption that is off.
-    const optional = cur.cks.filter((k) => UNSCORED[k.id] && k.status === 'info' && /^off$/i.test(k.value)).map((k) => {
-      const a = KB.qacActions[k.id];
-      return { id: k.id, title: k.title, detail: k.value, explain: KB.checkHelp[k.id] || '', action: !a ? '' : typeof a === 'string' ? a : a[s.isMac ? 'mac' : 'windows'] || '' };
-    });
+    const optional = cur.cks.filter((k) => UNSCORED[k.id] && k.status === 'info' && /^off$/i.test(k.value))
+      .map((k) => ({ id: k.id, title: k.title, detail: qacDetail(k), explain: KB.checkHelp[k.id] || '', action: qacText(KB.qacActions, k, where) }));
     const sections = [];
     AREAS.forEach((a) => {
-      const items = cur.cks.filter((k) => k.area === a[0]).map((k) => ({ id: k.id, status: k.status, title: qacTitle(k), detail: k.value, explain: KB.checkHelp[k.id] || '', action: action(k) }));
+      const items = cur.cks.filter((k) => k.area === a[0]).map((k) => qacItem(k, where));
       if (items.length) sections.push({ key: a[0], title: a[1], items });
     });
     const review = appReview(s);
@@ -3007,7 +3122,8 @@
         from: prev.at, afterUpdate: between.length > 0,
         scoreBefore: prev.sc.pct, scoreAfter: cur.sc.pct, gradeBefore: prev.sc.grade, gradeAfter: cur.sc.grade,
         fixed: prev.cks.filter((k) => QAC_BAD(k.status) && now[k.id] && (now[k.id].status === 'pass' || now[k.id].status === 'info')).map((k) => k.title),
-        newProblems: cur.cks.filter((k) => QAC_BAD(k.status) && was[k.id] && was[k.id].status === 'pass').map((k) => k.title),
+        // Under the same heading as in "what needs attention": the check's name says what is wanted.
+        newProblems: cur.cks.filter((k) => QAC_BAD(k.status) && was[k.id] && was[k.id].status === 'pass').map((k) => qacTitle(k, where)),
         stillOpen: t.left,
         updated
       };

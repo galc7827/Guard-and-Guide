@@ -30,6 +30,7 @@ function Q-FromJson([string]$Text) {
 }
 function Q-Convert($v) {
   if ($null -eq $v) { return $null }
+  if ($v -is [string] -or $v -is [double] -or $v -is [bool]) { return $v }
   if ($v -is [System.Collections.IDictionary]) {
     $o = [ordered]@{}
     foreach ($k in $v.Keys) { $o[[string]$k] = Q-Convert $v[$k] }
@@ -114,10 +115,19 @@ function Q-Sort($list, [scriptblock]$Cmp) {
   return ,($out.ToArray())
 }
 # JS String.prototype.replace / test with a JS-style pattern string; flags: 'i' ignore case.
+# Ignoring case the same way on every Windows, as JS does: by default .NET uses the PC's language,
+# and on a Turkish Windows "I" is then not the capital of "i" (so "LogMeIn" would not match "logmein").
 function Q-Rx([string]$Pattern, [string]$Flags = '') {
-  $opt = [System.Text.RegularExpressions.RegexOptions]::None
+  $opt = [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
   if ($Flags -match 'i') { $opt = $opt -bor [System.Text.RegularExpressions.RegexOptions]::IgnoreCase }
   return New-Object System.Text.RegularExpressions.Regex $Pattern, $opt
+}
+# Runs a scriptblock with the invariant culture (for what has no culture option of its own: an
+# ECMAScript-mode Regex, PowerShell's -match and -like), then puts the PC's own culture back.
+function Q-Invariant([scriptblock]$Do) {
+  $th = [System.Threading.Thread]::CurrentThread
+  $was = $th.CurrentCulture
+  try { $th.CurrentCulture = $script:Inv; return (& $Do) } finally { $th.CurrentCulture = $was }
 }
 $script:RxCache = @{}
 function Q-Test([string]$Pattern, $Text, [string]$Flags = 'i') {
@@ -322,7 +332,9 @@ function Q-NamedDicts($list, [bool]$NeedName) {
 
 function QacPrepare($raw) {
   if (-not (Q-IsObjectLike $raw)) { return $null }
-  $s = Q-DeepCopy $raw
+  # A fresh copy in the port's own types (ordered dictionaries, [object[]], every number a [double]):
+  # the app reads its files with JavaScriptSerializer, whose numbers are Int32 or Decimal.
+  $s = Q-Convert $raw
   if ($s -isnot [System.Collections.IDictionary]) { return $s }
   if ($s['platform'] -ceq 'macos') { $s['platform'] = 'macos' } else { $s['platform'] = 'windows' }
   $s['device'] = Q-Obj $s['device']
@@ -578,15 +590,33 @@ $script:RED_REASONS = @{
   'memory' = 'less than 4 GB of memory'; 'systemdrivesize' = 'drive smaller than 64 GB'; 'directx' = 'graphics not supported'; 'wddm' = 'graphics not supported'
 }
 
+# JS indicatorRank: Windows' readiness results are ordered by release, not by their codenames as text.
+function QacIndicatorRank($key) {
+  $k = (Q-Str $key).ToUpperInvariant()
+  if ($k -ceq 'UNV') { return 10000.0 }
+  $m = [regex]::Match($k, '^[A-Z]{2}([0-9][0-9])H([12])\z')
+  if ($m.Success) { return [double]([int]$m.Groups[1].Value * 10 + [int]$m.Groups[2].Value) }
+  return 0.0
+}
+$script:TPM_OFF_TEXT = 'no TPM 2.0 security chip found (it may be turned off in the startup settings)'
+
 function QacWin11Eligibility($s) {
   $blockers = New-Object System.Collections.ArrayList
   $fixable = New-Object System.Collections.ArrayList
   $notes = New-Object System.Collections.ArrayList
   $windowsSays = $null
+  $tpm = $s['security']['tpm']
+  $tv = $tpm['version']
+  $cpu = QacCpuWin11 $s['device']['cpu']
+  $cpuFalse = ($cpu -is [bool]) -and (-not $cpu)
+  $cpuTrue = ($cpu -is [bool]) -and $cpu
+  $tpm2 = (QacIsTrue $tpm['present']) -and (Q-Test '^2' (Q-Str (QacOr $tv '')) '')
+  $noTpm = 'no TPM 2.0 security chip'
+  if ((QacIsFalse $tpm['present']) -and $cpuTrue) { $noTpm = $script:TPM_OFF_TEXT }
   $indl = New-Object System.Collections.ArrayList
   foreach ($i in (Q-Arr $s['win11']['indicators'])) { if (($i -is [System.Collections.IDictionary]) -and ((Q-True $i['upgEx']) -or (Q-True $i['redReason']))) { [void]$indl.Add($i) } }
   if ($indl.Count -gt 0) {
-    $sorted = Q-Sort $indl.ToArray() { param($a, $b) Q-LocaleCmp $a['key'] $b['key'] }
+    $sorted = Q-Sort $indl.ToArray() { param($a, $b) $x = (QacIndicatorRank $a['key']) - (QacIndicatorRank $b['key']); if ($x -ne 0) { return $x }; Q-LocaleCmp $a['key'] $b['key'] }
     $latest = $sorted[$sorted.Count - 1]
     if (Q-Test 'red' $latest['upgEx'] 'i') { $windowsSays = 'red' }
     elseif (Q-Test 'green|yellow' $latest['upgEx'] 'i') { $windowsSays = 'green' }
@@ -594,12 +624,12 @@ function QacWin11Eligibility($s) {
       if ($r -eq '' -or (Q-Lc $r) -ceq 'none') { continue }
       $text = $r
       if ($script:RED_REASONS.ContainsKey((Q-Lc $r))) { $text = $script:RED_REASONS[(Q-Lc $r)] }
-      if (Q-Test 'secure boot' $text 'i') { [void]$fixable.Add($text) } else { [void]$blockers.Add($text) }
+      # A reason this check-up's own findings rule out is from an older run of Windows' check.
+      if (Q-Test 'TPM' $text '') { if ($tpm2) { continue }; $text = $noTpm }
+      if (Q-Test 'secure boot' $text 'i') { if (-not (QacIsTrue $s['security']['secureBoot'])) { [void]$fixable.Add($text) } } else { [void]$blockers.Add($text) }
     }
   }
-  $tpm = $s['security']['tpm']
-  $tv = $tpm['version']
-  if (($tpm['present'] -is [bool]) -and (-not $tpm['present'])) { [void]$blockers.Add('no TPM 2.0 security chip') }
+  if (($tpm['present'] -is [bool]) -and (-not $tpm['present'])) { [void]$blockers.Add($noTpm) }
   elseif ((Q-True $tv) -and -not (Q-Test '^2' $tv '')) { [void]$blockers.Add('TPM is version ' + (Q-Str $tv) + ' (2.0 needed)') }
   if ($s['device']['firmwareMode'] -ceq 'Legacy BIOS') { [void]$fixable.Add('running in legacy BIOS mode (UEFI with Secure Boot needed)') }
   $ram = Q-Num $s['device']['ramGB']
@@ -607,9 +637,6 @@ function QacWin11Eligibility($s) {
   $disk = Q-Num $s['storage']['system']['diskSizeGB']
   if (-not (Q-True $disk)) { $disk = Q-Num $s['storage']['system']['sizeGB'] }
   if ($null -ne $disk -and $disk -lt 60) { [void]$blockers.Add('drive smaller than 64 GB') }
-  $cpu = QacCpuWin11 $s['device']['cpu']
-  $cpuFalse = ($cpu -is [bool]) -and (-not $cpu)
-  $cpuTrue = ($cpu -is [bool]) -and $cpu
   if ($cpuFalse) {
     $has = $false
     foreach ($b in $blockers) { if (Q-Test 'processor' $b '') { $has = $true; break } }
@@ -865,7 +892,9 @@ function QacBackupApps($s) {
 }
 
 function QacIsSystemApp($a) {
-  return ((Q-Test '^com\.apple\.' (Q-Str-Or $a['bundleId']) '') -or $a['signer'] -ceq 'Apple')
+  # Apple's own apps, and this kit's own QAC Mac Updater (as app/engine.js isSystemApp).
+  return ((Q-Test '^com\.apple\.' (Q-Str-Or $a['bundleId']) '') -or $a['signer'] -ceq 'Apple' -or
+    ($a['bundleId'] -is [string] -and $a['bundleId'] -ceq 'com.qac.macupdater' -and $a['name'] -is [string] -and $a['name'] -ceq 'QAC Mac Updater'))
 }
 function Q-Str-Or($v) { if (Q-True $v) { return $v } return '' }
 
@@ -1073,7 +1102,8 @@ function QacBrRx([string]$Pattern, [bool]$IgnoreCase = $true) {
   if ($null -eq $rx) {
     $opt = [System.Text.RegularExpressions.RegexOptions]::ECMAScript
     if ($IgnoreCase) { $opt = $opt -bor [System.Text.RegularExpressions.RegexOptions]::IgnoreCase }
-    $rx = New-Object System.Text.RegularExpressions.Regex $Pattern, $opt
+    # ECMAScript cannot be combined with CultureInvariant: the Regex keeps the culture it is made under.
+    $rx = Q-Invariant { New-Object System.Text.RegularExpressions.Regex $Pattern, $opt }
     $script:BrRxCache[$key] = $rx
   }
   return $rx
@@ -1325,10 +1355,14 @@ function QacRedirectReview($s) {
   }
   $total = Q-Num $h['total']
   if ($null -eq $total) { $total = [double]$entries.Count }
-  $on = ($px['enabled'] -is [bool] -and $px['enabled'] -eq $true) -or (Q-True $px['autoConfigUrl'])
+  # A value of only spaces is no value (as app/engine.js redirectReview).
+  $pxVal = { param($v) if ($v -is [string]) { return ($v -replace '^[ \t\r\n]+|[ \t\r\n]+$', '') } elseif (Q-True $v) { return (Q-Str $v) } else { return '' } }
+  $pxServer = & $pxVal $px['server']
+  $pxPac = & $pxVal $px['autoConfigUrl']
+  $on = ($px['enabled'] -is [bool] -and $px['enabled'] -eq $true) -or ($pxPac -ne '')
   $proxy = $null
   if ($on) {
-    if (Q-True $px['server']) { $proxy = Q-Str $px['server'] } elseif (Q-True $px['autoConfigUrl']) { $proxy = Q-Str $px['autoConfigUrl'] } else { $proxy = 'a proxy' }
+    if ($pxServer -ne '') { $proxy = $pxServer } elseif ($pxPac -ne '') { $proxy = $pxPac } else { $proxy = 'a proxy' }
   }
   $known = ($null -ne $px['enabled']) -or ($null -ne $px['autoConfigUrl']) -or ($null -ne $h['total']) -or ($entries.Count -gt 0)
   return [ordered]@{ proxy = $proxy; known = [bool]$known; redirects = $redirects.ToArray(); local = $local; blocked = [math]::Max(0.0, $total - $redirects.Count - $local) }
@@ -1484,7 +1518,7 @@ $script:QacUNSCORED = @{ encryption = $true }
 $script:QacCAPS = @{
   'os-support' = @{ 'no' = @(35.0); 'esu' = @(69.0); 'ending' = @(84.0) }
   'antivirus' = @{ 'fail' = @(39.0, 'there is no working virus protection'); 'warn' = @(64.0, 'virus protection is out of date') }
-  'firewall' = @{ 'fail' = @(59.0, 'the firewall is off') }
+  'firewall' = @{ 'fail' = @(59.0) }
   'disk-health' = @{ 'fail' = @(39.0, 'the drive is failing'); 'warn' = @(69.0, 'the drive is showing signs of trouble') }
   'updates-auto' = @{ 'fail' = @(59.0, 'automatic updates are turned off') }
   'updates-recent' = @{ 'fail' = @(59.0, 'no system updates have been installed for months') }
@@ -1524,6 +1558,8 @@ function QacOfflineCode([string]$tok) {
   return [regex]::IsMatch($h, '^(8024402c|80072ee7|80072efd|80072ee2|80072efe|80072f8f|80240438|80244007|80244010|80244016|80244017|8024401b|8024401c|80244022|8024402f)$')
 }
 
+# JS plainAs: the check's words for the people using the computer, when they differ from the value.
+function QacPlainAs($out, [string]$text) { $k = $out[$out.Count - 1]; if ($text -cne [string]$k['value']) { $k['plain'] = $text } }
 function QacAdd($out, [string]$id, [string]$area, [string]$title, [string]$status, $value, $note = $null) {
   $v = ''; if (Q-True $value) { $v = $value }
   $n = ''; if (Q-True $note) { $n = $note }
@@ -1642,20 +1678,39 @@ function QacChecks($s, $ref) {
   elseif ($st0 -ceq 'esu') { $last0['hold'] = (Q-Str $sysName) + ' only gets extended security fixes, until ' + (Q-Str $support['esuText']) }
   elseif ($st0 -ceq 'ending') { $last0['hold'] = (Q-Str $sysName) + ' stops getting security fixes on ' + (Q-Str $support['text']) }
   else { $last0['hold'] = '' }
+  # The QAC apps head and advise each kind of problem in its own words (KB qacProblems/qacActions "id/variant").
+  $up0 = Q-Obj $os['upgrade']
+  if ($st0 -ceq 'esu') { $last0['variant'] = 'esu' }
+  elseif ($mac -and $st0 -ceq 'no' -and (Q-True $up0['known']) -and ((Q-True $up0['atNewest']) -or ((Q-Obj $up0['targetSupport'])['state'] -ceq 'no'))) { $last0['variant'] = 'last' }
 
   $osTitle = 'Newest system this computer can run'
   if ($mac) {
     $up = Q-Obj $os['upgrade']
     if (-not (Q-True $up['known'])) { QacAdd $out 'os-latest' 'system' $osTitle 'unknown' ('Model ' + (Q-Str (QacOr $device['modelId'] '?')) + ' is not in this kit''s list') }
+    # Past the newest Apple supports on this model: installed with a patcher.
+    elseif ((Q-True $up['atNewest']) -and (Q-CmpVer $os['key'] $up['target']) -gt 0) { QacAdd $out 'os-latest' 'system' $osTitle 'pass' ('Yes: it runs ' + (Q-Str $os['label']) + ', newer than Apple supports on this Mac') }
     elseif (Q-True $up['atNewest']) { QacAdd $out 'os-latest' 'system' $osTitle 'pass' ('Yes: ' + (Q-Str $up['targetName']) + ' is the newest for this Mac') }
-    else { QacAdd $out 'os-latest' 'system' $osTitle 'warn' ('Can upgrade to ' + (Q-Str $up['targetName'])) }
+    else {
+      $either = ''; if ((Q-Obj $up['targetSupport'])['state'] -ceq 'no') { $either = ' (it no longer gets security fixes either)' }
+      QacAdd $out 'os-latest' 'system' $osTitle 'warn' ('Can upgrade to ' + (Q-Str $up['targetName']) + $either)
+    }
   } elseif (Q-True (Q-Obj $os['upgrade'])['known']) {
     $up = Q-Obj $os['upgrade']
     if (Q-True $up['elig']) {
       $v = $up['elig']['verdict']
       if ($v -ceq 'yes') { QacAdd $out 'os-latest' 'system' $osTitle 'warn' 'Windows 11 upgrade available (free)' }
-      elseif ($v -ceq 'fixable') { QacAdd $out 'os-latest' 'system' $osTitle 'warn' ('Windows 11 possible after a settings change: ' + (Q-JoinList $up['elig']['fixable'])) }
-      elseif ($v -ceq 'no') { QacAdd $out 'os-latest' 'system' $osTitle 'info' ('Windows 11 not supported: ' + (Q-JoinList $up['elig']['blockers'])) }
+      elseif ($v -ceq 'fixable') {
+        # Leaving legacy BIOS mode needs the drive converted first (or Windows stops starting).
+        if ($device['firmwareMode'] -ceq 'Legacy BIOS') { QacAdd $out 'os-latest' 'system' $osTitle 'warn' 'Windows 11 possible after the drive is converted to the newer startup mode (UEFI)' }
+        else { QacAdd $out 'os-latest' 'system' $osTitle 'warn' ('Windows 11 possible after a settings change: ' + (Q-JoinList $up['elig']['fixable'])) }
+        $out[$out.Count - 1]['variant'] = 'fixable'
+      }
+      elseif ($v -ceq 'no') {
+        # Only the security chip not found, on a processor that has one built in: maybe only turned off.
+        $onlyTpm = $true; foreach ($b in (Q-Arr $up['elig']['blockers'])) { if ($b -cne $script:TPM_OFF_TEXT) { $onlyTpm = $false } }
+        if ($onlyTpm) { QacAdd $out 'os-latest' 'system' $osTitle 'info' ('Windows 11 not possible yet: ' + $script:TPM_OFF_TEXT) }
+        else { QacAdd $out 'os-latest' 'system' $osTitle 'info' ('Windows 11 not supported: ' + (Q-JoinList $up['elig']['blockers'])) }
+      }
       else { QacAdd $out 'os-latest' 'system' $osTitle 'unknown' 'Windows 11 support unclear' }
     } elseif (Q-True $up['atNewest']) { QacAdd $out 'os-latest' 'system' $osTitle 'pass' ('Yes (' + (Q-Str $os['label']) + ')') }
     else {
@@ -1671,14 +1726,18 @@ function QacChecks($s, $ref) {
     else { QacAdd $out 'updates-pending' 'system' 'Updates waiting to install' 'pass' 'None' }
   } else {
     $err = ''; if (Q-True $u['scanError']) { $err = Q-Str $u['scanError'] }
-    $offline = Q-Test 'could not be reached|internet|not connected|offline' $err 'i'
-    if (-not $offline) {
+    # Only what says the computer was offline: a Mac that is online but whose update server did not
+    # answer is told so (the collector's words for that also mention the internet).
+    $apple = Q-Test 'could not reach apple|apple did not answer' $err 'i'
+    $offline = (-not $apple) -and (Q-Test 'could not be reached|not connected|offline|no internet' $err 'i')
+    if (-not $offline -and -not $apple) {
       foreach ($m in [regex]::Matches($err, '0x[0-9a-f]{8}|-214\d{7}', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
         if (QacOfflineCode $m.Value) { $offline = $true; break }
       }
     }
     $who = 'PC'; if ($mac) { $who = 'Mac' }
     if ($offline) { QacAdd $out 'updates-pending' 'system' 'Updates waiting to install' 'unknown' ('Not checked: the ' + $who + ' was not connected to the internet') }
+    elseif ($apple) { QacAdd $out 'updates-pending' 'system' 'Updates waiting to install' 'unknown' 'Not checked: Apple''s update server did not answer' }
     else {
       $extra = ''; if ($err -ne '') { $extra = ' (' + $err + ')' }
       QacAdd $out 'updates-pending' 'system' 'Updates waiting to install' 'unknown' ('Not checked' + $extra)
@@ -1688,8 +1747,17 @@ function QacChecks($s, $ref) {
   $last = Q-Date $u['lastInstalled']
   if ($null -ne $last) {
     $age = Q-DaysBetween $ref $last
-    $stt = 'fail'; if ($age -le 45) { $stt = 'pass' } elseif ($age -le 120) { $stt = 'warn' }
-    QacAdd $out 'updates-recent' 'system' 'Last system update installed' $stt ((Q-FmtDay $last) + ' (' + (Q-Ago $last $ref) + ')')
+    $when = (Q-FmtDay $last) + ' (' + (Q-Ago $last $ref) + ')'
+    $waiting = (QacIsTrue $u['scanned']) -and (Q-Arr $u['pending']).Count -gt 0
+    # A system that no longer gets updates cannot be brought up to date by updating (os-support says
+    # so); one just checked with nothing waiting is up to date, as updates can be months apart.
+    if ($st0 -ceq 'no' -and -not $waiting) { QacAdd $out 'updates-recent' 'system' 'Last system update installed' 'info' ($when + '; this system no longer gets updates') }
+    else {
+      $upToDate = (QacIsTrue $u['scanned']) -and -not $waiting -and ($st0 -ceq 'yes' -or $st0 -ceq 'ending' -or $st0 -ceq 'esu')
+      $limit = 45; if ($upToDate) { $limit = 120 }
+      $stt = 'fail'; if ($age -le $limit) { $stt = 'pass' } elseif ($age -le 120) { $stt = 'warn' }
+      QacAdd $out 'updates-recent' 'system' 'Last system update installed' $stt $when
+    }
   } else { QacAdd $out 'updates-recent' 'system' 'Last system update installed' 'unknown' 'Unknown' }
 
   if ($mac) {
@@ -1737,9 +1805,13 @@ function QacChecks($s, $ref) {
     if ($null -ne $sec['gatekeeper']) {
       if (Q-True $sec['gatekeeper']) { QacAdd $out 'gatekeeper' 'security' 'App safety check (Gatekeeper)' 'pass' 'On' } else { QacAdd $out 'gatekeeper' 'security' 'App safety check (Gatekeeper)' 'fail' 'Off' }
     }
-    if ($null -ne $sec['sip']) {
+    # sipStatus is what macOS said (csrutil status). "Custom Configuration" means parts of it are
+    # turned off, also when it starts "enabled"; anything else unexpected is not shown as it is.
+    $sipText = Q-Str (QacOr $sec['sipStatus'] '')
+    if ((Q-Test 'custom configuration' $sipText 'i') -and -not (QacIsFalse $sec['sip'])) { QacAdd $out 'sip' 'security' 'System Integrity Protection' 'warn' 'Partly turned off' }
+    elseif ($null -ne $sec['sip']) {
       if (Q-True $sec['sip']) { QacAdd $out 'sip' 'security' 'System Integrity Protection' 'pass' 'On' } else { QacAdd $out 'sip' 'security' 'System Integrity Protection' 'fail' 'Off' }
-    } elseif (Q-True $sec['sipStatus']) { QacAdd $out 'sip' 'security' 'System Integrity Protection' 'warn' $sec['sipStatus'] }
+    } elseif ($sipText -ne '') { QacAdd $out 'sip' 'security' 'System Integrity Protection' 'unknown' 'Unknown' }
   } else {
     $avs = Q-Arr $sec['antivirus']
     $def = Q-Obj $sec['defender']
@@ -1788,6 +1860,7 @@ function QacChecks($s, $ref) {
       if ($null -ne $age -and $age -gt 1) { $ageText = 'its virus list is ' + (Q-Str $age) + ' days old' }
       QacAdd $out 'antivirus' 'security' 'Antivirus' 'warn' ('Microsoft Defender is on, but ' + $ageText + $offText)
       $out[$out.Count - 1]['defender'] = $true
+      $out[$out.Count - 1]['variant'] = 'defender'
     } else { QacAdd $out 'antivirus' 'security' 'Antivirus' $stt $val }
   }
 
@@ -1802,12 +1875,30 @@ function QacChecks($s, $ref) {
   } else {
     $third = New-Object System.Collections.ArrayList
     foreach ($p in (Q-Arr $fw['products'])) { if ((Q-True $p['enabled']) -and -not (Q-Test 'windows|microsoft' $p['name'] 'i')) { [void]$third.Add($p['name']) } }
-    $offProfiles = New-Object System.Collections.ArrayList
+    # Windows keeps a firewall setting per kind of network. The Domain one is only used on a company
+    # network the PC is joined to, so with Private and Public on, a home PC is protected.
+    $main = New-Object System.Collections.ArrayList
+    $offMain = New-Object System.Collections.ArrayList
     $profiles = Q-Obj $fw['profiles']
-    foreach ($k in @($profiles.Keys)) { if (QacIsFalse $profiles[$k]) { [void]$offProfiles.Add($k) } }
+    foreach ($k in @($profiles.Keys)) {
+      if (-not ($profiles[$k] -is [bool]) -or (Q-Lc $k) -ceq 'domain') { continue }
+      [void]$main.Add($k)
+      if (-not $profiles[$k]) { [void]$offMain.Add($k) }
+    }
     if (QacIsTrue $fw['enabled']) { QacAdd $out 'firewall' 'security' 'Firewall' 'pass' 'On' }
     elseif ($third.Count -gt 0) { QacAdd $out 'firewall' 'security' 'Firewall' 'pass' ((Q-JoinList ($third.ToArray())) + ' (on)') }
-    elseif (QacIsFalse $fw['enabled']) { QacAdd $out 'firewall' 'security' 'Firewall' 'fail' ('Off for ' + (Q-JoinList ($offProfiles.ToArray())) + ' networks') }
+    elseif ((QacIsFalse $fw['enabled']) -and $main.Count -gt 0 -and $offMain.Count -eq 0) { QacAdd $out 'firewall' 'security' 'Firewall' 'pass' 'On for home and public networks' }
+    elseif ((QacIsFalse $fw['enabled']) -and $offMain.Count -gt 0 -and $offMain.Count -lt $main.Count) {
+      $nets = New-Object System.Collections.ArrayList
+      foreach ($k in $offMain) { $lk = Q-Lc $k; if ($lk -ceq 'private') { [void]$nets.Add('home or work') } elseif ($lk -ceq 'public') { [void]$nets.Add('public') } else { [void]$nets.Add($k) } }
+      QacAdd $out 'firewall' 'security' 'Firewall' 'fail' ('Off for ' + (Q-JoinList ($nets.ToArray())) + ' networks')
+      $out[$out.Count - 1]['variant'] = 'partial'
+      $out[$out.Count - 1]['hold'] = 'the firewall is off for some networks'
+    }
+    elseif (QacIsFalse $fw['enabled']) {
+      QacAdd $out 'firewall' 'security' 'Firewall' 'fail' 'Off'
+      $out[$out.Count - 1]['hold'] = 'the firewall is off'
+    }
     else { QacAdd $out 'firewall' 'security' 'Firewall' 'unknown' 'Unknown' }
   }
 
@@ -1821,8 +1912,13 @@ function QacChecks($s, $ref) {
   elseif (Q-Test 'progress|encrypting' $estatus 'i') { QacAdd $out 'encryption' 'security' $encTitle 'info' 'Encrypting now' }
   elseif ((Q-Test 'suspend' $estatus 'i') -or ((Q-Lc $e['protection']) -ceq 'off' -and (Q-Test 'fullyencrypted' $estatus 'i'))) { QacAdd $out 'encryption' 'security' $encTitle 'warn' 'Suspended (not protecting)' }
   elseif (QacIsFalse $e['enabled']) {
-    if ($winHome -and -not (Q-True (Q-Num $e['shellValue']))) { QacAdd $out 'encryption' 'security' $encTitle 'info' 'Off (not available on this Windows Home PC)' }
-    else { QacAdd $out 'encryption' 'security' $encTitle 'info' 'Off' }
+    # On Windows Home only some PCs have Device Encryption, and this check cannot tell which:
+    # "not available" only when nothing at all was read about the drive.
+    if ($winHome -and -not (Q-True (Q-Num $e['shellValue'])) -and -not (Q-True $e['status'])) { QacAdd $out 'encryption' 'security' $encTitle 'info' 'Off (not available on this Windows Home PC)' }
+    else {
+      QacAdd $out 'encryption' 'security' $encTitle 'info' 'Off'
+      if ($winHome) { $out[$out.Count - 1]['variant'] = 'home' }
+    }
   } else {
     $uv = 'Not checked (needs administrator)'; if ($mac) { $uv = 'Unknown' }
     QacAdd $out 'encryption' 'security' $encTitle 'unknown' $uv
@@ -1830,14 +1926,21 @@ function QacChecks($s, $ref) {
 
   if (-not $mac) {
     if (QacIsTrue $sec['secureBoot']) { QacAdd $out 'secure-boot' 'security' 'Secure Boot' 'pass' 'On' }
-    elseif ($device['firmwareMode'] -ceq 'Legacy BIOS') { QacAdd $out 'secure-boot' 'security' 'Secure Boot' 'warn' 'Off (legacy BIOS mode)' }
+    elseif ($device['firmwareMode'] -ceq 'Legacy BIOS') {
+      QacAdd $out 'secure-boot' 'security' 'Secure Boot' 'warn' 'Off (legacy BIOS mode)'
+      $out[$out.Count - 1]['variant'] = 'legacy'
+    }
     elseif (QacIsFalse $sec['secureBoot']) { QacAdd $out 'secure-boot' 'security' 'Secure Boot' 'warn' 'Off' }
     else { QacAdd $out 'secure-boot' 'security' 'Secure Boot' 'unknown' 'Unknown' }
     $t = Q-Obj $sec['tpm']
     $tver = ''; if (Q-True $t['version']) { $tver = Q-Str $t['version'] }
     if ((QacIsTrue $t['present']) -and (Q-Test '^2' $tver 'i')) { QacAdd $out 'tpm' 'security' 'TPM security chip' 'pass' 'TPM 2.0' }
     elseif (QacIsTrue $t['present']) { QacAdd $out 'tpm' 'security' 'TPM security chip' 'info' ('TPM ' + (Q-Str (QacOr $t['version'] '(version unknown)'))) }
-    elseif (QacIsFalse $t['present']) { QacAdd $out 'tpm' 'security' 'TPM security chip' 'info' 'None found' }
+    elseif (QacIsFalse $t['present']) {
+      # JS: a supported processor nearly always has a TPM turned off in the startup settings (a warning with advice).
+      if (QacIsTrue (QacCpuWin11 $device['cpu'])) { QacAdd $out 'tpm' 'security' 'TPM security chip' 'warn' 'Not found: it may be turned off in the startup settings' }
+      else { QacAdd $out 'tpm' 'security' 'TPM security chip' 'info' 'None found' }
+    }
     $uac = Q-Obj $sec['uac']
     if (QacIsFalse $uac['enabled']) { QacAdd $out 'uac' 'security' 'User Account Control' 'fail' 'Off' }
     elseif ((Q-Str $uac['consentPromptAdmin']) -ceq '0') { QacAdd $out 'uac' 'security' 'User Account Control' 'warn' 'Set to never notify' }
@@ -1932,6 +2035,8 @@ function QacChecks($s, $ref) {
     $value = $vals.ToArray() -join ', '
     $stt = 'pass'; if ($okN -eq 0) { $stt = 'fail' } elseif ($badN -gt 0) { $stt = 'warn' }
     QacAdd $out 'browsers' 'software' 'Web browsers up to date' $stt $value
+    # One that can no longer be updated on this system needs other advice than "update it".
+    foreach ($b in $bs) { if ($b['state'] -ceq 'frozen') { $out[$out.Count - 1]['variant'] = 'frozen'; break } }
   } else { QacAdd $out 'browsers' 'software' 'Web browsers up to date' 'unknown' 'None found' }
   $review = QacAppReview $s
   # What these lists would also name without the owner's "Ignore".
@@ -1954,21 +2059,27 @@ function QacChecks($s, $ref) {
   $homebrewIndex = 'Homebrew''s public app list'
   if ((Q-True $au) -and (Q-True $au['checked'])) {
     $stt = 'pass'; if ($au['list'].Count -gt 0) { $stt = 'warn' }
-    $text = ''
+    $found = ''
     if ($au['list'].Count -gt 0) {
       $nm = New-Object System.Collections.ArrayList; foreach ($x in $au['list']) { [void]$nm.Add($x['name']) }
-      $text = (Q-Plural ([double]$au['list'].Count) 'program') + ' can be updated: ' + (Q-JoinList ($nm.ToArray()) 6)
+      $found = (Q-Plural ([double]$au['list'].Count) 'program') + ' can be updated: ' + (Q-JoinList ($nm.ToArray()) 6)
     } else {
       $au2 = QacAppUpdateReview $all
       if ($au2['list'].Count -gt 0) {
         $nm = New-Object System.Collections.ArrayList; foreach ($x in $au2['list']) { [void]$nm.Add($x['name']) }
-        $text = 'Nothing to do (left as they are, by choice: ' + (Q-JoinList ($nm.ToArray()) 6) + ')'
-      } elseif ($au['tool'] -ceq 'winget') { $text = 'All up to date' }
-      else { $text = 'All up to date (checked with ' + (Q-Str $au['tool']) + ')' }
+        $found = 'Nothing to do (left as they are, by choice: ' + (Q-JoinList ($nm.ToArray()) 6) + ')'
+      }
     }
+    $text = $found
+    if ($text -eq '') { if ($au['tool'] -ceq 'winget') { $text = 'All up to date' } else { $text = 'All up to date (checked with ' + (Q-Str $au['tool']) + ')' } }
     QacAdd $out 'app-updates' 'software' 'Program updates' $stt (QacWithDetail $text $au['detail'])
+    # The words for the people using the computer: without the names of the tools the check used.
+    $pt = $found; if ($pt -eq '') { $pt = 'All up to date' }
+    $pd = $au['detail']; if (Q-Test 'homebrew' (Q-Str $pd) 'i') { $pd = 'some programs could not be checked' }
+    QacPlainAs $out (QacWithDetail $pt $pd)
   } elseif ((Q-True $au) -and $au['reason'] -ceq 'parts') {
     QacAdd $out 'app-updates' 'software' 'Program updates' 'unknown' 'Not checked: a part of macOS that this check uses does not start (see Damaged parts of macOS)'
+    QacPlainAs $out 'Not checked: a part of macOS that this check uses does not start (see "Part of macOS is damaged")'
   } elseif ((Q-True $au) -and ($au['reason'] -ceq 'timeout' -or $au['reason'] -ceq 'failed')) {
     $winget = ($au['tool'] -ceq 'winget')
     $tl = Q-Str $au['tool']
@@ -1978,6 +2089,7 @@ function QacChecks($s, $ref) {
     elseif ($winget) { $v = 'Not checked: could not look for newer versions (no internet connection?)' }
     else { $v = 'Not checked: ' + $tl + ' could not check (no internet connection?)' }
     QacAdd $out 'app-updates' 'software' 'Program updates' 'unknown' $v
+    if ($au['reason'] -ceq 'timeout') { QacPlainAs $out 'Not checked: looking for newer versions took too long' } else { QacPlainAs $out 'Not checked: could not look for newer versions (no internet connection?)' }
   }
   if ((Q-Arr $sw['extensions']).Count -gt 0 -or (Q-Arr $sw['browserProfiles']).Count -gt 0) {
     $addons = QacAddonReview $s
@@ -2048,6 +2160,7 @@ function QacChecks($s, $ref) {
     if (Q-True $net['security']) {
       $ss = ''; if (Q-True (Q-Obj $wifi)['ssid']) { $ss = ' on "' + (Q-Str $wifi['ssid']) + '"' }
       QacAdd $out 'wifi-security' 'network' 'Wi-Fi security' $net['security']['status'] ((Q-Str $net['security']['value']) + $ss)
+      if ($net['security']['level'] -ceq 'wep') { $out[$out.Count - 1]['variant'] = 'wep' }
     }
     elseif ((Q-True $net['wifiBlocked']) -and (-not (Q-True $net['active']) -or (Q-Test 'wi-?fi|wireless|wlan|airport' $net['active'] 'i'))) { QacAdd $out 'wifi-security' 'network' 'Wi-Fi security' 'unknown' 'Not checked: Windows only shows Wi-Fi details when location is turned on' }
     elseif ((Q-True $net['active']) -and -not (Q-True $wifi)) { QacAdd $out 'wifi-security' 'network' 'Wi-Fi security' 'info' ('Not on Wi-Fi (connected by ' + (Q-Str $net['active']) + ')') }
@@ -2167,6 +2280,7 @@ function QacChecks($s, $ref) {
     if ($null -eq $dests) { $dests = 0.0 }
     if ($null -ne $latest -and (Q-DaysBetween $ref $latest) -le 14) { QacAdd $out 'backup' 'backup' 'Backups' 'pass' ('Time Machine, last backup ' + (Q-FmtDay $latest)) }
     elseif ($null -ne $latest) { QacAdd $out 'backup' 'backup' 'Backups' 'warn' ('Time Machine last backed up ' + (Q-FmtDay $latest) + ' (' + (Q-Ago $latest $ref) + ')') }
+    elseif ($dests -gt 0 -and $tm['dateUnreadable'] -is [bool] -and $tm['dateUnreadable'] -eq $true) { QacAdd $out 'backup' 'backup' 'Backups' 'unknown' 'Time Machine is set up; macOS did not let the check read when it last backed up' }
     elseif ($dests -gt 0) { QacAdd $out 'backup' 'backup' 'Backups' 'warn' 'Time Machine set up, but no recent backup could be confirmed' }
     elseif ($full.Count -gt 0) { QacAdd $out 'backup' 'backup' 'Backups' 'pass' ((Q-JoinList $full) + ' installed (check it is running)') }
     elseif ((Q-True $b['iCloudSignedIn']) -or $sync.Count -gt 0) {
@@ -2256,7 +2370,8 @@ function QacRuns($updates) {
   if ($updates -is [object[]]) { $list = $updates } else { $list = Q-Arr (Q-Obj $updates)['runs'] }
   $out = New-Object System.Collections.ArrayList
   foreach ($r in $list) {
-    if ($r -is [System.Collections.IDictionary] -and -not ($r['dryRun'] -is [bool] -and $r['dryRun'] -eq $true)) { [void]$out.Add($r) }
+    # In the port's own types, as QacPrepare does for checks.
+    if ($r -is [System.Collections.IDictionary] -and -not ($r['dryRun'] -is [bool] -and $r['dryRun'] -eq $true)) { [void]$out.Add((Q-Convert $r)) }
   }
   return ,($out.ToArray())
 }
@@ -2317,25 +2432,61 @@ function QacRunLines($run) {
   return [ordered]@{ summary = $head; updated = $lines.ToArray(); failed = [double]$failed }
 }
 
-function QacCheckItem($k, [bool]$withAction, [bool]$isMac = $false) {
-  $help = ''; $kh = $script:KB['checkHelp']; if ($kh -is [System.Collections.IDictionary] -and (Q-True $kh[$k['id']])) { $help = $kh[$k['id']] }
-  $action = ''
-  if ($withAction -and (QacIsBad $k['status'])) { $qa = $script:KB['qacActions']; if ($qa -is [System.Collections.IDictionary] -and (Q-True $qa[$k['id']])) { $action = $qa[$k['id']]; if ($action -is [System.Collections.IDictionary]) { if ($isMac) { $action = Q-Str-Or $action['mac'] } else { $action = Q-Str-Or $action['windows'] } } } }
-  # The heading: when the check is not fine, what is wrong (KB.qacProblems, as engine.js qacTitle), else its name.
-  $title = $k['title']
+# JS qacText: a check's words from KB qacProblems or qacActions ($Table), found under "id/variant" when
+# the check has a variant, else under its id: text, or a dictionary keyed by platform (windows, mac,
+# macOld for macOS 10.13 and older) and/or by status (fail, warn). $Where = @{ mac; old }.
+function QacText($Table, $k, $Where) {
+  if (-not ($Table -is [System.Collections.IDictionary])) { return '' }
+  $e = $null
+  $v = [string]$k['variant']
+  if ($v -ne '' -and $null -ne $Table[[string]$k['id'] + '/' + $v]) { $e = $Table[[string]$k['id'] + '/' + $v] } else { $e = $Table[[string]$k['id']] }
+  for ($i = 0; $i -lt 4 -and ($e -is [System.Collections.IDictionary]); $i++) {
+    if ($Where['mac'] -and $Where['old'] -and $null -ne $e['macOld']) { $e = $e['macOld'] }
+    elseif ($Where['mac'] -and $null -ne $e['mac']) { $e = $e['mac'] }
+    elseif (-not $Where['mac'] -and $null -ne $e['windows']) { $e = $e['windows'] }
+    else { $e = $e[[string]$k['status']] }
+  }
+  if ($e -is [string]) { return $e }
+  return ''
+}
+# JS qacWhere: the platform, and whether it is macOS 10.13 or older (no Software Update settings).
+function QacWhere($s) {
+  $mac = [bool](Q-True $s['isMac'])
+  $old = $false
+  if ($mac) { $key = QacMacKey $s['os']['version']; $old = (Q-True $key) -and (Q-CmpVer $key '10.14') -lt 0 }
+  return @{ mac = $mac; old = [bool]$old }
+}
+# JS qacTitle: when the check is not fine, what is wrong (KB qacProblems), else its name.
+function QacTitle($k, $Where) {
+  if (QacIsBad $k['status']) { $p = QacText $script:KB['qacProblems'] $k $Where; if ($p -ne '') { return $p } }
+  return $k['title']
+}
+# JS qacDetail: what was found, in the people's words; under a problem heading without a leading Yes/No.
+function QacDetail($k) {
+  if ($null -ne $k['plain']) { $v = Q-Str $k['plain'] } else { $v = Q-Str (QacOr $k['value'] '') }
   if (QacIsBad $k['status']) {
-    $qp = $script:KB['qacProblems']
-    if ($qp -is [System.Collections.IDictionary] -and (Q-True $qp[$k['id']])) {
-      $p = $qp[$k['id']]
-      if ($p -is [System.Collections.IDictionary]) { $p = Q-Str-Or $p[[string]$k['status']] }
-      if (Q-True $p) { $title = $p }
+    $m = [regex]::Match($v, '^(yes|no)(?:[:,]\s*|$)',[System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    if ($m.Success) {
+      $v = $v.Substring($m.Length)
+      if ($v.Length -gt 0) { $v = $v.Substring(0, 1).ToUpperInvariant() + $v.Substring(1) }
     }
   }
-  return [ordered]@{ id = $k['id']; status = $k['status']; title = $title; detail = $k['value']; explain = $help; action = $action }
+  return $v
+}
+function QacCheckItem($k, $Where) {
+  $help = ''; $kh = $script:KB['checkHelp']; if ($kh -is [System.Collections.IDictionary] -and (Q-True $kh[$k['id']])) { $help = $kh[$k['id']] }
+  $action = ''
+  if (QacIsBad $k['status']) { $action = QacText $script:KB['qacActions'] $k $Where }
+  return [ordered]@{ id = $k['id']; status = $k['status']; title = (QacTitle $k $Where); detail = (QacDetail $k); explain = $help; action = $action }
 }
 
 function Get-QacReportModel {
   param($Checks, $Updates, $Options)
+  # The same results on every Windows: text compared and lower-cased (PowerShell's -match, -like,
+  # ToLower, ...) as JavaScript does, not by the PC's language (see Q-Rx).
+  return (Q-Invariant { QacReportModelCore $Checks $Updates $Options })
+}
+function QacReportModelCore($Checks, $Updates, $Options) {
   Initialize-QacEngine
   $runs = QacRuns $Updates
   $runs = Q-Sort $runs { param($a, $b) (QacRunTime $a) - (QacRunTime $b) }
@@ -2412,21 +2563,20 @@ function Get-QacReportModel {
     if ($wb -ne $wa) { return $wb - $wa }
     return $a['i'] - $b['i']
   }
+  $where = QacWhere $s
   $attention = New-Object System.Collections.ArrayList
-  foreach ($x in $order) { [void]$attention.Add((QacCheckItem $x['k'] $true ([bool]$s['isMac']))) }
+  foreach ($x in $order) { [void]$attention.Add((QacCheckItem $x['k'] $where)) }
   # Extra steps that can be taken but are not expected (and not scored): encryption that is off.
   $optional = New-Object System.Collections.ArrayList
   foreach ($k in $cur['cks']) {
     if (-not $script:QacUNSCORED.ContainsKey([string]$k['id']) -or ($k['status'] -cne 'info') -or -not (Q-Test '^off$' (Q-Str $k['value']) 'i')) { continue }
     $help = ''; $kh = $script:KB['checkHelp']; if ($kh -is [System.Collections.IDictionary] -and (Q-True $kh[$k['id']])) { $help = $kh[$k['id']] }
-    $action = ''; $qa = $script:KB['qacActions']
-    if ($qa -is [System.Collections.IDictionary] -and (Q-True $qa[$k['id']])) { $action = $qa[$k['id']]; if ($action -is [System.Collections.IDictionary]) { if ($s['isMac']) { $action = Q-Str-Or $action['mac'] } else { $action = Q-Str-Or $action['windows'] } } }
-    [void]$optional.Add([ordered]@{ id = $k['id']; title = $k['title']; detail = $k['value']; explain = $help; action = $action })
+    [void]$optional.Add([ordered]@{ id = $k['id']; title = $k['title']; detail = (QacDetail $k); explain = $help; action = (QacText $script:KB['qacActions'] $k $where) })
   }
   $sections = New-Object System.Collections.ArrayList
   foreach ($a in $script:AREAS) {
     $items = New-Object System.Collections.ArrayList
-    foreach ($k in $cur['cks']) { if ($k['area'] -ceq $a[0]) { [void]$items.Add((QacCheckItem $k $true ([bool]$s['isMac']))) } }
+    foreach ($k in $cur['cks']) { if ($k['area'] -ceq $a[0]) { [void]$items.Add((QacCheckItem $k $where)) } }
     if ($items.Count) { [void]$sections.Add([ordered]@{ key = $a[0]; title = $a[1]; items = $items.ToArray() }) }
   }
   $review = QacAppReview $s
@@ -2447,7 +2597,8 @@ function Get-QacReportModel {
     $fixed = New-Object System.Collections.ArrayList
     foreach ($k in $prev['cks']) { if ((QacIsBad $k['status']) -and $now.ContainsKey($k['id']) -and (($now[$k['id']]['status'] -ceq 'pass') -or ($now[$k['id']]['status'] -ceq 'info'))) { [void]$fixed.Add($k['title']) } }
     $newp = New-Object System.Collections.ArrayList
-    foreach ($k in $cur['cks']) { if ((QacIsBad $k['status']) -and $was.ContainsKey($k['id']) -and ($was[$k['id']]['status'] -ceq 'pass')) { [void]$newp.Add($k['title']) } }
+    # Under the same heading as in "what needs attention": the check's name says what is wanted.
+    foreach ($k in $cur['cks']) { if ((QacIsBad $k['status']) -and $was.ContainsKey($k['id']) -and ($was[$k['id']]['status'] -ceq 'pass')) { [void]$newp.Add((QacTitle $k $where)) } }
     $changes = [ordered]@{
       from = $prev['at']; afterUpdate = ($between.Count -gt 0)
       scoreBefore = $prev['sc']['pct']; scoreAfter = $cur['sc']['pct']; gradeBefore = $prev['sc']['grade']; gradeAfter = $cur['sc']['grade']

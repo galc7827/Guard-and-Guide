@@ -10,11 +10,11 @@
 		</data>
 		<key>Resources/app/engine.js</key>
 		<data>
-		jtPlnoPT0UONw7hFe9S8G8/OKXU=
+		TmCeeKEHpON67uwsDRRemIf9fIs=
 		</data>
 		<key>Resources/app/kb.js</key>
 		<data>
-		xv+FUdsFcW2zSAH4dYXoKrzBy/k=
+		+uapnMN50xlwevw3m1dRDwdtMjA=
 		</data>
 		<key>Resources/app/password.js</key>
 		<data>
@@ -22,11 +22,15 @@
 		</data>
 		<key>Resources/collect/assess-mac.sh</key>
 		<data>
-		8GTe+pqO8xK1H28x/Ye4CvUwWew=
+		lBRe8WMLR+nFqiSvAKVy20bCqNI=
+		</data>
+		<key>Resources/collect/mac-update/extensions.js</key>
+		<data>
+		K8CN3/lukS5cHOwvBuKofGl4DSM=
 		</data>
 		<key>Resources/collect/mac-update/helper.js</key>
 		<data>
-		YfU8ejbU2B0UmGYYjUaZEuqtxgg=
+		qvWKu0jq3n21hdC9K321O12w6jM=
 		</data>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
 		<data>
@@ -38,15 +42,15 @@
 		</data>
 		<key>Resources/collect/update-mac.sh</key>
 		<data>
-		lU8QKwQnCOYZU5GmiTjxrg2MAyQ=
+		KtPZQGDKK0f2Gu3PndqooV+XsyM=
 		</data>
 		<key>Resources/qac/mac/qac-check.sh</key>
 		<data>
-		JwFL1y6R/fsNqUAziUKtfF7I9VQ=
+		HuGdn56W6KCGE4GZtQv/Sqs97aU=
 		</data>
 		<key>Resources/qac/mac/qac-update.sh</key>
 		<data>
-		s7ufDZAVkpYBB4GxEpceYvyHChY=
+		oV+Y6D10A/mZaOlfK3kLg2hkJh0=
 		</data>
 		<key>Resources/qac/mac/reminder.sh</key>
 		<data>
@@ -66,14 +70,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			EnCGMlxGYMN3DP+b66mIAB5XWehgenvRdRWubf3TdXM=
+			lc2SqwhdiDU2csjkLzigCaybPf6BnMmZousgYQVHw9I=
 			</data>
 		</dict>
 		<key>Resources/app/kb.js</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			QLp1ftrxjwnA5ypSnudpE9sZsGlniQZ7ccG/5oYtZp0=
+			lzzVtOrwjHUmfa+W0M+ugoQMb1C0Z3WXDAFbXOrUMkY=
 			</data>
 		</dict>
 		<key>Resources/app/password.js</key>
@@ -87,14 +91,21 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			1Se/+pNWDD3pO1r6f1zCi4IlQGFsE+aVxUe9BJ7V/j8=
+			hoFgGxBFXFLArPvdvivONLVgBF+pM3p6v/RNnb5psAs=
+			</data>
+		</dict>
+		<key>Resources/collect/mac-update/extensions.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			UypbVanE3DC+/GyWrdjYIUTNlal3/1WwFV1wab7/c7A=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/helper.js</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Ly1GaOVwgknrJDL7BTRU8rZreu+WD8NpymFVfh+Zu0U=
+			duhWuOWWawUQfD5/mBA0XUaxS8iP7+uQl+98R5GcQcs=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
@@ -115,21 +126,21 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			caNvjxexE3ssqx6JVHKImQas42EVwYqhv0Wt3h5mipw=
+			R6f13tiukWEgJJTsXoBMVJLfT/dDE6nBotGyMXSEt3s=
 			</data>
 		</dict>
 		<key>Resources/qac/mac/qac-check.sh</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			PrvH9z44xaht6KPmg5jRqZiPeyt3WJ+VjxtSR6OY+LE=
+			w4OlDsrmglyYMlHKBxhDYUOuufUOoDMs1TbR12lwXE4=
 			</data>
 		</dict>
 		<key>Resources/qac/mac/qac-update.sh</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			IdZH5aCwvpB11t8+ze4dxG+/+2+B/hMYEtD3/eT1bMw=
+			E2kRProEBfh8WxXxlMS7LoLk51zqE2eCWGCnfFAsn2g=
 			</data>
 		</dict>
 		<key>Resources/qac/mac/reminder.sh</key>

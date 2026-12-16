@@ -379,6 +379,37 @@ test('helper appupdates: a Homebrew cask is named by its app, with the app\'s ow
   }
 });
 
+test('helper appupdates: an app whose newer versions need a newer macOS, and a build number, are not updates', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-au-'));
+  try {
+    const f = (name, v) => { const p = path.join(dir, name); fs.writeFileSync(p, JSON.stringify(v)); return p; };
+    const apps = f('apps.json', [
+      { name: 'calibre', file: 'calibre.app', version: '3.48.0', bundleId: 'net.kovidgoyal.calibre', signer: 'Developer ID: Kovid Goyal' },
+      { name: 'Android File Transfer', file: 'Android File Transfer.app', version: '1.0.12', bundleId: 'com.google.android.mtpviewer', signer: 'Developer ID: Google, Inc.' },
+      { name: 'VLC', file: 'VLC.app', version: '3.0.1', bundleId: 'org.videolan.vlc', signer: 'Developer ID: VideoLAN' }]);
+    // As Homebrew's public list has them (formulae.brew.sh/api/cask.json): versions for older macOS
+    // under "variations", and a cask whose version is a build number.
+    const index = f('index.json', [
+      { token: 'calibre', version: '9.20.0', depends_on: { macos: {} }, artifacts: [{ app: ['calibre.app'] }],
+        variations: { ventura: { version: '9.6.0' }, arm64_ventura: { version: '9.6.0' }, monterey: { version: '7.26.0' }, big_sur: { version: '6.29.0' }, x86_64_linux: { version: '1' } } },
+      { token: 'android-file-transfer', version: '5071136', depends_on: { macos: {} }, artifacts: [{ app: ['Android File Transfer.app'] }] },
+      { token: 'vlc', version: '3.0.21', artifacts: [{ app: ['VLC.app'] }] }]);
+    const run = (osv) => {
+      const r = spawnSync(process.execPath, [HELPER, 'appupdates', apps, index, osv, '-'], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim().split('\n').map((l) => l.split(US));
+    };
+    // macOS 10.12: calibre 9 does not run there, and no older version is listed for it.
+    assert.deepEqual(run('10.12.6'), [['OK', '0', '1'], ['U', 'app', 'VLC', 'vlc', '3.0.1', '3.0.21']]);
+    // macOS 12: the version listed for Monterey.
+    assert.deepEqual(run('12.7.6'), [['OK', '0', '1'], ['U', 'app', 'calibre', 'calibre', '3.48.0', '7.26.0'], ['U', 'app', 'VLC', 'vlc', '3.0.1', '3.0.21']]);
+    // macOS 15 (newer than every one listed): the newest.
+    assert.deepEqual(run('15.1'), [['OK', '0', '1'], ['U', 'app', 'calibre', 'calibre', '3.48.0', '9.20.0'], ['U', 'app', 'VLC', 'vlc', '3.0.1', '3.0.21']]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('update-mac.sh: update.json keeps plain words for the report; commands and error codes are shown only in the window', { skip }, () => {
   const mac = makeMac({
     setup: ({ stub }) => {
@@ -789,4 +820,27 @@ test('Mac update files: plain ASCII scripts with LF line ends; the window loads 
   assert.ok(!/\r/.test(html));
   assert.ok(!/(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'no outside scripts, styles or pictures');
   assert.ok(!/\beval\(|new Function\(/.test(html + fs.readFileSync(path.join(ROOT, 'collect', 'mac-update', 'window.js'), 'utf8')));
+});
+
+test('helper choices: the QAC Mac Updater app itself is never listed (updated from the stick, never flagged or removed)', () => {
+  const mac = makeMac();
+  try {
+    const beforeFile = path.join(mac.visit, 'before.json');
+    const before = JSON.parse(fs.readFileSync(beforeFile, 'utf8'));
+    before.software.apps.push({ name: 'QAC Mac Updater', version: '1.0.1', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
+    before.software.apps.push({ name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
+    fs.writeFileSync(beforeFile, JSON.stringify(before));
+    for (const n of ['QAC Mac Updater', 'Not QAC']) {
+      write(path.join(mac.root, 'Applications', n + '.app', 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>1.0.1</string></dict></plist>\n');
+    }
+    const inputs = path.join(mac.dir, 'inputs.json');
+    write(inputs, JSON.stringify({ user: 'pat', os: '10.12.6', brew: 'none', mau_state: 'none', index_state: 'offline' }));
+    const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, beforeFile, path.join(ROOT, 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const names = JSON.parse(r.stdout).programs.map((p) => p.name);
+    assert.ok(!names.includes('QAC Mac Updater'), 'the app itself is not listed');
+    assert.ok(names.includes('Not QAC'), 'another app using the same id is still listed');
+  } finally {
+    mac.cleanup();
+  }
 });

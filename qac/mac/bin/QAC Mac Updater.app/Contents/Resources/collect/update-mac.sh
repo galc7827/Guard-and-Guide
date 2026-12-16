@@ -157,6 +157,18 @@ jraw() { _k "$1"; OUT="$OUT$2"; }
 
 say() { [ "$LIST_ONLY" = "1" ] || printf '%s\n' "$1"; }
 
+# stop_early TEXT: the update step cannot go on. TEXT is said; in the QAC Mac Updater app (--embed)
+# it is also the last line of the progress, an "end" with TEXT as its error, so the app shows it at
+# once instead of waiting for more.
+stop_early() {
+  echo "  $1"
+  if [ -n "$EMBED" ] && [ -d "$EMBED" ]; then
+    _esc "$1"
+    printf '%s\n' "{\"t\":\"end\",\"saved\":false,\"dryRun\":false,\"error\":\"$ESC\"}" >> "$EMBED/progress.jsonl" 2>/dev/null
+  fi
+  exit 1
+}
+
 # The processes a process started (pgrep, on OS X 10.8 and later; else ps).
 child_pids() {
   if command -v pgrep >/dev/null 2>&1; then pgrep -P "$1" 2>/dev/null
@@ -368,21 +380,36 @@ app_open() {
 # --------------------------------------------------------------------- setup --
 
 if [ -z "$VISIT" ] || [ ! -f "$VISIT/before.json" ]; then
-  if [ -n "${CHECKUP_QAC:-}" ]; then echo "  Your Mac has not been checked yet. Choose Check my Mac first."; else echo "  The update step needs this Mac's BEFORE check-up. Run Start Check-Up and choose BEFORE first."; fi
+  if [ -n "${CHECKUP_QAC:-}" ]; then stop_early "Your Mac has not been checked yet. Choose Check my Mac first."; fi
+  echo "  The update step needs this Mac's BEFORE check-up. Run Start Check-Up and choose BEFORE first."
   exit 1
 fi
 if ! command -v osascript >/dev/null 2>&1; then
-  echo "  The update step runs on a Mac only."
-  exit 1
+  stop_early "The update step runs on a Mac only."
 fi
 OS_VER=$(sw_vers -productVersion 2>/dev/null)
 case "$OS_VER" in
   10.[0-9]|10.[0-9].*)
-    if [ -n "${CHECKUP_QAC:-}" ]; then echo "  This Mac's macOS is too old for the update step. Update its programs by hand."; else echo "  The update window needs OS X 10.10 or later. Update this Mac's programs by hand, then choose AFTER."; fi
+    if [ -n "${CHECKUP_QAC:-}" ]; then stop_early "This Mac's macOS is too old for the update step. Update its apps by hand."; fi
+    echo "  The update window needs OS X 10.10 or later. Update this Mac's programs by hand, then choose AFTER."
     exit 1 ;;
 esac
-# The window and the helper need JavaScript for Automation (see mac-update/jxa-check.js).
-if [ "$(osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>/dev/null < /dev/null)" != "ok" ]; then
+# In the QAC Mac Updater app its own JavaScriptCore runs the helper (CHECKUP_JS_HOST, the app's
+# program with --run-js), which also works where JavaScript for Automation cannot start: on some
+# older Macs a newer iPhone and iPad support part (MobileDevice) stops JXA from loading at all.
+JS_HOST=""
+if [ -n "${CHECKUP_QAC:-}" ] && [ -n "${CHECKUP_JS_HOST:-}" ] && [ -x "$CHECKUP_JS_HOST" ] &&
+   [ "$("$CHECKUP_JS_HOST" --run-js check 2>/dev/null < /dev/null)" = "ok" ]; then
+  JS_HOST=$CHECKUP_JS_HOST
+fi
+# Else the window and the helper need JavaScript for Automation (see mac-update/jxa-check.js).
+if [ -z "$JS_HOST" ] && [ "$(osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>/dev/null < /dev/null)" != "ok" ]; then
+  if [ -n "${CHECKUP_QAC:-}" ]; then
+    if osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>&1 < /dev/null | grep -q MobileDevice; then
+      stop_early "The update step cannot run on this Mac: a part of macOS it needs (the iPhone and iPad support) does not match this version of macOS. Update your apps by hand for now."
+    fi
+    stop_early "The update step cannot run on this Mac: a part of macOS it needs does not start. Update your apps by hand for now."
+  fi
   if osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>&1 < /dev/null | grep -q MobileDevice; then
     if [ -n "${CHECKUP_QAC:-}" ]; then echo "  The update step cannot run on this Mac: a part of macOS it needs (the iPhone and iPad support) does not match this version of macOS."; else echo "  The update step cannot run on this Mac: its part for iPhones and iPads (MobileDevice) was made for a newer macOS, and it stops a part this step needs. The check-up report says how to fix it."; fi
   else
@@ -400,7 +427,10 @@ COMPUTER=$(scutil --get ComputerName 2>/dev/null)
 [ -n "$COMPUTER" ] || COMPUTER=$(hostname 2>/dev/null)
 
 TMPD=$(mktemp -d "${TMPDIR:-/tmp}/checkup-update.XXXXXX" 2>/dev/null)
-if [ -z "$TMPD" ] || [ ! -d "$TMPD" ]; then echo "  Could not make a temporary folder."; exit 1; fi
+if [ -z "$TMPD" ] || [ ! -d "$TMPD" ]; then
+  if [ -n "${CHECKUP_QAC:-}" ]; then stop_early "The update step could not start. If your Mac's disk is almost full, free some space, then try again."; fi
+  echo "  Could not make a temporary folder."; exit 1
+fi
 UI_PID=""
 STATE=""
 JOB_PIDS=""
@@ -419,7 +449,11 @@ on_signal() { if [ "$WORKING" = "1" ]; then STOP_REQ=1; else exit 130; fi; }
 trap on_signal INT TERM HUP
 
 # The helper writes its answer to a file (as UTF-8, whatever the language settings).
-helper() { local out="$1"; shift; osascript -l JavaScript "$HELPER" -o "$out" "$@" 2>> "$TMPD/helper.err" < /dev/null; }
+helper() {
+  local out="$1"; shift
+  if [ -n "$JS_HOST" ]; then "$JS_HOST" --run-js helper -o "$out" "$@" 2>> "$TMPD/helper.err" < /dev/null
+  else osascript -l JavaScript "$HELPER" -o "$out" "$@" 2>> "$TMPD/helper.err" < /dev/null; fi
+}
 
 say ""
 say "  Computer Check-Up Kit - update and clean up"
@@ -626,7 +660,11 @@ EARLIER=()
 for f in "$(dirname "$VISIT")"/*/update.json; do [ -f "$f" ] && EARLIER[${#EARLIER[@]}]="$f"; done
 helper "$CHOICES" choices "${R:--}" "$TMPD/inputs.json" "$VISIT/before.json" "$RULES" "$OUTDATED" "$CASKS" "$SU_FILE" "$MAU_FILE" "$INDEX" ${EARLIER[@]+"${EARLIER[@]}"}
 if [ "$(head -c 1 "$CHOICES" 2>/dev/null)" != "{" ]; then
-  if [ -n "${CHECKUP_QAC:-}" ]; then echo "  Could not read the last check of this Mac."; else echo "  Could not read the BEFORE check-up ($VISIT/before.json)."; fi
+  if [ -n "${CHECKUP_QAC:-}" ]; then
+    sed 's/^/    /' "$TMPD/helper.err" 2>/dev/null | tail -n 3
+    stop_early "Could not read the last check of this Mac. Check your Mac again, then open Updates."
+  fi
+  echo "  Could not read the BEFORE check-up ($VISIT/before.json)."
   sed 's/^/    /' "$TMPD/helper.err" 2>/dev/null | tail -n 3
   exit 1
 fi
@@ -952,7 +990,8 @@ do_update_brew() {
     case "$v" in
       '') now=""; [ -n "$real" ] && now=$(app_version "$real"); finish_program "$i" done 0 "Updated to ${now:-${avail:-the newest version}}" ;;
       It*) finish_program "$i" failed 0 "$v" ;;
-      *) finish_program "$i" failed 0 "It is still version $v. If macOS showed a message about App Management, allow $HOST_APP there (System Settings > Privacy & Security), then try again." ;;
+      *) if [ "$OS_MAJOR" -ge 13 ]; then finish_program "$i" failed 0 "It is still version $v. If macOS showed a message about App Management, allow $HOST_APP there (System Settings > Privacy & Security), then try again."
+         else finish_program "$i" failed 0 "It is still version $v. Open the app and let it update itself, or update it from inside the app."; fi ;;
     esac
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing."
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as."

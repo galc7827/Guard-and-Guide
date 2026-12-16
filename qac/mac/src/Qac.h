@@ -5,6 +5,10 @@
 #import <Cocoa/Cocoa.h>
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <QuartzCore/QuartzCore.h>
+#include <string.h>
+
+// QacJsHost.m: "QAC Mac Updater --run-js NAME ARGS" runs one of the kit's JavaScript programs.
+int QRunJsHost(int argc, const char *argv[]);
 
 #define QW 820.0      // the width of the page column
 #define kQTop 32.0    // the space above it
@@ -124,6 +128,7 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @end
 // The green sidebar with the faded Q of the street behind it, and the QAC badge.
 @interface QRail : QFlip
+@property (copy) void (^onLayout)(void);   // after its height changed
 @end
 @interface QBadge : NSView
 @property CGFloat fontSize;
@@ -210,12 +215,13 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSDictionary *model;
 @property (strong) NSArray *checkParts;
 @property (copy) NSString *updJsonText;
+@property (copy) NSString *modelSig;              // what the model was made from (modelSignature)
 @property NSInteger histIndex;
 @property (copy) NSString *saveNote;
 // runs
 @property int runN;
 @property (copy) NSString *runDir;
-@property NSInteger linesDone;
+@property NSUInteger progressAt;                 // how far progress.jsonl has been read (bytes)
 @property (strong) NSTimer *timer;
 @property (copy) NSString *controlLast;
 @property double gotoAt;
@@ -296,7 +302,8 @@ NSColor *QStatusColor(NSString *s);
 - (void)finishClose;
 - (void)runControl;
 - (void)uninstallPressed:(id)s;
-- (void)spawnScript:(NSString *)script args:(NSArray *)args extraEnv:(NSDictionary *)extra;
+- (NSTask *)spawnScript:(NSString *)script args:(NSArray *)args extraEnv:(NSDictionary *)extra;
+- (void)layoutHelpCard;
 - (void)mainPressed:(id)s;
 - (void)secondPressed:(id)s;
 @end
@@ -305,6 +312,7 @@ NSColor *QStatusColor(NSString *s);
 - (void)loadModel;
 - (double)daysSinceCheck;
 - (NSArray *)checkFolders;
+- (NSString *)modelSignature;
 - (NSDictionary *)settingsDict;
 - (NSDictionary *)modelWithChecksUpTo:(NSString *)at;
 - (NSString *)reportHTML;

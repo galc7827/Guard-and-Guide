@@ -251,8 +251,23 @@ static NSString *IsoOf(NSDate *d) {
   return YES;
 }
 
+// What the report is made from, in one line: each saved check and the update log, with their sizes
+// and times. The same line means the same report.
+- (NSString *)modelSignature {
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSMutableString *sig = [NSMutableString string];
+  NSArray *files = [@[@"update.json"] arrayByAddingObjectsFromArray:[self checkFolders]];
+  for (NSString *f in files) {
+    NSString *p = [f isEqualToString:@"update.json"] ? [self.dataDir stringByAppendingPathComponent:f] : [NSString stringWithFormat:@"%@/checks/%@/scan.json", self.dataDir, f];
+    NSDictionary *a = [fm attributesOfItemAtPath:p error:nil];
+    [sig appendFormat:@"%@|%llu|%.3f\n", f, a ? a.fileSize : 0ULL, a ? [a.fileModificationDate timeIntervalSince1970] : 0.0];
+  }
+  return sig;
+}
+
 // The report model (qac/shared/MODEL.md) from the saved checks and update runs.
 - (void)loadModel {
+  self.modelSig = [self modelSignature];
   NSMutableArray *parts = [NSMutableArray array];
   for (NSString *f in [self checkFolders]) {
     NSString *s = QReadFile([NSString stringWithFormat:@"%@/checks/%@/scan.json", self.dataDir, f]);

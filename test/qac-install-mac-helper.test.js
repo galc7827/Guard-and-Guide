@@ -1,8 +1,8 @@
 'use strict';
 // The Mac installer and "QAC helper.json" (the app's "Need a hand?" box): copied from the stick into
 // the data folder only when it is the small plain file the app expects, never printed, kept by a
-// reinstall without one on the stick (it may have been set in the app's Settings), removed when the
-// stick's file is not valid and by the uninstaller. Runs the real scripts in test folders with bash.
+// reinstall without one on the stick (it may have been set in the app's Settings), removed when no
+// file on the stick is valid and by the uninstaller. The top of the stick comes first, as on Windows. Runs the real scripts in test folders with bash.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -56,16 +56,53 @@ test('Mac installer: a good helper file at the top of the stick is copied as it 
     if (!onWindows) assert.equal(fs.statSync(m.helper).mode & 0o777, 0o600);
     assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
 
-    // One in the QAC Mac Updater folder itself comes first.
+    // The one at the top of the stick comes first (as on Windows); one in the QAC Mac Updater folder
+    // is used only when the top one is missing or not valid.
     const near = '{"contact":"pat@example.com",\r\n  "name":"Zoë Example"}';
     fs.writeFileSync(m.inFolder, near);
+    assert.equal(m.install().status, 0);
+    assert.equal(fs.readFileSync(m.helper, 'utf8'), GOOD, 'the top of the stick wins');
+    fs.rmSync(m.top);
     assert.equal(m.install().status, 0);
     assert.equal(fs.readFileSync(m.helper, 'utf8'), near, 'either order, any spacing, CRLF and accents are fine');
 
     // A reinstall without one keeps the copy there (it may have been set in the app's Settings).
-    fs.rmSync(m.inFolder); fs.rmSync(m.top);
+    fs.rmSync(m.inFolder);
     assert.equal(m.install().status, 0);
     assert.equal(fs.readFileSync(m.helper, 'utf8'), near, 'kept');
+  } finally { done(m); }
+});
+
+test('Mac installer: a helper file saved with a byte order mark (as some Windows editors do) is used, without the mark', { skip }, () => {
+  const m = sandbox();
+  try {
+    fs.writeFileSync(m.top, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(GOOD)]));
+    const r = m.install();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(m.helper, 'utf8'), GOOD, 'copied without the mark');
+    assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
+    // Only one mark is left out: a file that is still not plain JSON after it is not used.
+    fs.writeFileSync(m.top, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf]), Buffer.from(GOOD)]));
+    assert.equal(m.install().status, 0);
+    assert.ok(!fs.existsSync(m.helper), 'a doubled mark is not valid');
+  } finally { done(m); }
+});
+
+test('Mac installer: when the top helper file is not valid, a good one in the QAC Mac Updater folder is used; with none valid the old copy goes', { skip }, () => {
+  const m = sandbox();
+  try {
+    fs.mkdirSync(m.data, { recursive: true });
+    fs.writeFileSync(m.helper, '{"name":"Old","contact":"old@example.com"}');
+    fs.writeFileSync(m.top, '{"name":"Alex Example"}');
+    fs.writeFileSync(m.inFolder, GOOD);
+    let r = m.install();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(m.helper, 'utf8'), GOOD, 'falls through to the next file');
+    fs.writeFileSync(m.inFolder, 'not JSON');
+    r = m.install();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!fs.existsSync(m.helper), 'no valid file: the older copy is removed');
+    assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
   } finally { done(m); }
 });
 

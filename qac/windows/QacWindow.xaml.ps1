@@ -382,14 +382,21 @@ $script:QacXaml = @'
           </Border>
           <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
             <Button x:Name="BtnStop" Style="{StaticResource Secondary}" Content="Stop" Margin="0,0,12,0"/>
-            <Button x:Name="BtnRetry" Style="{StaticResource Primary}" Content="Try again" Visibility="Collapsed"/>
+            <Button x:Name="BtnRetry" Style="{StaticResource Primary}" Content="Try again" Visibility="Collapsed" Margin="0,0,12,0"/>
+            <Button x:Name="BtnBackReport" Style="{StaticResource Secondary}" Content="Back to your report" Visibility="Collapsed"/>
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
 
       <!-- Updates: the kit's update window is built in here, in the QAC theme. -->
+      <!-- While a check runs, the update screens are greyed and UpdatesLock says why (QacApp.ps1). -->
       <Border x:Name="UpdatesBorder" Visibility="Collapsed" Background="#F4F5F1">
-        <ContentControl x:Name="UpdatesHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False"/>
+        <DockPanel LastChildFill="True">
+          <Border x:Name="UpdatesLock" DockPanel.Dock="Top" Visibility="Collapsed" Background="#FDF0D5" BorderBrush="#F2D39B" BorderThickness="0,0,0,1" Padding="24,12">
+            <TextBlock Text="Your computer is being checked. Updates can start when the check has finished." FontSize="15" Foreground="#8A4500" TextWrapping="Wrap"/>
+          </Border>
+          <ContentControl x:Name="UpdatesHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False"/>
+        </DockPanel>
       </Border>
 
       <!-- Passwords: how strong a password is and how to make good ones (QacPages.ps1). Nothing

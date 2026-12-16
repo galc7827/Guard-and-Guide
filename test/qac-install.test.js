@@ -616,7 +616,7 @@ test('Windows: the install window and uninstall window code have no console and 
 test('Windows: pictures of the installer window pages can be made', { skip: winOnly, timeout: 240000 }, () => {
   const dir = tmpdir('qac-shot');
   try {
-    for (const page of ['welcome', 'welcome-upgrade', 'working', 'done', 'done-warn', 'error']) {
+    for (const page of ['welcome', 'welcome-upgrade', 'welcome-same', 'welcome-newer', 'working', 'done', 'done-warn', 'error']) {
       const png = path.join(dir, page + '.png');
       const r = ps(['-File', path.join(INSTALL, 'Install-QacWindows.ps1'), '-Source', ROOT, '-Preview', page, '-SavePng', png]);
       assert.equal(r.status, 0, page + r.stdout + r.stderr);
@@ -692,9 +692,9 @@ test('Mac: after putting the new app in place the installer makes macOS read it 
   assert.ok(swap > 0 && refresh > swap, 'touch comes after the swap');
   assert.match(sh.slice(refresh), /^\/usr\/bin\/touch "\$APP" > \/dev\/null 2>&1\nif \[ "\$APPS" = "\/Applications" \]; then\n  LSR=\/System\/Library\/Frameworks\/CoreServices\.framework\/Frameworks\/LaunchServices\.framework\/Support\/lsregister\n  \[ -x "\$LSR" \] && "\$LSR" -f "\$APP" > \/dev\/null 2>&1\nfi\n/);
   // A new version number, so macOS never takes the new app for the old 1.0.0 that needed 10.13.
-  assert.match(sh, /^VERSION="1\.0\.1"$/m);
-  assert.match(read(path.join(ROOT, 'qac', 'mac', 'build-app.sh')).toString(), /^VERSION="1\.0\.1"$/m);
-  assert.match(read(path.join(ROOT, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist')).toString(), /<key>CFBundleVersion<\/key>\s*<string>1\.0\.1<\/string>/);
+  assert.match(sh, /^VERSION="1\.0\.2"$/m);
+  assert.match(read(path.join(ROOT, 'qac', 'mac', 'build-app.sh')).toString(), /^VERSION="1\.0\.2"$/m);
+  assert.match(read(path.join(ROOT, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist')).toString(), /<key>CFBundleVersion<\/key>\s*<string>1\.0\.2<\/string>/);
 });
 
 test('Mac: on a Mac older than 10.12 the installer stops and says why; 10.12 and newer install', { skip: bashOnly }, () => {
@@ -829,6 +829,38 @@ test('Mac: an uninstall copy variable is believed only for the real temporary co
   } finally { rm(m.dir); }
 });
 
+test('Mac: an older USB stick never replaces a newer installed app; the same version installs again', { skip: bashOnly }, () => {
+  const m = macSandbox();
+  try {
+    const inst = path.join(m.src, 'qac', 'install', 'install-qac-mac.sh');
+    assert.equal(bash(inst, [], m.env).status, 0);
+    const info = path.join(m.app, 'Contents', 'Info.plist');
+    const plist = (v) => '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>' + v + '</string>\n</dict>\n</plist>\n';
+    // Installed version, and whether this 1.0.2 installer must stop.
+    for (const [v, stops] of [['1.0.3', true], ['1.0.10', true], ['1.1', true], ['2', true], ['1.0.2', false], ['1.0.2.0', false], ['1.0.1', false], ['1.0', false], ['0.9.9', false], ['1.0.0', false], ['', false], ['1.0.3 beta', false]]) {
+      fs.writeFileSync(info, plist(v));
+      fs.writeFileSync(path.join(m.app, 'Contents', 'marker'), 'installed');
+      fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":false,"reminderDay":15}');
+      const r = bash(inst, [], m.env);
+      if (stops) {
+        assert.equal(r.status, 3, v + ': ' + r.stdout + r.stderr);
+        assert.ok(r.stderr.includes('This Mac already has a newer version of QAC Mac Updater (' + v + '). This USB stick has an older one (1.0.2), so nothing was changed.'), v + ': ' + r.stderr);
+        assert.doesNotMatch(r.stdout, /Installed/, v);
+        assert.equal(fs.readFileSync(info, 'utf8'), plist(v), v + ': the newer app is left as it was');
+        assert.ok(fs.existsSync(path.join(m.app, 'Contents', 'marker')), v + ': nothing replaced');
+        assert.ok(fs.existsSync(m.plist), v + ': the reminder is left as it was');
+      } else {
+        assert.equal(r.status, 0, v + ': ' + r.stdout + r.stderr);
+        assert.match(r.stdout, /Installed 1\.0\.2/, v);
+        assert.ok(!fs.existsSync(path.join(m.app, 'Contents', 'marker')), v + ': replaced');
+        assert.ok(!fs.existsSync(m.plist), v + ': the settings were read again');
+        fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderDay":1}');
+        assert.equal(bash(inst, [], m.env).status, 0);
+      }
+    }
+  } finally { rm(m.dir); }
+});
+
 test('Mac: a missing prebuilt app says so and installs nothing', { skip: bashOnly }, () => {
   const m = macSandbox();
   try {
@@ -851,8 +883,50 @@ test('Mac: the installer app launcher finds its script on the stick', { skip: ba
     const r = bash(path.join(appDir, 'Install QAC Mac Updater'), [], Object.assign({ TMPDIR: m.dir }, m.env));
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(fs.existsSync(m.app));
-    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), /Installed 1\.0\.1/);
+    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), /Installed 1\.0\.2/);
   } finally { rm(m.dir); }
+});
+
+test('Windows: versions are compared part by part', { skip: !onWindows && 'Windows only' }, () => {
+  const cases = [['1.0.1', '1.0.0', '1'], ['1.0.0', '1.0.0', '0'], ['1.0', '1.0.0', '0'], ['1.0.0', '1.0.1', '-1'], ['1.10', '1.9', '1'], ['2', '1.9.9', '1'],
+    ['an earlier version', '1.0.0', 'null'], ['1.0.0 beta', '1.0.0', 'null'], ['', '1.0.0', 'null'], ['1..0', '1.0', 'null']];
+  const cmd = ". '" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'; " + cases.map(([a, b]) => "$r = Compare-QacVersion '" + a + "' '" + b + "'; if ($null -eq $r) { 'null' } else { [string]$r }").join('; ');
+  const r = psCmd(cmd);
+  assert.deepEqual(r.stdout.split(/\r?\n/).filter(Boolean), cases.map((c) => c[2]), r.stderr);
+});
+
+test('Windows: an older USB stick never replaces a newer installed version; the same version installs again', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  try {
+    assert.equal(runInstall(sb).status, 0);
+    const marker = path.join(sb.install, 'collect', 'Assess-Windows.ps1');
+    const setVersion = (v) => psCmd("Set-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "' -Name DisplayVersion -Value '" + v + "'");
+    setVersion('1.0.1');
+    fs.writeFileSync(marker, 'newer');
+    let r = runInstall(sb);
+    assert.equal(r.status, 4, r.stdout + r.stderr);
+    assert.ok(r.stdout.includes('This computer already has a newer version of QAC Computer Updater (1.0.1). This USB stick has an older one (1.0.0), so nothing was changed.'), r.stdout);
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'newer', 'nothing was replaced');
+    assert.equal(psCmd("(Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "').DisplayVersion").stdout.trim(), '1.0.1');
+    // The window says so and closes with nothing changed (-AutoStart closes it at once).
+    r = ps(['-File', path.join(stick().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-AutoStart'], sb.env);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'newer', 'nothing was replaced by the window');
+    // And the install steps themselves refuse too.
+    r = psCmd(". '" + path.join(stick().win, 'qac', 'install', 'QacInstallCommon.ps1') + "'; try { [void](Invoke-QacInstall '" + stick().win + "' $false $null); 'installed' } catch { $_.Exception.Message }", sb.env);
+    assert.match(r.stdout, /already has a newer version/);
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'newer');
+    // The same version (or an older one, or one that cannot be read) installs as before.
+    for (const v of ['1.0.0', '0.9', 'an earlier version']) {
+      setVersion(v);
+      fs.writeFileSync(marker, 'old');
+      r = runInstall(sb);
+      assert.equal(r.status, 0, v + ': ' + r.stdout + r.stderr);
+      assert.equal(sha(read(marker)), sha(read(path.join(ROOT, 'collect', 'Assess-Windows.ps1'))), v + ': replaced');
+    }
+    r = psCmd(". '" + path.join(stick().win, 'qac', 'install', 'QacInstallCommon.ps1') + "'; $x = Invoke-QacInstall '" + stick().win + "' $false $null; [string]$x.upgraded + ' ' + [string]$x.reinstalled", sb.env);
+    assert.equal(r.stdout.trim(), 'True True', r.stdout + r.stderr);
+  } finally { sb.clean(); }
 });
 
 test('Windows: the installer window itself installs (Install pressed by -AutoStart) into test folders', { skip: winOnly, timeout: 240000 }, () => {

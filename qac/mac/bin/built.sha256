@@ -1,9 +1,10 @@
-25e2a8502e9d016aecbedbd0fa4e747fa96785ceea668a898f3f3477702afc37  qac/mac/src/Qac.h
+f8e0c8a544694d3e0183ff23f524ef2160b0c9cd88fde81b5753f4f2ee0dbe62  qac/mac/src/Qac.h
 a23fc0022677cb1adc095f96056a5fc813fbb6785c2541292031358b12c7a75f  qac/mac/src/QacAi.m
-c28f7c08f38e22613d1713b824d4d850f970b6a9c0abe048e5049cb62bd65913  qac/mac/src/QacMain.m
-edd3bfc8e4937b2a8238e64d78c6d9171b2c9b6868e9e0c96f951e8c4c095939  qac/mac/src/QacModel.m
-30f00ed0fe170288b9750f82e1734650399f5a53810f17334cad985f949ffe15  qac/mac/src/QacPages.m
+16dded386831f238fee38b7adaea5adad59f037315bff6801b1030d4ff6f66c3  qac/mac/src/QacJsHost.m
+cbda54ac4f512b897a87b3bbbcc61934310b38f0aa9c5145c633607513c5b03e  qac/mac/src/QacMain.m
+d36cb1deddc96d42ec369303b04ca36d046ff02c2868d5502ff063cf8fde5304  qac/mac/src/QacModel.m
+458c44dd25f5041a4ef5602337487d67f1df66970a8e75b15a8d3de770962ae5  qac/mac/src/QacPages.m
 a20bdc4ae6ddcb00d7a1a01281b78ae8d160863a8e26aa16715a9c028bffc132  qac/mac/src/QacPassword.m
-73f4e70fbd10eda82965eefa0a325f1a230bae0e2971e8833f1987e8e5037a51  qac/mac/src/QacUI.m
-a6b2fcc343d0878b469263df2e0c9a42055752e9ccc201b1afa68e4fb78550b1  qac/mac/src/QacUpdates.m
-ff54d8c2acc80ed2aa586922c07718579cbb16a3a197cd940725e61b811c6bdb  qac/mac/bin/QAC Mac Updater.app/Contents/MacOS/QAC Mac Updater
+9b54df08e6b22a1c690e15c8bd47d0900fa5abbb6eeb52b1b7d790f61163f0e9  qac/mac/src/QacUI.m
+a37ae49eb8c6926a3cdd8d21277496751da093d20e25577f602d6aa22f2debec  qac/mac/src/QacUpdates.m
+cbea3645b6787064cb3c214b2d1e3759ab45460e003fffb2edb1d929bc773a38  qac/mac/bin/QAC Mac Updater.app/Contents/MacOS/QAC Mac Updater

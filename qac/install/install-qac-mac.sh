@@ -10,12 +10,14 @@
 #   QAC_APPS_DIR (instead of /Applications), QAC_AGENTS_DIR (instead of ~/Library/LaunchAgents),
 #   QAC_DATA_DIR (instead of ~/Library/Application Support/QAC Mac Updater),
 #   QAC_NO_GUI=1 (no dialogs: install, do not open the app).
+# Exit codes: 0 installed, 1 failed (it said why), 2 cancelled, 3 a newer version is already on
+# this Mac (it said so; nothing was changed).
 # Plain ASCII, LF line endings, no tabs.
 
 TITLE="QAC Mac Updater"
 APP_NAME="QAC Mac Updater.app"
 LABEL="com.qac.macupdater.reminder"
-VERSION="1.0.1"
+VERSION="1.0.2"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
@@ -88,6 +90,37 @@ fail() {
   exit 1
 }
 
+# version_cmp A B: prints -1 when A is older than B, 0 when the same, 1 when A is newer (missing
+# parts count as 0, so 1.0 is 1.0.0). Fails, printing nothing, when either is not a plain version
+# number such as 1.0.1, so nothing is decided from it.
+version_cmp() {
+  local A B I X Y RE
+  RE='^[0-9]{1,9}([.][0-9]{1,9}){0,3}$'
+  for X in "$1" "$2"; do
+    [[ $X =~ $RE ]] || return 1
+  done
+  IFS=. read -r -a A <<< "$1"
+  IFS=. read -r -a B <<< "$2"
+  for I in 0 1 2 3; do
+    X=$((10#${A[$I]:-0}))
+    Y=$((10#${B[$I]:-0}))
+    if [ "$X" -lt "$Y" ]; then echo -1; return 0; fi
+    if [ "$X" -gt "$Y" ]; then echo 1; return 0; fi
+  done
+  echo 0
+}
+
+# installed_version: the version of the app already in Applications (its Info.plist), or nothing.
+installed_version() {
+  local P="$APP/Contents/Info.plist" V=""
+  [ -f "$P" ] || return 0
+  V=$(LC_ALL=C tr -d '\r\n\t' < "$P" 2>/dev/null | sed -n 's/.*<key>CFBundleShortVersionString<\/key> *<string> *\([^<]*[^< ]\) *<\/string>.*/\1/p' | head -n 1)
+  if [ -z "$V" ] && [ -x /usr/bin/defaults ]; then
+    V=$(/usr/bin/defaults read "$APP/Contents/Info" CFBundleShortVersionString 2>/dev/null)
+  fi
+  printf '%s' "$V"
+}
+
 if [ ! -d "$SRC/qac/mac/bin/$APP_NAME" ]; then
   fail "Some of the installer's files are missing, so it cannot start. Copy the whole QAC Mac Updater folder onto the USB stick again, then open the installer from there."
 fi
@@ -103,8 +136,24 @@ case "$OSV" in
 esac
 
 UPGRADE=0
-[ -d "$APP" ] && UPGRADE=1
-if [ "$UPGRADE" = "1" ]; then
+SAME=0
+if [ -d "$APP" ]; then
+  UPGRADE=1
+  # An installer from an older USB stick never quietly puts an older version back.
+  OLDV=$(installed_version)
+  CMP=$(version_cmp "$OLDV" "$VERSION")
+  if [ "$CMP" = "1" ]; then
+    NEWER="This Mac already has a newer version of QAC Mac Updater ($OLDV). This USB stick has an older one ($VERSION), so nothing was changed."
+    echo "Stopped: $NEWER" >&2
+    ask "$NEWER" "OK" "OK" "note" > /dev/null
+    exit 3
+  fi
+  [ "$CMP" = "0" ] && SAME=1
+fi
+if [ "$SAME" = "1" ]; then
+  MSG="This version of QAC Mac Updater is already on this Mac. This will install it again. Your settings and past checks are kept."
+  GO="Install Again"
+elif [ "$UPGRADE" = "1" ]; then
   MSG="QAC Mac Updater is already on this Mac. This will update it. Your settings and past checks are kept."
   GO="Update"
 else
@@ -188,25 +237,34 @@ chmod 700 "$DATA"
 if [ ! -f "$DATA/settings.json" ]; then
   printf '%s\n' '{"reminder":true,"reminderDay":1}' > "$DATA/settings.json"
 fi
-# "Need a hand?": QAC helper.json from the QAC Mac Updater folder or the top of the stick, the first
-# one there is. It is copied (never printed) only when it is the small plain file the app expects;
-# otherwise the older copy is removed. With no such file on the stick at all, the one already on
-# this Mac stays (it may have been set in the app's Settings).
+# "Need a hand?": QAC helper.json from the top of the stick, else from the QAC Mac Updater folder
+# (the same order as on Windows): the first one that is the small plain file the app expects is
+# copied (never printed). A file saved with a byte order mark (as some Windows editors do) is fine;
+# the mark is left out. If there are helper files but none is valid, the older copy is removed.
+# With no such file on the stick at all, the one already on this Mac stays (it may have been set in
+# the app's Settings).
 HELPER="$DATA/QAC helper.json"
-for H in "$SRC/QAC helper.json" "$(dirname "$SRC")/QAC helper.json"; do
+OFFERED=0
+COPIED=0
+TMPH="$DATA/.helper.$$"
+for H in "$(dirname "$SRC")/QAC helper.json" "$SRC/QAC helper.json"; do
   [ -e "$H" ] || [ -L "$H" ] || continue
-  rm -f "$HELPER"
-  if [ -f "$H" ] && [ ! -L "$H" ]; then
-    TMPH="$DATA/.helper.$$"
-    rm -f "$TMPH"
-    if cp "$H" "$TMPH" > /dev/null 2>&1 && helper_ok "$TMPH"; then
-      chmod 600 "$TMPH"
-      mv -f "$TMPH" "$HELPER" > /dev/null 2>&1
+  OFFERED=1
+  [ -f "$H" ] && [ ! -L "$H" ] || continue
+  rm -f "$TMPH" "$TMPH.b"
+  if cp "$H" "$TMPH" > /dev/null 2>&1; then
+    if [ "$(head -c 3 "$TMPH" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then
+      tail -c +4 "$TMPH" > "$TMPH.b" 2>/dev/null && mv -f "$TMPH.b" "$TMPH" > /dev/null 2>&1
     fi
-    rm -f "$TMPH"
+    if helper_ok "$TMPH"; then
+      chmod 600 "$TMPH"
+      mv -f "$TMPH" "$HELPER" > /dev/null 2>&1 && COPIED=1
+    fi
   fi
-  break
+  rm -f "$TMPH" "$TMPH.b"
+  [ "$COPIED" = "1" ] && break
 done
+[ "$OFFERED" = "1" ] && [ "$COPIED" = "0" ] && rm -f "$HELPER"
 # The uninstaller (the app's Settings runs this one). It is not inside the app, so the app's signature stays intact.
 cp "$SRC/qac/install/uninstall-qac-mac.sh" "$DATA/uninstall-qac-mac.sh"
 chmod 755 "$DATA/uninstall-qac-mac.sh"
@@ -264,7 +322,9 @@ else
   rm -f "$PLIST"
 fi
 
-if [ "$UPGRADE" = "1" ]; then DONE="QAC Mac Updater is updated."; else DONE="QAC Mac Updater is installed."; fi
+if [ "$SAME" = "1" ]; then DONE="QAC Mac Updater is installed again."
+elif [ "$UPGRADE" = "1" ]; then DONE="QAC Mac Updater is updated."
+else DONE="QAC Mac Updater is installed."; fi
 DONE="$DONE You can find it in your Applications folder."
 [ -n "$WARN" ] && DONE="$DONE
 

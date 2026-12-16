@@ -483,7 +483,7 @@ const SU_NEW = 'Software Update Tool\n\nFinding available software\nSoftware Upd
   '* Label: macOS Tahoe 26.7.3-25G342\n\tTitle: macOS Tahoe 26.7.3, Version: 26.7.3, Size: 3107325KiB, Recommended: YES, Action: restart, \n' +
   '* Label: Command Line Tools for Xcode-16.4\n\tTitle: Command Line Tools for Xcode, Version: 16.4, Size: 912345KiB, Recommended: YES, \n';
 
-test('Mac collector: waiting updates from macOS 10.15 and later are named plainly in the report', { skip: !bashPath && 'bash not found' }, () => {
+test('Mac collector: waiting updates from macOS 10.15 and later are read by name and counted in the report', { skip: !bashPath && 'bash not found' }, () => {
   const mac = makeMac({ suText: SU_NEW });
   try {
     const j = mac.scan();
@@ -491,7 +491,7 @@ test('Mac collector: waiting updates from macOS 10.15 and later are named plainl
       { label: 'macOS Tahoe 26.7.3-25G342', title: 'macOS Tahoe 26.7.3', version: '26.7.3', restart: true },
       { label: 'Command Line Tools for Xcode-16.4', title: 'Command Line Tools for Xcode', version: '16.4', restart: false }]);
     // This fake Mac is on Sierra, so macOS Tahoe is the upgrade, not a waiting update.
-    assert.match(checksOf(j).find((x) => x.id === 'updates-pending').value, /Command Line Tools for Xcode/);
+    assert.equal(checksOf(j).find((x) => x.id === 'updates-pending').value, '1 update waiting');
   } finally {
     mac.cleanup();
   }

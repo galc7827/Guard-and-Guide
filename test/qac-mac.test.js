@@ -625,3 +625,128 @@ test('qac/mac: nothing the app says uses the kit\'s own words (owner, stick, USB
     });
   }
 });
+
+// ---------------------------------------------------------------------------------- Learn about AI
+// The page of qac/shared/AI.md: its words in its order, its five links and no other, opened in one
+// place that refuses any other address. (test/qac-ai.test.js checks that both apps say the same.)
+const AI_MD = path.join(ROOT, 'qac', 'shared', 'AI.md');
+const AI_SRC = path.join(SRC, 'QacAi.m');
+const AI_URLS = [
+  'https://canadians.ailiteracyforall.ca/the-course',
+  'https://lescanadiens.xn--littratieeniapourtous-e5b.ca/le-cours',
+  'https://ised-isde.canada.ca/site/ised/en/ai-literacy-building-knowledge-and-skills-canadians',
+  'https://students.ailiteracyforall.ca/',
+  'https://educators.ailiteracyforall.ca/',
+];
+// Top to bottom, each one Objective-C string as the source writes it (c-cedilla as \u00e7).
+const AI_WORDS = [
+  'Learn about AI',
+  'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
+  'FREE COURSE',
+  'AI for All: Essentials for Canadians',
+  'Free', 'Online', 'English and French',
+  'Six chapters you can take online, in English or French. It is free for everyone in Canada.',
+  'Start the course',
+  'Le cours en fran\\u00e7ais',
+  'Opens canadians.ailiteracyforall.ca in your web browser.',
+  'What the six chapters cover',
+  'What is AI?', 'What AI is and why it matters.',
+  'How AI Learns & Makes Decisions', 'How AI learns from examples, and where you already meet it.',
+  'Risks & Realities', 'Using AI safely and fairly, and protecting your privacy.',
+  'Daily Life Logistics', 'How AI can help with learning, work and everyday tasks.',
+  "AI and Canada's Economy", 'How AI is changing jobs and businesses in Canada.',
+  'The Future of AI in Canada', 'How Canadians can help shape what comes next.',
+  'Is it really from the Government of Canada?',
+  'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.',
+  'See the Government of Canada page',
+  'Opens ised-isde.canada.ca in your web browser.',
+  'Good to know:',
+  'Government of Canada websites end in canada.ca or gc.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.',
+  'Also free: courses for students and teachers',
+  'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.',
+  'For students', 'For teachers',
+  'These buttons only open the course websites. Nothing from this computer is sent anywhere.',
+];
+const aiLinksBlock = (src) => src.slice(src.indexOf('// ---- the links'), src.indexOf('// ---- end of the links'));
+
+test('qac/mac: the Learn about AI page says the words of qac/shared/AI.md, in its order and its look', () => {
+  const spec = read(AI_MD);
+  const src = read(AI_SRC);
+  let at = -1;
+  for (const w of AI_WORDS) {
+    assert.ok(spec.includes(w.replace('\\u00e7', '&ccedil;')), 'AI.md says: ' + w);
+    const i = src.indexOf('@"' + w + '"', at + 1);
+    assert.ok(i > at, 'the page says, in its place: ' + w);
+    at = i;
+  }
+  // the pieces of the look the spec names
+  assert.match(src, /@"AI for All: Essentials for Canadians", QSignFont\(/, 'the title in the sign typeface');
+  assert.match(src, /@\[@\[@"Free", @"good"\], @\[@"Online", @"ready"\], @\[@"English and French", @"neutral"\]\]/, 'the pills and their kinds');
+  assert.match(src, /QMakeLineIcon\(c3, @"shield"/, 'the shield on the proof card');
+  assert.match(src, /QWhatToDo\(c3, @"Good to know:"/, 'the paper box on the proof card');
+  assert.match(src, /QMakeLineIcon\(col, @"lock"[^\n]*\n[^\n]*@"These buttons only open/, 'the privacy line with its lock');
+  // the buttons: which is primary, and which link each one opens (its place in the list)
+  const buttons = [...src.matchAll(/aiButton:@"([^"]+)" style:(\d) link:(kAi\w+)/g)].map((m) => [m[1], +m[2], m[3]]);
+  assert.deepEqual(buttons, [['Start the course', 0, 'kAiCourse'], ['Le cours en fran\\u00e7ais', 1, 'kAiFrench'], ['See the Government of Canada page', 1, 'kAiProof'],
+    ['For students', 1, 'kAiStudents'], ['For teachers', 1, 'kAiTeachers']]);
+  assert.match(src, /enum \{ kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers = 4 \};/);
+  assert.equal((src.match(/@selector\(aiLinkPressed:\)/g) || []).length, 1, 'every link button is made by aiButton');
+});
+
+test('qac/mac: the Learn about AI page opens its five links and nothing else, through one function', () => {
+  const src = read(AI_SRC);
+  // the list is the five of AI.md, in its order, and no other address is written in the app
+  assert.deepEqual([...aiLinksBlock(src).matchAll(/@"([^"]*)"/g)].map((m) => m[1]), AI_URLS);
+  const spec = read(AI_MD);
+  assert.deepEqual(spec.slice(spec.indexOf('## Links (exact)'), spec.indexOf('## The page')).match(/https:\/\/\S+(?= \|)/g), AI_URLS);
+  const all = SOURCES.map((f) => read(path.join(SRC, f))).join('\n');
+  assert.deepEqual([...new Set(all.match(/[a-z][a-z0-9+.-]*:\/\/[^\s"\\)]*/gi))].sort(), [...AI_URLS].sort(), 'no other address in the sources');
+  // yes only for one of the list, exactly; the one place that opens a page asks it first
+  assert.match(src, /static BOOL QAiLinkAllowed\(id url\) \{\s*return \[url isKindOfClass:\[NSString class\]\] && \[QAiLinks\(\) containsObject:url\];\s*\}/);
+  const open = src.slice(src.indexOf('static BOOL QOpenAiLink('), src.indexOf('\n}\n', src.indexOf('static BOOL QOpenAiLink(')));
+  assert.match(open, /^static BOOL QOpenAiLink\(NSString \*url\) \{\s*if \(!QAiLinkAllowed\(url\)\) return NO;\s*NSURL \*u = \[NSURL URLWithString:url\];\s*if \(!u\) return NO;\s*return \[\[NSWorkspace sharedWorkspace\] openURL:u\];$/);
+  const code = all.split('\n').map((l) => l.replace(/^\s*\/\/.*$/, '')).join('\n');
+  assert.equal((code.match(/openURL/g) || []).length, 1, 'one place opens a web page');
+  assert.equal((code.match(/URLWithString/g) || []).length, 1, 'one place makes an address');
+  assert.ok(!/openURLs|openFile|LSOpen|launchApplication|NSWorkspaceOpenConfiguration|NSAppleEventDescriptor/.test(code), 'nothing else opens anything');
+  assert.equal((code.match(/QOpenAiLink\(/g) || []).length, 2, 'QOpenAiLink is called once, by the buttons');
+  assert.match(src, /- \(void\)aiLinkPressed:\(QButton \*\)b \{\s*NSArray \*l = QAiLinks\(\);\s*if \(b\.tag >= 0 && b\.tag < \(NSInteger\)l\.count\) QOpenAiLink\(l\[b\.tag\]\);\s*\}/, 'a button passes its number, never an address');
+});
+
+test('qac/mac: the Learn about AI links refuse any other address (compiled and asked on a Mac; nothing is opened)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-ai-'));
+  try {
+    const asks = [...AI_URLS, 'https://canadians.ailiteracyforall.ca/', 'http://canadians.ailiteracyforall.ca/the-course', 'https://canadians.ailiteracyforall.ca/the-course/',
+      'HTTPS://canadians.ailiteracyforall.ca/the-course', 'https://Canadians.ailiteracyforall.ca/the-course', 'https://canadians.ailiteracyforall.ca/the-course?x=1',
+      'https://canadians.ailiteracyforall.ca/the-course#x', 'https://canadians.ailiteracyforall.ca.example.com/the-course', 'https://students.ailiteracyforall.ca',
+      ' https://students.ailiteracyforall.ca/', 'https://students.ailiteracyforall.ca/ ', 'https://educators.ailiteracyforall.ca/\n',
+      'https://lescanadiens.litt\u00e9ratieeniapourtous.ca/le-cours', 'https://students.ailiteracyforall.c\u0430/', 'file:///etc/hosts', 'javascript:alert(1)', 'about:blank', ''];
+    const block = aiLinksBlock(read(AI_SRC));
+    fs.writeFileSync(path.join(dir, 'ask.m'), '#import <Foundation/Foundation.h>\n' + block + '\nint main(void) {\n  @autoreleasepool {\n' +
+      '    NSArray *asks = [NSJSONSerialization JSONObjectWithData:[[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile] options:0 error:nil];\n' +
+      '    for (id a in asks) printf("%d\\n", QAiLinkAllowed(a) ? 1 : 0);\n' +
+      '    printf("%d %d %d\\n", QAiLinkAllowed(nil), QAiLinkAllowed(@1), QAiLinkAllowed([NSURL URLWithString:@"https://students.ailiteracyforall.ca/"]));\n' +
+      '  }\n  return 0;\n}\n');
+    const c = spawnSync('/usr/bin/clang', ['-fobjc-arc', '-Wall', '-Werror', '-framework', 'Foundation', path.join(dir, 'ask.m'), '-o', path.join(dir, 'ask')], { encoding: 'utf8' });
+    assert.equal(c.status, 0, c.stderr);
+    const r = spawnSync(path.join(dir, 'ask'), [], { input: JSON.stringify(asks), encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const out = r.stdout.trim().split('\n');
+    assert.deepEqual(out.slice(0, asks.length).map(Number), asks.map((a) => (AI_URLS.includes(a) ? 1 : 0)));
+    assert.equal(out[asks.length], '0 0 0', 'nothing that is not text');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('qac/mac: "Learn about AI" is in the sidebar after "Password strength", with the light bulb of qac/shared/AI.md', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const ui = read(path.join(SRC, 'QacUI.m'));
+  assert.match(main, /@\[@"passwords", @"Password strength"\], @\[@"ai", @"Learn about AI"\], @\[@"settings", @"Settings"\]\]/);
+  assert.match(main, /else if \(\[p isEqualToString:@"ai"\]\) \[self buildAi\];/, 'the page is drawn by buildAi');
+  assert.match(main, /goto overview\|history\|passwords\|ai\|settings/, 'the test control opens it with goto ai');
+  assert.match(read(path.join(SRC, 'Qac.h')), /@interface QApp \(Ai\)\s*- \(void\)buildAi;\s*@end/);
+  assert.match(ui, /@"passwords": @"lock", @"ai": @"bulb", @"settings": @"sliders"/);
+  const bulb = read(AI_MD).match(/icon: a light bulb[^`]*`([^`]+)`/)[1];
+  assert.ok(ui.includes('@"bulb": @[@"' + bulb + '"]'), 'the bulb is the path of AI.md');
+});

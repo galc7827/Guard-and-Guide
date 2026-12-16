@@ -1,7 +1,7 @@
 // QAC Mac Updater: the window, the navigation rail and the runs of the check and the updates.
 //
-// One window: a rail on the left (Overview, Updates, History, Password strength, Settings) and the page
-// beside it.
+// One window: a rail on the left (Overview, Updates, History, Password strength, Learn about AI,
+// Settings) and the page beside it.
 // Everything is drawn natively. A check (qac-check.sh) and the updates (qac-update.sh, which runs
 // the kit's update-mac.sh) have no window of their own: this window shows their progress, and
 // talks to them through files in a folder of the run (as the kit's update window does).
@@ -75,7 +75,7 @@ static NSString *const kVersion = @"1.0.0";
   [rail addSubview:tag];
   CGFloat y = MAX(54 + bs.height, NSMaxY(tag.frame)) + 24;
   self.navButtons = [NSMutableDictionary dictionary];
-  NSArray *items = @[@[@"overview", @"Overview"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"passwords", @"Password strength"], @[@"settings", @"Settings"]];
+  NSArray *items = @[@[@"overview", @"Overview"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"passwords", @"Password strength"], @[@"ai", @"Learn about AI"], @[@"settings", @"Settings"]];
   for (NSArray *it in items) {
     QNav *b = [[QNav alloc] initWithFrame:NSMakeRect(16, y, kQRailW - 32, 44)];
     b.title = it[1];
@@ -310,6 +310,7 @@ static NSString *const kVersion = @"1.0.0";
   else if ([p isEqualToString:@"historydetail"]) [self buildHistoryDetail];
   else if ([p isEqualToString:@"settings"]) [self buildSettings];
   else if ([p isEqualToString:@"passwords"]) [self buildPasswords];
+  else if ([p isEqualToString:@"ai"]) [self buildAi];
   else if ([p isEqualToString:@"checking"]) [self buildChecking];
   else if ([p isEqualToString:@"updates"]) [self buildUpdates];
   _lastBuilt = p;
@@ -615,7 +616,7 @@ static NSString *const kVersion = @"1.0.0";
 }
 
 // One command a line in controlDir/cmd.txt (only when QAC_TEST_CONTROL is set):
-//   goto overview|history|passwords|settings|updates|check|checkagain   open a page, start a check
+//   goto overview|history|passwords|ai|settings|updates|check|checkagain   open a page, start a check
 //   pw TEXT | pwshow | pwhide | pwexample N | pwclear   the Passwords page (never logged)
 //   main | second                  press the bar's buttons      yes   answer a question "Start" / "OK"
 //   action NAME|update|remove|keep|ignore    choose for one program    sys macos|store on|off

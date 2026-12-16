@@ -1,18 +1,20 @@
 # QAC Computer Updater (Windows): the one window, in the QAC street-sign look (qac\DESIGN.md "The
 # QAC look"). "QAC Computer Updater.exe" starts this (as administrator, with no console window).
-# A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Settings, and
-# "Need a hand?" when the person who set it up left their name) and the page on the right:
+# A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Learn about AI,
+# Settings, and "Need a hand?" when the person who set it up left their name) and the page on the right:
 #   Overview, the report and History: native WPF pages (QacPages.ps1) drawn from the report model.
 #   Checking: this window; runs collect\Assess-Windows.ps1 in a hidden PowerShell and shows each step.
 #   Updates: the kit's update window (collect\Update-Windows.ps1 -EmbedIn), inside this window.
 #   Password strength: how strong a password is and how to make great ones (nothing typed is kept).
+#   Learn about AI: the Government of Canada's free AI course, how to check it is the government's,
+#       and buttons that open it in the person's own browser (qac\shared\AI.md).
 #   Settings: monthly reminder, Save report, About, how to uninstall.
 # Things move a little (pages come in, the score ring sweeps, ticks pop): see "motion" in
 # collect\WindowParts.ps1. Off when Windows' animations are off, and in pictures.
-# See qac\DESIGN.md. Nothing leaves the computer.
+# See qac\DESIGN.md. Nothing leaves the computer (Learn about AI only opens its five web pages).
 #
 # Development and tests:
-#   -Preview <png> -PreviewScreen overview|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|settings|dialog
+#   -Preview <png> -PreviewScreen overview|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|ai|settings|dialog
 #       saves a picture of one page (with a sample of Pat's laptop as the data) and stops.
 #       updates-choose|updates-confirm|updates-work|updates-done|updates-doneok|updates-norestore: the update
 #       screens in this window, with the sample programs in the folder QAC_PREVIEW_UPDATES
@@ -49,6 +51,7 @@ if ($Preview -and -not ($env:QAC_PREVIEW_AT_MS -and $env:KIT_MOTION -eq '1')) { 
 . ([IO.Path]::Combine($PSScriptRoot, 'QacPassword.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'QacPages.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'QacPasswordPage.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot, 'QacAiPage.ps1'))
 
 # The app's own place on the taskbar (WindowParts sets the check-up kit's).
 function Set-QacTaskbarId {
@@ -229,6 +232,7 @@ function Show-Page([string]$Name) {
     $S.UpdatesBorder.Visibility = 'Collapsed'
     $S.SettingsScreen.Visibility = 'Collapsed'
     $S.PasswordScreen.Visibility = 'Collapsed'
+    $S.AiScreen.Visibility = 'Collapsed'
     $navName = $Name
     switch ($Name) {
         'overview' { $S.ReportScroll.Visibility = 'Visible' }
@@ -236,6 +240,7 @@ function Show-Page([string]$Name) {
         'checking' { $S.CheckScreen.Visibility = 'Visible'; $navName = 'overview' }
         'updates' { $S.UpdatesBorder.Visibility = 'Visible' }
         'passwords' { $S.PasswordScreen.Visibility = 'Visible' }
+        'ai' { $S.AiScreen.Visibility = 'Visible' }
         'settings' { $S.SettingsScreen.Visibility = 'Visible' }
     }
     $S.navQuiet = $true
@@ -244,6 +249,7 @@ function Show-Page([string]$Name) {
         'updates' { $S.NavUpdates.IsChecked = $true }
         'history' { $S.NavHistory.IsChecked = $true }
         'passwords' { $S.NavPasswords.IsChecked = $true }
+        'ai' { $S.NavAi.IsChecked = $true }
         'settings' { $S.NavSettings.IsChecked = $true }
     }
     $S.navQuiet = $false
@@ -254,6 +260,7 @@ function Show-Page([string]$Name) {
     if ($Name -eq 'updates') { Start-QacUpdates }
     if ($Name -eq 'settings') { Update-SettingsPage }
     if ($Name -eq 'passwords') { Show-QacPasswordPage $S.PwPanel; $S.PasswordScreen.ScrollToTop() }
+    if ($Name -eq 'ai') { Show-QacAiPage $S.AiPanel; $S.AiScreen.ScrollToTop() }
     Show-PageMotion $Name
 }
 
@@ -267,6 +274,7 @@ function Show-PageMotion([string]$Name) {
         'checking' { Invoke-KitFadeIn $S.CheckScreen.Content 0 10 }
         'updates' { Invoke-KitFadeIn $S.UpdatesBorder 0 8 }
         'passwords' { Invoke-KitStagger $S.PwPanel }
+        'ai' { Invoke-KitStagger $S.AiPanel }
         'settings' { Invoke-KitStagger $S.SettingsScreen.Content }
     }
 }
@@ -680,7 +688,7 @@ function Initialize-QacWindow {
             frame = $null; child = $null; dialogYes = $null; dialogMode = ''; autoOk = $false; autoClose = $false; previewHold = $false
             settings = (Read-QacSettings $paths) }
     $script:QS = $S
-    foreach ($n in @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavSettings', 'PasswordScreen', 'PwPanel', 'HelperCard', 'HelperName', 'HelperContact', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
+    foreach ($n in @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavAi', 'NavSettings', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'HelperCard', 'HelperName', 'HelperContact', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
             'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'DayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder',
             'Overlay', 'DlgTitle', 'DlgText', 'DlgNo', 'DlgYes')) {
@@ -711,6 +719,7 @@ function Initialize-QacWindow {
     $S.NavUpdates.Add_Checked({ Invoke-QacNav 'updates' })
     $S.NavHistory.Add_Checked({ Invoke-QacNav 'history' })
     $S.NavPasswords.Add_Checked({ Invoke-QacNav 'passwords' })
+    $S.NavAi.Add_Checked({ Invoke-QacNav 'ai' })
     $S.NavSettings.Add_Checked({ Invoke-QacNav 'settings' })
     $S.BtnStop.Add_Click({ Show-Dialog 'Stop the check?' 'Nothing has been saved yet. You can check again later.' 'Stop the check' 'Keep going' { Stop-QacCheck } })
     $S.BtnRetry.Add_Click({ Start-QacCheck $false })
@@ -756,7 +765,7 @@ function Set-QacPreview([string]$Screen) {
     $S.previewHold = $true
     # A picture taller than the screen: no scroll bars, so the page is as wide as it will be drawn.
     if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$' -and [double]$Matches[2] -gt ([Windows.SystemParameters]::WorkArea.Height - 24)) {
-        foreach ($sv in @($S.ReportScroll, $S.CheckScreen, $S.PasswordScreen, $S.SettingsScreen)) { $sv.VerticalScrollBarVisibility = 'Hidden' }
+        foreach ($sv in @($S.ReportScroll, $S.CheckScreen, $S.PasswordScreen, $S.AiScreen, $S.SettingsScreen)) { $sv.VerticalScrollBarVisibility = 'Hidden' }
     }
     # Pat's laptop: two sample checks and an update run, through the same model code as the real data.
     $S.data = @{ checks = @(Get-QacSampleChecks); updates = @(@{ startedAt = (Get-Date).AddDays(-30).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = (Get-Date).AddDays(-30).AddMinutes(20).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }) }
@@ -790,6 +799,9 @@ function Set-QacPreview([string]$Screen) {
             # (Further down the page, for a look at the examples and habits: QAC_PREVIEW_SCROLL, pixels.)
             if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.PasswordScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
         'passwords-empty' { Show-Page 'passwords'; Show-QacPasswordPage $S.PwPanel; Set-QacPwExampleLevelsNow }
+        'ai' { Show-Page 'ai'; Show-QacAiPage $S.AiPanel
+            # (Further down the page: QAC_PREVIEW_SCROLL, pixels.)
+            if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.AiScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
         'dialog' { Show-Page 'overview'; Show-QacOverviewPage $S.ReportPanel $S.model; Show-Dialog 'Stop the check?' 'Nothing has been saved yet. You can check again later.' 'Stop the check' 'Keep going' }
         default { Show-Page 'overview'; Show-QacOverviewPage $S.ReportPanel $S.model }
     }

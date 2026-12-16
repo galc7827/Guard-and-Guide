@@ -1,0 +1,71 @@
+'use strict';
+// The "Learn about AI" page in both QAC apps (qac/shared/AI.md): both say the same words, open
+// the same five web pages and nothing else. Each app's own tests check how its page is drawn.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const SPEC = fs.readFileSync(path.join(ROOT, 'qac', 'shared', 'AI.md'), 'utf8');
+const WIN = path.join(ROOT, 'qac', 'windows', 'QacAiPage.ps1');
+const MAC = path.join(ROOT, 'qac', 'mac', 'src', 'QacAi.m');
+
+const URLS = [
+  'https://canadians.ailiteracyforall.ca/the-course',
+  'https://lescanadiens.xn--littratieeniapourtous-e5b.ca/le-cours',
+  'https://ised-isde.canada.ca/site/ised/en/ai-literacy-building-knowledge-and-skills-canadians',
+  'https://students.ailiteracyforall.ca/',
+  'https://educators.ailiteracyforall.ca/',
+];
+
+// Every sentence the page says (qac/shared/AI.md, "The page").
+const WORDS = [
+  'Learn about AI',
+  'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
+  'FREE COURSE',
+  'AI for All: Essentials for Canadians',
+  'Free', 'Online', 'English and French',
+  'Six chapters you can take online, in English or French. It is free for everyone in Canada.',
+  'Start the course',
+  'Opens canadians.ailiteracyforall.ca in your web browser.',
+  'What the six chapters cover',
+  'What is AI?', 'What AI is and why it matters.',
+  'How AI Learns & Makes Decisions', 'How AI learns from examples, and where you already meet it.',
+  'Risks & Realities', 'Using AI safely and fairly, and protecting your privacy.',
+  'Daily Life Logistics', 'How AI can help with learning, work and everyday tasks.',
+  "AI and Canada's Economy", 'How AI is changing jobs and businesses in Canada.',
+  'The Future of AI in Canada', 'How Canadians can help shape what comes next.',
+  'Is it really from the Government of Canada?',
+  'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.',
+  'See the Government of Canada page',
+  'Opens ised-isde.canada.ca in your web browser.',
+  'Good to know:',
+  'Government of Canada websites end in canada.ca or gc.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.',
+  'Also free: courses for students and teachers',
+  'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.',
+  'For students', 'For teachers',
+  'These buttons only open the course websites. Nothing from this computer is sent anywhere.',
+];
+
+// A source's text with its string pieces joined: PowerShell 'a' + 'b' and '' for ', Objective-C
+// "a" "b" (also across lines), \" and \u00e7.
+const winText = (s) => s.replace(/'\s*\+\s*(?:\r?\n\s*)?'/g, '').replace(/''/g, "'").replace(/'\s*\+\s*\[char\]0x00E7\s*\+\s*'/gi, '\u00e7');
+const macText = (s) => s.replace(/"\s*(?:\r?\n\s*)?@?"/g, '').replace(/\\"/g, '"').replace(/\\u00e7/g, '\u00e7');
+
+test('qac/shared/AI.md lists exactly the five links the apps open', () => {
+  const table = SPEC.slice(SPEC.indexOf('## Links (exact)'), SPEC.indexOf('## The page'));
+  assert.deepEqual(table.match(/https:\/\/\S+(?= \|)/g), URLS);
+  for (const w of WORDS.filter((x) => x.length > 20)) assert.ok(SPEC.includes(w), 'AI.md says: ' + w);
+});
+
+for (const [name, file, norm] of [['Windows', WIN, winText], ['Mac', MAC, macText]]) {
+  test(name + ': the Learn about AI page says the words of qac/shared/AI.md and opens only its five links', { skip: !fs.existsSync(file) && 'the page is not there yet' }, () => {
+    const src = fs.readFileSync(file, 'utf8');
+    const text = norm(src);
+    for (const w of WORDS) assert.ok(text.includes(w), name + ' page is missing: ' + w);
+    assert.ok(/Le cours en fran\u00e7ais/.test(text), name + ': the French button');
+    const found = [...new Set(src.match(/https?:\/\/[^\s'"\\)]+/g) || [])].sort();
+    assert.deepEqual(found, [...URLS].sort(), name + ': exactly the five links, all https');
+  });
+}

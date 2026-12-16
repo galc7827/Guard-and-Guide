@@ -27,7 +27,7 @@
 //   line icon    QMakeLineIcon(parent, name, colour, x, y, size); QStrokeIcon to draw one
 //                (names: home refresh clock sliders lock key monitor laptop grid shield drive
 //                globe user archive box chevron chevrondown back arrow bell restart info ruler
-//                words safe phone eyeoff nouser)
+//                words safe phone eyeoff nouser bulb)
 //   buttons      QBtn(parent, title, 0 primary green | 1 secondary white | 2 danger, target,
 //                action, x, y): kQBtnH (44) high; QBtnWidth(title)
 //   What to do   QWhatToDo(parent, @"What to do:", text, x, y, w): the paper box; returns its bottom
@@ -320,6 +320,10 @@ NSColor *QStatusColor(NSString *s);
 - (NSTextView *)pwFieldEditor;
 - (void)pwTest:(NSString *)cmd;
 - (NSString *)pwState;
+@end
+
+@interface QApp (Ai)
+- (void)buildAi;
 @end
 
 @interface QApp (Updates)

@@ -37,6 +37,10 @@ Left: a narrow navigation rail with the app's name and icon: **Overview**, **Upd
   changed since the one before.
 - **Password strength**: a password checker that teaches (meter, lock, guess-time sign, checklist,
   what makes it guessable, next step, examples, good habits). Contract and privacy rules: `qac/shared/PASSWORD.md`.
+- **Learn about AI**: the Government of Canada's free course "AI for All: Essentials for Canadians"
+  (what it covers, a button that opens it in the browser), proof that it is the government's (a
+  button to its own canada.ca page, and how to tell a government website), and the free courses for
+  students and teachers. Words, links and rules: `qac/shared/AI.md`.
 - **Settings**: monthly reminder on/off (and day), "Save report" (HTML file to Documents through
   a save dialog), About (version), how to uninstall.
 

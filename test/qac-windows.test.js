@@ -526,7 +526,7 @@ test('the QAC look: green sidebar with the QAC badge and line icons, the sign ty
     $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
     $missing = @(${names.map((n) => "'" + n + "'").join(', ')} | Where-Object { -not $w.FindName($_) })
     $styles = @('Primary', 'Secondary', 'Plain', 'Nav', 'Toggle', 'Pick', 'Card', 'Ring') | Where-Object { -not $w.TryFindResource($_) }
-    $nav = @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavSettings') | ForEach-Object { [string]$w.FindName($_).Tag }
+    $nav = @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavAi', 'NavSettings') | ForEach-Object { [string]$w.FindName($_).Tag }
     ConvertTo-Json -Compress -InputObject @{ missing = @($missing); styles = @($styles); sidebar = [string]$w.FindName('NavOverview').Parent.Parent.Background
       helper = [string]$w.FindName('HelperCard').Visibility; nameType = $w.FindName('HelperName').GetType().Name; contactType = $w.FindName('HelperContact').GetType().Name; nav = @($nav) }`);
   assert.deepEqual(out.missing, [], 'every part the app looks up is in the window');
@@ -696,6 +696,119 @@ test('reduced motion (Windows animations off): nothing moves and every page is b
   assert.match(fs.readFileSync(path.join(ROOT, 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
 });
 
+// ---------------------------------------------------------------- Learn about AI (qac/shared/AI.md)
+
+const AI_PAGE = path.join(WIN, 'QacAiPage.ps1');
+const AI_SPEC = fs.readFileSync(path.join(ROOT, 'qac', 'shared', 'AI.md'), 'utf8').replace(/\r\n/g, '\n').replace(/&ccedil;/g, '\u00e7');
+// The spec's link table, in its order: the button's words and the web page it opens.
+const aiLinks = () => [...AI_SPEC.slice(AI_SPEC.indexOf('## Links (exact)'), AI_SPEC.indexOf('## The page')).matchAll(/^\| (.+?) \| (https:\/\/\S+) \|$/gm)].map((m) => [m[1], m[2]]);
+// Every text on the page, top to bottom (the buttons' words are checked with the links).
+const AI_CHAPTERS = [['What is AI?', 'What AI is and why it matters.'], ['How AI Learns & Makes Decisions', 'How AI learns from examples, and where you already meet it.'],
+  ['Risks & Realities', 'Using AI safely and fairly, and protecting your privacy.'], ['Daily Life Logistics', 'How AI can help with learning, work and everyday tasks.'],
+  ["AI and Canada's Economy", 'How AI is changing jobs and businesses in Canada.'], ['The Future of AI in Canada', 'How Canadians can help shape what comes next.']];
+const AI_GOOD = 'Government of Canada websites end in canada.ca or gc.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.';
+const AI_TEXTS = ['Learn about AI',
+  'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
+  'FREE COURSE', 'AI for All: Essentials for Canadians', 'Free', 'Online', 'English and French',
+  'Six chapters you can take online, in English or French. It is free for everyone in Canada.',
+  'Opens canadians.ailiteracyforall.ca in your web browser.',
+  'What the six chapters cover'].concat(...AI_CHAPTERS, [
+  'Is it really from the Government of Canada?',
+  'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.',
+  'Opens ised-isde.canada.ca in your web browser.',
+  'Good to know: ' + AI_GOOD,
+  'Also free: courses for students and teachers',
+  'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.',
+  'These buttons only open the course websites. Nothing from this computer is sent anywhere.']);
+
+test('Learn about AI: the words of qac/shared/AI.md, in its order and nothing else; each button opens its own page of the five', { skip, timeout: 120000 }, () => {
+  // The words checked here are the spec's own.
+  for (const t of AI_TEXTS) if (!/^Good to know: /.test(t) && !AI_CHAPTERS.some((c) => c.includes(t))) assert.ok(AI_SPEC.includes(t), 'AI.md says: ' + t);
+  assert.ok(AI_SPEC.includes('Small caps label: FREE COURSE') && AI_SPEC.includes('lead "Good to know:": ' + AI_GOOD));
+  AI_CHAPTERS.forEach((c, i) => assert.ok(AI_SPEC.includes((i + 1) + '. ' + c[0] + ' - ' + c[1]), 'AI.md, chapter ' + (i + 1)));
+  const out = withPages(lookLoad + `
+    . '${AI_PAGE}'
+    $p = New-Object Windows.Controls.StackPanel
+    Show-QacAiPage $p
+    Read-QacPage $p
+    $script:btns = New-Object System.Collections.ArrayList
+    function Read-QacAiButtons($el) {
+      if ($el -is [Windows.Controls.Button]) { [void]$script:btns.Add(@{ name = [Windows.Automation.AutomationProperties]::GetName($el); id = [Windows.Automation.AutomationProperties]::GetAutomationId($el); url = [string]$el.Tag; lang = [string]$el.Language; el = $el }) }
+      foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacAiButtons $ch } }
+    }
+    Read-QacAiButtons $p
+    $pills = @($p.Children[2].Child.Children[2].Children | ForEach-Object { [string]$_.Background })
+    # What each button opens when pressed (the opener is swapped for one that only writes it down).
+    $script:opened = New-Object System.Collections.ArrayList
+    function Open-QacAiLink($Url) { [void]$script:opened.Add([string]$Url); return $true }
+    foreach ($b in $script:btns) { $b.el.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); opened = @($script:opened); pills = $pills
+      want = @(@('good', 'ready', 'neutral') | ForEach-Object { '#FF' + $script:QacPills[$_][0].Substring(1) })
+      btns = @($script:btns | ForEach-Object { @{ name = $_.name; id = $_.id; url = $_.url; lang = $_.lang } }) }`);
+  assert.deepEqual(out.texts.filter((t) => !/^\d$/.test(t)), AI_TEXTS, 'the page says the words of AI.md, top to bottom, and nothing else');
+  assert.deepEqual(out.texts.filter((t) => /^\d$/.test(t)), ['1', '2', '3', '4', '5', '6'], 'the chapters are numbered');
+  assert.deepEqual(out.pills, out.want, 'Free (good), Online (ready), English and French (neutral)');
+  const links = aiLinks();
+  assert.equal(links.length, 5);
+  assert.deepEqual(out.btns.map((b) => [b.name, b.url]), links, 'five buttons, in the order and with the words and web pages of AI.md');
+  assert.deepEqual(out.btns.map((b) => b.id), ['Ai-course', 'Ai-french', 'Ai-proof', 'Ai-students', 'Ai-teachers']);
+  assert.equal(out.btns[1].lang, 'fr-ca', 'the French button is read out in French');
+  assert.deepEqual(out.opened, links.map((l) => l[1]), 'each button opens its own page, through the one opener');
+});
+
+test('Learn about AI: the opener starts only Explorer, only with one of the five pages, and refuses anything else', { skip, timeout: 120000 }, () => {
+  const out = withPages(lookLoad + `
+    . '${AI_PAGE}'
+    $bad = @('https://canadians.ailiteracyforall.ca/', 'http://canadians.ailiteracyforall.ca/the-course', 'HTTPS://canadians.ailiteracyforall.ca/the-course',
+      'https://canadians.ailiteracyforall.ca/THE-COURSE', 'https://canadians.ailiteracyforall.ca/the-course/', 'https://canadians.ailiteracyforall.ca/the-course ',
+      ' https://canadians.ailiteracyforall.ca/the-course', 'https://canadians.ailiteracyforall.ca/the-course?x=1', ('https://canadians.ailiteracyforall.ca/the-course' + [char]34 + ' calc.exe'),
+      'https://canadians.ailiteracyforall.ca/the-course,C:\\Windows', 'https://canadians.ailiteracyforall.ca.example.com/the-course', 'https://example.com/',
+      'file:///C:/Windows/System32/calc.exe', 'C:\\Windows\\System32\\calc.exe', 'calc.exe', 'shell:startup', '')
+    $refused = @($bad | ForEach-Object { $null -eq (Get-QacAiLinkStart $_) })
+    $others = @(($null -eq (Get-QacAiLinkStart $null)), ($null -eq (Get-QacAiLinkStart ([Uri]'https://students.ailiteracyforall.ca/'))), ($null -eq (Get-QacAiLinkStart @('https://students.ailiteracyforall.ca/'))))
+    # Refused: nothing is started, and the answer is false.
+    $opened = @($bad | ForEach-Object { Open-QacAiLink $_ })
+    $starts = @($script:QacAiLinks.Values | ForEach-Object { $s = Get-QacAiLinkStart $_; @{ file = $s.FileName; args = $s.Arguments; shell = $s.UseShellExecute } })
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ refused = $refused; others = $others; opened = $opened; starts = $starts; links = @($script:QacAiLinks.Values); win = [Environment]::GetFolderPath('Windows') }`);
+  assert.ok(out.refused.length >= 17 && out.refused.every((x) => x === true), 'refused: ' + JSON.stringify(out.refused));
+  assert.deepEqual(out.others, [true, true, true], 'nothing but the exact text of one of the five');
+  assert.ok(out.opened.every((x) => x === false));
+  assert.deepEqual(out.links, aiLinks().map((l) => l[1]), 'exactly the five pages of AI.md');
+  out.starts.forEach((s, i) => {
+    assert.equal(s.file.toLowerCase(), path.join(out.win, 'explorer.exe').toLowerCase(), 'Explorer, so the browser runs as the person, not as administrator');
+    assert.equal(s.args, out.links[i], 'the page, as it is, is the only argument');
+    assert.equal(s.shell, false, 'Explorer itself is started, not whatever the address points to');
+  });
+  // The code: one place starts a program; nothing else opens, fetches or writes anything.
+  const src = fs.readFileSync(AI_PAGE, 'utf8');
+  assert.equal((src.match(/\[Diagnostics\.Process\]::Start\(/g) || []).length, 1, 'one place starts a program');
+  assert.match(src, /function Open-QacAiLink\(\$Url\) \{\r?\n\s+\$psi = Get-QacAiLinkStart \$Url\r?\n\s+if \(-not \$psi\) \{ return \$false \}/);
+  assert.match(src, /\$psi\.FileName = Join-Path \(\[Environment\]::GetFolderPath\('Windows'\)\) 'explorer\.exe'/);
+  assert.match(src, /\$b\.Add_Click\(\{ param\(\$s, \$e\) \[void\]\(Open-QacAiLink \(\[string\]\$s\.Tag\)\) \}\)/);
+  for (const bad of [/Start-Process|Invoke-Item|Invoke-Expression|\biex\b|Invoke-(WebRequest|RestMethod)|WebClient|HttpClient|DownloadFile|BitsTransfer/i, /Hyperlink|NavigateUri|WebBrowser|WebView/i,
+    /Out-File|Set-Content|Add-Content|\[IO\.File\]::(Write|Append)|Export-|ConvertTo-Json/i, /Clipboard|Registry|HKCU:|HKLM:/i, /\$env:/i]) assert.ok(!bad.test(src), 'the Learn about AI page must not use ' + bad);
+  // The Password strength page never starts anything.
+  assert.doesNotMatch(fs.readFileSync(path.join(WIN, 'QacPasswordPage.ps1'), 'utf8'), /explorer|Process\]::Start|Start-Process|Open-QacAiLink/i);
+});
+
+test('Learn about AI: in the sidebar after Password strength, with the light bulb of AI.md, and shown by the app', () => {
+  const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
+  const nav = [...xaml.matchAll(/<RadioButton x:Name="(Nav\w+)" Style="\{StaticResource Nav\}" GroupName="nav" Content="([^"]+)"(?: IsChecked="True")? Tag="([^"]+)"\/>/g)].map((m) => ({ name: m[1], label: m[2], icon: m[3] }));
+  assert.deepEqual(nav.map((n) => n.name), ['NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavAi', 'NavSettings']);
+  const ai = nav.find((n) => n.name === 'NavAi');
+  assert.equal(ai.label, 'Learn about AI');
+  assert.ok(AI_SPEC.includes('Label: **Learn about AI**'));
+  assert.equal(ai.icon, AI_SPEC.match(/light bulb[^`]*`(M[^`]+)`/)[1], 'the light bulb of AI.md');
+  assert.match(xaml, /<ScrollViewer x:Name="AiScreen" Visibility="Collapsed"[^>]*>\s*<StackPanel x:Name="AiPanel" MaxWidth="1000" Margin="40,32,40,48"\/>/);
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /\. \(\[IO\.Path\]::Combine\(\$PSScriptRoot, 'QacAiPage\.ps1'\)\)/);
+  assert.match(app, /\$S\.NavAi\.Add_Checked\(\{ Invoke-QacNav 'ai' \}\)/);
+  assert.match(app, /'ai' \{ \$S\.AiScreen\.Visibility = 'Visible' \}/);
+  assert.match(app, /'ai' \{ \$S\.NavAi\.IsChecked = \$true \}/);
+  assert.match(app, /if \(\$Name -eq 'ai'\) \{ Show-QacAiPage \$S\.AiPanel; \$S\.AiScreen\.ScrollToTop\(\) \}/);
+  assert.match(app, /-PreviewScreen [^\r\n]*\|ai\|/, 'a picture of it: -PreviewScreen ai');
+});
+
 // The update screens (collect\UpdateWindow.ps1) are drawn in the app's look: the theme goes on after the kit's
 // window parts load, and the page parts the look uses are loaded before the update screens are.
 test('the update screens are in the QAC look: the app turns the theme on before it shows them', () => {
@@ -708,7 +821,7 @@ test('the update screens are in the QAC look: the app turns the theme on before 
   assert.match(uw, /function Test-QacLook \{ return \(\$script:KitTheme -eq 'qac' -and/, 'only the qac theme reshapes the screens');
 });
 
-const pageNames = ['overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed', 'passwords', 'passwords-empty', 'dialog'];
+const pageNames = ['overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed', 'passwords', 'passwords-empty', 'ai', 'dialog'];
 test('each page of the window draws (pictures for a look; saved in the test folder, not the kit)', { skip, timeout: 280000 }, () => {
   const tmp = tmpDir('qac-pics-');
   try {

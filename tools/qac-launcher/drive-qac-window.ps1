@@ -154,11 +154,12 @@ Wait-For { Find-Id 'Btn-update' } 'the Overview report' 30 | Out-Null
 $texts = Page-Texts
 Save-Shot 'overview'
 if (-not ($texts | Where-Object { $_ -match '^Your computer ' })) { Fail 'Overview has no headline' }
-if (-not ($texts | Where-Object { $_ -eq 'What needs your attention' -or $_ -eq 'Your full report' })) { Fail 'Overview has no report sections' }
+if (-not ($texts | Where-Object { $_ -eq 'What needs your attention' -or $_ -eq 'Full report' })) { Fail 'Overview has no report sections' }
 if ($texts | Where-Object { $_ -match "Pat.s" }) { Fail "Overview shows the sample (made-up) data" }
 if (-not ($texts | Where-Object { $_ -match '^Last checked' })) { Fail 'Overview does not say when it was checked' }
-$scoreText = (Find-Name 'Score *' 'Text').Current.Name
-Note "rail says: $scoreText"
+$gradeText = (Find-Name 'Grade *' 'Text').Current.Name
+if (-not $gradeText) { Fail 'Overview shows no grade under the score' }
+Note "grade: $gradeText"
 if (@(Get-ChildItem -LiteralPath (Join-Path $Data 'checks') -Directory).Count -ne 1) { Fail 'one check should be saved' }
 if (-not (Find-Id 'Btn-saveReport')) { Fail 'the report has no Save report button' }
 
@@ -186,13 +187,13 @@ Press (Find-Id 'BtnMain') 'Continue'
 
 # ---------------------------------------------------------------- 3. checks again, what changed
 Check-Run 'Checking your computer again'
-Wait-For { Find-Name 'What changed since*' 'Text' } '"What changed" on Overview' 30 | Out-Null
+Wait-For { Find-Name '* since your check on *' 'Text' } '"What changed" on Overview' 30 | Out-Null
 Save-Shot 'overview-changed'
 if (@(Get-ChildItem -LiteralPath (Join-Path $Data 'checks') -Directory).Count -ne 2) { Fail 'two checks should be saved now' }
 
 # ---------------------------------------------------------------- 4. history, settings
 Press (Find-Id 'NavHistory') 'History'
-Wait-For { Find-Name 'Your past checks and updates*' 'Text' } 'the History page' 15 | Out-Null
+Wait-For { Find-Name 'Every check and update on this computer*' 'Text' } 'the History page' 15 | Out-Null
 $w = Get-Win
 $entries = @($w.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.AutomationId -like 'History-*' })
 Save-Shot 'history'
@@ -202,7 +203,7 @@ Wait-For { Find-Id 'Btn-history' } 'the check opened' 15 | Out-Null
 if (-not (Find-Name 'Your computer *' 'Text')) { Fail 'the opened check has no report' }
 Save-Shot 'history-entry'
 Press (Find-Id 'Btn-history') 'Back to History'
-Wait-For { Find-Name 'Your past checks and updates*' 'Text' } 'back in History' 15 | Out-Null
+Wait-For { Find-Name 'Every check and update on this computer*' 'Text' } 'back in History' 15 | Out-Null
 
 Press (Find-Id 'NavSettings') 'Settings'
 Wait-For { Find-Id 'DayBox' } 'the Settings page' 15 | Out-Null

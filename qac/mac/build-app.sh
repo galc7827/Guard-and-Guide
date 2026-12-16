@@ -8,7 +8,8 @@
 # copies): a native app (Objective-C, AppKit; no web pages) for macOS 10.13 or later, Intel and
 # Apple Silicon in one program, signed ad hoc (codesign -s -). The kit's scripts it runs are put in
 # Contents/Resources: collect/ (assess-mac.sh, update-mac.sh, rules.json, mac-update/), app/
-# (kb.js, engine.js: the report is made by the kit's own engine, run by Apple's JavaScriptCore)
+# (kb.js, engine.js: the report is made by the kit's own engine, run by Apple's JavaScriptCore;
+# password.js: the Passwords page's checker, run the same way)
 # and qac/mac/ (qac-check.sh, qac-update.sh, reminder.sh).
 # Building into qac/mac/bin also writes bin/built.sha256 (the sources and the program), which a
 # test checks, so a changed source cannot be left with an old program.
@@ -27,7 +28,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # the program
-CFLAGS=(-fobjc-arc -O2 -mmacosx-version-min=10.13 -Wall -Wno-deprecated-declarations -framework Cocoa -framework JavaScriptCore)
+CFLAGS=(-fobjc-arc -O2 -mmacosx-version-min=10.13 -Wall -Wno-deprecated-declarations -framework Cocoa -framework JavaScriptCore -framework QuartzCore -framework CoreText)
 OUT="$APP/Contents/MacOS/$NAME"
 if ! clang "${CFLAGS[@]}" -arch x86_64 -arch arm64 "$HERE"/src/*.m -o "$OUT" 2> "$DEST/build.log"; then
   # (no Apple Silicon support in these tools: Intel only)
@@ -42,9 +43,14 @@ cp "$KIT/collect/assess-mac.sh" "$KIT/collect/update-mac.sh" "$KIT/collect/rules
 cp -R "$KIT/collect/mac-update" "$R/collect/mac-update"
 # (the kit's own windows are not used: this app draws everything itself)
 rm -f "$R/collect/mac-update/start-window.applescript" "$R/collect/mac-update/start.html" "$R/collect/mac-update/window.js" "$R/collect/mac-update/window-app.sh" "$R/collect/mac-update/window.html"
-cp "$KIT/app/kb.js" "$KIT/app/engine.js" "$R/app/"
+cp "$KIT/app/kb.js" "$KIT/app/engine.js" "$KIT/app/password.js" "$R/app/"
 cp "$HERE/qac-check.sh" "$HERE/qac-update.sh" "$HERE/reminder.sh" "$R/qac/mac/"
 chmod 755 "$R/collect/"*.sh "$R/qac/mac/"*.sh
+# text files go in with LF line ends, whatever checkout they were built from (rewritten in place,
+# so each keeps its mode)
+find "$R" -type f \( -name '*.js' -o -name '*.json' -o -name '*.sh' \) | while IFS= read -r f; do
+  tr -d '\r' < "$f" > "$f.lf" && cat "$f.lf" > "$f" && rm -f "$f.lf"
+done
 
 # the icon
 ICON="$KIT/qac/brand/QAC.icns"

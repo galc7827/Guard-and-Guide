@@ -123,7 +123,7 @@ test('the build makes both stick folders, with every copy matching its source', 
   const has = (base, rels) => { for (const r of rels) assert.ok(fs.existsSync(path.join(base, r)), 'missing ' + r); };
   has(s.win, ['Install QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/WindowParts.ps1',
     'collect/Update-Windows.ps1', 'collect/UpdateCore.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json', 'collect/update/windows_update.ps1',
-    'qac/shared/kb.json', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']);
+    'qac/shared/kb.json', 'qac/shared/password.json', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']);
   for (const gone of ['app', 'lib', 'WebView2']) assert.ok(!fs.existsSync(path.join(s.win, gone)), gone + ' is not part of the native app');
   has(s.mac, ['Install QAC Mac Updater.app/Contents/MacOS/Install QAC Mac Updater', 'Install QAC Mac Updater.app/Contents/Info.plist', 'Install QAC Mac Updater.app/Contents/Resources/AppIcon.icns',
     'qac/install/install-qac-mac.sh', 'qac/install/uninstall-qac-mac.sh']);
@@ -132,6 +132,10 @@ test('the build makes both stick folders, with every copy matching its source', 
   assert.ok(!fs.existsSync(path.join(s.win, 'qac', 'windows', 'bin')), 'the built app is copied to the top, not into qac\\windows');
   assert.ok(!fs.existsSync(path.join(s.win, 'collect', 'StartWindow.ps1')), 'the kit-only start window is not installed');
   for (const f of ['Install QAC Computer Updater.exe', 'qac.ico']) assert.equal(sha(read(path.join(s.win, f))), sha(read(f.endsWith('.exe') ? path.join(INSTALL, f) : path.join(BRAND, f))));
+  // The "Need a hand?" file is the owner's own: the build never makes or copies it.
+  for (const d of [s.out, s.win, s.mac]) assert.ok(!fs.existsSync(path.join(d, 'QAC helper.json')), 'the build made a helper file in ' + d);
+  assert.doesNotMatch(read(BUILD).toString(), /helper/i);
+  assert.ok(!fs.existsSync(path.join(ROOT, 'QAC helper.json')), 'no helper file in the repository');
 });
 
 test('the build leaves files it does not make (such as a note) alone and replaces old ones', { skip: winOnly }, () => {
@@ -142,9 +146,14 @@ test('the build leaves files it does not make (such as a note) alone and replace
     fs.writeFileSync(path.join(out, 'QAC Computer Updater', 'note.txt'), 'stand-in');
     fs.mkdirSync(path.join(out, 'QAC Computer Updater', 'app'), { recursive: true });
     fs.writeFileSync(path.join(out, 'QAC Computer Updater', 'app', 'old-file.js'), 'old');
+    // The owner's "Need a hand?" file, at the top of the stick and in the app's folder: theirs, left alone.
+    fs.writeFileSync(path.join(out, 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
+    fs.writeFileSync(path.join(out, 'QAC Computer Updater', 'QAC helper.json'), '{"name":"Sam","contact":"sam@example.com"}');
     const r = ps(['-File', BUILD, '-Out', out, '-AllowMissingApp']);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(fs.readFileSync(path.join(out, 'QAC Computer Updater', 'note.txt'), 'utf8'), 'stand-in');
+    assert.equal(fs.readFileSync(path.join(out, 'QAC helper.json'), 'utf8'), '{"name":"Alex Example","contact":"alex@example.com"}');
+    assert.equal(fs.readFileSync(path.join(out, 'QAC Computer Updater', 'QAC helper.json'), 'utf8'), '{"name":"Sam","contact":"sam@example.com"}');
     assert.ok(!fs.existsSync(path.join(out, 'QAC Computer Updater', 'app', 'old-file.js')));
     assert.ok(s);
   } finally { rm(out); }
@@ -178,7 +187,7 @@ test('Windows: install lays out the files, data folder permissions, shortcut ide
     assert.match(r.stdout, /Installed\./);
     const i = sb.install;
     for (const f of ['QAC Computer Updater.exe', 'Uninstall QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json',
-      'collect/update/windows_update.ps1', 'qac/shared/kb.json', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']) assert.ok(fs.existsSync(path.join(i, f)), 'missing ' + f);
+      'collect/update/windows_update.ps1', 'qac/shared/kb.json', 'qac/shared/password.json', 'qac/windows/QacPassword.ps1', 'qac/windows/QacPasswordPage.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']) assert.ok(fs.existsSync(path.join(i, f)), 'missing ' + f);
     for (const gone of ['app', 'lib', 'WebView2']) assert.ok(!fs.existsSync(path.join(i, gone)), gone + ' is not part of the native app');
     assert.ok(!fs.existsSync(path.join(i, 'Windows 11')), 'no Windows 11 files unless asked');
     // The data folder: Administrators and SYSTEM full, Users read only.
@@ -334,6 +343,65 @@ test('Windows: the uninstaller exe removes everything and can keep the past chec
 });
 
 const COMMON = "'" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'";
+
+test('Windows: "Need a hand?": the helper file at the top of the stick is installed as a clean copy and goes with the uninstall', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  const s = stick();
+  const top = path.join(s.out, 'QAC helper.json');
+  const dest = path.join(sb.install, 'QAC helper.json');
+  try {
+    // Extra fields, a right-to-left override, a bell and runs of spaces: only the two clean texts are installed.
+    fs.writeFileSync(top, '{ "name": "  Alex \\u0007 \\u202eExample  ", "contact": "alex@example.com", "extra": [1, 2] }');
+    const r = runInstall(sb);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(dest, 'utf8')), { name: 'Alex Example', contact: 'alex@example.com' });
+    const u = ps(['-File', path.join(sb.install, 'qac', 'install', 'Uninstall-QacWindows.ps1'), '-RemoveChecks', '-Quiet'], sb.env);
+    assert.equal(u.status, 0, u.stdout + u.stderr);
+    assert.ok(!fs.existsSync(dest), 'removed with the program');
+  } finally { rm(top); sb.clean(); }
+});
+
+test('Windows: "Need a hand?": a bad, huge or linked helper file is skipped quietly, and an older copy is then removed', { skip: winOnly, timeout: 120000 }, () => {
+  const dir = tmpdir('qac-helper');
+  try {
+    const src = path.join(dir, 'QAC Computer Updater');
+    const inst = path.join(dir, 'inst');
+    fs.mkdirSync(src); fs.mkdirSync(inst);
+    const cases = [
+      ['{"name":"Alex Example","contact":"alex@example.com"}', { name: 'Alex Example', contact: 'alex@example.com' }],
+      [null, null],                                                   // none on the stick: the old copy goes
+      ['not json', null], ['[1,2]', null], ['"text"', null],
+      ['{"name":5,"contact":"x"}', null], ['{"name":"Alex"}', null], ['{"name":"","contact":"x"}', null], ['{"name":" \\u0007 ","contact":"x"}', null],
+      ['{"name":"x","contact":"y","pad":"' + 'z'.repeat(4096) + '"}', null],   // 4 KB or more
+      ['{"name":"' + 'A'.repeat(100) + '","contact":"' + 'b'.repeat(59) + '\\ud83d\\ude00"}', { name: 'A'.repeat(60), contact: 'b'.repeat(59) }],   // 60 characters, never half a character
+      ['{"name":"Al\\ud800ex","contact":"<a href=x>&</a>"}', { name: 'Alex', contact: '<a href=x>&</a>' }],
+    ];
+    const script = ['. ' + COMMON, "$src = '" + src + "'; $inst = '" + inst + "'; $top = Join-Path '" + dir + "' 'QAC helper.json'", '$out = @()'];
+    for (const [content] of cases) {
+      script.push(content === null ? 'Remove-Item -LiteralPath $top -ErrorAction SilentlyContinue'
+        : "[IO.File]::WriteAllText($top, '" + content.replace(/'/g, "''") + "', (New-Object Text.UTF8Encoding($false)))");
+      script.push("$ok = Copy-QacHelper $src $inst; $d = Join-Path $inst 'QAC helper.json'; $out += , @($ok, $(if (Test-Path -LiteralPath $d) { [IO.File]::ReadAllText($d) } else { '' }))");
+      script.push("[IO.File]::WriteAllText((Join-Path $inst 'QAC helper.json'), 'old')");   // an older copy before the next round
+    }
+    script.push('ConvertTo-Json -Compress -Depth 3 -InputObject $out');
+    const r = psCmd(script.join('\n'));
+    const got = JSON.parse(r.stdout);
+    cases.forEach(([content, want], i) => {
+      const [ok, text] = got[i];
+      assert.equal(ok, want !== null, 'case ' + i + ': ' + content);
+      if (want) assert.deepEqual(JSON.parse(text), want, 'case ' + i);
+      else assert.equal(text, '', 'case ' + i + ': nothing installed, the older copy removed');
+    });
+    // A link in place of the file is not followed.
+    const target = path.join(dir, 'elsewhere.json');
+    fs.writeFileSync(target, '{"name":"Linked","contact":"x"}');
+    const mk = spawnSync('cmd.exe', ['/c', 'mklink', path.join(dir, 'QAC helper.json'), target], { encoding: 'utf8' });
+    if (mk.status === 0) {
+      const l = psCmd('. ' + COMMON + "; Copy-QacHelper '" + src + "' '" + inst + "'");
+      assert.equal(l.stdout.trim(), 'False', 'a symbolic link is skipped');
+    }
+  } finally { rm(dir); }
+});
 
 test('Windows: a junction planted at the data folder path is not followed: the install replaces it and leaves the target alone', { skip: winOnly, timeout: 240000 }, () => {
   const sb = sandbox();
@@ -780,7 +848,7 @@ test('Windows: the install copies every file the app needs, identical to the rep
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const want = [];
     for (const f of fs.readdirSync(path.join(ROOT, 'qac', 'windows'))) if (fs.statSync(path.join(ROOT, 'qac', 'windows', f)).isFile()) want.push(['qac/windows/' + f, 'qac/windows/' + f]);
-    want.push(['qac/shared/kb.json', 'qac/shared/kb.json'], ['qac/brand/qac.ico', 'qac.ico']);
+    want.push(['qac/shared/kb.json', 'qac/shared/kb.json'], ['qac/shared/password.json', 'qac/shared/password.json'], ['qac/brand/qac.ico', 'qac.ico']);
     for (const f of ['Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json']) want.push(['collect/' + f, 'collect/' + f]);
     for (const f of fs.readdirSync(path.join(ROOT, 'collect', 'update'))) want.push(['collect/update/' + f, 'collect/update/' + f]);
     if (fs.existsSync(path.join(ROOT, 'qac', 'windows', 'bin', 'QAC Computer Updater.exe'))) want.push(['qac/windows/bin/QAC Computer Updater.exe', 'QAC Computer Updater.exe']);

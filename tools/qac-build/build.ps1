@@ -70,6 +70,10 @@ $kb = K 'qac\shared\kb.json'
 if (Test-Path -LiteralPath $kb) { Copy-One $kb (Join-Path $win 'qac\shared\kb.json') }
 elseif ($AllowMissingApp) { Write-Warning 'qac\shared\kb.json is not there yet: left out.' }
 else { throw 'qac\shared\kb.json is missing (tools\export-kb.js makes it).' }
+# The Passwords page's word lists (tools\export-password.js makes them; kept in the repository).
+$pwj = K 'qac\shared\password.json'
+if (Test-Path -LiteralPath $pwj) { Copy-One $pwj (Join-Path $win 'qac\shared\password.json') }
+else { throw 'qac\shared\password.json is missing (tools\export-password.js makes it).' }
 Copy-Tree (K 'qac\windows') (Join-Path $win 'qac\windows') @('bin', 'lib', 'obj')
 foreach ($n in 'QacInstallCommon.ps1', 'Install-QacWindows.ps1', 'Uninstall-QacWindows.ps1') { Copy-One (K "qac\install\$n") (Join-Path $win "qac\install\$n") }
 

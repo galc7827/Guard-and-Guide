@@ -1,50 +1,75 @@
 # QAC Computer Updater (Windows): the window's layout (XAML), as one text for QacApp.ps1.
-# Pure ASCII. Dot-sourced by QacApp.ps1.
+# The QAC look (qac\DESIGN.md, "The QAC look"): the street sign's green sidebar, paper pages,
+# white cards and the road-sign typeface (Bahnschrift) for headings. Pure ASCII. Dot-sourced by
+# QacApp.ps1.
 
 $script:QacXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="QAC Computer Updater" Width="1100" Height="760" MinWidth="900" MinHeight="600"
-        WindowStartupLocation="CenterScreen" Background="#F4F5F7"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#101828"
+        Title="QAC Computer Updater" Width="1180" Height="800" MinWidth="940" MinHeight="600"
+        WindowStartupLocation="CenterScreen" Background="#F4F5F1"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="#15201A"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
-    <Style x:Key="Card" TargetType="Border">
-      <Setter Property="Background" Value="White"/>
-      <Setter Property="CornerRadius" Value="12"/>
-      <Setter Property="BorderBrush" Value="#E4E7EC"/>
-      <Setter Property="BorderThickness" Value="1"/>
-    </Style>
-    <Style x:Key="Primary" TargetType="Button">
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template">
+    <FontFamily x:Key="Sign">Bahnschrift, Segoe UI Variable Display, Segoe UI</FontFamily>
+    <!-- The focus rings (keyboard only): green, just outside the control. -->
+    <Style x:Key="Ring">
+      <Setter Property="Control.Template">
         <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="B" CornerRadius="8" Background="#2563EB" Padding="22,10" MinWidth="128">
-              <ContentPresenter HorizontalAlignment="Center" TextElement.Foreground="White" TextElement.FontWeight="SemiBold" TextElement.FontSize="13.5"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#1D4ED8"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="Background" Value="#1D4ED8"/></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#1E40AF"/></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Background" Value="#B2CCFF"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
+          <ControlTemplate><Border Margin="-4" CornerRadius="13" BorderThickness="2" BorderBrush="#0E5C3A"/></ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="Plain" TargetType="Button">
+    <Style x:Key="RingRow">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate><Border Margin="2" CornerRadius="8" BorderThickness="2" BorderBrush="#0E5C3A"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="RingLight">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate><Border Margin="-3" CornerRadius="12" BorderThickness="2" BorderBrush="White"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="CornerRadius" Value="16"/>
+      <Setter Property="BorderBrush" Value="#E2E5DE"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style x:Key="H1" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource Sign}"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="34"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="H2" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource Sign}"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="20"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="Body" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="Foreground" Value="#4F5B53"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="F" CornerRadius="14" BorderThickness="2" BorderBrush="Transparent">
-              <ContentPresenter/>
+            <Border x:Name="B" CornerRadius="10" Background="#0E5C3A" BorderBrush="#0E5C3A" BorderThickness="1" Padding="20,0" MinHeight="44" MinWidth="96">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="White" TextElement.FontWeight="SemiBold" TextElement.FontSize="15"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="F" Property="BorderBrush" Value="#84ADFF"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#0A4A2E"/><Setter TargetName="B" Property="BorderBrush" Value="#0A4A2E"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#083B25"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Background" Value="#9DBBAA"/><Setter TargetName="B" Property="BorderBrush" Value="#9DBBAA"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -52,71 +77,183 @@ $script:QacXaml = @'
     </Style>
     <Style x:Key="Secondary" TargetType="Button">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
+      <Setter Property="Foreground" Value="#15201A"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="B" CornerRadius="8" Background="White" BorderBrush="#D0D5DD" BorderThickness="1" Padding="20,9" MinWidth="110">
-              <ContentPresenter HorizontalAlignment="Center" TextElement.Foreground="#344054" TextElement.FontWeight="SemiBold" TextElement.FontSize="13.5"/>
+            <Border x:Name="B" CornerRadius="10" Background="White" BorderBrush="#C5CCC3" BorderThickness="1" Padding="20,0" MinHeight="44" MinWidth="96">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}" TextElement.FontWeight="SemiBold" TextElement.FontSize="15"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#F9FAFB"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#84ADFF"/></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#F2F4F7"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#F4F5F1"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#EEF0EB"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.5"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- A whole card or row that is a button (History, the report rows, the examples). -->
+    <Style x:Key="Plain" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource RingRow}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="#EEF0EB"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#FAFBF8"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#F4F5F1"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- The sidebar's pages: a line icon (Tag: path data in a 24 x 24 box) and the name. -->
     <Style x:Key="Nav" TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource RingLight}"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="B" CornerRadius="8" Background="Transparent" Padding="12,10">
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <TextBlock x:Name="G" Text="{TemplateBinding Tag}" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#667085" VerticalAlignment="Center"/>
-                <TextBlock x:Name="T" Grid.Column="1" Text="{TemplateBinding Content}" FontSize="14" FontWeight="SemiBold" Foreground="#344054" VerticalAlignment="Center"/>
+            <Border x:Name="B" CornerRadius="10" Background="Transparent" Padding="14,0" MinHeight="44">
+              <Grid VerticalAlignment="Center">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Viewbox Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center">
+                  <Grid Width="24" Height="24">
+                    <Path x:Name="G" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="#E2ECE6" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                  </Grid>
+                </Viewbox>
+                <TextBlock x:Name="T" Grid.Column="1" Text="{TemplateBinding Content}" FontSize="15" FontWeight="Medium" Foreground="#E2ECE6" VerticalAlignment="Center"/>
               </Grid>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#F2F4F7"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="Background" Value="#F2F4F7"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="B" Property="Background" Value="#1AFFFFFF"/>
+                <Setter TargetName="T" Property="Foreground" Value="White"/>
+                <Setter TargetName="G" Property="Stroke" Value="White"/>
+              </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="B" Property="Background" Value="#EFF4FF"/>
-                <Setter TargetName="G" Property="Foreground" Value="#1D4ED8"/>
-                <Setter TargetName="T" Property="Foreground" Value="#1D4ED8"/>
+                <Setter TargetName="B" Property="Background" Value="White"/>
+                <Setter TargetName="G" Property="Stroke" Value="#0E5C3A"/>
+                <Setter TargetName="T" Property="Foreground" Value="#0E5C3A"/>
+                <Setter TargetName="T" Property="FontWeight" Value="SemiBold"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- An on/off switch. -->
     <Style x:Key="Toggle" TargetType="CheckBox">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
             <StackPanel Orientation="Horizontal" Background="Transparent">
-              <Grid Width="44" Height="24" VerticalAlignment="Center">
-                <Border x:Name="Track" CornerRadius="12" Background="#D0D5DD"/>
-                <Ellipse x:Name="Knob" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="3,0,0,0"/>
+              <Grid Width="52" Height="30" VerticalAlignment="Center">
+                <Border x:Name="Track" CornerRadius="15" Background="#C5CCC3"/>
+                <Ellipse x:Name="Knob" Width="24" Height="24" Fill="White" HorizontalAlignment="Left" Margin="3,0,0,0">
+                  <Ellipse.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="1" Direction="270" Opacity="0.25"/></Ellipse.Effect>
+                </Ellipse>
               </Grid>
               <ContentPresenter Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
             <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Background" Value="#B5BDB3"/></Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="#2563EB"/>
+                <Setter TargetName="Track" Property="Background" Value="#0E5C3A"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                 <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/>
               </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="Opacity" Value="0.85"/></Trigger>
+              <MultiTrigger>
+                <MultiTrigger.Conditions><Condition Property="IsChecked" Value="True"/><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
+                <Setter TargetName="Track" Property="Background" Value="#0A4A2E"/>
+              </MultiTrigger>
             </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- A drop-down list (the reminder's day). -->
+    <Style x:Key="Pick" TargetType="ComboBox">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Foreground" Value="#15201A"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="B" Background="White" BorderBrush="#C5CCC3" BorderThickness="1" CornerRadius="8">
+                      <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Data="M 0 0 L 5 5 L 10 0" Stroke="#4F5B53" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#F4F5F1"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter IsHitTestVisible="False" Margin="12,0,34,0" VerticalAlignment="Center" HorizontalAlignment="Left" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+              <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
+                <Border Background="White" BorderBrush="#C5CCC3" BorderThickness="1" CornerRadius="8" Margin="0,4,0,0" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                  <ScrollViewer Margin="4" VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="B" CornerRadius="6" Padding="10,6" Background="Transparent"><ContentPresenter/></Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="B" Property="Background" Value="#F4F5F1"/></Trigger>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="#E6F0EA"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- The Passwords page's box (a hidden one and a shown one), drawn inside a rounded border. -->
+    <Style x:Key="PwBox" TargetType="PasswordBox">
+      <Setter Property="FontSize" Value="20"/>
+      <Setter Property="Foreground" Value="#15201A"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="PasswordBox">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" VerticalAlignment="Center"/>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PwText" TargetType="TextBox">
+      <Setter Property="FontSize" Value="20"/>
+      <Setter Property="Foreground" Value="#15201A"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" VerticalAlignment="Center"/>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
@@ -131,7 +268,7 @@ $script:QacXaml = @'
               <Track.Thumb>
                 <Thumb>
                   <Thumb.Template>
-                    <ControlTemplate TargetType="Thumb"><Border CornerRadius="3" Background="#CDD2D9" Margin="3,4"/></ControlTemplate>
+                    <ControlTemplate TargetType="Thumb"><Border CornerRadius="3" Background="#C5CCC3" Margin="3,4"/></ControlTemplate>
                   </Thumb.Template>
                 </Thumb>
               </Track.Thumb>
@@ -142,131 +279,181 @@ $script:QacXaml = @'
     </Style>
   </Window.Resources>
 
-  <Grid x:Name="Root" Background="#F4F5F7">
+  <Grid x:Name="Root" Background="#F4F5F1">
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="236"/>
+      <ColumnDefinition Width="248"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
 
-    <Border Background="White" BorderBrush="#E4E7EC" BorderThickness="0,0,1,0">
-      <Grid Margin="16,22,16,18">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <Grid Margin="6,0,6,0">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <Image x:Name="LogoImage" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality"/>
-          <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-            <TextBlock Text="QAC" FontSize="12" FontWeight="SemiBold" Foreground="#667085"/>
-            <TextBlock Text="Computer Updater" FontSize="16" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" Margin="0,-1,0,0"/>
+    <!-- The sidebar: the street sign's green, with the street itself (Queen Anne Circle, a Q)
+         faded into its top corner. -->
+    <Border x:Name="Sidebar" Background="#0E5C3A" ClipToBounds="True">
+      <Grid>
+        <Canvas IsHitTestVisible="False">
+          <Viewbox Width="360" Height="360" Canvas.Left="-90" Canvas.Top="-70" Opacity="0.08">
+            <Grid Width="100" Height="100">
+              <Path Data="M24 18 Q34 12 46 14 Q56 16 61 28 L73 58 Q76 68 67 73 L50 83 Q40 89 33 80 L16 40 Q12 26 24 18 Z" Stroke="White" StrokeThickness="9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              <Path Data="M69 65 Q76 78 88 88" Stroke="White" StrokeThickness="9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Grid>
+          </Viewbox>
+        </Canvas>
+        <Grid Margin="16,24,16,22">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Grid Margin="6,0,6,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border BorderBrush="White" BorderThickness="2" CornerRadius="7" Padding="8,5,8,3" VerticalAlignment="Center">
+              <TextBlock Text="QAC" FontFamily="{StaticResource Sign}" FontWeight="Bold" FontSize="22" Foreground="White"/>
+            </Border>
+            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+              <TextBlock Text="Computer Updater" FontSize="15" FontWeight="SemiBold" Foreground="White"/>
+              <TextBlock Text="Keeps this PC safer by keeping it up to date" FontSize="12" Foreground="#C4D8CC" TextWrapping="Wrap" Margin="0,2,0,0"/>
+            </StackPanel>
+          </Grid>
+          <StackPanel Grid.Row="1" Margin="0,28,0,0">
+            <RadioButton x:Name="NavOverview" Style="{StaticResource Nav}" GroupName="nav" Content="Overview" IsChecked="True" Tag="M3 10.5 L12 3 L21 10.5 M5 9.5 V21 H19 V9.5 M10 21 V15 H14 V21"/>
+            <RadioButton x:Name="NavUpdates" Style="{StaticResource Nav}" GroupName="nav" Content="Updates" Tag="M20 11 A8 8 0 0 0 5.1 7.5 M4 4 V8 H8 M4 13 A8 8 0 0 0 18.9 16.5 M20 20 V16 H16"/>
+            <RadioButton x:Name="NavHistory" Style="{StaticResource Nav}" GroupName="nav" Content="History" Tag="M3 12 A9 9 0 1 0 21 12 A9 9 0 1 0 3 12 Z M12 7 V12 L15 14"/>
+            <RadioButton x:Name="NavPasswords" Style="{StaticResource Nav}" GroupName="nav" Content="Passwords" Tag="M7 11 H17 A2 2 0 0 1 19 13 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V13 A2 2 0 0 1 7 11 Z M8 11 V8 A4 4 0 0 1 16 8 V11"/>
+            <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" GroupName="nav" Content="Settings" Tag="M4 6 H13 M17 6 H20 M4 12 H7 M11 12 H20 M4 18 H15 M19 18 H20 M13 6 A2 2 0 1 0 17 6 A2 2 0 1 0 13 6 Z M7 12 A2 2 0 1 0 11 12 A2 2 0 1 0 7 12 Z M15 18 A2 2 0 1 0 19 18 A2 2 0 1 0 15 18 Z"/>
           </StackPanel>
+          <!-- "Need a hand?": who set the app up, from "QAC helper.json" (plain text, never a link). -->
+          <Border x:Name="HelperCard" Grid.Row="3" Background="#0A4A2E" CornerRadius="12" Padding="16,14" Visibility="Collapsed" Margin="0,0,0,16">
+            <StackPanel>
+              <TextBlock Text="NEED A HAND?" FontSize="12" FontWeight="SemiBold" Foreground="#BFD4C8"/>
+              <TextBlock x:Name="HelperName" FontSize="15" FontWeight="SemiBold" Foreground="White" Margin="0,6,0,0" TextWrapping="Wrap"/>
+              <TextBlock x:Name="HelperContact" FontSize="14" Foreground="#DCE8E1" Margin="0,2,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <TextBlock x:Name="RailVersion" Grid.Row="4" FontSize="12" Foreground="#BFD4C8" Margin="6,0,6,0"/>
         </Grid>
-        <StackPanel Grid.Row="1" Margin="0,28,0,0">
-          <RadioButton x:Name="NavOverview" Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE80F;" Content="Overview" IsChecked="True"/>
-          <RadioButton x:Name="NavUpdates" Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE895;" Content="Updates"/>
-          <RadioButton x:Name="NavHistory" Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE81C;" Content="History"/>
-          <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE713;" Content="Settings"/>
-        </StackPanel>
-        <StackPanel Grid.Row="3" Margin="8,0,8,0">
-          <TextBlock x:Name="RailScore" FontSize="13" FontWeight="SemiBold" Foreground="#344054" TextWrapping="Wrap"/>
-          <TextBlock x:Name="RailWhen" FontSize="12.5" Foreground="#667085" TextWrapping="Wrap" Margin="0,2,0,0"/>
-          <TextBlock x:Name="RailVersion" FontSize="12" Foreground="#98A2B3" Margin="0,12,0,0"/>
-        </StackPanel>
       </Grid>
     </Border>
 
-    <Grid x:Name="PageArea" Grid.Column="1" Background="#F4F5F7">
-      <!-- Overview, the report and History: native pages, drawn into ReportPanel. -->
+    <Grid x:Name="PageArea" Grid.Column="1" Background="#F4F5F1">
+      <!-- Overview, the report, History and Done: native pages, drawn into ReportPanel. -->
       <ScrollViewer x:Name="ReportScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-        <StackPanel x:Name="ReportPanel" MaxWidth="880" Margin="32,30,32,36"/>
+        <StackPanel x:Name="ReportPanel" MaxWidth="1000" Margin="40,32,40,48"/>
       </ScrollViewer>
 
       <!-- Checking -->
       <ScrollViewer x:Name="CheckScreen" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel MaxWidth="780" Margin="32,34,32,28">
+        <StackPanel MaxWidth="1000" Margin="40,32,40,48">
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Grid x:Name="BigIcon" Width="60" Height="60" VerticalAlignment="Top"/>
-            <StackPanel Grid.Column="1" Margin="18,2,0,0" VerticalAlignment="Center">
-              <TextBlock x:Name="ChkTitle" FontSize="24" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>
-              <TextBlock x:Name="ChkSub" Foreground="#667085" Margin="0,4,0,0" TextWrapping="Wrap" FontSize="13.5"/>
+            <Grid x:Name="BigIcon" Width="58" Height="58" VerticalAlignment="Top" Margin="0,0,20,0"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock x:Name="ChkTitle" Style="{StaticResource H1}"/>
+              <TextBlock x:Name="ChkSub" Style="{StaticResource Body}" FontSize="16" Foreground="#36413A" Margin="0,8,0,0"/>
             </StackPanel>
           </Grid>
-          <StackPanel x:Name="BarPanel">
-            <Grid x:Name="OverallBox" Height="8" Margin="0,24,0,0">
-              <Border CornerRadius="4" Background="#EAECF0"/>
-              <Border x:Name="OverallFill" CornerRadius="4" Background="#2563EB" HorizontalAlignment="Left" Width="0"/>
-            </Grid>
-            <TextBlock x:Name="OverallText" Foreground="#667085" Margin="0,8,0,0" FontSize="12.5"/>
-          </StackPanel>
-          <Border x:Name="ListCard" Style="{StaticResource Card}" Margin="0,18,0,0" ClipToBounds="True">
+          <Border x:Name="BarPanel" Style="{StaticResource Card}" Padding="28,24" Margin="0,24,0,0">
+            <StackPanel>
+              <TextBlock x:Name="OverallText" FontSize="15" Foreground="#4F5B53"/>
+              <Grid x:Name="OverallBox" Height="12" Margin="0,14,0,0">
+                <Border CornerRadius="6" Background="#E8EBE5"/>
+                <Border x:Name="OverallFill" CornerRadius="6" Background="#0E5C3A" HorizontalAlignment="Left" Width="0"/>
+              </Grid>
+            </StackPanel>
+          </Border>
+          <Border x:Name="ListCard" Style="{StaticResource Card}" Margin="0,24,0,0" ClipToBounds="True">
             <StackPanel x:Name="ListRows"/>
           </Border>
-          <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
-            <Button x:Name="BtnStop" Style="{StaticResource Secondary}" Content="Stop" Margin="0,0,10,0"/>
+          <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
+            <Button x:Name="BtnStop" Style="{StaticResource Secondary}" Content="Stop" Margin="0,0,12,0"/>
             <Button x:Name="BtnRetry" Style="{StaticResource Primary}" Content="Try again" Visibility="Collapsed"/>
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
 
-      <!-- Updates: the kit's update window is built in here. -->
-      <Border x:Name="UpdatesBorder" Visibility="Collapsed" Background="#F4F5F7">
+      <!-- Updates: the kit's update window is built in here, in the QAC theme. -->
+      <Border x:Name="UpdatesBorder" Visibility="Collapsed" Background="#F4F5F1">
         <ContentControl x:Name="UpdatesHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False"/>
       </Border>
 
+      <!-- Passwords: how strong a password is and how to make good ones (QacPages.ps1). Nothing
+           typed is kept: the page is emptied whenever it is left. -->
+      <ScrollViewer x:Name="PasswordScreen" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="PwPanel" MaxWidth="1000" Margin="40,32,40,48"/>
+      </ScrollViewer>
+
       <!-- Settings -->
       <ScrollViewer x:Name="SettingsScreen" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel MaxWidth="780" Margin="32,30,32,28">
-          <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"/>
+        <StackPanel MaxWidth="1000" Margin="40,32,40,48">
+          <TextBlock Text="Settings" Style="{StaticResource H1}"/>
 
-          <Border Style="{StaticResource Card}" Padding="24,20,24,22" Margin="0,18,0,0">
+          <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
             <StackPanel>
-              <TextBlock Text="Monthly reminder" FontSize="16" FontWeight="SemiBold"/>
-              <TextBlock Text="Once a month, a small notice asks if you would like to check your computer. It never starts anything by itself." Foreground="#667085" TextWrapping="Wrap" Margin="0,4,0,14"/>
-              <CheckBox x:Name="ReminderBox" Style="{StaticResource Toggle}" Content="Remind me every month" FontSize="14"/>
-              <StackPanel x:Name="DayRow" Orientation="Horizontal" Margin="56,14,0,0">
-                <TextBlock Text="Remind me on day" VerticalAlignment="Center" Foreground="#344054" FontSize="13.5"/>
-                <ComboBox x:Name="DayBox" Width="76" Margin="12,0,0,0" FontSize="13.5"/>
-                <TextBlock Text="of the month, at 10:00" VerticalAlignment="Center" Foreground="#344054" FontSize="13.5" Margin="12,0,0,0"/>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,20,0">
+                  <TextBlock Text="Monthly reminder" Style="{StaticResource H2}"/>
+                  <TextBlock Text="Once a month, a small notice asks if you would like to check your computer. It never starts anything by itself." Style="{StaticResource Body}" Margin="0,4,0,0"/>
+                </StackPanel>
+                <CheckBox x:Name="ReminderBox" Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Top" AutomationProperties.Name="Remind me every month"/>
+              </Grid>
+              <StackPanel x:Name="DayRow" Orientation="Horizontal" Margin="0,16,0,0">
+                <TextBlock Text="Remind me on day" VerticalAlignment="Center" FontSize="15"/>
+                <ComboBox x:Name="DayBox" Style="{StaticResource Pick}" Width="80" Margin="10,0,0,0" AutomationProperties.Name="Day of the month"/>
+                <TextBlock Text="of each month, at 10:00 AM" VerticalAlignment="Center" FontSize="15" Margin="10,0,0,0"/>
               </StackPanel>
-              <TextBlock x:Name="ReminderNote" Margin="56,12,0,0" Foreground="#067647" TextWrapping="Wrap" Visibility="Collapsed"/>
+              <TextBlock x:Name="ReminderNote" Margin="0,12,0,0" Foreground="#166534" TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel>
           </Border>
 
-          <Border Style="{StaticResource Card}" Padding="24,20,24,22" Margin="0,14,0,0">
+          <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
             <StackPanel>
-              <TextBlock Text="Save a report" FontSize="16" FontWeight="SemiBold"/>
-              <TextBlock Text="Save the report of your latest check as a file you can keep or send to someone yourself. Nothing is ever sent from this computer by the app." Foreground="#667085" TextWrapping="Wrap" Margin="0,4,0,14"/>
-              <Button x:Name="BtnSave" Style="{StaticResource Secondary}" Content="Save report" HorizontalAlignment="Left"/>
-              <TextBlock x:Name="SaveNote" Margin="0,12,0,0" Foreground="#067647" TextWrapping="Wrap" Visibility="Collapsed"/>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,24,0">
+                  <TextBlock Text="Save a report" Style="{StaticResource H2}"/>
+                  <TextBlock Text="Save your latest check as a file you can keep, print, or send to someone yourself. The app never sends anything." Style="{StaticResource Body}" Margin="0,4,0,0"/>
+                </StackPanel>
+                <Button x:Name="BtnSave" Grid.Column="1" Style="{StaticResource Secondary}" Content="Save report" VerticalAlignment="Center"/>
+              </Grid>
+              <TextBlock x:Name="SaveNote" Margin="0,12,0,0" Foreground="#166534" TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel>
           </Border>
 
-          <Border Style="{StaticResource Card}" Padding="24,20,24,22" Margin="0,14,0,0">
+          <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
             <StackPanel>
-              <TextBlock Text="About" FontSize="16" FontWeight="SemiBold"/>
-              <TextBlock x:Name="AboutName" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,0"/>
-              <TextBlock Text="Everything stays on this computer. Checks are saved in the folder below, and nothing is sent anywhere." Foreground="#667085" TextWrapping="Wrap" Margin="0,4,0,0"/>
-              <TextBlock x:Name="AboutFolder" Foreground="#475467" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12.5"/>
+              <TextBlock Text="Privacy" Style="{StaticResource H2}"/>
+              <Grid Margin="0,10,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Viewbox Width="20" Height="20" VerticalAlignment="Top" Margin="0,1,12,0">
+                  <Grid Width="24" Height="24">
+                    <Path Data="M7 11 H17 A2 2 0 0 1 19 13 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V13 A2 2 0 0 1 7 11 Z M8 11 V8 A4 4 0 0 1 16 8 V11" Stroke="#0E5C3A" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                  </Grid>
+                </Viewbox>
+                <TextBlock Grid.Column="1" Text="Everything stays on this computer. The app never reads your saved passwords, browsing history or files, and nothing is sent anywhere." Style="{StaticResource Body}" Foreground="#36413A"/>
+              </Grid>
+              <TextBlock x:Name="AboutFolder" FontSize="13" Foreground="#5E6A62" TextWrapping="Wrap" Margin="0,10,0,0"/>
             </StackPanel>
           </Border>
 
-          <Border Style="{StaticResource Card}" Padding="24,20,24,22" Margin="0,14,0,0">
+          <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
             <StackPanel>
-              <TextBlock Text="Uninstall" FontSize="16" FontWeight="SemiBold"/>
-              <TextBlock Text="To remove this app, open Windows Settings, then Apps (on Windows 10: Apps and features). Find QAC Computer Updater in the list and choose Uninstall." Foreground="#667085" TextWrapping="Wrap" Margin="0,4,0,0"/>
+              <TextBlock Text="Uninstall" Style="{StaticResource H2}"/>
+              <TextBlock Text="To remove this app and its monthly reminder, open Windows Settings, then Apps (on Windows 10: Apps and features). Find QAC Computer Updater in the list and choose Uninstall. You can choose to keep your past checks." Style="{StaticResource Body}" Margin="0,4,0,0"/>
             </StackPanel>
           </Border>
+
+          <Grid Margin="4,20,4,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="AboutName" FontSize="13" Foreground="#5E6A62"/>
+            <TextBlock Grid.Column="1" Text="Made for the neighbours on Queen Anne Circle" FontSize="13" Foreground="#5E6A62"/>
+          </Grid>
         </StackPanel>
       </ScrollViewer>
     </Grid>
 
-    <Grid x:Name="Overlay" Grid.ColumnSpan="2" Background="#66101828" Visibility="Collapsed">
-      <Border Background="White" CornerRadius="12" Width="500" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="26,24">
+    <Grid x:Name="Overlay" Grid.ColumnSpan="2" Background="#6615201A" Visibility="Collapsed">
+      <Border Background="White" CornerRadius="16" Width="520" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="28,26">
         <Border.Effect><DropShadowEffect BlurRadius="34" ShadowDepth="8" Direction="270" Opacity="0.22"/></Border.Effect>
         <StackPanel>
-          <TextBlock x:Name="DlgTitle" FontSize="18" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>
-          <TextBlock x:Name="DlgText" Foreground="#475467" TextWrapping="Wrap" Margin="0,10,0,0" FontSize="13.5"/>
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
-            <Button x:Name="DlgNo" Style="{StaticResource Secondary}" Content="Go back" Margin="0,0,10,0"/>
+          <TextBlock x:Name="DlgTitle" Style="{StaticResource H2}" FontSize="22"/>
+          <TextBlock x:Name="DlgText" Style="{StaticResource Body}" Foreground="#36413A" Margin="0,10,0,0"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+            <Button x:Name="DlgNo" Style="{StaticResource Secondary}" Content="Go back" Margin="0,0,12,0"/>
             <Button x:Name="DlgYes" Style="{StaticResource Primary}" Content="OK"/>
           </StackPanel>
         </StackPanel>

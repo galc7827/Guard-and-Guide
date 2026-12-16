@@ -17,25 +17,25 @@ static NSArray *OptionsFor(NSDictionary *r) {
   return o;
 }
 
-static NSArray *Badge(NSDictionary *r) {   // text and color
+static NSArray *Badge(NSDictionary *r) {   // the words of its pill, and the pill's kind
   NSString *k = Str(r[@"kind"]);
-  if ([k isEqualToString:@"pup"]) return @[@"Unwanted", @(0xB42318)];
-  if ([k isEqualToString:@"remote"]) return @[@"Remote access", @(0xB54708)];
-  if ([k isEqualToString:@"old"]) return @[@"Outdated", @(0xB54708)];
-  if ([k isEqualToString:@"unknown"]) return @[@"Unknown maker", @(0x667085)];
-  if ([k isEqualToString:@"flag"]) return [Str(r[@"verdict"]) isEqualToString:@"remove"] ? @[@"Not needed", @(0xB42318)] : @[@"Look into it", @(0xB54708)];
-  if (HasUpdate(r)) return @[@"Update available", @(0x1D4ED8)];
+  if ([k isEqualToString:@"pup"]) return @[@"Unwanted", @"problem"];
+  if ([k isEqualToString:@"remote"]) return @[@"Remote access", @"attention"];
+  if ([k isEqualToString:@"old"]) return @[@"Outdated", @"attention"];
+  if ([k isEqualToString:@"unknown"]) return @[@"Unknown maker", @"neutral"];
+  if ([k isEqualToString:@"flag"]) return [Str(r[@"verdict"]) isEqualToString:@"remove"] ? @[@"Not needed", @"problem"] : @[@"Look into it", @"attention"];
+  if (HasUpdate(r)) return @[@"Update available", @"ready"];
   return nil;
 }
 
 static NSString *MetaText(NSDictionary *r) {
   NSMutableArray *p = [NSMutableArray array];
-  if (Str(r[@"available"]).length && HasUpdate(r)) [p addObject:[NSString stringWithFormat:@"%@%@", Str(r[@"version"]).length ? [Str(r[@"version"]) stringByAppendingString:@" to "] : @"Version ", Str(r[@"available"])]];
-  else if (Str(r[@"version"]).length) [p addObject:Str(r[@"version"])];
+  if (Str(r[@"available"]).length && HasUpdate(r)) [p addObject:[NSString stringWithFormat:@"%@%@", Str(r[@"version"]).length ? [NSString stringWithFormat:@"Version %@ to ", Str(r[@"version"])] : @"Version ", Str(r[@"available"])]];
+  else if (Str(r[@"version"]).length) [p addObject:[@"Version " stringByAppendingString:Str(r[@"version"])]];
   if (Str(r[@"why"]).length) [p addObject:Str(r[@"why"])];
-  if (Truthy(r[@"canUpdate"])) [p addObject:[Str(r[@"updater"]) isEqualToString:@"msupdate"] ? @"With Microsoft AutoUpdate" : @"With Homebrew"];
+  if (Truthy(r[@"canUpdate"])) [p addObject:[Str(r[@"updater"]) isEqualToString:@"msupdate"] ? @"with Microsoft AutoUpdate" : @"with Homebrew"];
   else if (Str(r[@"how"]).length) [p addObject:Str(r[@"how"])];
-  return [p componentsJoinedByString:@"  -  "];
+  return [p componentsJoinedByString:@" \u00B7 "];
 }
 
 static NSString *ElapsedText(double sec) {
@@ -131,18 +131,28 @@ static NSString *ElapsedText(double sec) {
 }
 
 - (CGFloat)updHeader:(NSString *)title sub:(NSString *)sub {
-  NSTextField *h = QLine(self.col, title, [NSFont systemFontOfSize:26 weight:NSFontWeightBold], QC(0x101828), 0, 0, 520, NSTextAlignmentLeft);
-  CGFloat y = NSMaxY(h.frame) + 2;
-  if (sub.length) { NSTextField *s = QLine(self.col, sub, QF(13, NO), QC(0x667085), 0, y, QW, NSTextAlignmentLeft); y = NSMaxY(s.frame); }
+  CGFloat y = [self heading:title sub:sub y:0];
   if (self.updDry) {
-    QLine(self.col, @"Dry run: nothing is changed", QF(12, YES), QC(0xB54708), QW - 200, 8, 200, NSTextAlignmentRight);
+    QCard *p = QMakePill(self.col, @"Dry run: nothing is changed", @"attention", 0, 10, 13);
+    [p setFrameOrigin:NSMakePoint(QW - p.frame.size.width, 10)];
   }
-  return y + 20;
+  return y + 24;
 }
 
-static NSArray *CheckRows(void) { return @[@[@"brew", @"Homebrew"], @[@"mau", @"Microsoft AutoUpdate"], @[@"index", @"Newest versions of apps (online)"], @[@"macos", @"macOS updates"]]; }
+// A status at the right of a row: a dot (or a turning arc) and a word.
+static void UpdStatus(NSView *r, NSString *kind, NSString *word, CGFloat rightX, CGFloat midY) {
+  NSColor *c = [kind isEqualToString:@"done"] ? QC(0x166534) : [kind isEqualToString:@"running"] ? QC(kQGreen)
+             : [kind isEqualToString:@"failed"] ? QC(0x9F1F14) : [kind isEqualToString:@"attention"] ? QC(0x8A4500)
+             : [kind isEqualToString:@"started"] ? QC(0x1D4F91) : QC(kQText4);
+  NSFont *f = [kind isEqualToString:@"pending"] || [kind isEqualToString:@"skipped"] ? QF(14, NO) : QF(14, YES);
+  CGFloat tw = QLabelW(word, f);
+  QLine(r, word, f, c, rightX - tw, midY - 9, tw, NSTextAlignmentLeft);
+  QMakeIcon(r, kind, rightX - tw - 8 - 20, midY - 10, 20);
+}
+
+static NSArray *CheckRows(void) { return @[@[@"brew", @"Homebrew", @"box"], @[@"mau", @"Microsoft AutoUpdate", @"grid"], @[@"index", @"Newest versions of apps (online)", @"globe"], @[@"macos", @"macOS updates", @"monitor"]]; }
 static NSArray *CheckText(NSString *s) {
-  NSDictionary *t = @{@"pending": @[@"pending", @"Waiting"], @"running": @[@"running", @"Checking..."], @"ok": @[@"done", @"Done"], @"done": @[@"done", @"Done"],
+  NSDictionary *t = @{@"pending": @[@"pending", @"Waiting"], @"running": @[@"running", @"Checking"], @"ok": @[@"done", @"Done"], @"done": @[@"done", @"Done"],
     @"none": @[@"skipped", @"Not on this Mac"], @"skipped": @[@"skipped", @"Not needed"], @"timeout": @[@"attention", @"Did not answer in time"],
     @"failed": @[@"attention", @"Did not answer"], @"offline": @[@"attention", @"No internet connection"], @"root": @[@"attention", @"No one is signed in"]};
   return t[s ?: @"pending"] ?: t[@"pending"];
@@ -150,18 +160,21 @@ static NSArray *CheckText(NSString *s) {
 
 // Looking for updates (before the choices come).
 - (void)buildLooking {
-  CGFloat y = [self updHeader:@"Update and clean up" sub:@"Getting ready..."];
-  QCard *c = QMakeCard(self.col, y, QW, 0xFFFFFF, 0xEAECF0);
-  QLine(c, @"Looking for updates", QF(16, YES), QC(0x101828), 20, 18, QW - 40, NSTextAlignmentLeft);
-  CGFloat cy = 52;
-  for (NSArray *r in CheckRows()) {
+  CGFloat y = [self updHeader:@"Update and clean up" sub:@"Looking for updates. This takes a minute or two."];
+  QCard *c = QMakeListCard(self.col, y, QW);
+  CGFloat cy = 0;
+  NSArray *rows = CheckRows();
+  for (NSInteger i = 0; i < (NSInteger)rows.count; i++) {
+    NSArray *r = rows[i];
     NSArray *t = CheckText(self.checksState[r[0]]);
-    QMakeIcon(c, t[0], 20, cy + 1, 22);
-    QLine(c, r[1], QF(14, NO), QC(0x101828), 54, cy + 2, 320, NSTextAlignmentLeft);
-    QLine(c, t[1], QF(13, NO), [t[0] isEqualToString:@"attention"] ? QC(0xB54708) : QC(0x667085), 380, cy + 3, QW - 400, NSTextAlignmentRight);
-    cy += 36;
+    QRow *row = QMakeRow(c, cy, 64, i > 0, nil, NULL, i);
+    if ([t[0] isEqualToString:@"running"]) row.fill = QC(0xF7FAF8);
+    QMakeTile(row, r[2], [t[0] isEqualToString:@"pending"] ? @"grey" : @"green", 22, 12, 40);
+    QLine(row, r[1], QF(16, YES), QC(kQInk), 78, 21, QW - 78 - 260, NSTextAlignmentLeft);
+    UpdStatus(row, t[0], t[1], QW - 22, 32);
+    cy += 64;
   }
-  c.frame = NSMakeRect(0, y, QW, cy + 14);
+  QFinishListCard(c, cy);
   [self endColumn:NSMaxY(c.frame)];
   [self setBarText:@"Looking for updates..." main:@"Start" mainOn:NO second:@"Cancel" secondOn:YES visible:YES];
 }
@@ -171,26 +184,27 @@ static NSArray *CheckText(NSString *s) {
   [self updateChooseBar];
 }
 
-- (QCard *)sysCard:(CGFloat)y key:(NSString *)key tint:(unsigned)tint tintBg:(unsigned)bg title:(NSString *)title desc:(NSString *)desc notes:(NSArray *)notes {
-  QCard *c = QMakeCard(self.col, y, QW, 0xFFFFFF, 0xEAECF0);
-  QCard *tile = QMakeCard(c, 18, 40, bg, 0xFFFFFFFF);
-  tile.frame = NSMakeRect(18, 18, 40, 40);
-  tile.radius = 10;
-  QLine(tile, [key isEqualToString:@"macos"] ? @"OS" : @"A", QF(14, YES), QC(tint), 0, 11, 40, NSTextAlignmentCenter);
-  QLine(c, title, QF(15, YES), QC(0x101828), 74, 16, QW - 180, NSTextAlignmentLeft);
-  NSTextField *d = QText(c, desc, QF(13, NO), QC(0x667085), 74, 38, QW - 74 - 90);
-  CGFloat cy = NSMaxY(d.frame) + 4;
+- (QCard *)sysCard:(CGFloat)y key:(NSString *)key title:(NSString *)title desc:(NSString *)desc notes:(NSArray *)notes {
+  QCard *c = QMakeCard(self.col, y, QW, 0xFFFFFF, kQLine);
+  BOOL mac = [key isEqualToString:@"macos"];
+  QMakeTile(c, mac ? @"monitor" : @"grid", mac ? @"green" : @"blue", 24, 22, 40);
+  CGFloat x0 = 24 + 40 + 18, w = QW - x0 - 24 - 52 - 24;
+  NSTextField *h = QLine(c, title, QSignFont(19), QC(kQInk), x0, 22, w, NSTextAlignmentLeft);
+  NSTextField *d = QText(c, desc, QF(15, NO), QC(kQText3), x0, NSMaxY(h.frame) + 4, w);
+  CGFloat cy = NSMaxY(d.frame) + 8;
   for (NSArray *n in notes) {
-    NSTextField *t = QText(c, n[0], QF(12, NO), [n count] > 1 ? QC(0x067647) : QC(0x475467), 74, cy, QW - 74 - 90);
-    cy = NSMaxY(t.frame) + 3;
+    BOOL ok = [n count] > 1;
+    QMakeIcon(c, ok ? @"pass" : @"info", x0, cy + 1, 18);
+    NSTextField *t = QText(c, n[0], QF(14, NO), ok ? QC(0x166534) : QC(kQText2), x0 + 28, cy, w - 28);
+    cy = NSMaxY(t.frame) + 6;
   }
-  QSwitch *sw = [[QSwitch alloc] initWithFrame:NSMakeRect(QW - 66, 22, 46, 26)];
-  sw.tag = [key isEqualToString:@"macos"] ? 0 : 1;
+  QSwitch *sw = [[QSwitch alloc] initWithFrame:NSMakeRect(QW - 24 - 52, 26, 52, 30)];
+  sw.tag = mac ? 0 : 1;
   sw.on = [self.sysOn[key] boolValue];
   sw.target = self;
   sw.action = @selector(sysToggled:);
   [c addSubview:sw];
-  c.frame = NSMakeRect(0, y, QW, MAX(76, cy + 14));
+  c.frame = NSMakeRect(0, y, QW, MAX(84, cy + 16));
   return c;
 }
 
@@ -198,7 +212,7 @@ static NSArray *CheckText(NSString *s) {
   NSDictionary *D = self.D;
   NSMutableArray *sub = [NSMutableArray array];
   for (NSString *k in @[@"label", @"os", @"model"]) if (Str(D[k]).length) [sub addObject:Str(D[k])];
-  CGFloat y = [self updHeader:@"Update and clean up" sub:[sub componentsJoinedByString:@"  -  "]];
+  CGFloat y = [self updHeader:@"Update and clean up" sub:sub.count ? [sub componentsJoinedByString:@" \u00B7 "] : @"Choose what to do. Nothing happens until you press Start."];
   // macOS and the App Store
   NSDictionary *m = [D[@"macos"] isKindOfClass:[NSDictionary class]] ? D[@"macos"] : @{};
   NSMutableArray *nowL = [NSMutableArray array], *major = [NSMutableArray array];
@@ -223,45 +237,48 @@ static NSArray *CheckText(NSString *s) {
     for (NSDictionary *p in major) [mt addObject:Str(p[@"title"])];
     [notes addObject:@[[NSString stringWithFormat:@"%@%@: optional, only if you want it.", QJoin(mt), major.count == 1 ? @" is a new version of macOS" : @" are new versions of macOS"]]];
   }
-  QCard *c1 = [self sysCard:y key:@"macos" tint:0x1D4ED8 tintBg:0xEFF4FF title:@"macOS updates" desc:desc notes:notes];
-  y = NSMaxY(c1.frame) + 12;
+  QCard *c1 = [self sysCard:y key:@"macos" title:@"macOS updates" desc:desc notes:notes];
+  y = NSMaxY(c1.frame) + 14;
   NSDictionary *as = [D[@"appStore"] isKindOfClass:[NSDictionary class]] ? D[@"appStore"] : nil;
   if (!as || ![as[@"separate"] isKindOfClass:[NSNumber class]] || [as[@"separate"] boolValue]) {
     NSInteger n = [as[@"apps"] integerValue];
-    QCard *c2 = [self sysCard:y key:@"store" tint:0x026AA2 tintBg:0xF0F9FF title:@"App Store apps" desc:@"Opens the App Store's Updates page. Click Update All there."
+    QCard *c2 = [self sysCard:y key:@"store" title:@"App Store apps" desc:@"Opens the App Store's Updates page. Click Update All there."
       notes:@[@[n > 0 ? [NSString stringWithFormat:@"%@ on this Mac came from the App Store.", QPlural(n, @"app", @"apps")] : @"No apps from the App Store were found."]]];
-    y = NSMaxY(c2.frame) + 12;
+    y = NSMaxY(c2.frame) + 14;
   }
-  NSTextField *re = QText(self.col, @"Nothing restarts by itself and no password is typed for you. Open apps are never closed: you are asked to quit them. Removed apps go to the Trash.", QF(12, NO), QC(0x98A2B3), 0, y, QW);
-  y = NSMaxY(re.frame) + 22;
-  // programs
-  NSTextField *ph = QLine(self.col, @"Programs", QF(18, YES), QC(0x101828), 0, y, 200, NSTextAlignmentLeft);
-  y = NSMaxY(ph.frame) + 10;
+  QMakeLineIcon(self.col, @"info", kQText4, 0, y + 1, 16);
+  NSTextField *re = QText(self.col, @"Nothing restarts by itself and no password is typed for you. Open apps are never closed: you are asked to quit them. Removed apps go to the Trash.", QF(13, NO), QC(kQText4), 24, y, QW - 24);
+  y = NSMaxY(re.frame) + 28;
+  // apps
+  y = [self section:@"Apps" note:nil y:y];
   NSInteger nSug = 0, nUpd = 0;
   for (NSDictionary *r in self.programs) { if (Truthy(r[@"suggested"])) nSug++; if (HasUpdate(r)) nUpd++; }
-  self.tabs = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(0, y, 360, 26)];
+  self.tabs = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(0, y, 400, 30)];
   self.tabs.segmentCount = 3;
   NSArray *tabNames = @[@"suggested", @"updates", @"all"];
-  NSArray *tabLabels = @[[NSString stringWithFormat:@"Suggested %ld", (long)nSug], [NSString stringWithFormat:@"Updates %ld", (long)nUpd], [NSString stringWithFormat:@"All programs %lu", (unsigned long)self.programs.count]];
+  NSArray *tabLabels = @[[NSString stringWithFormat:@"Suggested %ld", (long)nSug], [NSString stringWithFormat:@"Updates %ld", (long)nUpd], [NSString stringWithFormat:@"All apps %lu", (unsigned long)self.programs.count]];
   for (NSInteger i = 0; i < 3; i++) {
     [self.tabs setLabel:tabLabels[i] forSegment:i];
-    [self.tabs setWidth:i == 2 ? 140 : 110 forSegment:i];
+    [self.tabs setWidth:i == 2 ? 140 : 124 forSegment:i];
     if ([tabNames[i] isEqualToString:self.filter]) self.tabs.selectedSegment = i;
   }
   self.tabs.segmentStyle = NSSegmentStyleRounded;
+  if (@available(macOS 10.14, *)) self.tabs.selectedSegmentBezelColor = QC(kQGreen);
+  self.tabs.font = QF(14, NO);
   self.tabs.target = self;
   self.tabs.action = @selector(tabChanged:);
   [self.col addSubview:self.tabs];
-  self.search = [[NSSearchField alloc] initWithFrame:NSMakeRect(QW - 240, y, 240, 26)];
-  self.search.placeholderString = @"Search programs";
+  self.search = [[NSSearchField alloc] initWithFrame:NSMakeRect(QW - 260, y + 1, 260, 28)];
+  self.search.placeholderString = @"Search apps";
+  self.search.font = QF(14, NO);
   self.search.stringValue = self.query ?: @"";
   self.search.delegate = self;
   [self.col addSubview:self.search];
-  y += 40;
+  y += 46;
   NSArray *notes2 = [self programNotes];
   if (notes2.count) {
-    NSTextField *n = QText(self.col, [notes2 componentsJoinedByString:@" "], QF(12, NO), QC(0xB54708), 0, y, QW);
-    y = NSMaxY(n.frame) + 10;
+    NSTextField *n = QText(self.col, [notes2 componentsJoinedByString:@" "], QF(14, NO), QC(0x8A4500), 0, y, QW);
+    y = NSMaxY(n.frame) + 12;
   }
   self.plistBox = [[QFlip alloc] initWithFrame:NSMakeRect(0, y, QW, 10)];
   [self.col addSubview:self.plistBox];
@@ -286,6 +303,7 @@ static NSArray *CheckText(NSString *s) {
   [self fillPrograms];
 }
 - (void)controlTextDidChange:(NSNotification *)n {
+  if (n.object && (n.object == self.pwSecure || n.object == self.pwPlain)) { [self pwChanged]; return; }
   if (n.object != self.search) return;
   self.query = [[self.search.stringValue lowercaseString] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
   [self fillPrograms];
@@ -313,11 +331,11 @@ static NSArray *CheckText(NSString *s) {
   [self updateChooseBar];
 }
 
+// A row's colour says what is chosen for it: a green tint to update, a red one to remove.
 - (void)colorRow:(NSInteger)idx {
   QCard *c = self.rowSegs[@(idx)];
   NSString *a = Str(self.programs[idx][@"action"]);
-  c.border = [a isEqualToString:@"update"] ? QC(0x84ADFF) : [a isEqualToString:@"remove"] ? QC(0xFDA29B) : [a isEqualToString:@"ignore"] ? QC(0xD0D5DD) : QC(0xEAECF0);
-  c.fill = [a isEqualToString:@"update"] ? QC(0xF5F8FF) : [a isEqualToString:@"remove"] ? QC(0xFFFBFA) : [NSColor whiteColor];
+  c.fill = [a isEqualToString:@"update"] ? QC(0xF1F7F3) : [a isEqualToString:@"remove"] ? QC(0xFDF3F2) : [NSColor whiteColor];
   [c setNeedsDisplay:YES];
 }
 
@@ -326,39 +344,41 @@ static NSArray *CheckText(NSString *s) {
   [self.rowSegs removeAllObjects];
   CGFloat y = 0;
   NSInteger shown = 0;
+  QCard *list = QMakeListCard(self.plistBox, 0, QW);
   for (NSInteger i = 0; i < (NSInteger)self.programs.count; i++) {
     NSMutableDictionary *r = self.programs[i];
     if (![self rowShown:r]) continue;
+    QRow *c = QMakeRow(list, y, 76, shown > 0, nil, NULL, i);
     shown++;
-    QCard *c = QMakeCard(self.plistBox, y, QW, 0xFFFFFF, 0xEAECF0);
-    c.radius = 10;
     self.rowSegs[@(i)] = c;
     NSString *path = Str(r[@"path"]);
     NSImage *icon = path.length && QExists(path) ? [[NSWorkspace sharedWorkspace] iconForFile:path] : [[NSWorkspace sharedWorkspace] iconForFileType:@"public.unix-executable"];
-    NSImageView *iv = [[NSImageView alloc] initWithFrame:NSMakeRect(16, 12, 36, 36)];
+    NSImageView *iv = [[NSImageView alloc] initWithFrame:NSMakeRect(20, 18, 40, 40)];
     iv.image = icon;
     [c addSubview:iv];
     NSArray *opts = OptionsFor(r);
-    CGFloat segW = opts.count ? opts.count * 66 + 4 : 70, textW = QW - 68 - segW - 30;
-    QLine(c, Str(r[@"name"]), QF(14, YES), QC(0x101828), 66, 9, textW, NSTextAlignmentLeft);
+    CGFloat segW = opts.count ? opts.count * 72 + 4 : 80, textW = QW - 76 - segW - 44;
+    NSTextField *nm = QLine(c, Str(r[@"name"]), QF(16, YES), QC(kQInk), 76, 14, textW, NSTextAlignmentLeft);
     NSArray *b = Badge(r);
-    CGFloat mx = 66;
     if (b) {
-      NSTextField *bl = QLine(c, b[0], QF(12, YES), QC([b[1] unsignedIntValue]), 66, 31, 120, NSTextAlignmentLeft);
-      mx = 66 + ceil([b[0] sizeWithAttributes:@{NSFontAttributeName: QF(12, YES)}].width) + 12;
-      (void)bl;
+      CGFloat nw = MIN(textW - 140, QLabelW(nm.stringValue, nm.font));
+      nm.frame = NSMakeRect(76, 14, nw, nm.frame.size.height);
+      QMakePill(c, b[0], b[1], 76 + nw + 10, 15, 12);
     }
-    NSTextField *meta = QLine(c, MetaText(r), QF(12, NO), QC(0x667085), mx, 31, MAX(60, 66 + textW - mx), NSTextAlignmentLeft);
-    meta.toolTip = MetaText(r);
-    if (Truthy(r[@"ignored"])) QLine(c, @"Ignored before", QF(11, NO), QC(0x98A2B3), 66, 45, 200, NSTextAlignmentLeft);
+    NSString *meta = MetaText(r);
+    if (Truthy(r[@"ignored"])) meta = meta.length ? [meta stringByAppendingString:@" \u00B7 ignored before"] : @"Ignored before";
+    NSTextField *mt = QLine(c, meta, QF(14, NO), QC(kQText4), 76, 40, textW, NSTextAlignmentLeft);
+    mt.toolTip = meta;
     if (opts.count) {
-      NSSegmentedControl *seg = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(QW - segW - 14, 17, segW, 26)];
+      NSSegmentedControl *seg = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(QW - segW - 20, 22, segW, 30)];
       seg.segmentCount = opts.count;
       seg.segmentStyle = NSSegmentStyleRounded;
+      if (@available(macOS 10.14, *)) seg.selectedSegmentBezelColor = QC(kQGreen);
       seg.trackingMode = NSSegmentSwitchTrackingSelectOne;
+      seg.font = QF(13, NO);
       for (NSInteger k = 0; k < (NSInteger)opts.count; k++) {
         [seg setLabel:opts[k][1] forSegment:k];
-        [seg setWidth:66 forSegment:k];
+        [seg setWidth:72 forSegment:k];
         if ([opts[k][0] isEqualToString:Str(r[@"action"])]) seg.selectedSegment = k;
       }
       seg.tag = i;
@@ -366,26 +386,26 @@ static NSArray *CheckText(NSString *s) {
       seg.action = @selector(rowAction:);
       [c addSubview:seg];
     } else {
-      QLine(c, @"By hand", QF(12, NO), QC(0x98A2B3), QW - 90, 22, 76, NSTextAlignmentRight);
+      QLine(c, @"By hand", QF(14, NO), QC(kQText4), QW - 120, 28, 100, NSTextAlignmentRight);
     }
-    c.frame = NSMakeRect(0, y, QW, 60);
     [self colorRow:i];
-    y += 68;
+    y += 76;
   }
   if (!shown) {
-    NSString *t = @"Nothing to suggest", *x = @"Every program is up to date and nothing looks out of place.";
-    if (self.query.length) { t = @"No programs match"; x = @"Try another name, or look under All programs."; }
+    [list removeFromSuperview];
+    NSString *t = @"Nothing to suggest", *x = @"Every app is up to date and nothing looks out of place.";
+    if (self.query.length) { t = @"No apps match"; x = @"Try another name, or look under All apps."; }
     else if ([self.filter isEqualToString:@"updates"]) {
       t = @"Everything is up to date";
-      x = Truthy(self.D[@"index"][@"checked"]) || Truthy(self.D[@"brew"][@"checked"]) ? @"No newer versions were found for the programs on this Mac." : @"Newer versions could not be looked up just now.";
-    } else if ([self.filter isEqualToString:@"all"]) { t = @"No programs"; x = @"Your last check found no programs besides Apple's own."; }
-    QCard *c = QMakeCard(self.plistBox, 0, QW, 0xFFFFFF, 0xEAECF0);
-    QMakeIcon(c, @"pass", 20, 20, 24);
-    QLine(c, t, QF(14, YES), QC(0x101828), 56, 18, QW - 80, NSTextAlignmentLeft);
-    QLine(c, x, QF(13, NO), QC(0x667085), 56, 40, QW - 80, NSTextAlignmentLeft);
-    c.frame = NSMakeRect(0, 0, QW, 76);
+      x = Truthy(self.D[@"index"][@"checked"]) || Truthy(self.D[@"brew"][@"checked"]) ? @"No newer versions were found for the apps on this Mac." : @"Newer versions could not be looked up just now.";
+    } else if ([self.filter isEqualToString:@"all"]) { t = @"No apps"; x = @"Your last check found no apps besides Apple's own."; }
+    QCard *c = QMakeCard(self.plistBox, 0, QW, 0xFFFFFF, kQLine);
+    QMakeIcon(c, @"pass", 24, 24, 28);
+    QLine(c, t, QSignFont(18), QC(kQInk), 68, 20, QW - 92, NSTextAlignmentLeft);
+    QLine(c, x, QF(15, NO), QC(kQText3), 68, 46, QW - 92, NSTextAlignmentLeft);
+    c.frame = NSMakeRect(0, 0, QW, 84);
     y = 84;
-  }
+  } else QFinishListCard(list, y);
   self.plistBox.frame = NSMakeRect(0, self.plistBox.frame.origin.y, QW, y);
   [self endColumn:NSMaxY(self.plistBox.frame)];
 }
@@ -531,7 +551,7 @@ static NSArray *CheckText(NSString *s) {
 
 - (void)testConfirmYes {
   NSWindow *s = self.win.attachedSheet;
-  if (s) [self.win endSheet:s returnCode:NSAlertFirstButtonReturn];
+  if (s) { [self.win endSheet:s returnCode:NSAlertFirstButtonReturn]; [s orderOut:nil]; }
 }
 
 - (BOOL)testSetAction:(NSString *)name action:(NSString *)act {
@@ -599,7 +619,7 @@ static NSArray *CheckText(NSString *s) {
   else if (Str(t[@"stage"]).length) [p addObject:Str(t[@"stage"])];
   [p addObject:ElapsedText(now - ([t[@"since"] doubleValue] ?: now))];
   if (stalled) *stalled = st;
-  return [p componentsJoinedByString:@"  -  "];
+  return [p componentsJoinedByString:@" \u00B7 "];
 }
 
 - (void)updSecondTick {
@@ -608,9 +628,19 @@ static NSArray *CheckText(NSString *s) {
     NSTextField *l = t[@"timeEl"];
     if (![l isKindOfClass:[NSTextField class]] || ![Str(t[@"state"]) isEqualToString:@"running"]) continue;
     BOOL st = NO;
-    l.stringValue = [self timeLineFor:t stalled:&st];
-    l.textColor = st ? QC(0xB54708) : QC(0x98A2B3);
+    NSString *line = [self timeLineFor:t stalled:&st];
+    QSetText(l, line, st ? QC(0x8A4500) : QC(kQText4));
   }
+}
+
+static NSString *TaskWord(NSString *st, BOOL skipAsked) {
+  if ([st isEqualToString:@"pending"]) return skipAsked ? @"Will be skipped" : @"Waiting";
+  if ([st isEqualToString:@"running"]) return @"Working";
+  if ([st isEqualToString:@"done"]) return @"Done";
+  if ([st isEqualToString:@"started"]) return @"Opened";
+  if ([st isEqualToString:@"skipped"]) return @"Skipped";
+  if ([st isEqualToString:@"failed"]) return @"Did not work";
+  return @"Needs a look";
 }
 
 - (void)buildWork {
@@ -623,10 +653,11 @@ static NSArray *CheckText(NSString *s) {
     if (![st isEqualToString:@"pending"] && ![st isEqualToString:@"running"]) done++;
   }
   NSString *title = [@"Updating " stringByAppendingString:Str(self.D[@"label"]).length ? Str(self.D[@"label"]) : @"this Mac"];
-  NSString *sub = @"Keep the Mac plugged in and awake. You can leave it to run; this window shows each step as it goes.";
+  NSString *sub = @"You can keep using your Mac while this runs. Please leave it plugged in and awake.";
   NSString *icon = @"running";
-  NSString *nextText = nil, *summary = @"Working... please leave this window open.", *overall = current ? [NSString stringWithFormat:@"Step %ld of %lu", (long)current, (unsigned long)self.tasks.count] : @"Starting...";
+  NSString *nextText = nil, *summary = @"Working... please leave this window open.", *overall = current ? [NSString stringWithFormat:@"Step %ld of %lu", (long)current, (unsigned long)self.tasks.count] : @"Starting";
   NSString *mainTitle = @"";
+  BOOL finishBySelf = NO;
   if (ended) {
     NSDictionary *end = self.endInfo ?: @{};
     NSInteger bad = 0, skipped = 0;
@@ -636,7 +667,7 @@ static NSArray *CheckText(NSString *s) {
     else if (stopped) { icon = @"attention"; title = [@"Stopped" stringByAppendingString:bad ? [NSString stringWithFormat:@", with %@ to check", QPlural(bad, @"thing", @"things")] : @""];
       sub = [NSString stringWithFormat:@"%@ skipped. Open Updates again to do %@.", QPlural(skipped, @"item was", @"items were"), skipped == 1 ? @"it" : @"them"]; }
     else if (bad) { icon = @"attention"; title = [NSString stringWithFormat:@"Done, with %@ to check", QPlural(bad, @"thing", @"things")]; sub = @"Everything else finished. The items marked below need a look; the report lists them too."; }
-    else { icon = @"done"; title = @"All done"; sub = skipped ? [NSString stringWithFormat:@"%@ skipped. Everything else has finished.", QPlural(skipped, @"program was", @"programs were")] : self.tasks.count ? @"Everything you chose has finished." : @"Your choices were saved. Programs you chose to ignore are not suggested again."; }
+    else { icon = @"done"; title = self.tasks.count ? @"Your Mac is up to date" : @"All done"; sub = skipped ? [NSString stringWithFormat:@"%@ skipped. Everything else has finished.", QPlural(skipped, @"app was", @"apps were")] : self.tasks.count ? @"Everything you chose has finished." : @"Your choices were saved. Apps you chose to ignore are not suggested again."; }
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
     f.dateFormat = @"h:mm a";
     overall = [@"Finished " stringByAppendingString:[f stringFromDate:[NSDate date]]];
@@ -651,8 +682,8 @@ static NSArray *CheckText(NSString *s) {
     nextText = Truthy(end[@"auto"]) ? @"The app now looks at your Mac once more and shows what changed." : @"Press Check again. The app looks at your Mac once more and shows what changed.";
     BOOL dryEnd = Truthy(end[@"dryRun"]) || self.updDry;
     if (dryEnd) nextText = Truthy(end[@"auto"]) ? @"This was a practice run, so nothing on your Mac was changed. The app now looks at your Mac once more." : @"This was a practice run, so nothing on your Mac was changed.";
-    else if (opened1) nextText = [@"Finish the macOS updates in Software Update; the Mac may restart. " stringByAppendingString:after];
-    else if (opened2) nextText = [@"Finish the App Store updates: click Update All there. " stringByAppendingString:after];
+    else if (opened1) { nextText = [@"Finish the macOS updates in Software Update; the Mac may restart. " stringByAppendingString:after]; finishBySelf = YES; }
+    else if (opened2) { nextText = [@"Finish the App Store updates: click Update All there. " stringByAppendingString:after]; finishBySelf = YES; }
     if (lost) nextText = nil;
     if (Str(end[@"error"]).length) summary = Str(end[@"error"]);
     else if (Truthy(end[@"dryRun"]) || self.updDry) summary = @"Dry run: nothing was changed.";
@@ -661,64 +692,119 @@ static NSArray *CheckText(NSString *s) {
     mainTitle = Truthy(end[@"auto"]) ? @"Check again now" : Truthy(end[@"again"]) ? @"Check again" : @"Back to Overview";
     if (Truthy(end[@"auto"])) summary = [summary.length ? [summary stringByAppendingString:@" "] : @"" stringByAppendingString:@"Checking your Mac again in a moment..."];
   }
-  QIcon *ic = QMakeIcon(col, icon, 0, 4, 54);
-  (void)ic;
-  NSTextField *h = QLine(col, title, [NSFont systemFontOfSize:24 weight:NSFontWeightBold], QC(0x101828), 72, 6, QW - 72, NSTextAlignmentLeft);
-  NSTextField *s = QText(col, sub, QF(13, NO), QC(0x667085), 72, NSMaxY(h.frame) + 2, QW - 72);
-  CGFloat y = MAX(NSMaxY(s.frame), 58) + 18;
-  NSProgressIndicator *pi = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, y, QW - 150, 10)];
-  pi.style = NSProgressIndicatorStyleBar;
-  pi.indeterminate = NO;
-  pi.minValue = 0;
-  pi.maxValue = 1;
-  pi.doubleValue = ended ? 1 : MIN(1, (done + (current ? 0.35 : 0)) / MAX(1.0, (double)self.tasks.count));
-  [col addSubview:pi];
-  QLine(col, overall, QF(12, NO), QC(0x667085), QW - 140, y - 4, 140, NSTextAlignmentRight);
-  y += 28;
-  if (nextText) {
-    QCard *nb = QMakeCard(col, y, QW, 0xEFF4FF, 0xB2CCFF);
-    NSTextField *nt = QText(nb, nextText, QF(13, NO), QC(0x1D4ED8), 18, 14, QW - 36);
-    nb.frame = NSMakeRect(0, y, QW, NSMaxY(nt.frame) + 14);
-    y = NSMaxY(nb.frame) + 14;
+  CGFloat y = 0;
+  double frac = ended ? 1 : MIN(1, (done + (current ? 0.35 : 0)) / MAX(1.0, (double)self.tasks.count));
+  if (ended) {
+    // the end: a big mark, what happened, and what to do next
+    QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
+    QIcon *ic = QMakeIcon(c, icon, 32, 28, 64);
+    CGFloat x0 = 32 + 64 + 28, w = QW - x0 - 32;
+    NSTextField *h = QText(c, title, QSignFont(34), QC(kQInk), x0, 28, w);
+    NSTextField *s = QText(c, sub, QF(16, NO), QC(kQText2), x0, NSMaxY(h.frame) + 8, w);
+    NSTextField *o = QLine(c, overall, QF(13, NO), QC(kQText4), x0, NSMaxY(s.frame) + 8, w, NSTextAlignmentLeft);
+    CGFloat ch = MAX(NSMaxY(o.frame), 28 + 64) + 28;
+    [ic setFrameOrigin:NSMakePoint(32, (ch - 64) / 2)];
+    c.frame = NSMakeRect(0, y, QW, ch);
+    y = NSMaxY(c.frame) + 24;
+    if (!self.celebrated) {
+      self.celebrated = YES;
+      [ic drawInAfter:0.05];
+      BOOL dry = Truthy(self.endInfo[@"dryRun"]) || self.updDry;
+      if ([icon isEqualToString:@"done"] && !dry && self.tasks.count && QMotion()) {
+        QConfetti *cf = [[QConfetti alloc] initWithFrame:self.content.bounds];
+        cf.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [self.content addSubview:cf positioned:NSWindowAbove relativeTo:nil];
+        [cf burst];
+      }
+    }
+    if (nextText && finishBySelf) {
+      // something for the person to finish: the amber panel
+      QCard *nb = QMakeCard(col, y, QW, 0xFFF7E8, 0xF1D29A);
+      QMakeTile(nb, @"restart", @"amberstrong", 24, 20, 40);
+      NSTextField *nh = QLine(nb, @"Finish the updates", QSignFont(19), QC(kQInk), 82, 20, QW - 106, NSTextAlignmentLeft);
+      NSTextField *nt = QText(nb, nextText, QF(15, NO), QC(0x4A3A1E), 82, NSMaxY(nh.frame) + 4, QW - 106);
+      nb.frame = NSMakeRect(0, y, QW, MAX(NSMaxY(nt.frame), 60) + 20);
+      y = NSMaxY(nb.frame) + 24;
+      nextText = nil;
+    }
+  } else {
+    y = [self updHeader:title sub:sub];
+    // how far it is
+    QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
+    NSString *h2 = current ? [NSString stringWithFormat:@"Working on %ld of %lu", (long)current, (unsigned long)self.tasks.count] : self.tasks.count ? @"Starting" : @"Saving your choices";
+    QLine(c, h2, QSignFont(22), QC(kQInk), 28, 24, QW - 56 - 200, NSTextAlignmentLeft);
+    QLine(c, [NSString stringWithFormat:@"%ld of %lu done", (long)done, (unsigned long)self.tasks.count], QF(15, NO), QC(kQText3), QW - 28 - 200, 28, 200, NSTextAlignmentRight);
+    QBar *pi = [[QBar alloc] initWithFrame:NSMakeRect(28, 64, QW - 56, 12)];
+    [c addSubview:pi];
+    [pi animateTo:frac from:self.workFracShown];
+    NSString *now = current ? Str(self.tasks[current - 1][@"title"]) : @"";
+    NSMutableAttributedString *na = [[NSMutableAttributedString alloc] initWithString:now.length ? @"Now: " : @"Getting ready" attributes:@{NSFontAttributeName: QF(15, NO), NSForegroundColorAttributeName: QC(kQText2)}];
+    if (now.length) [na appendAttributedString:[[NSAttributedString alloc] initWithString:now attributes:@{NSFontAttributeName: QF(15, YES), NSForegroundColorAttributeName: QC(kQInk)}]];
+    NSTextField *nl = QAttrText(c, na, 28, 90, QW - 56);
+    c.frame = NSMakeRect(0, y, QW, NSMaxY(nl.frame) + 24);
+    y = NSMaxY(c.frame) + 24;
   }
+  self.workFracShown = frac;
+  if (nextText) {
+    // the soft blue note: what happens next
+    QCard *nb = QMakeCard(col, y, QW, 0xE6EEF9, 0xFFFFFFFF);
+    nb.radius = 12;
+    QMakeIcon(nb, @"info", 18, 15, 20);
+    NSTextField *nt = QText(nb, nextText, QF(15, NO), QC(0x1E3A60), 50, 14, QW - 68);
+    nb.frame = NSMakeRect(0, y, QW, NSMaxY(nt.frame) + 14);
+    y = NSMaxY(nb.frame) + 24;
+  }
+  if (self.tasks.count) y = [self section:ended ? @"What was done" : @"What is being done" note:nil y:y];
   self.tasksBox = [[QFlip alloc] initWithFrame:NSMakeRect(0, y, QW, 10)];
   [col addSubview:self.tasksBox];
-  QCard *c = QMakeCard(self.tasksBox, 0, QW, 0xFFFFFF, 0xEAECF0);
-  CGFloat cy = 6;
+  QCard *c = QMakeListCard(self.tasksBox, 0, QW);
+  CGFloat cy = 0;
   for (NSInteger i = 0; i < (NSInteger)self.tasks.count; i++) {
     NSMutableDictionary *t = self.tasks[i];
     NSString *st = Str(t[@"state"]);
-    QMakeIcon(c, st, 20, cy + 14, 24);
-    QLine(c, Str(t[@"title"]), QF(14, YES), QC(0x101828), 56, cy + 10, QW - 56 - 130, NSTextAlignmentLeft);
-    NSString *det = [st isEqualToString:@"pending"] ? (Truthy(t[@"skipAsked"]) ? @"Will be skipped" : @"Waiting") : (Str(t[@"detail"]).length ? Str(t[@"detail"]) : [st isEqualToString:@"running"] ? @"Working..." : @"");
-    NSTextField *d = QText(c, det, QF(12, NO), QC(0x667085), 56, cy + 31, QW - 56 - 130);
-    CGFloat ry = NSMaxY(d.frame);
+    BOOL run = [st isEqualToString:@"running"] && !ended;
+    QRow *r = QMakeRow(c, cy, 72, i > 0, nil, NULL, i);
+    if (run) r.fill = QC(0xF7FAF8);
+    QMakeTile(r, [Str(t[@"kind"]) isEqualToString:@"program"] ? @"box" : @"monitor", @"grey", 22, 16, 40);
+    // the status at the right (with, while it runs, a thin bar under it)
+    CGFloat rightX = QW - 22;
+    BOOL canSkip = !ended && !Truthy(t[@"skipAsked"]) && [Str(t[@"kind"]) isEqualToString:@"program"] && ([st isEqualToString:@"running"] || [st isEqualToString:@"pending"]);
+    if (canSkip) {
+      QButton *m = QBtn(r, @"Skip...", 1, self, @selector(moreClicked:), 0, 0);
+      m.tag = i;
+      m.frame = NSMakeRect(rightX - 86, 18, 86, 36);
+      rightX -= 86 + 16;
+    }
+    UpdStatus(r, st, TaskWord(st, Truthy(t[@"skipAsked"])), rightX, 36);
+    for (NSView *v in r.subviews) {
+      if (![v isKindOfClass:[QIcon class]]) continue;
+      NSString *was = Str(t[@"shown"]);
+      if (was.length && ![was isEqualToString:st] && ![st isEqualToString:@"running"] && ![st isEqualToString:@"pending"]) [(QIcon *)v drawInAfter:0];
+    }
+    t[@"shown"] = st;
+    CGFloat textW = rightX - 78 - 140;
+    NSTextField *tl = QLine(r, Str(t[@"title"]), QF(16, YES), QC(kQInk), 78, 14, textW, NSTextAlignmentLeft);
+    NSString *det = [st isEqualToString:@"pending"] ? @"" : Str(t[@"detail"]);
+    CGFloat ry = NSMaxY(tl.frame) + 2;
+    if (det.length) { NSTextField *d = QText(r, det, QF(14, NO), QC(kQText4), 78, ry, textW); ry = NSMaxY(d.frame); }
     t[@"timeEl"] = [NSNull null];
-    if ([st isEqualToString:@"running"] && !ended) {
+    if (run) {
       BOOL stl = NO;
-      NSTextField *tm = QLine(c, [self timeLineFor:t stalled:&stl], QF(12, NO), stl ? QC(0xB54708) : QC(0x98A2B3), 56, ry + 2, QW - 56 - 130, NSTextAlignmentLeft);
+      NSTextField *tm = QLine(r, [self timeLineFor:t stalled:&stl], QF(13, NO), stl ? QC(0x8A4500) : QC(kQText4), 78, ry + 2, textW, NSTextAlignmentLeft);
       t[@"timeEl"] = tm;
-      ry = NSMaxY(tm.frame) + 2;
+      ry = NSMaxY(tm.frame);
       if (Str(t[@"open"]).length) {
-        QButton *q = QBtn(c, @"Quit it for me", 1, self, @selector(quitClicked:), 56, ry + 4);
+        QButton *q = QBtn(r, @"Quit it for me", 1, self, @selector(quitClicked:), 78, ry + 8);
         q.tag = i;
-        ry = NSMaxY(q.frame) + 2;
+        ry = NSMaxY(q.frame);
       }
     }
-    if (!ended && !Truthy(t[@"skipAsked"]) && [Str(t[@"kind"]) isEqualToString:@"program"] && ([st isEqualToString:@"running"] || [st isEqualToString:@"pending"])) {
-      QButton *m = QBtn(c, @"Skip...", 1, self, @selector(moreClicked:), QW - 100, cy + 10);
-      m.tag = i;
-      m.frame = NSMakeRect(QW - 100, cy + 10, 82, 28);
-    }
-    cy = MAX(ry + 12, cy + 52);
-    if (i + 1 < (NSInteger)self.tasks.count) {
-      QCard *ln = QMakeCard(c, cy - 1, QW - 40, 0xF2F4F7, 0xFFFFFFFF);
-      ln.frame = NSMakeRect(20, cy - 1, QW - 40, 1);
-      ln.radius = 0;
-    }
+    CGFloat rh = MAX(72, ry + 14);
+    r.frame = NSMakeRect(0, cy, QW, rh);
+    cy += rh;
   }
-  c.frame = NSMakeRect(0, 0, QW, cy + 6);
-  self.tasksBox.frame = NSMakeRect(0, y, QW, NSMaxY(c.frame));
+  QFinishListCard(c, cy);
+  self.tasksBox.frame = NSMakeRect(0, y, QW, cy);
   if (!self.tasks.count) { self.tasksBox.hidden = YES; self.tasksBox.frame = NSMakeRect(0, y, QW, 0); }
   [self endColumn:NSMaxY(self.tasksBox.frame) + 10];
   if (ended) [self setBarText:summary main:mainTitle mainOn:YES second:@"" secondOn:NO visible:YES];

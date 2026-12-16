@@ -4,12 +4,60 @@
 // scripts, run with no window of their own.
 #import <Cocoa/Cocoa.h>
 #import <JavaScriptCore/JavaScriptCore.h>
+#import <QuartzCore/QuartzCore.h>
 
-#define QW 760.0   // the width of the page column
+#define QW 820.0      // the width of the page column
+#define kQTop 32.0    // the space above it
+#define kQRailW 248.0 // the width of the green sidebar
+#define kQBarH 76.0   // the bar under a page, when it has one
+
+// ================================================================ THE QAC LOOK: shared pieces
+// (qac/DESIGN.md "The QAC look"; all drawn in QacUI.m). Use these on every page:
+//   colours      kQGreen kQDeep kQPaper kQInk kQText2..4 kQFaint kQLine kQRule kQSoft, status
+//                kQGood kQAttention kQProblem kQReady; QC(0xRRGGBB) makes an NSColor
+//   type         QSignFont(size): the sign typeface (DIN Alternate Bold, else system bold), for
+//                titles, numbers and signs; QF(size, bold) and QFM(size): the system font (body)
+//   card         QMakeCard(parent, y, w, fill, border): white kQLine card, radius 16
+//                QMakeListCard + QMakeRow(card, y, h, ruleAbove, target, action, tag) per row +
+//                QFinishListCard(card, height): a card of rows (hover and click on each row)
+//   pill         QMakePill(parent, text, @"good"|@"attention"|@"problem"|@"ready"|@"neutral", x, y, size)
+//   status dot   QMakeIcon(parent, kind, x, y, size): pass (tick) warn (!) fail (cross) info,
+//                started/ready (arrow), pending (grey ring), running (turning arc)
+//   icon tile    QMakeTile(parent, icon, @"green"|@"blue"|@"amber"|@"grey"|@"red", x, y, 40)
+//   line icon    QMakeLineIcon(parent, name, colour, x, y, size); QStrokeIcon to draw one
+//                (names: home refresh clock sliders lock key monitor laptop grid shield drive
+//                globe user archive box chevron chevrondown back arrow bell restart info ruler
+//                words safe phone eyeoff nouser)
+//   buttons      QBtn(parent, title, 0 primary green | 1 secondary white | 2 danger, target,
+//                action, x, y): kQBtnH (44) high; QBtnWidth(title)
+//   What to do   QWhatToDo(parent, @"What to do:", text, x, y, w): the paper box; returns its bottom
+//   score sign   QMakeSign(parent, 0 big | 1 small, value, label, sub, numberSize, x, y, innerW)
+//   text         QText (wraps, readable line spacing), QAttrText, QLine (one line)
+//   page titles  [app heading:sub:y:] and [app section:note:y:] (QacPages.m)
+#define kQGreen 0x0E5C3A
+#define kQDeep 0x0A4A2E
+#define kQPaper 0xF4F5F1
+#define kQInk 0x15201A
+#define kQText2 0x36413A
+#define kQText3 0x4F5B53
+#define kQText4 0x5E6A62
+#define kQFaint 0x7A857D
+#define kQLine 0xE2E5DE
+#define kQRule 0xEEF0EB
+#define kQSoft 0xFAFBF8
+#define kQGood 0x15803D
+#define kQAttention 0xD97706
+#define kQProblem 0xB42318
+#define kQReady 0x1D5FB4
+#define kQBtnH 44.0
+#define kQSignMargin 16.0   // room round a sign's plate for its shadow
 
 // ---------------------------------------------------------------- helpers (QacUI.m, QacModel.m)
 NSColor *QC(unsigned rgb);
 NSFont *QF(CGFloat size, BOOL bold);
+NSFont *QFM(CGFloat size);
+NSFont *QSignFont(CGFloat size);
+NSDictionary *QHelperFrom(NSString *json);
 NSString *QStr(id v);
 NSString *QJoin(NSArray *a);
 NSString *QPlural(NSInteger n, NSString *one, NSString *many);
@@ -20,7 +68,23 @@ id QParseJSON(NSString *t);
 NSString *QJSON(id obj);
 NSString *QNiceDate(NSString *iso);
 NSString *QAgo(NSString *iso);
+NSString *QDayMonth(NSString *iso);
+NSString *QWhen(NSString *iso);
+NSString *QShortDay(NSString *iso);
+NSString *QCheckedAt(NSString *iso);
+NSString *QNextReminder(NSInteger day, BOOL withYear);
 NSString *QHTML(NSString *s);
+
+// motion (QacUI.m): quick, small animations, none when the Mac is set to reduce motion
+void QSetMotion(BOOL on, double slow);
+BOOL QMotion(void);
+double QDur(double d);
+double QEaseOut(double t);
+double QEaseBack(double t);
+void QTween(id owner, NSString *key, double dur, double delay, double (^ease)(double), void (^step)(double t), void (^done)(void));
+void QEnter(NSView *v, double delay);
+void QPop(NSView *v, double delay);
+void QEnterColumn(NSView *col, CGFloat visibleH);
 
 @interface QFlip : NSView
 @end
@@ -34,6 +98,8 @@ NSString *QHTML(NSString *s);
 @end
 @interface QIcon : NSView
 @property (nonatomic, copy) NSString *kind;   // pass warn fail info unknown pending running done attention failed skipped started
+@property (nonatomic) double drawn;           // how much of a tick is drawn (1: all)
+- (void)drawInAfter:(double)delay;
 @end
 @interface QSwitch : NSButton
 @property (nonatomic) BOOL on;
@@ -41,10 +107,48 @@ NSString *QHTML(NSString *s);
 @interface QNav : NSButton
 @property (nonatomic) BOOL selected;
 @end
-@interface QRing : NSView
-@property NSInteger score;
-@property (copy) NSString *grade;
+// A line icon from the mockups (QacUI.m IconSpecs), in its colour.
+@interface QLineIcon : NSView
+@property (copy) NSString *name;
 @property (strong) NSColor *color;
+@property CGFloat lineWidth;
+@end
+// A row of a list card (QacUI.m): a click anywhere on it, a soft colour under the pointer.
+@interface QRow : QCard
+@property (weak) id target;
+@property SEL action;
+@property NSInteger rowTag;
+@property BOOL topRule;
+@end
+// The green sidebar with the faded Q of the street behind it, and the QAC badge.
+@interface QRail : QFlip
+@end
+@interface QBadge : NSView
+@property CGFloat fontSize;
+@property (strong) NSColor *color;
++ (NSSize)sizeFor:(CGFloat)fs;
+@end
+// The score as a road sign: a white plate round an ink border.
+@interface QSign : NSView
+@property NSInteger style;                    // 0 big (SCORE, number, OUT OF 100), 1 small
+@property NSInteger value;                    // -1: none
+@property (copy) NSString *label, *sub;
+@property CGFloat numberSize;
+@property (strong) NSColor *numberColor;
+@property NSSize plateSize;
+@property (nonatomic) double progress;        // 0..1 of the count up (1: all)
+- (void)countUpAfter:(double)delay;
+@end
+@interface QBar : NSView
+@property (strong) NSColor *fillColor, *trackColor;
+@property (nonatomic) double fraction;
+- (void)animateTo:(double)to from:(double)from;
+- (void)animateColor:(NSColor *)to;
+@end
+@interface QPulse : NSView
+@end
+@interface QConfetti : NSView
+- (void)burst;
 @end
 @interface QContent : NSView
 @property (copy) void (^onLayout)(void);
@@ -52,9 +156,29 @@ NSString *QHTML(NSString *s);
 
 NSTextField *QText(NSView *parent, NSString *s, NSFont *f, NSColor *c, CGFloat x, CGFloat y, CGFloat w);
 NSTextField *QLine(NSView *parent, NSString *s, NSFont *f, NSColor *c, CGFloat x, CGFloat y, CGFloat w, NSTextAlignment a);
+CGFloat QLabelW(NSString *s, NSFont *f);   // the width a QLine needs to show S whole
+// New words for a label made earlier (never set stringValue on one): its font, colour (C, or
+// the one it has) and line style stay, the road-sign typeface keeps its fixed line height.
+void QSetText(NSTextField *t, NSString *s, NSColor *c);
+// Gives the road-sign typeface its fixed line height in PS (any other font: PS is left as it is).
+// Text in that typeface drawn by hand uses it too.
+void QSignLines(NSMutableParagraphStyle *ps, NSFont *f);
 QButton *QBtn(NSView *parent, NSString *title, NSInteger style, id target, SEL action, CGFloat x, CGFloat y);
 QCard *QMakeCard(NSView *parent, CGFloat y, CGFloat w, unsigned fill, unsigned border);
 QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat size);
+QCard *QMakeListCard(NSView *parent, CGFloat y, CGFloat w);
+void QMakeRule(NSView *parent, CGFloat x, CGFloat y, CGFloat w);
+QCard *QMakePill(NSView *parent, NSString *text, NSString *kind, CGFloat x, CGFloat y, CGFloat size);
+QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFloat y, CGFloat size);
+QLineIcon *QMakeLineIcon(NSView *parent, NSString *name, unsigned color, CGFloat x, CGFloat y, CGFloat size);
+QSign *QMakeSign(NSView *parent, NSInteger style, NSInteger value, NSString *label, NSString *sub, CGFloat numberSize, CGFloat x, CGFloat y, CGFloat innerW);
+void QStrokeIcon(NSString *name, NSRect r, NSColor *c, CGFloat lineWidth);
+NSBezierPath *QSVGPath(NSString *d);
+CGFloat QBtnWidth(NSString *title);
+NSTextField *QAttrText(NSView *parent, NSAttributedString *s, CGFloat x, CGFloat y, CGFloat w);
+void QFinishListCard(QCard *c, CGFloat h);
+QRow *QMakeRow(NSView *parent, CGFloat y, CGFloat h, BOOL rule, id target, SEL action, NSInteger tag);
+CGFloat QWhatToDo(NSView *parent, NSString *lead, NSString *text, CGFloat x, CGFloat y, CGFloat w);
 NSColor *QStatusColor(NSString *s);
 
 // ---------------------------------------------------------------- the app
@@ -76,8 +200,9 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSMenuItem *closeItem, *quitItem;
 @property (copy) NSString *curPage;
 @property (strong) NSMutableDictionary *navButtons;
-@property (strong) NSTextField *railBusy, *railName, *railScoreLine, *railGrade, *railWhen;
-@property (strong) QCard *railCard;
+@property (strong) NSTextField *railBusy, *helpName, *helpContact;
+@property (strong) NSMutableSet *openRows;          // the Full report rows that are open
+@property (strong) QCard *helpCard;
 // the report
 @property (strong) JSContext *ctx;
 @property (strong) NSDictionary *model;
@@ -121,6 +246,20 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSMutableDictionary *rowSegs;
 @property BOOL closePending;
 @property double closeSince;
+// animation state: what was last shown, so only what changes moves
+@property BOOL entering;                          // the page now being built has just opened
+@property double checkFracShown, workFracShown;
+@property (strong) NSMutableArray *groupShown;
+@property BOOL celebrated, checkDoneShown;
+// the Passwords page (QacPassword.m): what is typed lives only in the box while the page is open
+@property (strong) JSContext *pwCtx;
+@property (strong) NSDictionary *pwInfo;                // lessons, examples, page wording
+@property (strong) NSSecureTextField *pwSecure;
+@property (strong) NSTextField *pwPlain;
+@property (strong) NSTextView *pwEditor;
+@property BOOL pwShown;
+@property (strong) NSDictionary *pwLast;
+@property (strong) NSMutableDictionary *pwViews;
 // settings page
 @property (strong) QSwitch *remSwitch;
 @property (strong) NSPopUpButton *dayPop;
@@ -168,8 +307,18 @@ NSColor *QStatusColor(NSString *s);
 - (void)buildChecking;
 - (void)checkLine:(NSDictionary *)m;
 - (CGFloat)heading:(NSString *)t sub:(NSString *)sub y:(CGFloat)y;
+- (CGFloat)section:(NSString *)t note:(NSString *)note y:(CGFloat)y;
 - (void)buildHistoryDetail;
 - (void)testHistDetail:(NSInteger)i;
+@end
+
+@interface QApp (Password)
+- (void)buildPasswords;
+- (void)pwChanged;
+- (void)pwClear;
+- (NSTextView *)pwFieldEditor;
+- (void)pwTest:(NSString *)cmd;
+- (NSString *)pwState;
 @end
 
 @interface QApp (Updates)

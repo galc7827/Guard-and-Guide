@@ -1,4 +1,4 @@
-// QAC Mac Guardian: files, dates and the report (the kit's engine, run by JavaScriptCore).
+// QAC Mac Guardian: files, dates and the report (the shared engine, run by JavaScriptCore).
 #import "Qac.h"
 
 NSString *QStr(id v) {
@@ -272,7 +272,7 @@ static NSString *IsoOf(NSDate *d) {
   return @{@"reminder": @(rem), @"reminderEvery": every, @"reminderDay": @(day), @"reminderWeekday": @(wd)};
 }
 
-// The kit's engine and rules, loaded once into JavaScriptCore (no page, nothing visible).
+// The shared engine and rules, loaded once into JavaScriptCore (no page, nothing visible).
 - (BOOL)loadEngine {
   if (self.ctx) return YES;
   NSString *kb = QReadFile([self.resDir stringByAppendingPathComponent:@"app/kb.js"]);

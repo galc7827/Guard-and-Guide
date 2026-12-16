@@ -3,8 +3,8 @@
 // One window: a rail on the left (Overview, Updates, History, Settings, and under "Training" Scam
 // safety, Password strength, Learn about AI) and the page beside it.
 // Everything is drawn natively. A check (qac-check.sh) and the updates (qac-update.sh, which runs
-// the kit's update-mac.sh) have no window of their own: this window shows their progress, and
-// talks to them through files in a folder of the run (as the kit's update window does).
+// update-mac.sh) have no window of their own: this window shows their progress, and
+// talks to them through files in a folder of the run.
 //
 // Data: ~/Library/Application Support/QAC Mac Guardian (checks/<stamp>/scan.json, update.json,
 // settings.json). Started with --reminder (by the reminder LaunchAgent) it shows a small notice

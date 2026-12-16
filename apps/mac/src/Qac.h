@@ -1,16 +1,16 @@
 // QAC Mac Guardian: shared declarations. A native AppKit app (Objective-C, macOS 10.12 or later);
-// nothing here is a web page. The report comes from the kit's app/engine.js, run by Apple's
-// JavaScriptCore inside the app (reportModel); the check and the updates are the kit's shell
-// scripts, run with no window of their own.
+// nothing here is a web page. The report comes from the shared app/engine.js, run by Apple's
+// JavaScriptCore inside the app (reportModel); the check and the updates are shell scripts
+// (collect/), run with no window of their own.
 #import <Cocoa/Cocoa.h>
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <QuartzCore/QuartzCore.h>
 #include <string.h>
 
-// QacJsHost.m: "QAC Mac Guardian --run-js NAME ARGS" runs one of the kit's JavaScript programs.
+// QacJsHost.m: "QAC Mac Guardian --run-js NAME ARGS" runs one of the shared JavaScript programs.
 int QRunJsHost(int argc, const char *argv[]);
 
-// The version of the whole kit (VERSION; written here by tools/set-version.js).
+// The version of the whole product (VERSION; written here by tools/set-version.js).
 #define QAC_VERSION @"2.0.0"
 
 #define QW 820.0      // the width of the page column

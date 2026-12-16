@@ -1,12 +1,11 @@
 'use strict';
 /*
- * The Mac update step (collect/update-mac.sh, collect/mac-update/helper.js) and its menu entry in
- * collect/assess-mac.sh. Runs under bash with a fake Mac: a test root holding the Applications
- * folders, a fake Homebrew and a fake Microsoft AutoUpdate that log what they are asked, and stub
- * versions of the macOS tools. JavaScript for Automation is not available off a Mac, so the
- * osascript stub runs the helper under node. On Windows this needs Git Bash. It proves the
- * choices, the commands run, the safety checks and the saved log, not real macOS behavior (the
- * window itself is checked on a real Mac).
+ * The Mac update step (collect/update-mac.sh, collect/mac-update/helper.js). Runs under bash with a
+ * fake Mac: a test root holding the Applications folders, a fake Homebrew and a fake Microsoft
+ * AutoUpdate that log what they are asked, and stub versions of the macOS tools. JavaScript for
+ * Automation is not available off a Mac, so the osascript stub runs the helper under node. On
+ * Windows this needs Git Bash. It proves the choices, the commands run, the safety checks and the
+ * saved log, not real macOS behavior (the page itself is checked on a real Mac).
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -41,7 +40,7 @@ const infoPlist = (id, ver) => '<?xml version="1.0" encoding="UTF-8"?>\n<plist v
 const LS = String.fromCharCode(0x2028);
 const US = String.fromCharCode(31);
 
-// What the BEFORE check-up found. Paths: location null = /Applications, a folder inside it, or
+// What the last check found. Paths: location null = /Applications, a folder inside it, or
 // "user" for the signed-in user's own Applications folder.
 const APPS = [
   { name: 'Safari', version: '26.1', bundleId: 'com.apple.Safari', signer: 'Apple', location: null },
@@ -57,7 +56,7 @@ const APPS = [
   { name: 'Spotify', version: '1.2.10', bundleId: 'com.spotify.client', signer: 'Developer ID: Spotify', location: 'user' },
   { name: 'Ghost', version: '1.0', bundleId: 'com.example.ghost', signer: 'unsigned', location: null }
 ];
-// On disk: everything but Ghost (removed since the BEFORE check-up); Chrome has updated itself a bit.
+// On disk: everything but Ghost (removed since the check); Chrome has updated itself a bit.
 const ON_DISK = {
   'Applications/Safari.app': ['com.apple.Safari', '26.1'],
   'Applications/Things3.app': ['com.culturedcode.ThingsMac', '3.20'],
@@ -71,7 +70,7 @@ const ON_DISK = {
   'Applications/Adobe Acrobat DC/Adobe Acrobat.app': ['com.adobe.Acrobat.Pro', '24.0'],
   'Users/pat/Applications/Spotify.app': ['com.spotify.client', '1.2.10']
 };
-function before() {
+function scan() {
   return {
     schema: 'checkup/1', phase: 'pre', platform: 'macos', collectedAt: '2026-12-01T10:00:00Z',
     device: { computerName: 'Test Mac', marketingName: 'Mac mini (2024)', modelId: 'Mac16,10' },
@@ -111,20 +110,20 @@ const SU_LIST = 'Software Update Tool\n\nFinding available software\nSoftware Up
   '* Label: macOS Tahoe 27.0-26A1\n\tTitle: macOS Tahoe 27, Version: 27.0, Size: 15000000KiB, Recommended: YES, Action: restart, \n' +
   '* Label: Safari26.2\n\tTitle: Safari, Version: 26.2, Size: 200000KiB, Recommended: YES, \n';
 
-// A fake Mac with the kit copied to a fake stick. run(script, args, input, env) runs one of the
-// kit's scripts under bash.
+// A fake Mac with the scripts copied to a fake app folder. run(script, args, input, env) runs one
+// of the scripts under bash.
 function makeMac(opts) {
   opts = opts || {};
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-macupd-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-macupd-'));
   const stub = path.join(dir, 'stub');
   const bin = path.join(dir, 'bin');
   const root = path.join(dir, 'root');
-  const kit = path.join(dir, 'stick');
+  const res = path.join(dir, 'res');
   const D = posix(stub);
   const S = (name, body) => write(path.join(bin, name), '#!/bin/bash\n' + body + '\n', 0o755);
 
-  for (const f of ['assess-mac.sh', 'update-mac.sh', 'rules.json']) write(path.join(kit, 'collect', f), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', f), 'utf8'));
-  for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update'))) write(path.join(kit, 'collect', 'mac-update', f), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', f), 'utf8'));
+  for (const f of ['update-mac.sh', 'rules.json']) write(path.join(res, 'collect', f), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', f), 'utf8'));
+  for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update'))) write(path.join(res, 'collect', 'mac-update', f), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', f), 'utf8'));
 
   for (const [rel, [id, ver]] of Object.entries(ON_DISK)) {
     write(path.join(root, rel, 'Contents', 'Info.plist'), infoPlist(id, ver));
@@ -139,7 +138,7 @@ function makeMac(opts) {
   write(path.join(stub, 'su.txt'), SU_LIST);
   write(path.join(stub, 'ps.txt'), '/sbin/launchd\n/usr/libexec/logd\n');
   // Updating Chrome and Word changes the version in their Info.plist; removing Zoom removes it.
-  const R = '"$CHECKUP_ROOT"';
+  const R = '"$QAC_ROOT"';
   write(path.join(stub, 'upgrade-google-chrome.sh'), 'cp "$CK_STUB/chrome-new.plist" ' + R + '"/Applications/Google Chrome.app/Contents/Info.plist"\necho "==> Upgrading google-chrome"');
   write(path.join(stub, 'chrome-new.plist'), infoPlist('com.google.Chrome', '131.0.2'));
   write(path.join(stub, 'uninstall-zoom.sh'), 'rm -rf ' + R + '/Applications/zoom.us.app\necho "==> Uninstalling Cask zoom"');
@@ -168,7 +167,7 @@ function makeMac(opts) {
     '  [ "$1" = -o ] && [ "$3" = tasks ] && [ -f "' + D + '/extra-tasks.txt" ] && cat "' + D + '/extra-tasks.txt" >> "$2"\n  exit $rc\nfi\n' +
     'if [ "$1" = -e ]; then\n  for a; do last="$a"; done\n  echo "$last" >> "' + D + '/finder.log"\n' +
     '  [ -f "' + D + '/finder-cancel" ] && { echo "execution error: User canceled. (-128)" >&2; exit 1; }\n' +
-    '  mv "$last" "$CHECKUP_ROOT/Users/pat/.Trash/" && exit 0\nfi\nexit 1');
+    '  mv "$last" "$QAC_ROOT/Users/pat/.Trash/" && exit 0\nfi\nexit 1');
   S('sw_vers', 'case "$1" in -productVersion) echo "${CK_OS:-26.1}" ;; -buildVersion) echo 25B78 ;; *) echo macOS ;; esac');
   S('scutil', 'echo "Test Mac"');
   S('system_profiler', 'exit 0');
@@ -180,25 +179,25 @@ function makeMac(opts) {
   S('ps', 'case "$*" in *ppid=*) awk \'/^PPid:/ { f = FILENAME; gsub(/[^0-9]/, "", f); print f, $2; nextfile }\' /proc/[0-9]*/status 2>/dev/null; exit 0 ;; esac\n' +
     'cat "' + D + '/ps.txt"');
   S('open', 'echo "$*" >> "' + D + '/open.log"');
-  S('curl', 'case "$*" in *"$CHECKUP_NET_URL"*) [ -f "' + D + '/offline" ] && exit 6; echo Success; exit 0 ;; esac\necho "curl $*" >> "' + D + '/net.log"; exit 6');
+  S('curl', 'case "$*" in *"$QAC_NET_URL"*) [ -f "' + D + '/offline" ] && exit 6; echo Success; exit 0 ;; esac\necho "curl $*" >> "' + D + '/net.log"; exit 6');
   S('PlistBuddy', 'k="${2#Print :}"; f="$3"; [ -f "$f" ] || exit 1\n' +
     'v=$(tr -d "\\n" < "$f" | sed -n "s/.*<key>$k<\\/key>[[:space:]]*<string>\\([^<]*\\)<\\/string>.*/\\1/p")\n[ -n "$v" ] || exit 1\necho "$v"');
 
-  const data = path.join(kit, 'Check-Ups');
-  const visit = path.join(data, 'Test Mac - ABCD1234EF56', '2026-12-01 1000');
-  write(path.join(visit, 'before.json'), JSON.stringify(opts.before || before(), null, 1));
+  // The folder update-mac.sh works in: the last check (scan.json) and the update log.
+  const data = path.join(dir, 'data');
+  write(path.join(data, 'scan.json'), JSON.stringify(opts.scan || scan(), null, 1));
 
   const baseEnv = Object.assign({}, process.env, {
-    CK_BIN: posix(bin), CK_STUB: D, CHECKUP_ROOT: posix(root), CHECKUP_USER: 'pat',
-    CHECKUP_PLISTBUDDY: posix(path.join(bin, 'PlistBuddy')), CHECKUP_INDEX_FILE: posix(path.join(stub, 'index.json')),
-    CHECKUP_NET_URL: 'http://net.test/check', CHECKUP_OPEN_WAIT: '0', CHECKUP_SU_TIMEOUT: '20', CHECKUP_BACKUP_DIR: posix(path.join(dir, 'Shared')), TZ: 'UTC', LC_ALL: 'C'
+    CK_BIN: posix(bin), CK_STUB: D, QAC_ROOT: posix(root), QAC_USER: 'pat',
+    QAC_PLISTBUDDY: posix(path.join(bin, 'PlistBuddy')), QAC_INDEX_FILE: posix(path.join(stub, 'index.json')),
+    QAC_NET_URL: 'http://net.test/check', QAC_OPEN_WAIT: '0', QAC_SU_TIMEOUT: '20', TZ: 'UTC', LC_ALL: 'C'
   });
   const run = (script, args, input, env) => spawnSync(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
-    { env: Object.assign({}, baseEnv, { CK_SCRIPT: posix(path.join(kit, 'collect', script)) }, env || {}), encoding: 'utf8', timeout: 120000, input: input || '' });
-  const update = (args, env) => run('update-mac.sh', ['--visit', posix(visit), '--nickname', 'Pat\'s Mac'].concat(args), '', env);
+    { env: Object.assign({}, baseEnv, { CK_SCRIPT: posix(path.join(res, 'collect', script)) }, env || {}), encoding: 'utf8', timeout: 120000, input: input || '' });
+  const update = (args, env) => run('update-mac.sh', ['--data-dir', posix(data)].concat(args), '', env);
   const plan = (p) => { const f = path.join(dir, 'plan.json'); write(f, JSON.stringify(p)); return posix(f); };
   return {
-    dir, stub, root, kit, data, visit, run, update, plan,
+    dir, stub, root, res, data, run, update, plan,
     log: (name) => lines(path.join(stub, name + '.log')),
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
   };
@@ -272,7 +271,7 @@ test('update-mac.sh --list-only: the suggestions use the report\'s rules and eve
     assert.deepEqual(Object.keys(by).sort(), ['Adobe Flash Player', 'Google Chrome', 'MacKeeper', 'Microsoft Word', 'Pat\'s Tool & Co', 'TeamViewer', 'git']);
 
     // The same verdicts as the report (app/engine.js appReview), for every app still on the Mac.
-    const report = Engine.appReview(Engine.prepare(before())).filter((x) => x.name !== 'Ghost');
+    const report = Engine.appReview(Engine.prepare(scan())).filter((x) => x.name !== 'Ghost');
     assert.deepEqual(out.programs.filter((p) => p.kind).map((p) => [p.name, p.kind, p.verdict]).sort(),
       report.map((x) => [x.name, x.kind, x.verdict]).sort());
     assert.deepEqual([by.MacKeeper.action, by.MacKeeper.path, by.MacKeeper.canRemove], ['remove', '/Applications/MacKeeper.app', true]);
@@ -280,7 +279,7 @@ test('update-mac.sh --list-only: the suggestions use the report\'s rules and eve
     assert.equal(by['Adobe Flash Player'].source, 'none');
     assert.match(by['Adobe Flash Player'].why, /remove it by hand/);
 
-    // Homebrew: the live app version (not the BEFORE one) against Homebrew's newest.
+    // Homebrew: the live app version (not the one from the check) against Homebrew's newest.
     assert.deepEqual([by['Google Chrome'].updater, by['Google Chrome'].brewId, by['Google Chrome'].brewKind, by['Google Chrome'].version, by['Google Chrome'].available, by['Google Chrome'].action],
       ['brew', 'google-chrome', 'cask', '120.0.1', '131.0.2', 'update']);
     assert.deepEqual([by.git.source, by.git.brewKind, by.git.version, by.git.available, by.git.canRemove], ['formula', 'formula', '2.40.0', '2.47.1', false]);
@@ -293,7 +292,7 @@ test('update-mac.sh --list-only: the suggestions use the report\'s rules and eve
     assert.deepEqual(mac.log('mau'), ['--list']);
     assert.deepEqual(mac.log('su'), ['--list']);
     assert.deepEqual(mac.log('open').concat(mac.log('finder'), mac.log('net')), []);
-    assert.equal(fs.existsSync(path.join(mac.visit, 'update.json')), false);
+    assert.equal(fs.existsSync(path.join(mac.data, 'update.json')), false);
   } finally {
     mac.cleanup();
   }
@@ -303,14 +302,14 @@ test('helper choices: newer versions from Homebrew\'s public list, how each app 
   const mac = makeMac();
   try {
     const f = (name, text) => { const p = path.join(mac.dir, name); write(p, text); return p; };
-    const inputs = f('inputs.json', JSON.stringify({ user: 'pat', os: '26.1', nickname: 'Pat\'s Mac', dryRun: false, brew: 'ok', mau_state: 'ok', index_state: 'ok' }));
-    const beforeFile = path.join(mac.visit, 'before.json');
-    const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, beforeFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'),
+    const inputs = f('inputs.json', JSON.stringify({ user: 'pat', os: '26.1', dryRun: false, brew: 'ok', mau_state: 'ok', index_state: 'ok' }));
+    const scanFile = path.join(mac.data, 'scan.json');
+    const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, scanFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'),
       path.join(mac.stub, 'outdated.json'), path.join(mac.stub, 'casks.json'), path.join(mac.stub, 'su.txt'), path.join(mac.stub, 'mau.txt'), path.join(mac.stub, 'index.json')], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const c = JSON.parse(r.stdout);
     const by = Object.fromEntries(c.programs.map((p) => [p.name, p]));
-    assert.deepEqual([c.label, c.os, c.model], ['Pat\'s Mac', 'macOS 26.1', 'Mac mini (2024)']);
+    assert.deepEqual([c.label, c.os, c.model], ['Test Mac', 'macOS 26.1', 'Mac mini (2024)']);
     // Apple's own apps and apps no longer there are left out; the rest are all listed.
     assert.deepEqual(Object.keys(by).sort(), ['Adobe Acrobat', 'Adobe Flash Player', 'Firefox', 'Google Chrome', 'MacKeeper', 'Microsoft Word', 'Pat\'s Tool & Co', 'Spotify', 'TeamViewer', 'Things3', 'git', 'zoom.us']);
     assert.deepEqual([by.Firefox.newer, by.Firefox.available, by.Firefox.canUpdate, by.Firefox.how], [true, '133.0', false, 'It updates itself: open it and choose Check for Updates.']);
@@ -330,9 +329,9 @@ test('helper choices: newer versions from Homebrew\'s public list, how each app 
     assert.deepEqual([c.macos.where, c.macos.source, c.appStore.apps, c.appStore.separate], ['settings', 'now', 1, true]);
 
     // Offline, with no Homebrew and no AutoUpdate answer: every app is still listed, and the
-    // macOS updates come from the BEFORE check-up.
+    // macOS updates come from the last check.
     const inputs2 = f('inputs2.json', JSON.stringify({ user: 'pat', os: '10.13.6', brew: 'none', mau_state: 'timeout', index_state: 'offline' }));
-    const r2 = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs2, beforeFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
+    const r2 = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs2, scanFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
     assert.equal(r2.status, 0, r2.stderr);
     const c2 = JSON.parse(r2.stdout);
     assert.equal(c2.programs.length, 11);
@@ -341,7 +340,7 @@ test('helper choices: newer versions from Homebrew\'s public list, how each app 
     assert.deepEqual([c2.macos.source, c2.macos.where, c2.appStore.separate], ['before', 'appstore', false]);
     assert.equal(c2.macos.pending[0].title, 'macOS Tahoe 26.2');
 
-    // A Windows check-up is turned away.
+    // A Windows check is turned away.
     const win = f('win.json', JSON.stringify({ platform: 'windows', software: { apps: [] } }));
     const r3 = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, win, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
     assert.notEqual(r3.status, 0);
@@ -351,7 +350,7 @@ test('helper choices: newer versions from Homebrew\'s public list, how each app 
 });
 
 test('helper appupdates: a Homebrew cask is named by its app, with the app\'s own version; one that updated itself is left out', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-au-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-au-'));
   try {
     const f = (name, v) => { const p = path.join(dir, name); fs.writeFileSync(p, JSON.stringify(v)); return p; };
     const apps = f('apps.json', [
@@ -380,7 +379,7 @@ test('helper appupdates: a Homebrew cask is named by its app, with the app\'s ow
 });
 
 test('helper appupdates: an app whose newer versions need a newer macOS, and a build number, are not updates', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-au-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-au-'));
   try {
     const f = (name, v) => { const p = path.join(dir, name); fs.writeFileSync(p, JSON.stringify(v)); return p; };
     const apps = f('apps.json', [
@@ -410,7 +409,7 @@ test('helper appupdates: an app whose newer versions need a newer macOS, and a b
   }
 });
 
-test('update-mac.sh: update.json keeps plain words for the report; commands and error codes are shown only in the window', { skip }, () => {
+test('update-mac.sh: update.json keeps plain words for the report; commands and error codes are shown only on the page', { skip }, () => {
   const mac = makeMac({
     setup: ({ stub }) => {
       write(path.join(stub, 'upgrade-google-chrome.out'), 'sudo: a terminal is required to read the password\n');
@@ -423,13 +422,13 @@ test('update-mac.sh: update.json keeps plain words for the report; commands and 
   try {
     const r = mac.update(['--plan-file', mac.plan({ programs: FULL_PLAN.programs.slice(0, 3) })]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const run = readJson(path.join(mac.visit, 'update.json')).runs[0];
+    const run = readJson(path.join(mac.data, 'update.json')).runs[0];
     assert.deepEqual(run.programs.map((p) => [p.name, p.result, p.code, p.message]), [
       ['Google Chrome', 'failed', 1, 'It needs the Mac\'s administrator password, which this step never types.'],
       ['git', 'failed', 1, 'Homebrew could not update it. Try again later.'],
       ['Microsoft Word', 'failed', 3, 'Microsoft AutoUpdate could not update it. Open the app and choose Help > Check for Updates.']]);
-    // The details are for whoever runs the step.
-    assert.match(r.stdout, /To do it yourself, run this in Terminal: brew upgrade --cask --greedy google-chrome/);
+    // The details are for the page only.
+    assert.match(r.stdout, /Update it from the program itself, or ask someone you trust to help\./);
     assert.match(r.stdout, /\(brew upgrade git stopped with code 1\. It said: Error: git: Undefined method in formula_installer\.rb:123\)/);
     assert.match(r.stdout, /\(msupdate stopped with code 3\.\)/);
   } finally {
@@ -457,7 +456,7 @@ test('update-mac.sh --plan-file: runs only what was chosen and checked, and save
     assert.ok(!fs.existsSync(path.join(mac.root, 'Applications', 'zoom.us.app')));
     for (const kept of ['Safari.app', 'TeamViewer.app', 'Firefox.app']) assert.ok(fs.existsSync(path.join(mac.root, 'Applications', kept)), kept + ' is untouched');
 
-    const u = readJson(path.join(mac.visit, 'update.json'));
+    const u = readJson(path.join(mac.data, 'update.json'));
     assert.deepEqual(Object.keys(u), ['version', 'runs']);
     assert.equal(u.version, 1);
     assert.equal(u.runs.length, 1);
@@ -473,11 +472,11 @@ test('update-mac.sh --plan-file: runs only what was chosen and checked, and save
     assert.deepEqual(got, [
       ['MacKeeper', 'remove', 'done', 'Moved to the Trash'],
       ['zoom.us', 'remove', 'done', 'Removed with Homebrew'],
-      ['Safari', 'remove', 'failed', 'It is not one of the apps the BEFORE check-up found.'],
+      ['Safari', 'remove', 'failed', 'It is not one of the apps your last check found.'],
       ['passwd', 'remove', 'failed', 'Only apps in the Applications folders can be removed here.'],
       ['Sneaky', 'remove', 'failed', 'Only apps in the Applications folders can be removed here.'],
       ['Other', 'remove', 'failed', 'Only apps in the Applications folders can be removed here.'],
-      ['Ghost', 'remove', 'failed', 'It is not one of the apps the BEFORE check-up found.'],
+      ['Ghost', 'remove', 'failed', 'It is not one of the apps your last check found.'],
       ['TeamViewer', 'remove', 'failed', 'It is not one of the Homebrew apps on this Mac.'],
       ['Google Chrome', 'update', 'done', 'Updated to 131.0.2'],
       ['git', 'update', 'done', 'Updated to 2.47.1'],
@@ -487,20 +486,20 @@ test('update-mac.sh --plan-file: runs only what was chosen and checked, and save
       ['Excel', 'update', 'failed', 'Microsoft AutoUpdate does not list an update for it.'],
       ['Odd', 'update', 'failed', 'Microsoft AutoUpdate does not know it by that name.']
     ]);
-    // Terminal (and the window) keep the words the report adds itself.
-    assert.match(r.stdout, /Remove Ghost\n +Not removed: it is not one of the apps the BEFORE check-up found\./);
+    // The page keeps the words the report adds itself.
+    assert.match(r.stdout, /Remove Ghost\n +Not removed: it is not one of the apps your last check found\./);
     const chrome = run.programs.find((p) => p.name === 'Google Chrome');
     assert.deepEqual([chrome.id, chrome.version, chrome.available, chrome.code], ['google-chrome', '120.0.1', '131.0.2', 0]);
     assert.deepEqual([run.programs[0].id, run.programs[0].available, run.programs[2].code], ['com.mackeeper.MacKeeper', null, null]);
 
     // The report model reads it.
-    const model = Engine.reportModel([{ at: '2026-12-16T10:00:00Z', scan: before() }], u);
+    const model = Engine.reportModel([{ at: '2026-12-16T10:00:00Z', scan: scan() }], u);
     assert.deepEqual(model.history.map((h) => h.kind), ['update', 'check']);
 
     // A second run is added to the same file.
     const r2 = mac.update(['--plan-file', mac.plan({ programs: [], appStore: true })]);
     assert.equal(r2.status, 0, r2.stderr + r2.stdout);
-    assert.equal(readJson(path.join(mac.visit, 'update.json')).runs.length, 2);
+    assert.equal(readJson(path.join(mac.data, 'update.json')).runs.length, 2);
   } finally {
     mac.cleanup();
   }
@@ -521,9 +520,9 @@ test('update-mac.sh: open apps are skipped, updates are checked afterwards, and 
     const r = mac.update(['--plan-file', mac.plan({ programs: FULL_PLAN.programs.slice(0, 4) })]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.deepEqual(mac.log('brew').map((l) => l.split(' | ')[0]).filter((l) => !/^(outdated|info) /.test(l)), ['upgrade git'], 'the open app was not updated');
-    const run = readJson(path.join(mac.visit, 'update.json')).runs[0];
+    const run = readJson(path.join(mac.data, 'update.json')).runs[0];
     const by = Object.fromEntries(run.programs.map((p) => [p.name, p]));
-    assert.deepEqual([by['Google Chrome'].result, by['Google Chrome'].message], ['failed', 'It was open, so it was skipped. Quit it, then run UPDATE again.']);
+    assert.deepEqual([by['Google Chrome'].result, by['Google Chrome'].message], ['failed', 'It was open, so it was skipped. Quit it, then update again.']);
     assert.deepEqual([by.git.result, by.git.code], ['failed', 0]);
     assert.match(by.git.message, /App Management/);
     assert.deepEqual([by['Microsoft Word'].result, by['Microsoft Word'].message],
@@ -549,17 +548,17 @@ test('update-mac.sh --dry-run changes and saves nothing; an unreadable update.js
     assert.deepEqual(mac.log('mau'), ['--list']);
     assert.deepEqual(mac.log('open').concat(mac.log('finder')), []);
     assert.ok(fs.existsSync(path.join(mac.root, 'Applications', 'MacKeeper.app')));
-    assert.equal(fs.existsSync(path.join(mac.visit, 'update.json')), false);
+    assert.equal(fs.existsSync(path.join(mac.data, 'update.json')), false);
 
     // A tampered file is kept beside the new one.
     const bad = '{"runs":[]};globalThis.HACKED=1;({"a":1}';
-    write(path.join(mac.visit, 'update.json'), bad);
+    write(path.join(mac.data, 'update.json'), bad);
     const r2 = mac.update(['--plan-file', mac.plan({ programs: [], appStore: true })]);
     assert.equal(r2.status, 0, r2.stderr + r2.stdout);
-    assert.equal(readJson(path.join(mac.visit, 'update.json')).runs.length, 1);
-    const kept = fs.readdirSync(mac.visit).filter((f) => /^update \(unreadable .*\)\.json$/.test(f));
+    assert.equal(readJson(path.join(mac.data, 'update.json')).runs.length, 1);
+    const kept = fs.readdirSync(mac.data).filter((f) => /^update \(unreadable .*\)\.json$/.test(f));
     assert.equal(kept.length, 1);
-    assert.equal(fs.readFileSync(path.join(mac.visit, kept[0]), 'utf8'), bad);
+    assert.equal(fs.readFileSync(path.join(mac.data, kept[0]), 'utf8'), bad);
     assert.match(r2.stdout, /The earlier update\.json could not be read\. It was kept as "update \(unreadable \.\.\.\)\.json" and a new one started\./);
   } finally {
     mac.cleanup();
@@ -571,7 +570,7 @@ const changes = (mac) => mac.log('brew').map((l) => l.split(' | ')[0]).filter((l
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 test('update-mac.sh: a forged plan cannot add tasks, and only known tasks in the list are run', { skip }, () => {
-  // An app the BEFORE check-up never saw.
+  // An app the check never saw.
   const mac = makeMac({ setup: ({ root }) => write(path.join(root, 'Applications', 'NotScanned.app', 'Contents', 'Info.plist'), infoPlist('com.example.notscanned', '1.0')) });
   try {
     // A kind holding a line break and a whole task line of its own.
@@ -585,7 +584,7 @@ test('update-mac.sh: a forged plan cannot add tasks, and only known tasks in the
     assert.deepEqual(changes(mac), []);
     assert.deepEqual(mac.log('finder'), []);
     assert.ok(fs.existsSync(path.join(mac.root, 'Applications', 'NotScanned.app')));
-    assert.deepEqual(readJson(path.join(mac.visit, 'update.json')).runs[0].programs.map((p) => [p.name, p.action, p.result, p.message]), [
+    assert.deepEqual(readJson(path.join(mac.data, 'update.json')).runs[0].programs.map((p) => [p.name, p.action, p.result, p.message]), [
       ['A', 'remove', 'failed', 'Unknown kind of program.'],
       ['C', 'remove', 'failed', 'Unknown kind of program.'],
       ['B', 'update', 'failed', 'Homebrew does not know it by that name.']
@@ -613,9 +612,9 @@ test('update-mac.sh: a time limit stops the command and everything it started', 
   // Homebrew hangs, writing a heartbeat for up to 15 seconds.
   const mac = makeMac({ setup: ({ stub }) => write(path.join(stub, 'upgrade-git.sh'), 'i=0\nwhile [ $i -lt 60 ]; do echo . >> "$CK_STUB/beat"; sleep 0.25; i=$((i + 1)); done') });
   try {
-    const r = mac.update(['--plan-file', mac.plan({ programs: [FULL_PLAN.programs[1]] })], { CHECKUP_TIME_LIMIT: '2' });
+    const r = mac.update(['--plan-file', mac.plan({ programs: [FULL_PLAN.programs[1]] })], { QAC_TIME_LIMIT: '2' });
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const p = readJson(path.join(mac.visit, 'update.json')).runs[0].programs[0];
+    const p = readJson(path.join(mac.data, 'update.json')).runs[0].programs[0];
     assert.deepEqual([p.name, p.result, p.message], ['git', 'failed', 'Stopped after an hour without finishing.']);
     const beat = () => fs.statSync(path.join(mac.stub, 'beat')).size;
     const n = beat();
@@ -629,7 +628,7 @@ test('update-mac.sh: a time limit stops the command and everything it started', 
 test('update-mac.sh: a Homebrew cask is updated or removed only when its app can be checked to be closed', { skip }, () => {
   const mac = makeMac({
     setup: ({ stub, root }) => {
-      // Slack was installed with Homebrew after the BEFORE check-up and is open; notion's app is
+      // Slack was installed with Homebrew after the check and is open; notion's app is
       // nowhere to be found (neither brew info nor the public list knows it).
       const o = JSON.parse(JSON.stringify(OUTDATED));
       o.casks.push({ name: 'slack', installed_versions: ['4.40.0'], current_version: '4.41.105' }, { name: 'notion', installed_versions: ['3.0'], current_version: '4.1' });
@@ -650,21 +649,21 @@ test('update-mac.sh: a Homebrew cask is updated or removed only when its app can
     const r2 = mac.update(['--plan-file', mac.plan({ programs: [{ name: 'notion', id: 'notion', action: 'remove', kind: 'cask' }] })]);
     assert.equal(r2.status, 0, r2.stderr + r2.stdout);
     assert.deepEqual(changes(mac), [], 'nothing is run on an app that is open or could not be checked');
-    assert.deepEqual(readJson(path.join(mac.visit, 'update.json')).runs.map((x) => x.programs.map((p) => [p.name, p.action, p.result, p.message])), [[
-      ['Slack', 'update', 'failed', 'It was open, so it was skipped. Quit it, then run UPDATE again.'],
+    assert.deepEqual(readJson(path.join(mac.data, 'update.json')).runs.map((x) => x.programs.map((p) => [p.name, p.action, p.result, p.message])), [[
+      ['Slack', 'update', 'failed', 'It was open, so it was skipped. Quit it, then update again.'],
       ['notion', 'update', 'failed', 'Its app was not found, so it could not be checked that it is closed.']
     ], [
       ['notion', 'remove', 'failed', 'Its app was not found, so it could not be checked that it is closed.']
     ]]);
-    // The window offers neither for notion, and says how to do it by hand.
+    // The page offers neither for notion, and says how to do it by hand.
     const inputs = path.join(mac.dir, 'inputs.json');
     write(inputs, JSON.stringify({ user: 'pat', os: '26.1', brew: 'ok', mau_state: 'none', index_state: 'skipped' }));
-    const h = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, path.join(mac.visit, 'before.json'), path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'),
+    const h = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, path.join(mac.data, 'scan.json'), path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'),
       path.join(mac.stub, 'outdated.json'), path.join(mac.stub, 'casks.json'), '-', '-', '-'], { encoding: 'utf8' });
     assert.equal(h.status, 0, h.stderr);
     const by = Object.fromEntries(JSON.parse(h.stdout).programs.map((p) => [p.name, p]));
     assert.deepEqual([by.notion.canUpdate, by.notion.canRemove, by.notion.action], [false, false, 'keep']);
-    assert.match(by.notion.how, /brew upgrade --cask notion in Terminal/);
+    assert.match(by.notion.how, /Update it from the program itself\./);
     assert.deepEqual([by.Slack.canUpdate, by.Slack.canRemove, by.Slack.waits], [true, true, ['/Applications/Slack.app']]);
   } finally {
     mac.cleanup();
@@ -674,7 +673,7 @@ test('update-mac.sh: a Homebrew cask is updated or removed only when its app can
 test('update-mac.sh: when saving fails, a readable update.json is kept as it is', { skip }, () => {
   const mac = makeMac();
   try {
-    const file = path.join(mac.visit, 'update.json');
+    const file = path.join(mac.data, 'update.json');
     const r = mac.update(['--plan-file', mac.plan({ programs: [], appStore: true })]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const good = fs.readFileSync(file, 'utf8');
@@ -682,72 +681,13 @@ test('update-mac.sh: when saving fails, a readable update.json is kept as it is'
     assert.equal(r2.status, 1, r2.stderr + r2.stdout);
     assert.match(r2.stdout, /Could not save update\.json in /);
     assert.equal(fs.readFileSync(file, 'utf8'), good);
-    assert.deepEqual(fs.readdirSync(mac.visit).filter((f) => /unreadable/.test(f)), []);
+    assert.deepEqual(fs.readdirSync(mac.data).filter((f) => /unreadable/.test(f)), []);
   } finally {
     mac.cleanup();
   }
 });
 
-test('assess-mac.sh: 2 = UPDATE in the menu, then its log is in the report data; it needs a BEFORE check-up', { skip }, () => {
-  const mac = makeMac();
-  try {
-    const loadCase = () => { const ctx = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(mac.visit, 'checkup-data.js'), 'utf8'), ctx); return JSON.parse(JSON.stringify(ctx.window.CHECKUP_CASE)); };
-    const args = ['--data', posix(mac.data), '--no-open', '--plan-file', mac.plan({ programs: [FULL_PLAN.programs[0]], appStore: true })];
-    // Started with no phase: a BEFORE with no update yet makes UPDATE the default.
-    // The page that opens the report is read-only here (a copy from a locked stick).
-    write(path.join(mac.kit, 'app', 'open-report.html'), '<!doctype html><title>Open report</title>');
-    write(path.join(mac.visit, 'Open report.html'), 'old');
-    fs.chmodSync(path.join(mac.visit, 'Open report.html'), 0o444);
-    const r = mac.run('assess-mac.sh', args, '\n');
-    assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.doesNotMatch(r.stdout, /Could not add the update log/);
-    assert.equal(fs.readFileSync(path.join(mac.visit, 'Open report.html'), 'utf8'), '<!doctype html><title>Open report</title>', 'a read-only copy is replaced');
-    assert.match(r.stdout, /1 = BEFORE[\s\S]*2 = UPDATE[\s\S]*3 = AFTER/);
-    assert.match(r.stdout, /\[default 2\]/);
-    assert.match(r.stdout, /choose 3 = AFTER/);
-    let kase = loadCase();
-    assert.equal(kase.before.phase, 'pre');
-    assert.equal(kase.after, null);
-    assert.equal(kase.updates.runs.length, 1);
-    assert.equal(kase.updates.runs[0].programs[0].name, 'Google Chrome');
-    assert.equal(Engine.reportModel([{ at: kase.before.collectedAt, scan: kase.before }], kase.updates).history.filter((h) => h.kind === 'update').length, 1);
-
-    // After an update the default is AFTER; "update" also works as a word.
-    const r2 = mac.run('assess-mac.sh', args, '2\n');
-    assert.match(r2.stdout, /The update step has run on this visit/);
-    assert.match(r2.stdout, /\[default 3\]/);
-    const r3 = mac.run('assess-mac.sh', ['update'].concat(args));
-    assert.equal(r3.status, 0, r3.stderr + r3.stdout);
-    assert.equal(loadCase().updates.runs.length, 3);
-
-    // A tampered log is left out of the report data.
-    write(path.join(mac.visit, 'update.json'), '{"runs":[]};globalThis.HACKED=1;({"a":1}');
-    const r4 = mac.run('assess-mac.sh', ['update', '--data', posix(mac.data), '--list-only']);
-    assert.equal(r4.status, 0, r4.stderr + r4.stdout);
-    assert.equal(JSON.parse(r4.stdout).facts.programs, 12, '--list-only prints only the JSON');
-    const r5 = mac.run('assess-mac.sh', ['update', '--data', posix(mac.data), '--dry-run', '--plan-file', mac.plan({ programs: [] })]);
-    assert.equal(r5.status, 0, r5.stderr + r5.stdout);
-    const r6 = mac.run('assess-mac.sh', ['update', '--data', posix(mac.data), '--plan-file', mac.plan({ programs: [] })]);
-    assert.equal(r6.status, 0, r6.stderr + r6.stdout);
-    kase = loadCase();
-    assert.equal(kase.updates, null);
-    assert.equal(vm.runInNewContext('typeof HACKED', {}), 'undefined');
-
-    // No BEFORE check-up on the stick: UPDATE says so and stops.
-    const r7 = mac.run('assess-mac.sh', ['update', '--data', posix(path.join(mac.dir, 'empty')), '--plan-file', mac.plan({ programs: [] })]);
-    assert.equal(r7.status, 1);
-    assert.match(r7.stdout, /Run the BEFORE check-up first/);
-    // From the menu it offers to run BEFORE; saying no changes nothing, and says what to do.
-    const r8 = mac.run('assess-mac.sh', ['--data', posix(path.join(mac.dir, 'empty')), '--no-open'], '2\nn\n');
-    assert.equal(r8.status, 1);
-    assert.match(r8.stdout, /Run the BEFORE check-up now\? \[Y\/n\]: +Nothing was changed\. Run Start Check-Up again and choose 1 = BEFORE first\./);
-    assert.deepEqual(fs.existsSync(path.join(mac.dir, 'empty')) ? fs.readdirSync(path.join(mac.dir, 'empty')) : [], []);
-  } finally {
-    mac.cleanup();
-  }
-});
-
-test('update-mac.sh: an ignored program is recorded, stays ignored in a later visit, and helpers do not count as the app being open', { skip }, () => {
+test('update-mac.sh: an ignored program is recorded, stays ignored in a later run, and helpers do not count as the app being open', { skip }, () => {
   const mac = makeMac({
     setup: ({ stub, root }) => {
       // Only Chrome's helpers and a login item run, not Chrome itself.
@@ -759,25 +699,17 @@ test('update-mac.sh: an ignored program is recorded, stays ignored in a later vi
     const r = mac.update(['--plan-file', mac.plan({ programs: [FULL_PLAN.programs[0], { name: 'MacKeeper', action: 'ignore', path: '/Applications/MacKeeper.app' },
       { name: 'Not listed', action: 'ignore', path: '/Applications/Nope.app' }] })]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const run = readJson(path.join(mac.visit, 'update.json')).runs[0];
+    const run = readJson(path.join(mac.data, 'update.json')).runs[0];
     assert.deepEqual(run.programs.map((p) => [p.name, p.action, p.result, p.message]), [
       ['Google Chrome', 'update', 'done', 'Updated to 131.0.2'], ['MacKeeper', 'ignore', 'done', 'Ignored: not suggested again']]);
     assert.ok(fs.existsSync(path.join(mac.root, 'Applications', 'MacKeeper.app')), 'ignoring changes nothing');
-    // A later visit of the same Mac: Ignore is preselected and it is not suggested.
-    const visit2 = path.join(path.dirname(mac.visit), '2026-12-14 0900');
-    write(path.join(visit2, 'before.json'), fs.readFileSync(path.join(mac.visit, 'before.json'), 'utf8'));
-    const l = mac.run('update-mac.sh', ['--visit', posix(visit2), '--list-only']);
+    // A later run: the log is kept with the last check, Ignore is preselected and it is not suggested.
+    const data2 = path.join(mac.dir, 'data2');
+    write(path.join(data2, 'scan.json'), fs.readFileSync(path.join(mac.data, 'scan.json'), 'utf8'));
+    write(path.join(data2, 'update.json'), fs.readFileSync(path.join(mac.data, 'update.json'), 'utf8'));
+    const l = mac.run('update-mac.sh', ['--data-dir', posix(data2), '--list-only']);
     assert.equal(l.status, 0, l.stderr + l.stdout);
     assert.ok(!JSON.parse(l.stdout).programs.some((p) => p.name === 'MacKeeper'), l.stdout);
-    const state = (runs) => {
-      const f = path.join(mac.dir, 'state.json');
-      write(f, JSON.stringify({ version: 1, runs }));
-      return JSON.parse(spawnSync(process.execPath, [HELPER, 'state', f], { encoding: 'utf8' }).stdout);
-    };
-    const run1 = (...results) => ({ finishedAt: '2026-12-14T19:53:00Z', steps: [], programs: results.map((x) => ({ action: 'update', result: x })) });
-    assert.deepEqual(state([run1('failed'), run1('done', 'skipped')]), { state: 'done', bad: 0, at: '2026-12-14T19:53:00Z' });
-    assert.deepEqual([state([run1('done', 'failed', 'failed')]).state, state([run1('done', 'failed', 'failed')]).bad], ['problems', 2]);
-    assert.equal(state([run1('skipped', 'skipped')]).state, 'stopped');
   } finally {
     mac.cleanup();
   }
@@ -787,53 +719,51 @@ test('update-mac.sh: a program can be skipped while it runs (and ignored), and "
   const mac = makeMac({
     setup: ({ stub, root }) => {
       // git hangs; Skip (and ignore) is chosen for it while it runs.
-      write(path.join(stub, 'upgrade-git.sh'), 'for d in "$TMPDIR"/checkup-update.*/window; do echo ignore > "$d/skip-1"; done\nsleep 30');
+      write(path.join(stub, 'upgrade-git.sh'), 'for d in "$TMPDIR"/qac-update.*/state; do echo ignore > "$d/skip-1"; done\nsleep 30');
       write(path.join(stub, 'ps.txt'), posix(path.join(root, 'Applications', 'Google Chrome.app')) + '/Contents/MacOS/Google Chrome\n');
     }
   });
   try {
     fs.mkdirSync(path.join(mac.dir, 'tmp'));
     // "ps" also presses the button; the polite quit (osascript -e) then closes the app.
-    write(path.join(mac.dir, 'bin', 'ps'), '#!/bin/bash\ncase "$*" in *ppid=*) exit 0 ;; esac\nfor d in "$TMPDIR"/checkup-update.*/window; do [ -f "$CK_STUB/asked" ] || echo quit > "$d/quit-0"; done\ncat "$CK_STUB/ps.txt"\n', 0o755);
+    write(path.join(mac.dir, 'bin', 'ps'), '#!/bin/bash\ncase "$*" in *ppid=*) exit 0 ;; esac\nfor d in "$TMPDIR"/qac-update.*/state; do [ -f "$CK_STUB/asked" ] || echo quit > "$d/quit-0"; done\ncat "$CK_STUB/ps.txt"\n', 0o755);
     write(path.join(mac.dir, 'bin', 'osascript'), fs.readFileSync(path.join(mac.dir, 'bin', 'osascript'), 'utf8')
       .replace('if [ "$1" = -e ]; then\n', 'if [ "$1" = -e ]; then\n  case "$*" in *"to quit"*) for a; do last="$a"; done; echo "$last" >> "$CK_STUB/asked"; : > "$CK_STUB/ps.txt"; exit 0 ;; esac\n'), 0o755);
     const t0 = Date.now();
-    const r = mac.update(['--plan-file', mac.plan({ programs: FULL_PLAN.programs.slice(0, 2) })], { TMPDIR: posix(path.join(mac.dir, 'tmp')), CHECKUP_OPEN_WAIT: '30' });
+    const r = mac.update(['--plan-file', mac.plan({ programs: FULL_PLAN.programs.slice(0, 2) })], { TMPDIR: posix(path.join(mac.dir, 'tmp')), QAC_OPEN_WAIT: '30' });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.ok(Date.now() - t0 < 60000, 'the hung update was stopped');
     assert.deepEqual(lines(path.join(mac.stub, 'asked')), ['com.google.Chrome']);
-    assert.deepEqual(readJson(path.join(mac.visit, 'update.json')).runs[0].programs.map((p) => [p.name, p.action, p.result, p.message]), [
+    assert.deepEqual(readJson(path.join(mac.data, 'update.json')).runs[0].programs.map((p) => [p.name, p.action, p.result, p.message]), [
       ['Google Chrome', 'update', 'done', 'Updated to 131.0.2'], ['git', 'ignore', 'done', 'Ignored: not suggested again']]);
   } finally {
     mac.cleanup();
   }
 });
 
-test('Mac update files: plain ASCII scripts with LF line ends; the window loads nothing from the internet', () => {
-  for (const f of ['update-mac.sh', 'mac-update/helper.js', 'mac-update/window.js']) {
-    const b = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', f));
+test('Mac update files: plain ASCII scripts with LF line ends', () => {
+  const core = path.join(ROOT, 'apps', 'core', 'collect');
+  const files = ['update-mac.sh', 'assess-mac.sh'].concat(fs.readdirSync(path.join(core, 'mac-update')).map((n) => 'mac-update/' + n));
+  for (const f of files) {
+    const b = fs.readFileSync(path.join(core, f));
     assert.ok(!b.some((x) => x > 126 || (x < 32 && x !== 10)), f + ' is plain ASCII with LF line ends');
   }
-  const html = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', 'window.html'), 'utf8');
-  assert.ok(!/\r/.test(html));
-  assert.ok(!/(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'no outside scripts, styles or pictures');
-  assert.ok(!/\beval\(|new Function\(/.test(html + fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', 'window.js'), 'utf8')));
 });
 
-test('helper choices: the QAC Mac Guardian app itself is never listed (updated from the stick, never flagged or removed)', () => {
+test('helper choices: the QAC Mac Guardian app itself is never listed (updated by its own installer, never flagged or removed)', () => {
   const mac = makeMac();
   try {
-    const beforeFile = path.join(mac.visit, 'before.json');
-    const before = JSON.parse(fs.readFileSync(beforeFile, 'utf8'));
-    before.software.apps.push({ name: 'QAC Mac Guardian', version: '1.0.1', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
-    before.software.apps.push({ name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
-    fs.writeFileSync(beforeFile, JSON.stringify(before));
+    const scanFile = path.join(mac.data, 'scan.json');
+    const saved = JSON.parse(fs.readFileSync(scanFile, 'utf8'));
+    saved.software.apps.push({ name: 'QAC Mac Guardian', version: '1.0.1', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
+    saved.software.apps.push({ name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
+    fs.writeFileSync(scanFile, JSON.stringify(saved));
     for (const n of ['QAC Mac Guardian', 'Not QAC']) {
       write(path.join(mac.root, 'Applications', n + '.app', 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>1.0.1</string></dict></plist>\n');
     }
     const inputs = path.join(mac.dir, 'inputs.json');
     write(inputs, JSON.stringify({ user: 'pat', os: '10.12.6', brew: 'none', mau_state: 'none', index_state: 'offline' }));
-    const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, beforeFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, scanFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const names = JSON.parse(r.stdout).programs.map((p) => p.name);
     assert.ok(!names.includes('QAC Mac Guardian'), 'the app itself is not listed');

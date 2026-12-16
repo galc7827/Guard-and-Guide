@@ -1,16 +1,17 @@
 #!/bin/bash
 #
-# Computer Check-Up Kit - update and clean up this Mac (the UPDATE step)
+# QAC Mac Guardian: update and clean up this Mac (the update step)
 #
-# Opens the update window. It lists every app on this Mac that is not Apple's own (from the
-# BEFORE check-up), flags the ones the report would question, and says which can be updated
+# Run by the app (through qac-update.sh), which shows the page and talks to this script through
+# files in a folder of the run (--embed). It lists every app on this Mac that is not Apple's own
+# (from the last check), flags the ones the report would question, and says which can be updated
 # and how; each gets a choice (Update, Remove or Keep). macOS and App Store updates have a
-# switch each. Then it does what was chosen, shows each step as it goes, and saves what
-# happened in the visit's update.json for the report. A program can also be ignored (not
-# suggested again) or, while the work runs, skipped. Without internet it says so and waits.
+# switch each. Then it does what was chosen, reports each step as it goes, and saves what
+# happened in update.json for the report. A program can also be ignored (not suggested again)
+# or, while the work runs, skipped. Without internet it says so and waits.
 #
 #   Updates   with Homebrew, for programs Homebrew installed, and with Microsoft AutoUpdate,
-#             for Office, Teams, Edge and other Microsoft apps. For every other app the window
+#             for Office, Teams, Edge and other Microsoft apps. For every other app the page
 #             says whether a newer version exists (from Homebrew's public list of apps, read
 #             from formulae.brew.sh; nothing is sent) and how that app updates itself.
 #   Removing  apps go to the Trash through Finder; Homebrew's apps are uninstalled by Homebrew.
@@ -20,86 +21,65 @@
 # waits for you to quit it, or for you to press "Quit it for me"), and never touches Apple's
 # own apps.
 #
-# Start Check-Up runs this when you choose UPDATE.
-#
-# Usage:  bash update-mac.sh --visit DIR [options]
-#   --visit DIR          the visit folder; its before.json says what is on this Mac
-#   --nickname TEXT      the Mac's nickname, shown in the window
+# Usage:  bash update-mac.sh --data-dir DIR --embed STATE [options]
+#   --data-dir DIR       the folder with scan.json (the last check: what is on this Mac) and
+#                        update.json (the log of earlier runs, written here)
+#   --embed STATE        the app shows the page and talks to this script through the files in
+#                        the folder STATE; --watch-pid PID is the app's process, and this
+#                        stops when it is gone
 #   --dry-run            show everything, change nothing, save nothing
-#   --plan-file FILE     carry out a JSON plan with no window (tests and automation):
+# For tests:
+#   --plan-file FILE     carry out a JSON plan with no app (and no --embed):
 #                        {"programs":[{"name","id","action","kind","path"}],"macosUpdates":true,"appStore":true}
 #                        update: kind formula|cask (id = Homebrew name) or msupdate (id = its app id)
-#                        remove: kind cask (id = Homebrew name) or app (path = the app from before.json)
+#                        remove: kind cask (id = Homebrew name) or app (path = the app from scan.json)
 #   --list-only          print the suggested choices as JSON and stop
-#   --preview FILE       save a picture of one screen of the window and stop (changes nothing);
-#                        --preview-screen checking|choose|confirm|work|done|offline picks the screen
-#   --status-file FILE   for the start window: add a line to FILE when the update window is open
-#                        ("open") and when the plan is chosen and the work begins ("started")
-#   --check-path PATH    for tests: say whether an app at PATH may be removed
-#   --embed STATE        for the QAC Mac Guardian app: no window of its own. The app shows the
-#                        page and talks to this script through the files in the folder STATE
-#                        (the ones window.js uses); --watch-pid PID is the app's process, and
-#                        this stops when it is gone
+#   --check-path PATH    say whether an app at PATH may be removed
 #
-# Needs OS X 10.10 or later (the window uses WebKit through JavaScript for Automation).
-# Methods ported from Mac Care (the author's earlier Mac tool, in Python) are noted where they
-# are used.
+# Needs macOS 10.12 or later.
 
-VISIT=""
-NICKNAME=""
+DATA_DIR=""
 DRY_RUN=0
 PLAN_FILE=""
 LIST_ONLY=0
-PREVIEW=""
-PREVIEW_SCREEN="choose"
-STATUS_FILE=""
 CHECK_PATH=""
 CHECK_PATH_SET=0
 EMBED=""
 EMBED_PID=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --visit) shift; VISIT="${1:-}" ;;
-    --nickname) shift; NICKNAME="${1:-}" ;;
+    --data-dir) shift; DATA_DIR="${1:-}" ;;
     --dry-run) DRY_RUN=1 ;;
     --plan-file) shift; PLAN_FILE="${1:-}" ;;
     --list-only) LIST_ONLY=1 ;;
-    --preview) shift; PREVIEW="${1:-}" ;;
-    --preview-screen) shift; PREVIEW_SCREEN="${1:-}" ;;
-    --status-file) shift; STATUS_FILE="${1:-}" ;;
     --check-path) shift; CHECK_PATH="${1:-}"; CHECK_PATH_SET=1 ;;
     --embed) shift; EMBED="${1:-}" ;;
     --watch-pid) shift; EMBED_PID="${1:-}" ;;
-    -h|--help) sed -n '3,42p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,39p' "$0"; exit 0 ;;
   esac
   [ $# -gt 0 ] && shift
 done
-[ -n "$PREVIEW" ] && DRY_RUN=1
-case "$PREVIEW_SCREEN" in checking|choose|confirm|work|done|offline) ;; *) PREVIEW_SCREEN=choose ;; esac
 
 # Test hooks (leave unset in real use): a root folder for the Applications folders, Homebrew
 # and Microsoft AutoUpdate; the signed-in user's name; time limits; a local copy of Homebrew's
 # app list ("none" skips it); and the PlistBuddy to read app versions with.
-R="${CHECKUP_ROOT:-}"
-SU_TIMEOUT="${CHECKUP_SU_TIMEOUT:-60}"
-OPEN_WAIT="${CHECKUP_OPEN_WAIT:-120}"
-TIME_LIMIT="${CHECKUP_TIME_LIMIT:-}"
-INDEX_FILE="${CHECKUP_INDEX_FILE:-}"
-PLISTBUDDY="${CHECKUP_PLISTBUDDY:-/usr/libexec/PlistBuddy}"
+R="${QAC_ROOT:-}"
+SU_TIMEOUT="${QAC_SU_TIMEOUT:-60}"
+OPEN_WAIT="${QAC_OPEN_WAIT:-120}"
+TIME_LIMIT="${QAC_TIME_LIMIT:-}"
+INDEX_FILE="${QAC_INDEX_FILE:-}"
+PLISTBUDDY="${QAC_PLISTBUDDY:-/usr/libexec/PlistBuddy}"
 case "$SU_TIMEOUT" in ''|*[!0-9]*) SU_TIMEOUT=60 ;; esac
 case "$OPEN_WAIT" in ''|*[!0-9]*) OPEN_WAIT=120 ;; esac
 case "$TIME_LIMIT" in ''|*[!0-9]*) TIME_LIMIT="" ;; esac
 INDEX_URL="https://formulae.brew.sh/api/cask.json"
-NET_URL="${CHECKUP_NET_URL:-http://captive.apple.com/hotspot-detect.html}"
+NET_URL="${QAC_NET_URL:-http://captive.apple.com/hotspot-detect.html}"
 MSUPDATE="$R/Library/Application Support/Microsoft/MAU2.0/Microsoft AutoUpdate.app/Contents/MacOS/msupdate"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 UI_DIR="$SCRIPT_DIR/mac-update"
 HELPER="$UI_DIR/helper.js"
 RULES="$SCRIPT_DIR/rules.json"
-# The window opens as its own app ("Update and Clean Up"), made on this Mac.
-# shellcheck source=mac-update/window-app.sh
-[ -f "$UI_DIR/window-app.sh" ] && . "$UI_DIR/window-app.sh"
 
 # ----------------------------------------------------------------- helpers --
 
@@ -157,8 +137,8 @@ jraw() { _k "$1"; OUT="$OUT$2"; }
 
 say() { [ "$LIST_ONLY" = "1" ] || printf '%s\n' "$1"; }
 
-# stop_early TEXT: the update step cannot go on. TEXT is said; in the QAC Mac Guardian app (--embed)
-# it is also the last line of the progress, an "end" with TEXT as its error, so the app shows it at
+# stop_early TEXT: the update step cannot go on. TEXT is said; in the app (--embed) it is also the
+# last line of the progress, an "end" with TEXT as its error, so the app shows it at
 # once instead of waiting for more.
 stop_early() {
   echo "  $1"
@@ -169,7 +149,7 @@ stop_early() {
   exit 1
 }
 
-# The processes a process started (pgrep, on OS X 10.8 and later; else ps).
+# The processes a process started (pgrep; else ps).
 child_pids() {
   if command -v pgrep >/dev/null 2>&1; then pgrep -P "$1" 2>/dev/null
   else ps -A -o pid= -o ppid= 2>/dev/null | awk -v p="$1" '$2 == p { print $1 }'; fi
@@ -210,7 +190,7 @@ stop_tree() {
 # Run a command with a time limit: run_limited SECS OUT ERR CMD... sends its output to OUT and
 # its errors to ERR ("+" for OUT). Returns the command's exit code, or 124 on timeout, after
 # stopping the command and everything it started. For the program being worked on (CUR), 126
-# when it was skipped, and its output is watched so the window can say how far it is.
+# when it was skipped, and its output is watched so the page can say how far it is.
 CUR=""
 run_limited() {
   local secs="$1" out="$2" err="$3" n=0 pid
@@ -239,10 +219,10 @@ run_limited() {
   wait "$pid"
 }
 
-# Skip was chosen in the window for the program being worked on.
+# Skip was chosen on the page for the program being worked on.
 skip_asked() { [ -n "$CUR" ] && [ -f "$STATE/skip-$CUR" ]; }
 
-# Tells the window when the command's output grows, and whether it downloads or installs.
+# Tells the page when the command's output grows, and whether it downloads or installs.
 NEWS_SIZE=""
 NEWS_DETAIL=""
 news() {
@@ -264,7 +244,7 @@ error_line() {
   grep -E '^(Error|error|sudo):' "$1" 2>/dev/null | tail -n 1 | tr -d '\000-\037' | cut -c1-160
 }
 
-# An app's version, read from its Info.plist the way the BEFORE check-up reads it.
+# An app's version, read from its Info.plist the way the check reads it.
 app_version() {
   local v
   [ -f "$1/Contents/Info.plist" ] || return 0
@@ -274,7 +254,7 @@ app_version() {
 }
 
 # Whether version A is newer than version B, by their numbers (the part before a comma, as
-# Homebrew writes them). Mac Care casks.py is_newer.
+# Homebrew writes them).
 ver_newer() {
   awk -v a="$1" -v b="$2" 'BEGIN {
     sub(/,.*/, "", a); sub(/,.*/, "", b)
@@ -290,8 +270,7 @@ ver_newer() {
 # ------------------------------------------------------------ who and where --
 
 # Homebrew refuses to run as root, and Finder and Microsoft AutoUpdate belong to the signed-in
-# user: when this runs as root, they are run as the user signed in at the screen (Mac Care
-# apply.py console_user and run_as).
+# user: when this runs as root, they are run as the user signed in at the screen.
 ME=$(id -u 2>/dev/null)
 if [ "$ME" = "0" ]; then
   CUSER=$(stat -f %Su /dev/console 2>/dev/null)
@@ -299,7 +278,7 @@ if [ "$ME" = "0" ]; then
 else
   CUSER=$(id -un 2>/dev/null)
 fi
-CUSER="${CHECKUP_USER:-$CUSER}"
+CUSER="${QAC_USER:-$CUSER}"
 case "$CUSER" in *[!A-Za-z0-9._-]*|.*|-*) CUSER="" ;; esac
 CUID=""
 [ -n "$CUSER" ] && CUID=$(id -u "$CUSER" 2>/dev/null)
@@ -324,7 +303,7 @@ in_session() {
 
 # Why an app may not be removed; prints nothing when it may. It must be an .app directly in
 # /Applications, one folder down, or in the signed-in user's own Applications folder. (Apple's
-# own apps, and apps not found by the BEFORE check-up, are turned away before this.)
+# own apps, and apps not found by the last check, are turned away before this.)
 path_problem() {
   local p="$1" rest
   case "$p" in
@@ -379,10 +358,12 @@ app_open() {
 
 # --------------------------------------------------------------------- setup --
 
-if [ -z "$VISIT" ] || [ ! -f "$VISIT/before.json" ]; then
-  if [ -n "${CHECKUP_QAC:-}" ]; then stop_early "Your Mac has not been checked yet. Choose Check my Mac first."; fi
-  echo "  The update step needs this Mac's BEFORE check-up. Run Start Check-Up and choose BEFORE first."
-  exit 1
+if [ -z "$EMBED" ] && [ -z "$PLAN_FILE" ] && [ "$LIST_ONLY" = "0" ]; then
+  echo "  This runs from the QAC Mac Guardian app. Usage: bash update-mac.sh --data-dir DIR --embed STATE" >&2
+  exit 2
+fi
+if [ -z "$DATA_DIR" ] || [ ! -f "$DATA_DIR/scan.json" ]; then
+  stop_early "Your Mac has not been checked yet. Choose Check my Mac first."
 fi
 if ! command -v osascript >/dev/null 2>&1; then
   stop_early "The update step runs on a Mac only."
@@ -390,33 +371,22 @@ fi
 OS_VER=$(sw_vers -productVersion 2>/dev/null)
 case "$OS_VER" in
   10.[0-9]|10.[0-9].*)
-    if [ -n "${CHECKUP_QAC:-}" ]; then stop_early "This Mac's macOS is too old for the update step. Update its apps by hand."; fi
-    echo "  The update window needs OS X 10.10 or later. Update this Mac's programs by hand, then choose AFTER."
-    exit 1 ;;
+    stop_early "This Mac's macOS is too old for the update step. Update its apps by hand." ;;
 esac
-# In the QAC Mac Guardian app its own JavaScriptCore runs the helper (CHECKUP_JS_HOST, the app's
-# program with --run-js), which also works where JavaScript for Automation cannot start: on some
-# older Macs a newer iPhone and iPad support part (MobileDevice) stops JXA from loading at all.
+# The app's own JavaScriptCore runs the helper (QAC_JS_HOST, the app's program with --run-js),
+# which also works where JavaScript for Automation cannot start: on some older Macs a newer
+# iPhone and iPad support part (MobileDevice) stops JXA from loading at all.
 JS_HOST=""
-if [ -n "${CHECKUP_QAC:-}" ] && [ -n "${CHECKUP_JS_HOST:-}" ] && [ -x "$CHECKUP_JS_HOST" ] &&
-   [ "$("$CHECKUP_JS_HOST" --run-js check 2>/dev/null < /dev/null)" = "ok" ]; then
-  JS_HOST=$CHECKUP_JS_HOST
+if [ -n "${QAC_JS_HOST:-}" ] && [ -x "$QAC_JS_HOST" ] &&
+   [ "$("$QAC_JS_HOST" --run-js check 2>/dev/null < /dev/null)" = "ok" ]; then
+  JS_HOST=$QAC_JS_HOST
 fi
-# Else the window and the helper need JavaScript for Automation (see mac-update/jxa-check.js).
+# Else the helper needs JavaScript for Automation (see mac-update/jxa-check.js).
 if [ -z "$JS_HOST" ] && [ "$(osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>/dev/null < /dev/null)" != "ok" ]; then
-  if [ -n "${CHECKUP_QAC:-}" ]; then
-    if osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>&1 < /dev/null | grep -q MobileDevice; then
-      stop_early "The update step cannot run on this Mac: a part of macOS it needs (the iPhone and iPad support) does not match this version of macOS. Update your apps by hand for now."
-    fi
-    stop_early "The update step cannot run on this Mac: a part of macOS it needs does not start. Update your apps by hand for now."
-  fi
   if osascript -l JavaScript "$UI_DIR/jxa-check.js" 2>&1 < /dev/null | grep -q MobileDevice; then
-    if [ -n "${CHECKUP_QAC:-}" ]; then echo "  The update step cannot run on this Mac: a part of macOS it needs (the iPhone and iPad support) does not match this version of macOS."; else echo "  The update step cannot run on this Mac: its part for iPhones and iPads (MobileDevice) was made for a newer macOS, and it stops a part this step needs. The check-up report says how to fix it."; fi
-  else
-    echo "  The update step cannot run on this Mac: a part of macOS it needs (JavaScript for Automation) does not start."
+    stop_early "The update step cannot run on this Mac: a part of macOS it needs (the iPhone and iPad support) does not match this version of macOS. Update your apps by hand for now."
   fi
-  if [ -n "${CHECKUP_QAC:-}" ]; then echo "  Update the programs by hand for now."; else echo "  Update the programs by hand for now, then choose AFTER."; fi
-  exit 1
+  stop_early "The update step cannot run on this Mac: a part of macOS it needs does not start. Update your apps by hand for now."
 fi
 OS_MAJOR=${OS_VER%%.*}
 case "$OS_MAJOR" in ''|*[!0-9]*) OS_MAJOR=0 ;; esac
@@ -426,25 +396,22 @@ case "$OS_MINOR" in ''|*[!0-9]*) OS_MINOR=0 ;; esac
 COMPUTER=$(scutil --get ComputerName 2>/dev/null)
 [ -n "$COMPUTER" ] || COMPUTER=$(hostname 2>/dev/null)
 
-TMPD=$(mktemp -d "${TMPDIR:-/tmp}/checkup-update.XXXXXX" 2>/dev/null)
+TMPD=$(mktemp -d "${TMPDIR:-/tmp}/qac-update.XXXXXX" 2>/dev/null)
 if [ -z "$TMPD" ] || [ ! -d "$TMPD" ]; then
-  if [ -n "${CHECKUP_QAC:-}" ]; then stop_early "The update step could not start. If your Mac's disk is almost full, free some space, then try again."; fi
-  echo "  Could not make a temporary folder."; exit 1
+  stop_early "The update step could not start. If your Mac's disk is almost full, free some space, then try again."
 fi
-UI_PID=""
 STATE=""
 JOB_PIDS=""
 WORKING=0
 STOP_REQ=""
 cleanup() {
-  [ -n "$STATE" ] && [ -n "$UI_PID" ] && type window_close >/dev/null 2>&1 && window_close "$STATE" "$UI_PID"
   # shellcheck disable=SC2086
-  [ -n "$JOB_PIDS$UI_PID" ] && stop_tree $JOB_PIDS $UI_PID
+  [ -n "$JOB_PIDS" ] && stop_tree $JOB_PIDS
   rm -rf "$TMPD" 2>/dev/null
 }
 trap cleanup EXIT
-# Closing Terminal or pressing Control-C while work is under way lets the current program
-# finish, skips the rest and saves what was done (as Mac Care's Stop does).
+# A stop while work is under way lets the current program finish, skips the rest and saves what
+# was done.
 on_signal() { if [ "$WORKING" = "1" ]; then STOP_REQ=1; else exit 130; fi; }
 trap on_signal INT TERM HUP
 
@@ -456,69 +423,31 @@ helper() {
 }
 
 say ""
-say "  Computer Check-Up Kit - update and clean up"
+say "  QAC Mac Guardian - update and clean up"
 [ "$DRY_RUN" = "1" ] && say "  Dry run: nothing is changed or saved."
 
-# (CHECKUP_QAC is set by the QAC Mac Guardian app: the same steps, in its own plain words.)
-STATE="$TMPD/window"
-# Embedded in the QAC Mac Guardian app: its folder is used, and the app is the "window".
+STATE="$TMPD/state"
+# Run by the app: its folder is used, and the app is the "window".
 [ -n "$EMBED" ] && STATE="$EMBED"
 case "$EMBED_PID" in ''|*[!0-9]*) EMBED_PID="" ;; esac
 PROG=""
 mkdir -p "$STATE"
-# ui_alive: the window (or the app that shows the page) is still there.
-ui_alive() {
-  if [ -n "$EMBED" ]; then [ -z "$EMBED_PID" ] || kill -0 "$EMBED_PID" 2>/dev/null; return; fi
-  kill -0 "$UI_PID" 2>/dev/null
-}
+# ui_alive: the app that shows the page is still there.
+ui_alive() { [ -z "$EMBED_PID" ] || kill -0 "$EMBED_PID" 2>/dev/null; }
 prog() { [ -n "$PROG" ] && printf '%s\n' "$1" >> "$PROG"; }
 check() { prog "{\"t\":\"check\",\"key\":\"$1\",\"state\":\"$2\"}"; }
 
-# The window opens at once and says what is being checked; the choices follow.
-# As its own app when it can be made (the page is copied next to it, so the app reads nothing
-# from the stick); else, or if that app does not open, through osascript.
-WIN_HOW=""
-WIN_CHOICES=""
-start_window() {
-  WIN_CHOICES="$1"
-  [ -n "$EMBED" ] && return 0
-  if [ -z "$WIN_HOW" ] && type window_app >/dev/null 2>&1 && cp "$UI_DIR/window.html" "$STATE/window.html" 2>/dev/null &&
-      window_app JavaScript "$UI_DIR/window.js" "$TMPD/app" "Update and Clean Up" "$STATE" "$STATE/window.html" "$1" "$STATE" "${PREVIEW:--}" "$PREVIEW_SCREEN" update "$$"; then
-    WIN_HOW=app
-    UI_PID=$WIN_OPEN
-    return
-  fi
-  WIN_HOW=osascript
-  osascript -l JavaScript "$UI_DIR/window.js" "$UI_DIR/window.html" "$1" "$STATE" "${PREVIEW:--}" "$PREVIEW_SCREEN" < /dev/null > "$STATE/window.log" 2>&1 &
-  UI_PID=$!
-}
-# note_status WORD: tells the start window (--status-file) how far this has got.
-note_status() { [ -n "$STATUS_FILE" ] && printf '%s\n' "$1" >> "$STATUS_FILE"; return 0; }
-OPENED=""
-window_up() { [ -z "$OPENED" ] && [ -f "$STATE/ready" ] && { OPENED=1; note_status open; }; return 0; }
+# window_gone: the app is gone, so the work ends here (nothing to wait for without --embed).
 window_gone() {
-  window_up
-  if [ -n "$EMBED" ]; then
-    ui_alive && return 1
-    say "  Closed without changes."
-    exit 0
-  fi
-  [ -n "$UI_PID" ] || return 1
-  kill -0 "$UI_PID" 2>/dev/null && return 1
-  wait "$UI_PID" 2>/dev/null
-  UI_PID=""
-  if [ -f "$STATE/ready" ]; then say "  Closed without changes."; exit 0; fi
-  if [ "$WIN_HOW" = "app" ]; then start_window "$WIN_CHOICES"; return 1; fi
-  say "  The update window could not open."
-  cat "$TMPD/app/osacompile.log" "$TMPD/app/open.log" "$STATE/window.log" 2>/dev/null | grep -v '^[[:space:]]*$' | grep -v 'replacing existing signature' | sed 's/^/    /' | tail -n 5
-  exit 1
+  [ -n "$EMBED" ] || return 1
+  ui_alive && return 1
+  say "  Closed without changes."
+  exit 0
 }
-if [ -z "$PLAN_FILE" ] && [ "$LIST_ONLY" = "0" ] && [ -z "$PREVIEW" ]; then
+if [ -z "$PLAN_FILE" ] && [ "$LIST_ONLY" = "0" ]; then
   PROG="$STATE/progress.jsonl"
   : > "$PROG"
-  start_window -
-  say "  The update window is open."
-  # Without internet the window says so and waits: Check again, or close it (Cancel).
+  # Without internet the page says so and waits: Check again, or close it (Cancel).
   if ! net_ok; then
     say "  Waiting for the internet."
     prog '{"t":"net","ok":false}'
@@ -541,8 +470,7 @@ BREW=""
 for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
   if [ -x "$R$b" ]; then BREW="$R$b"; break; fi
 done
-# SUDO_ASKPASS makes Homebrew's own sudo calls fail at once instead of asking for a password
-# (Mac Care apply.py run_as).
+# SUDO_ASKPASS makes Homebrew's own sudo calls fail at once instead of asking for a password.
 brew_cmd() {
   as_user env HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_COLOR=1 HOMEBREW_NO_EMOJI=1 \
     NONINTERACTIVE=1 SUDO_ASKPASS=/usr/bin/false "$BREW" "$@"
@@ -564,15 +492,15 @@ if [ -n "$BREW" ]; then
   if [ "$ME" = "0" ] && [ -z "$CUSER" ]; then BREW_STATE=root
   else
     say "  Asking Homebrew which programs have newer versions..."
-    # --greedy also lists apps that update themselves (Mac Care updates.py list_brew_outdated);
+    # --greedy also lists apps that update themselves ;
     # the helper drops those that already did.
     ( run_limited 120 "$TMPD/outdated.json" /dev/null brew_cmd outdated --greedy --json=v2; echo $? > "$TMPD/outdated.rc"
       run_limited 60 "$TMPD/casks.json" /dev/null brew_work info --json=v2 --installed --cask; echo $? > "$TMPD/casks.rc" ) &
     BREW_PID=$!
   fi
 fi
-# Microsoft AutoUpdate is asked what it would update, as the signed-in user (Mac Care apply.py
-# update_office: asking it to install when nothing is waiting makes it hang).
+# Microsoft AutoUpdate is asked what it would update, as the signed-in user (asking it to
+# install when nothing is waiting makes it hang).
 if [ -x "$MSUPDATE" ]; then
   if [ "$ME" = "0" ] && [ -z "$CUSER" ]; then MAU_STATE=root
   else
@@ -582,7 +510,7 @@ if [ -x "$MSUPDATE" ]; then
   fi
 fi
 if [ -z "$PLAN_FILE" ]; then
-  # Homebrew's public list of apps and their newest versions (Mac Care casks.py), so apps
+  # Homebrew's public list of apps and their newest versions , so apps
   # Homebrew did not install can be checked too. Only read; nothing about this Mac is sent.
   if [ "$INDEX_FILE" = "none" ]; then :
   elif [ -n "$INDEX_FILE" ]; then
@@ -592,7 +520,7 @@ if [ -z "$PLAN_FILE" ]; then
     ( run_limited 60 "$TMPD/index.json" "$TMPD/index.err" curl -fsS --compressed --proto =https --max-time 45 "$INDEX_URL"; echo $? > "$TMPD/index.rc" ) &
     IDX_PID=$!
   fi
-  # macOS updates waiting now (a few seconds; the BEFORE check-up's list is used if it is slow).
+  # macOS updates waiting now (a few seconds; the last check's list is used if it is slow).
   if command -v softwareupdate >/dev/null 2>&1; then
     say "  Asking Apple which macOS updates are waiting..."
     ( run_limited "$SU_TIMEOUT" "$TMPD/su.txt" + softwareupdate --list; echo $? > "$TMPD/su.rc" ) &
@@ -605,7 +533,7 @@ if [ -n "$MAU_PID" ]; then check mau running; else check mau "$MAU_STATE"; fi
 if [ -n "$IDX_PID" ]; then check index running; else check index "$INDEX_STATE"; fi
 if [ -n "$SU_PID" ]; then check macos running; else check macos skipped; fi
 
-# Waits for the checks, telling the window as each one finishes; stops if the window is closed.
+# Waits for the checks, telling the page as each one finishes; stops if the app is closed.
 while :; do
   left=0
   if [ -n "$BREW_PID" ] && ! kill -0 "$BREW_PID" 2>/dev/null; then
@@ -649,24 +577,19 @@ JOB_PIDS=""
 
 OUT=""; SEP=""
 jo ""
-js user "$CUSER"; js os "$OS_VER"; js nickname "$NICKNAME"; jb dryRun "$DRY_RUN"
+js user "$CUSER"; js os "$OS_VER"; jb dryRun "$DRY_RUN"
 js brew "$BREW_STATE"; js mau_state "$MAU_STATE"; js index_state "$INDEX_STATE"
 jc
 printf '%s\n' "$OUT" > "$TMPD/inputs.json"
 
 CHOICES="$TMPD/choices.json"
-# The update logs of this computer's check-ups (oldest first): programs ignored there stay so.
+# The log of earlier runs: programs ignored there stay so.
 EARLIER=()
-for f in "$(dirname "$VISIT")"/*/update.json; do [ -f "$f" ] && EARLIER[${#EARLIER[@]}]="$f"; done
-helper "$CHOICES" choices "${R:--}" "$TMPD/inputs.json" "$VISIT/before.json" "$RULES" "$OUTDATED" "$CASKS" "$SU_FILE" "$MAU_FILE" "$INDEX" ${EARLIER[@]+"${EARLIER[@]}"}
+[ -f "$DATA_DIR/update.json" ] && EARLIER[0]="$DATA_DIR/update.json"
+helper "$CHOICES" choices "${R:--}" "$TMPD/inputs.json" "$DATA_DIR/scan.json" "$RULES" "$OUTDATED" "$CASKS" "$SU_FILE" "$MAU_FILE" "$INDEX" ${EARLIER[@]+"${EARLIER[@]}"}
 if [ "$(head -c 1 "$CHOICES" 2>/dev/null)" != "{" ]; then
-  if [ -n "${CHECKUP_QAC:-}" ]; then
-    sed 's/^/    /' "$TMPD/helper.err" 2>/dev/null | tail -n 3
-    stop_early "Could not read the last check of this Mac. Check your Mac again, then open Updates."
-  fi
-  echo "  Could not read the BEFORE check-up ($VISIT/before.json)."
   sed 's/^/    /' "$TMPD/helper.err" 2>/dev/null | tail -n 3
-  exit 1
+  stop_early "Could not read the last check of this Mac. Check your Mac again, then open Updates."
 fi
 
 if [ "$LIST_ONLY" = "1" ]; then
@@ -680,19 +603,12 @@ if [ -n "$PLAN_FILE" ]; then
   if [ ! -f "$PLAN_FILE" ]; then echo "  No plan file at $PLAN_FILE"; exit 1; fi
   PLAN="$PLAN_FILE"
 else
-  if [ -n "$PREVIEW" ]; then
-    PROG="$STATE/progress.jsonl"
-    : > "$PROG"
-    start_window "$CHOICES"
-  else
-    cp "$CHOICES" "$STATE/choices.json"
-    prog '{"t":"choices"}'
-  fi
-  # Until a plan is chosen; window_gone ends here, or opens the window another way.
+  cp "$CHOICES" "$STATE/choices.json"
+  prog '{"t":"choices"}'
+  # Until a plan is chosen; window_gone ends here if the app is closed.
   while :; do
     while ui_alive; do
       [ -f "$STATE/plan.json" ] && break
-      window_up
       if [ -f "$STATE/netcheck" ]; then
         rm -f "$STATE/netcheck"
         if net_ok; then prog '{"t":"net","ok":true}'; else prog '{"t":"net","ok":false}'; fi
@@ -700,18 +616,9 @@ else
       sleep 0.2
     done
     [ -f "$STATE/plan.json" ] && break
-    if [ -n "$PREVIEW" ]; then
-      wait "$UI_PID" 2>/dev/null
-      UI_PID=""
-      if [ -s "$PREVIEW" ]; then say "  Saved $PREVIEW"; exit 0; fi
-      say "  Could not save the picture."
-      cat "$TMPD/app/osacompile.log" "$TMPD/app/open.log" "$STATE/window.log" 2>/dev/null | grep -v 'replacing existing signature' | sed 's/^/    /' | tail -n 5
-      exit 1
-    fi
     window_gone
   done
   PLAN="$STATE/plan.json"
-  note_status started
 fi
 
 # One task per line: P (do it) or X (refused, with the reason), then S for the steps.
@@ -763,15 +670,14 @@ PROGS=""
 STEPS=""
 BAD=0
 SKIPPED=0
-# The app macOS asks about: the Start Check-Up app (it says so), else Terminal.
-HOST_APP="${CHECKUP_HOST:-Terminal}"
+# The app macOS asks about: QAC Mac Guardian (the app passes its name), else Terminal.
+HOST_APP="${QAC_HOST:-Terminal}"
 case "$HOST_APP" in *[!A-Za-z0-9\ .-]*|'') HOST_APP=Terminal ;; esac
 BLOCKED="macOS stopped $HOST_APP from changing this app. Allow $HOST_APP under System Settings > Privacy & Security > App Management, then try again."
-OPEN_SKIP="It was open, so it was skipped. Quit it, then run UPDATE again."
-[ -n "${CHECKUP_QAC:-}" ] && OPEN_SKIP="It was open, so it was skipped. Quit it, then update again."
+OPEN_SKIP="It was open, so it was skipped. Quit it, then update again."
 
-# set_task I STATE DETAIL [STAGE] [OPEN_APP]: a line for the window. STAGE is Download or
-# Install; OPEN_APP names an app that is open (the window then offers to quit it).
+# set_task I STATE DETAIL [STAGE] [OPEN_APP]: a line for the page. STAGE is Download or
+# Install; OPEN_APP names an app that is open (the page then offers to quit it).
 set_task() {
   local extra=""
   [ -n "${4:-}" ] && extra=",\"stage\":\"$4\""
@@ -807,14 +713,14 @@ finish_skip() {
   set_task "$i" skipped "$msg${note:+. $note}"
   say "    $msg"
 }
-dry_pause() { { [ -n "$UI_PID" ] || [ -n "$EMBED" ]; } && sleep 1; }
+dry_pause() { [ -n "$EMBED" ] && sleep 1; }
 # (Embedded: the app being gone counts as Stop.)
 stop_asked() { [ -n "$STOP_REQ" ] || [ -f "$STATE/stop" ] || { [ -n "$EMBED" ] && ! ui_alive; }; }
 
 # finish_program I RESULT CODE MESSAGE [STATE] [DETAIL]: records a program (update.json) and shows
-# the result; STATE is how the window shows it (done, attention or failed). MESSAGE is in plain
+# the result; STATE is how the page shows it (done, attention or failed). MESSAGE is in plain
 # words, as the report shows it; DETAIL (a command to run, what a tool said) is shown in the
-# window (and Terminal) only.
+# page only.
 finish_program() {
   local i="$1" result="$2" code="$3" msg="$4" state="${5:-}" detail="${6:-}" saved
   if [ -z "$state" ]; then state=done; [ "$result" = "failed" ] && state=failed; fi
@@ -858,7 +764,7 @@ quit_app() {
   in_session osascript -e 'on run argv' -e 'tell application id (item 1 of argv) to quit' -e 'end run' "$bid" > "$TMPD/quit-$1.txt" 2>&1 < /dev/null &
 }
 
-# Waits for an open app to be quit; never closes it by itself (Mac Care apply.py: open apps are
+# Waits for an open app to be quit; never closes it by itself (open apps are
 # skipped, never closed). Returns 1 if it is still open after OPEN_WAIT seconds or Stop was
 # pressed, and 2 if it was skipped.
 wait_closed() {
@@ -888,8 +794,8 @@ still_open() {
   if [ "$2" = "2" ]; then finish_skip "$1"; else finish_program "$1" failed "" "$OPEN_SKIP" attention; fi
 }
 
-# A Homebrew command that did not work (Mac Care apply.py PLAIN_FAILURES): FAIL_MSG in plain
-# words for the report, FAIL_DETAIL for the window (what to run, what Homebrew said).
+# A Homebrew command that did not work : FAIL_MSG in plain
+# words for the report, FAIL_DETAIL for the page (what to run, what Homebrew said).
 brew_failure() {
   local f="$1" verb="$2" args="$3" rc="$4" e
   local offline="This Mac is not connected to the internet. Connect to Wi-Fi, then try again."
@@ -897,8 +803,7 @@ brew_failure() {
   if grep -q 'App Management' "$f" 2>/dev/null; then FAIL_MSG="$BLOCKED"; return; fi
   if grep -qiE 'sudo|password|a terminal is required' "$f" 2>/dev/null; then
     FAIL_MSG="It needs the Mac's administrator password, which this step never types."
-    FAIL_DETAIL="To do it yourself, run this in Terminal: brew $args"
-    [ -n "${CHECKUP_QAC:-}" ] && FAIL_DETAIL="Update it from the program itself, or ask someone you trust to help."
+    FAIL_DETAIL="Update it from the program itself, or ask someone you trust to help."
     return
   fi
   if grep -qiE 'not enough (free )?(disk )?space|no space left' "$f" 2>/dev/null; then FAIL_MSG="Not enough storage space. Free up some space, then try again."; return; fi
@@ -945,7 +850,7 @@ wait_all() {
 }
 NO_APP="its app was not found, so it could not be checked that it is closed."
 
-# The app's version after an update, checked the way Mac Care apply.py check_result does: the
+# The app's version after an update, checked afterwards: the
 # updater finishing is not proof that the app changed.
 version_problem() {
   local real="$1" was="$2" now
@@ -962,7 +867,7 @@ do_update_brew() {
   if ! token_ok "$id"; then finish_program "$i" failed "" "Not updated: Homebrew does not know it by that name."; return; fi
   waits=$(task_waits "$i")
   # A cask is updated only when its app can be checked to be closed.
-  if [ "$kind" = "cask" ] && [ -z "$waits" ]; then finish_program "$i" failed "" "Not updated: $NO_APP" "" "$([ -n "${CHECKUP_QAC:-}" ] && echo "To update it anyway, quit it, then update again." || echo "To update it anyway, quit it, then run this in Terminal: brew $args")"; return; fi
+  if [ "$kind" = "cask" ] && [ -z "$waits" ]; then finish_program "$i" failed "" "Not updated: $NO_APP" "" "To update it anyway, quit it, then update again."; return; fi
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would run brew $args"; return; fi
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   real=$(task_app "$i")
@@ -972,7 +877,7 @@ do_update_brew() {
   if [ -n "$avail" ]; then run_text "$i" "Downloading and installing version $avail..."
   else run_text "$i" "Downloading and installing..."; fi
   out="$TMPD/brew-$i.txt"
-  # Mac Care apply.py brew_commands: a cask Homebrew manages is updated with --greedy.
+  # A cask Homebrew manages is updated with --greedy.
   if [ "$kind" = "cask" ]; then run_limited 3600 "$out" + brew_work upgrade --cask --greedy "$id"
   else run_limited 3600 "$out" + brew_work upgrade "$id"; fi
   rc=$?
@@ -982,7 +887,7 @@ do_update_brew() {
     return
   fi
   # macOS App Management can stop Homebrew changing an app with only a popup, and brew may
-  # still exit 0 (Mac Care apply.py update_with_brew).
+  # still exit 0.
   if grep -q 'App Management' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "$BLOCKED"; return; fi
   if [ "$rc" = "0" ]; then
     if grep -qiE 'already installed|not upgrading|already up-to-date' "$out" 2>/dev/null; then finish_program "$i" not-needed 0 "Already up to date"; return; fi
@@ -999,7 +904,7 @@ do_update_brew() {
 }
 
 # Microsoft AutoUpdate, told to install only what it listed, with AutoUpdate itself first when
-# it has an update (Mac Care apply.py update_office and msupdate_result: it can exit 0 after
+# it has an update (it can exit 0 after
 # giving up, so "Timeout while waiting" counts as a failure).
 do_update_mau() {
   local i="$1" id="${T_ID[$1]}" extra="${T_EXTRA[$1]}" rc out real was v now apps waits
@@ -1038,7 +943,7 @@ do_remove_cask() {
   local i="$1" id="${T_ID[$1]}" rc out waits
   if ! token_ok "$id"; then finish_program "$i" failed "" "Not removed: Homebrew does not know it by that name."; return; fi
   waits=$(task_waits "$i")
-  if [ -z "$waits" ]; then finish_program "$i" failed "" "Not removed: $NO_APP" "" "$([ -n "${CHECKUP_QAC:-}" ] && echo "To remove it anyway, quit it, then try again." || echo "To remove it anyway, quit it, then run this in Terminal: brew uninstall --cask $id")"; return; fi
+  if [ -z "$waits" ]; then finish_program "$i" failed "" "Not removed: $NO_APP" "" "To remove it anyway, quit it, then try again."; return; fi
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would run brew uninstall --cask $id"; return; fi
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   # Homebrew would quit the app itself; it is left to you instead.
@@ -1080,9 +985,9 @@ do_remove_app() {
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would move $p to the Trash"; return; fi
   wait_closed "$i" "$real" || { still_open "$i" $?; return; }
   # An app installed by an installer package belongs to the system: Finder then asks for the
-  # Mac's password itself. That is for you (or the owner) to type; this step never does.
+  # Mac's password itself. That is for you to type; this step never does.
   owner=$(stat -f %Su "$real" 2>/dev/null)
-  # The first time, macOS asks whether this kit's app may control Finder; without an answer Finder
+  # The first time, macOS asks whether this app may control Finder; without an answer Finder
   # waits two minutes, then the app is moved to the Trash folder directly.
   if [ -n "$CUSER" ] && [ "$owner" = "$CUSER" ]; then run_text "$i" "Moving it to the Trash... If macOS asks to let $HOST_APP control Finder, click OK."
   else run_text "$i" "Moving it to the Trash. Finder may ask for the Mac's password; type it yourself if it should go."; fi
@@ -1109,7 +1014,7 @@ do_remove_app() {
 }
 
 # macOS updates are installed in Software Update, never here: on Apple silicon they need the
-# owner's password (Mac Care macos.py leaves them to Software Update), and this step neither
+# administrator's password, and this step neither
 # asks for passwords nor restarts the Mac.
 do_step() {
   local i="$1" key="${T_ACTION[$1]}" url what ok fail rc
@@ -1150,14 +1055,14 @@ WORKING=1
 i=0
 while [ "$i" -lt "$N" ]; do
   CUR=""; [ "${T_TYPE[$i]}" = "P" ] && CUR=$i
-  # Skipped before its turn (the row's menu in the window).
+  # Skipped before its turn (the row's menu on the page).
   if skip_asked; then
     say "  ${T_TITLE[$i]}"
     finish_skip "$i"
     i=$((i + 1))
     continue
   fi
-  # Stop (in the window, or Control-C): what is running finishes, the rest is skipped.
+  # Stop (on the page, or a signal): what is running finishes, the rest is skipped.
   if stop_asked; then
     set_task "$i" skipped "Skipped: stopped by you"
     [ "${T_TYPE[$i]}" = "P" ] && [ "$DRY_RUN" = "0" ] && record "${T_NAME[$i]}" "${T_ID[$i]}" "${T_ACTION[$i]}" "${T_VER[$i]}" "${T_AVAIL[$i]}" skipped "" "Skipped"
@@ -1203,7 +1108,7 @@ if [ "$DRY_RUN" = "0" ] && { [ -n "$PROGS" ] || [ -n "$STEPS" ]; }; then
   jraw steps "[$STEPS]"; jraw programs "[$PROGS]"
   jc
   printf '%s\n' "$OUT" > "$TMPD/run.json"
-  UJ="$VISIT/update.json"
+  UJ="$DATA_DIR/update.json"
   OLD="-"
   [ -f "$UJ" ] && OLD="$UJ"
   if ! helper "$TMPD/update.json" merge "$OLD" "$TMPD/run.json" || [ "$(head -c 1 "$TMPD/update.json" 2>/dev/null)" != "{" ]; then
@@ -1211,7 +1116,7 @@ if [ "$DRY_RUN" = "0" ] && { [ -n "$PROGS" ] || [ -n "$STEPS" ]; }; then
     # readable one is never set aside: it stays as it is, and the run is reported as not saved.
     rm -f "$TMPD/update.json"
     if [ "$OLD" != "-" ] && helper "$TMPD/old-log.json" log "$OLD" && [ "$(head -c 4 "$TMPD/old-log.json" 2>/dev/null)" = "null" ] &&
-      mv "$UJ" "$VISIT/update (unreadable $(date "+%Y-%m-%d %H%M%S")).json" 2>/dev/null; then
+      mv "$UJ" "$DATA_DIR/update (unreadable $(date "+%Y-%m-%d %H%M%S")).json" 2>/dev/null; then
       say "  The earlier update.json could not be read. It was kept as \"update (unreadable ...).json\" and a new one started."
       helper "$TMPD/update.json" merge - "$TMPD/run.json"
     fi
@@ -1220,7 +1125,7 @@ if [ "$DRY_RUN" = "0" ] && { [ -n "$PROGS" ] || [ -n "$STEPS" ]; }; then
     SAVED=true
   else
     rm -f "$UJ.tmp" 2>/dev/null
-    SAVE_ERR="Could not save update.json in $VISIT"
+    SAVE_ERR="Could not save update.json in $DATA_DIR"
   fi
 fi
 _esc "$SAVE_ERR"
@@ -1232,13 +1137,8 @@ if [ "$SKIPPED" -gt 0 ]; then say "  Stopped: $SKIPPED item(s) were skipped."; f
 if [ "$BAD" -gt 0 ]; then say "  Finished, with $BAD item(s) to look at above."
 elif [ "$N" -gt 0 ]; then say "  Finished."; fi
 if [ "$DRY_RUN" = "1" ]; then say "  Dry run: nothing was changed or saved."
-elif [ "$SAVED" = "true" ]; then say "  Saved in $VISIT/update.json"
+elif [ "$SAVED" = "true" ]; then say "  Saved in $DATA_DIR/update.json"
 elif [ -n "$SAVE_ERR" ]; then say "  $SAVE_ERR"; fi
 
-if [ -n "$UI_PID" ] && [ -z "$STOP_REQ" ]; then
-  say "  The update window shows what happened. Close it when you are done."
-  wait "$UI_PID" 2>/dev/null
-  UI_PID=""
-fi
 [ -n "$SAVE_ERR" ] && exit 1
 exit 0

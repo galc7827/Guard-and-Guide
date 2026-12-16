@@ -29,7 +29,7 @@ const four = (v) => v + '.0';
 const PLACES = [
   ['package.json', /^  "version": "([^"]*)",$/m],
   ['apps/core/collect/Assess-Windows.ps1', /^\$CollectorVersion = '([^']*)'$/m],
-  ['apps/core/collect/assess-mac.sh', /^CHECKUP_VERSION="([^"]*)"$/m],
+  ['apps/core/collect/assess-mac.sh', /^QAC_CORE_VERSION="([^"]*)"$/m],
   ['apps/windows/QacCommon.ps1', /^\$script:QacVersion = '([^']*)'$/m],
   ['apps/install/QacInstallCommon.ps1', /^\$script:QacVersion = '([^']*)'$/m],
   ['apps/install/install-qac-mac.sh', /^VERSION="([^"]*)"$/m],

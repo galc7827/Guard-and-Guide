@@ -52,7 +52,7 @@ test('Windows windows: every page and list scroll area shows its scroll bar when
   assert.match(app, /function Set-QacPreview[\s\S]*?QAC_PREVIEW_SIZE[\s\S]*?VerticalScrollBarVisibility = 'Hidden'/);
 });
 
-test('QAC Mac Updater: the page keeps the classic scroll bar (never the kind that fades away), with room for it', () => {
+test('QAC Mac Guardian: the page keeps the classic scroll bar (never the kind that fades away), with room for it', () => {
   const m = read('apps/mac/src/QacMain.m');
   assert.match(m, /- \(void\)keepScrollBars \{[\s\S]*?scrollerStyle = NSScrollerStyleLegacy/);
   assert.match(m, /\[self keepScrollBars\];\s*\[\[NSNotificationCenter defaultCenter\] addObserver:self selector:@selector\(scrollerStyleChanged:\)\s*name:NSPreferredScrollerStyleDidChangeNotification/,

@@ -1,5 +1,5 @@
 #!/bin/bash
-# QAC Mac Updater: removes the app, its reminder, its settings and (unless asked to keep
+# QAC Mac Guardian: removes the app, its reminder, its settings and (unless asked to keep
 # them) its past checks. Run from the app's Settings, or from the stick. It asks in ordinary Mac
 # dialogs whether to keep the past checks.
 #   --keep-checks     keep the past checks (no question)
@@ -19,7 +19,7 @@ if [ -z "$QAC_UNINSTALL_COPY" ]; then
   exec /bin/bash "$TMPD/u.sh" "$@"
 fi
 
-APP_NAME="QAC Mac Updater.app"
+APP_NAME="QAC Mac Guardian.app"
 LABEL="com.qac.macupdater.reminder"
 # A test override (QAC_*_DIR) is believed only when it points into a temporary folder: a stray
 # or planted variable can then never make this script remove or replace anything in the real places.
@@ -45,7 +45,7 @@ override() {
 }
 APPS=$(override QAC_APPS_DIR /Applications) || { rm -rf "$QAC_UNINSTALL_COPY"; exit 1; }
 AGENTS=$(override QAC_AGENTS_DIR "$HOME/Library/LaunchAgents") || { rm -rf "$QAC_UNINSTALL_COPY"; exit 1; }
-DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/QAC Mac Updater") || { rm -rf "$QAC_UNINSTALL_COPY"; exit 1; }
+DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/QAC Mac Guardian") || { rm -rf "$QAC_UNINSTALL_COPY"; exit 1; }
 APP="$APPS/$APP_NAME"
 PLIST="$AGENTS/$LABEL.plist"
 
@@ -67,14 +67,14 @@ on run argv
   set theButtons to text items of (item 2 of argv)
   set theIcon to note
   if (item 4 of argv) is "caution" then set theIcon to caution
-  set r to display dialog (item 1 of argv) with title "QAC Mac Updater" buttons theButtons default button (item 3 of argv) with icon theIcon
+  set r to display dialog (item 1 of argv) with title "QAC Mac Guardian" buttons theButtons default button (item 3 of argv) with icon theIcon
   return button returned of r
 end run
 OSA
 }
 
 if [ "$KEEP" = "ask" ]; then
-  C=$(ask "This removes QAC Mac Updater from this Mac.
+  C=$(ask "This removes QAC Mac Guardian from this Mac.
 
 Do you want to keep your past computer checks, in case you install it again later?" "Cancel,Remove everything,Keep my checks" "Keep my checks" "note") || { rm -rf "$QAC_UNINSTALL_COPY"; exit 2; }
   case "$C" in
@@ -110,7 +110,7 @@ else
 fi
 rm -rf "$QAC_UNINSTALL_COPY"
 echo "Removed."
-MSG="QAC Mac Updater has been removed."
+MSG="QAC Mac Guardian has been removed."
 [ "$KEEP" = "yes" ] && MSG="$MSG Your past checks were kept."
 ask "$MSG" "OK" "OK" "note" > /dev/null
 exit 0

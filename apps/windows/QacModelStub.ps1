@@ -1,4 +1,4 @@
-# QAC Computer Updater (Windows): a small stand-in for Get-QacReportModel (QacEngine.ps1, written by
+# QAC Computer Guardian (Windows): a small stand-in for Get-QacReportModel (QacEngine.ps1, written by
 # the model session) that builds a report model of the same shape from the saved scans. The app
 # uses the real one when QacEngine.ps1 exists, and this one until then. Also a sample for pictures
 # and tests (Pat Smith's laptop). Pure ASCII. Dot-sourced by QacApp.ps1.

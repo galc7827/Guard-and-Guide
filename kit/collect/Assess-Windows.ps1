@@ -55,7 +55,7 @@
     administrator permission).
 
 .PARAMETER ScanFile
-    For the QAC Computer Updater app: run one check and save it as this file (JSON), then stop. It
+    For the QAC Computer Guardian app: run one check and save it as this file (JSON), then stop. It
     keeps no BEFORE/AFTER folders, no copy on this PC and no list of check-ups, and asks nothing.
     Used with -Ui, so the app can show each step.
 
@@ -89,7 +89,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '1.10.0'
+$CollectorVersion = '2.0.0'
 if ($ScanFile -and -not $Phase) { $Phase = 'pre' }
 $Interactive = -not $Phase
 $ScriptPath = $MyInvocation.MyCommand.Definition

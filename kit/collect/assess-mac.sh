@@ -27,7 +27,7 @@
 # Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only
 # (the check-up window and the update window need 10.10). No administrator password needed.
 
-CHECKUP_VERSION="1.10.0"
+CHECKUP_VERSION="2.0.0"
 
 PHASE=""
 DATA=""
@@ -408,7 +408,7 @@ JXA=""; JXA_SAID=""; JXA_DONE=""
 jxa_ok() { jxa_check; [ "$JXA" = ok ]; }
 jxa_bad() { jxa_check; [ "$JXA" = mobiledevice ] || [ "$JXA" = broken ]; }
 # The kit's JavaScript (mac-update/helper.js, mac-update/extensions.js) runs under JavaScript for
-# Automation. In the QAC Mac Updater app its own JavaScriptCore runs it instead (CHECKUP_JS_HOST,
+# Automation. In the QAC Mac Guardian app its own JavaScriptCore runs it instead (CHECKUP_JS_HOST,
 # the app's program with --run-js), which also works where JXA cannot start.
 JS_HOST=""
 if [ -n "${CHECKUP_JS_HOST:-}" ] && [ -x "$CHECKUP_JS_HOST" ] && [ "$("$CHECKUP_JS_HOST" --run-js check 2>/dev/null < /dev/null)" = "ok" ]; then

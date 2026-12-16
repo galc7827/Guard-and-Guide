@@ -28,7 +28,7 @@ $FirmwareHoldWords = 'A firmware update may still be finishing. Leave this PC on
 # A step that found nothing to do (the same rule as the report's, app/engine.js updNoop).
 $NoopPattern = '(?i)^bypassed\b|already (up to date|there|on the newest)|no (office )?change was needed|found no updates|nothing to (do|install|download)|had started no update'
 
-# The scripts' words, for the people who use QAC Computer Updater: no error codes, package ids or
+# The scripts' words, for the people who use QAC Computer Guardian: no error codes, package ids or
 # technician's wording ("verify before handoff", "SoftPaqs"), and a next step they can take.
 # Only what the window shows is changed: update.json keeps the scripts' own words for the report.
 function Get-PlainStepText([string]$Text) {
@@ -1608,7 +1608,7 @@ function Get-PlanTasks($Plan, $Facts) {
     return ,$tasks
 }
 
-# What a task's row shows. In QAC Computer Updater (Personal) the scripts' words are made plain.
+# What a task's row shows. In QAC Computer Guardian (Personal) the scripts' words are made plain.
 function Get-TaskText([string]$Detail) {
     $s = Format-CleanText $Detail
     if ($global:CheckupUpd.Personal) { $s = Format-CleanText (Get-PlainStepText $s) }
@@ -1696,7 +1696,7 @@ function New-VerifiedRestorePoint([string]$Description) {
 }
 
 function Get-RestorePointName {
-    if ($global:CheckupUpd.Personal) { return 'Before QAC Computer Updater updates' }
+    if ($global:CheckupUpd.Personal) { return 'Before QAC Computer Guardian updates' }
     return 'Before Computer Check-Up updates'
 }
 

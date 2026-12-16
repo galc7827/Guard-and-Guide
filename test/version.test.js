@@ -19,12 +19,12 @@ test('VERSION is MAJOR.MINOR.PATCH and every place in the kit has it', () => {
   const mac = ['QacMain.m', 'QacPages.m'].map((f) => fs.readFileSync(path.join(ROOT, 'apps', 'mac', 'src', f), 'utf8')).join('\n');
   assert.doesNotMatch(mac, /[Vv]ersion \d+\.\d+/, 'no version typed into the Mac pages');
   assert.match(mac, /@"Version " QAC_VERSION/);
-  assert.match(mac, /@"QAC Mac Updater, version " QAC_VERSION/);
+  assert.match(mac, /@"QAC Mac Guardian, version " QAC_VERSION/);
 });
 
 test('the built programs carry the version: the Mac app, and the Windows programs built from their sources', () => {
   const v = V.readVersion();
-  const plist = fs.readFileSync(path.join(ROOT, 'apps', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist'), 'utf8');
+  const plist = fs.readFileSync(path.join(ROOT, 'apps', 'mac', 'bin', 'QAC Mac Guardian.app', 'Contents', 'Info.plist'), 'utf8');
   assert.match(plist, new RegExp('<key>CFBundleShortVersionString</key>\\s*<string>' + v.replace(/\./g, '\\.') + '</string>'), 'rebuild the Mac app (apps/mac/build-app.sh)');
   // Each Windows program's built.sha256 names the source it was built from, which has the version.
   for (const [dir, src] of [['launcher', 'Launcher.cs'], ['qac-installer', 'Installer.cs'], ['qac-launcher', 'QacLauncher.cs']]) {

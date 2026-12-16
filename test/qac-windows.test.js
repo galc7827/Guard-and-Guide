@@ -1,5 +1,5 @@
 'use strict';
-// QAC Computer Updater, the Windows window (apps/windows/, tools/qac-launcher/): the program that
+// QAC Computer Guardian, the Windows window (apps/windows/, tools/qac-launcher/): the program that
 // opens it, the plain helpers (settings, page messages, links, the data the page is given), the
 // lock-down of the web page, the reminder, pictures of each page, and a real check saved by the app.
 // Windows-only parts skip on other systems.
@@ -14,7 +14,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const WIN = path.join(ROOT, 'apps', 'windows');
 const LAUNCHER = path.join(ROOT, 'tools', 'qac-launcher');
-const EXE = path.join(WIN, 'bin', 'QAC Computer Updater.exe');
+const EXE = path.join(WIN, 'bin', 'QAC Computer Guardian.exe');
 const onWindows = process.platform === 'win32';
 const skip = !onWindows && 'Windows only';
 const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
@@ -32,7 +32,7 @@ test('the built program matches its source: after a change, run tools/qac-launch
   const files = lines.map((l) => l.slice(66));
   assert.equal(files[0], 'tools/qac-launcher/QacLauncher.cs');
   assert.equal(files[1], 'tools/qac-launcher/app.manifest');
-  assert.equal(files[3], 'apps/windows/bin/QAC Computer Updater.exe');
+  assert.equal(files[3], 'apps/windows/bin/QAC Computer Guardian.exe');
   // The app's own icon once the installer work has made it; the kit's until then.
   const own = fs.existsSync(path.join(ROOT, 'apps', 'brand', 'qac.ico'));
   assert.equal(files[2], own ? 'apps/brand/qac.ico' : 'tools/launcher/app.ico', 'the icon changed: run tools/qac-launcher/build.ps1');
@@ -46,8 +46,8 @@ test('the built program matches its source: after a change, run tools/qac-launch
 
 test('the program is a window program (no console ever), as the invoker, with the app name and version', () => {
   const cs = fs.readFileSync(path.join(LAUNCHER, 'QacLauncher.cs'), 'utf8');
-  assert.match(cs, /AssemblyTitle\("QAC Computer Updater"\)/);
-  assert.match(cs, /AssemblyProduct\("QAC Computer Updater"\)/);
+  assert.match(cs, /AssemblyTitle\("QAC Computer Guardian"\)/);
+  assert.match(cs, /AssemblyProduct\("QAC Computer Guardian"\)/);
   const kitVersion = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
   assert.ok(cs.includes('AssemblyVersion("' + kitVersion + '.0")'), 'the kit version (VERSION), as Windows writes it');
   assert.match(cs, /up\.Verb = "runas"/);
@@ -59,7 +59,7 @@ test('the program is a window program (no console ever), as the invoker, with th
   const pe = b.readUInt32LE(0x3c);
   assert.equal(b.toString('latin1', pe, pe + 2), 'PE');
   assert.equal(b.readUInt16LE(pe + 24 + 68), 2, 'subsystem 2 = Windows GUI, so no console window');
-  assert.ok(b.includes(Buffer.from('QAC Computer Updater', 'utf16le')));
+  assert.ok(b.includes(Buffer.from('QAC Computer Guardian', 'utf16le')));
   assert.ok(b.includes(Buffer.from(kitVersion + '.0', 'utf16le')), 'the built program carries the kit version');
 });
 
@@ -67,7 +67,7 @@ test('the build script puts the program where the installer looks for it, with n
   const s = fs.readFileSync(path.join(LAUNCHER, 'build.ps1'), 'utf8');
   assert.match(s, /\/target:winexe/);
   assert.match(s, /apps\\windows\\bin/);
-  assert.match(s, /QAC Computer Updater\.exe/);
+  assert.match(s, /QAC Computer Guardian\.exe/);
 });
 
 // ---------------------------------------------------------------- the plain helpers
@@ -201,9 +201,9 @@ test('settings are saved in place, so the file keeps the permissions the install
 
 test('an installed copy (in Program Files) ignores the test overrides', { skip }, () => {
   const pf = process.env.ProgramFiles;
-  const out = helpers(`$p = Get-QacPaths '${path.join(pf, 'QAC Computer Updater', 'qac', 'windows')}'; ConvertTo-Json -Compress -InputObject @{ data = $p.DataDir; task = $p.TaskPrefix; args = $p.AssessArgs }`,
+  const out = helpers(`$p = Get-QacPaths '${path.join(pf, 'QAC Computer Guardian', 'qac', 'windows')}'; ConvertTo-Json -Compress -InputObject @{ data = $p.DataDir; task = $p.TaskPrefix; args = $p.AssessArgs }`,
     { QAC_DATA_DIR: 'C:\\evil', QAC_TASK_PREFIX: 'evil-', QAC_ASSESS_ARGS: '-Evil' });
-  assert.match(out.data, /ProgramData\\QAC Computer Updater$/i);
+  assert.match(out.data, /ProgramData\\QAC Computer Guardian$/i);
   assert.equal(out.task, '');
   assert.equal(out.args, '');
 });
@@ -227,7 +227,7 @@ test('the saved checks are read oldest first, damaged ones and stray folders are
 });
 
 test('the reminder task: every day, week (on the chosen weekday) or month (on the chosen day) at 10:00, for any user, not elevated, runs --reminder', { skip }, () => {
-  const out = helpers(`$exe = 'C:\\Program Files\\QAC Computer Updater\\QAC Computer Updater.exe'; $x = Get-QacReminderXml $exe 17; $d = New-Object Xml.XmlDocument; $d.LoadXml($x)
+  const out = helpers(`$exe = 'C:\\Program Files\\QAC Computer Guardian\\QAC Computer Guardian.exe'; $x = Get-QacReminderXml $exe 17; $d = New-Object Xml.XmlDocument; $d.LoadXml($x)
     $w = [xml](Get-QacReminderXml $exe 17 'week' 7); $w2 = [xml](Get-QacReminderXml $exe 17 'week' 1); $dy = [xml](Get-QacReminderXml $exe 17 'day' 3); $big = [xml](Get-QacReminderXml $exe 40)
     ConvertTo-Json -Compress -InputObject @{ xml = $x; week = $w.Task.Triggers.CalendarTrigger.ScheduleByWeek.DaysOfWeek.FirstChild.Name; weekEvery = $w.Task.Triggers.CalendarTrigger.ScheduleByWeek.WeeksInterval
       monday = $w2.Task.Triggers.CalendarTrigger.ScheduleByWeek.DaysOfWeek.FirstChild.Name; day = $dy.Task.Triggers.CalendarTrigger.ScheduleByDay.DaysInterval
@@ -246,7 +246,7 @@ test('the reminder task: every day, week (on the chosen weekday) or month (on th
   assert.match(x, /<GroupId>S-1-5-32-545<\/GroupId>/, 'any signed-in user');
   assert.match(x, /<RunLevel>LeastPrivilege<\/RunLevel>/, 'not elevated');
   assert.match(x, /<Arguments>--reminder<\/Arguments>/);
-  assert.match(x, /QAC Computer Updater\.exe/);
+  assert.match(x, /QAC Computer Guardian\.exe/);
 });
 
 test('the next reminder shown on each page skips one that stays quiet because the computer was checked recently', { skip }, () => {
@@ -278,7 +278,7 @@ test('the reminder task is made and removed with a test name (needs administrato
   try {
     const out = helpers(`$p = Get-QacPaths '${WIN}'; $a = Set-QacReminder $p $true 9 'week' 2; $n = $p.TaskPrefix + $script:QacTaskName; $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; $found = [bool]$t; $b = Set-QacReminder $p $false 9; $gone = -not (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue); ConvertTo-Json -Compress -InputObject @{ a = $a.ok; found = $found; b = $b.ok; gone = $gone }`, { QAC_TASK_PREFIX: prefix });
     assert.deepEqual(out, { a: true, found: true, b: true, gone: true });
-  } finally { spawnSync('schtasks.exe', ['/Delete', '/TN', prefix + 'QAC Computer Updater reminder', '/F'], { encoding: 'utf8' }); }
+  } finally { spawnSync('schtasks.exe', ['/Delete', '/TN', prefix + 'QAC Computer Guardian reminder', '/F'], { encoding: 'utf8' }); }
 });
 
 // ---------------------------------------------------------------- the reminder (the program, not elevated)
@@ -396,21 +396,21 @@ test('the data folder must be the real one: not a link, and (installed) owned by
     const problem = (dir, root) => helpers("$p = @{ Root = '" + root + "'; DataDir = '" + dir + "'; ChecksDir = '" + path.join(dir, 'checks') + "' }; ConvertTo-Json -Compress -InputObject @{ r = (Get-QacDataProblem $p) }").r;
     const devRoot = ROOT;
     assert.equal(problem(data, devRoot), '', 'a real folder is fine in a development run');
-    assert.match(problem(link, devRoot), /Install QAC Computer Updater again/, 'a link to another folder is refused');
-    assert.match(problem(path.join(tmp, 'nothing'), devRoot), /Install QAC Computer Updater again/, 'a missing folder is refused');
+    assert.match(problem(link, devRoot), /Install QAC Computer Guardian again/, 'a link to another folder is refused');
+    assert.match(problem(path.join(tmp, 'nothing'), devRoot), /Install QAC Computer Guardian again/, 'a missing folder is refused');
     fs.mkdirSync(path.join(data, 'checks'));
     assert.equal(problem(data, devRoot), '');
     fs.rmdirSync(path.join(data, 'checks'));
     const mk2 = spawnSync('cmd.exe', ['/c', 'mklink', '/J', path.join(data, 'checks'), elsewhere], { encoding: 'utf8' });
     assert.equal(mk2.status, 0, mk2.stdout + mk2.stderr);
-    assert.match(problem(data, devRoot), /Install QAC Computer Updater again/, 'a checks folder that is a link is refused');
+    assert.match(problem(data, devRoot), /Install QAC Computer Guardian again/, 'a checks folder that is a link is refused');
     // Installed (the program is under Program Files): the owner must be Administrators or SYSTEM.
-    const installed = 'C:\\Program Files\\QAC Computer Updater';
+    const installed = 'C:\\Program Files\\QAC Computer Guardian';
     const owner = spawnSync('powershell.exe', ['-NoProfile', '-Command', "(Get-Acl -LiteralPath '" + path.join(tmp, 'elsewhere') + "').GetOwner([Security.Principal.SecurityIdentifier]).Value"], { encoding: 'utf8' }).stdout.trim();
     const trusted = owner === 'S-1-5-32-544' || owner === 'S-1-5-18';
     const got = problem(elsewhere, installed);
     if (trusted) { assert.equal(got, '', 'owned by Administrators: fine'); }
-    else { assert.match(got, /Install QAC Computer Updater again/, 'owned by an ordinary account (' + owner + '): refused'); }
+    else { assert.match(got, /Install QAC Computer Guardian again/, 'owned by an ordinary account (' + owner + '): refused'); }
     const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
     assert.equal((app.match(/Get-QacDataProblem \$S\.paths/g) || []).length, 2, 'both the check and the updates ask first');
   } finally {
@@ -422,10 +422,10 @@ test('the data folder must be the real one: not a link, and (installed) owned by
 
 test('the data folder is made by the installer, never by the app: a missing one means "install again"', { skip, timeout: 200000 }, () => {
   const tmp = tmpDir('qac-nodata-');
-  const data = path.join(tmp, 'ProgramData', 'QAC Computer Updater');
+  const data = path.join(tmp, 'ProgramData', 'QAC Computer Guardian');
   try {
     const out = helpers("$p = Get-QacPaths '" + WIN + "'; $r = 'wrote'; try { [void](Write-QacSettings $p @{ reminder = $false; reminderDay = 3 }) } catch { $r = $_.Exception.Message }; ConvertTo-Json -Compress -InputObject @{ r = $r }", { QAC_DATA_DIR: data });
-    assert.match(out.r, /Install QAC Computer Updater again/);
+    assert.match(out.r, /Install QAC Computer Guardian again/);
     assert.ok(!fs.existsSync(data), 'saving settings did not make the folder');
     const t0 = Date.now();
     const r = ps(['-File', path.join(WIN, 'QacApp.ps1'), '-Auto', 'check'], { timeout: 90000, env: Object.assign({}, process.env, { QAC_DATA_DIR: data, QAC_ASSESS_ARGS: '-SkipUpdateScan' }) });
@@ -441,11 +441,11 @@ test('the data folder is made by the installer, never by the app: a missing one 
 
 test('Program Files is found from Windows, not from environment variables, and an installed copy takes no override or test switch', { skip, timeout: 120000 }, () => {
   const pf = process.env.ProgramFiles;
-  const out = helpers("$a = Test-QacUnderProgramFiles '" + path.join(pf, 'QAC Computer Updater', 'qac', 'windows') + "'; $b = Test-QacUnderProgramFiles 'C:\\Fake PF\\QAC Computer Updater'; $p = Get-QacPaths '" + path.join(pf, 'QAC Computer Updater', 'qac', 'windows') + "'; ConvertTo-Json -Compress -InputObject @{ a = $a; b = $b; data = $p.DataDir; task = $p.TaskPrefix; args = $p.AssessArgs }",
+  const out = helpers("$a = Test-QacUnderProgramFiles '" + path.join(pf, 'QAC Computer Guardian', 'qac', 'windows') + "'; $b = Test-QacUnderProgramFiles 'C:\\Fake PF\\QAC Computer Guardian'; $p = Get-QacPaths '" + path.join(pf, 'QAC Computer Guardian', 'qac', 'windows') + "'; ConvertTo-Json -Compress -InputObject @{ a = $a; b = $b; data = $p.DataDir; task = $p.TaskPrefix; args = $p.AssessArgs }",
     { ProgramFiles: 'C:\\Fake PF', 'ProgramFiles(x86)': 'C:\\Fake PF', ProgramW6432: 'C:\\Fake PF', QAC_DATA_DIR: 'C:\\evil', QAC_TASK_PREFIX: 'evil-', QAC_ASSESS_ARGS: '-Evil' });
   assert.equal(out.a, true, 'the real Program Files still counts when the variable is changed');
   assert.equal(out.b, false, 'a folder named by the variable does not count');
-  assert.match(out.data, /ProgramData\\QAC Computer Updater$/i);
+  assert.match(out.data, /ProgramData\\QAC Computer Guardian$/i);
   assert.equal(out.task, '');
   assert.equal(out.args, '');
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
@@ -489,7 +489,7 @@ test('the program never runs a script from a folder it only guessed: a planted c
     for (const e of [exe, exe2]) {
       const script = "$p = Start-Process -FilePath '" + e + "' -PassThru\n$t = ''; for ($i = 0; $i -lt 40 -and -not $t; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $t = $p.MainWindowTitle }\nWrite-Output $t\nStart-Sleep 2\nStop-Process -Id $p.Id -Force";
       const r = ps(['-Command', script], { timeout: 40000, env: Object.assign({}, process.env, { QAC_NO_ELEVATE: '1' }) });
-      assert.equal(r.stdout.trim(), 'QAC Computer Updater', 'the files-missing message shows: ' + e + ' ' + r.stderr);
+      assert.equal(r.stdout.trim(), 'QAC Computer Guardian', 'the files-missing message shows: ' + e + ' ' + r.stderr);
       assert.ok(!fs.existsSync(marker), 'the planted script did not run: ' + e);
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -505,7 +505,7 @@ $t = ''; for ($i = 0; $i -lt 60 -and -not $t; $i++) { Start-Sleep -Milliseconds 
 Write-Output $t
 Stop-Process -Id $p.Id -Force`;
     const r = ps(['-Command', script], { timeout: 50000, env: Object.assign({}, process.env, { QAC_NO_ELEVATE: '1' }) });
-    assert.equal(r.stdout.trim(), 'QAC Computer Updater', r.stderr);
+    assert.equal(r.stdout.trim(), 'QAC Computer Guardian', r.stderr);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
@@ -1321,8 +1321,8 @@ test('the whole flow by real clicks (UI Automation): Home, Start (check, then th
   const tmp = tmpDir('qac-ui-');
   const id = crypto.randomBytes(4).toString('hex');
   const env = Object.assign({}, process.env, {
-    QAC_INSTALL_DIR: path.join(tmp, 'Program Files', 'QAC Computer Updater'),
-    QAC_DATA_DIR: path.join(tmp, 'ProgramData', 'QAC Computer Updater'),
+    QAC_INSTALL_DIR: path.join(tmp, 'Program Files', 'QAC Computer Guardian'),
+    QAC_DATA_DIR: path.join(tmp, 'ProgramData', 'QAC Computer Guardian'),
     QAC_STARTMENU_DIR: path.join(tmp, 'Programs'),
     QAC_UNINSTALL_KEY: 'HKCU:\\Software\\QacTest' + id + '\\Uninstall\\QACComputerUpdater',
     QAC_TASK_PREFIX: 'QACTEST-' + id + ' ',
@@ -1333,10 +1333,10 @@ test('the whole flow by real clicks (UI Automation): Home, Start (check, then th
     const win = path.join(tmp, 'unpacked');
     const pay = ps(['-File', path.join(ROOT, 'tools', 'qac-build', 'windows-payload.ps1'), '-Out', win]);
     assert.equal(pay.status, 0, pay.stdout + pay.stderr);
-    fs.copyFileSync(path.join(ROOT, 'apps', 'install', 'Install QAC Computer Updater.exe'), path.join(win, 'Install QAC Computer Updater.exe'));
+    fs.copyFileSync(path.join(ROOT, 'apps', 'install', 'Install QAC Computer Guardian.exe'), path.join(win, 'Install QAC Computer Guardian.exe'));
     const inst = ps(['-File', path.join(win, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'], { env, timeout: 200000 });
     assert.equal(inst.status, 0, inst.stdout + inst.stderr);
-    const exe = path.join(env.QAC_INSTALL_DIR, 'QAC Computer Updater.exe');
+    const exe = path.join(env.QAC_INSTALL_DIR, 'QAC Computer Guardian.exe');
     assert.ok(fs.existsSync(exe) && fs.existsSync(env.QAC_DATA_DIR), 'the installer made the program and the data folder');
     const shots = path.join(tmp, 'shots');
     const r = ps(['-File', path.join(LAUNCHER, 'drive-qac-window.ps1'), '-Exe', exe, '-Data', env.QAC_DATA_DIR, '-Shots', shots, '-TaskPrefix', env.QAC_TASK_PREFIX], { env, timeout: 540000 });

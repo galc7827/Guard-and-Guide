@@ -1,4 +1,4 @@
-# QAC Computer Updater (Windows): the install, upgrade and uninstall steps, as functions.
+# QAC Computer Guardian (Windows): the install, upgrade and uninstall steps, as functions.
 # Dot-sourced by Install-QacWindows.ps1, Uninstall-QacWindows.ps1 and the tests. It is also
 # installed into the app's qac\install folder, so the app can call Set-QacReminder from Settings.
 # Pure ASCII. Nothing in here shows a window.
@@ -13,12 +13,15 @@
 #   QAC_FAKE_BUILD      pretend the Windows build number (a Windows 10 PC is below 22000)
 #   QAC_FAKE_FREE_BYTES pretend the free space on the install drive
 
-$script:QacVersion = '1.10.0'
-$script:QacName = 'QAC Computer Updater'
+$script:QacVersion = '2.0.0'
+$script:QacName = 'QAC Computer Guardian'
 $script:QacAppId = 'QAC.ComputerUpdater'
-$script:QacExeName = 'QAC Computer Updater.exe'
-$script:QacUninstallExeName = 'Uninstall QAC Computer Updater.exe'
+$script:QacExeName = 'QAC Computer Guardian.exe'
+$script:QacUninstallExeName = 'Uninstall QAC Computer Guardian.exe'
 $script:QacHelperName = 'QAC helper.json'
+# Its name before 2.0.0. An install under that name is moved over and its leftovers removed
+# (Move-QacOldData, Remove-QacOldInstall). The Apps & features key and the AppId never changed.
+$script:QacOldName = 'QAC Computer Updater'
 
 # True when this process is elevated. Cached: the answer cannot change while it runs.
 function Test-QacAdmin {
@@ -71,6 +74,12 @@ function Get-QacPaths {
         TaskName = $prefix + $script:QacName + ' reminder'
         Exe = Join-Path $full $script:QacExeName
         UninstallExe = Join-Path $full $script:QacUninstallExeName
+        # Where an install from before 2.0.0 is: the same places, under the old name.
+        OldInstall = Join-Path ([IO.Path]::GetDirectoryName($full)) $script:QacOldName
+        OldExe = Join-Path (Join-Path ([IO.Path]::GetDirectoryName($full)) $script:QacOldName) ($script:QacOldName + '.exe')
+        OldData = Join-Path ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($data))) $script:QacOldName
+        OldShortcut = Join-Path $start ($script:QacOldName + '.lnk')
+        OldTaskName = $prefix + $script:QacOldName + ' reminder'
         IsOverridden = [bool]((Get-QacOverride 'QAC_INSTALL_DIR') -or (Get-QacOverride 'QAC_DATA_DIR'))
     }
 }
@@ -106,9 +115,9 @@ function Find-QacFirst([string[]]$Paths) {
 # Each is next to the installer on the stick, or (pictures from the repository) in apps\.
 function Get-QacSourceFiles([string]$Source) {
     $r = @{}
-    $r.Exe = Find-QacFirst @((Join-Path $Source $script:QacExeName), (Join-Path $Source 'apps\windows\bin\QAC Computer Updater.exe'))
+    $r.Exe = Find-QacFirst @((Join-Path $Source $script:QacExeName), (Join-Path $Source 'apps\windows\bin\QAC Computer Guardian.exe'))
     $r.Icon = Find-QacFirst @((Join-Path $Source 'qac.ico'), (Join-Path $Source 'apps\brand\qac.ico'))
-    $r.InstallerExe = Find-QacFirst @((Join-Path $Source 'Install QAC Computer Updater.exe'), (Join-Path $Source 'apps\install\Install QAC Computer Updater.exe'))
+    $r.InstallerExe = Find-QacFirst @((Join-Path $Source 'Install QAC Computer Guardian.exe'), (Join-Path $Source 'apps\install\Install QAC Computer Guardian.exe'))
     return $r
 }
 
@@ -116,7 +125,7 @@ function Get-QacSourceFiles([string]$Source) {
 # that shows the window (it keeps running if the exe was closed from the outside).
 function Get-QacRunning([string]$Install) {
     $found = @()
-    foreach ($proc in @(Get-Process -Name 'QAC Computer Updater' -ErrorAction SilentlyContinue)) {
+    foreach ($proc in @(Get-Process -Name $script:QacName, $script:QacOldName -ErrorAction SilentlyContinue)) {
         try { if ($proc.Path -and $proc.Path.StartsWith($Install, [StringComparison]::OrdinalIgnoreCase)) { $found += $proc } } catch { }
     }
     try {
@@ -138,7 +147,7 @@ function Test-QacSource([string]$Source) {
     foreach ($c in 'Assess-Windows.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'WindowParts.ps1') {
         if (-not (Test-Path -LiteralPath (Join-Path $Source "collect\$c"))) { $missing += "collect\$c" }
     }
-    if ($missing.Count) { return 'Some of the installer''s files are missing (' + ($missing -join ', ') + '). Set up the USB stick again, then open the installer from its QAC Updater folder.' }
+    if ($missing.Count) { return 'Some of the installer''s files are missing (' + ($missing -join ', ') + '). Set up the USB stick again, then open the installer from its QAC Guardian folder.' }
     return $null
 }
 
@@ -200,7 +209,7 @@ function Format-QacSize([long]$Bytes) {
 
 function Get-QacInstalledVersion {
     $p = Get-QacPaths
-    if (Test-Path -LiteralPath $p.Exe) {
+    if ((Test-Path -LiteralPath $p.Exe) -or (Test-Path -LiteralPath $p.OldExe)) {
         try { $v = (Get-ItemProperty -LiteralPath $p.UninstallKey -ErrorAction Stop).DisplayVersion; if ($v) { return [string]$v } } catch { }
         return 'an earlier version'
     }
@@ -234,7 +243,7 @@ function Get-QacNewerInstalled {
 
 # What to tell the person when this computer already has a newer version: nothing is changed.
 function Get-QacNewerText([string]$Installed) {
-    return ('This computer already has a newer version of QAC Computer Updater (' + $Installed + '). This USB stick has an older one (' + $script:QacVersion + '), so nothing was changed.')
+    return ('This computer already has a newer version of QAC Computer Guardian (' + $Installed + '). This USB stick has an older one (' + $script:QacVersion + '), so nothing was changed.')
 }
 
 # --- Files -------------------------------------------------------------------------------------
@@ -347,7 +356,7 @@ function Copy-QacProgramFiles([string]$Source, [string]$Install) {
 
 # --- "Need a hand?" ------------------------------------------------------------------------------
 # Whoever set the app up can put "QAC helper.json" ({ "name": "...", "contact": "..." }) at the top
-# of the USB stick, or in its QAC Updater folder. It is their own file: never in the
+# of the USB stick, or in its QAC Guardian folder. It is their own file: never in the
 # repository, never made or copied by the build. The installer writes a clean copy (the two texts
 # only) into the install folder, where the app reads it and shows the "Need a hand?" card (the app's
 # Settings can change it too). A file that is a link, 4 KB or more, not JSON, or without a text name
@@ -431,7 +440,7 @@ function Copy-QacHelper([string]$Source, [string]$Install) {
 }
 
 # --- Data folder -------------------------------------------------------------------------------
-# C:\ProgramData\QAC Computer Updater holds what the elevated app trusts (checks, settings,
+# C:\ProgramData\QAC Computer Guardian holds what the elevated app trusts (checks, settings,
 # update.json), so only Administrators and SYSTEM may write there, and it is made so that no
 # standard user could have prepared it:
 #  - a junction or symbolic link in its place is removed (never followed);
@@ -771,7 +780,7 @@ function Get-QacTaskXml([string]$Exe, [int]$Day, [string]$Every = 'month', [int]
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>A friendly reminder to check this computer with QAC Computer Updater.</Description>
+    <Description>A friendly reminder to check this computer with QAC Computer Guardian.</Description>
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
@@ -820,10 +829,47 @@ function Set-QacReminder([bool]$Enabled, [int]$Day = 1, [string]$Every = 'month'
     [void](Register-ScheduledTask -TaskName $p.TaskName -Xml $xml -Force -ErrorAction Stop)
 }
 
+# --- From QAC Computer Updater (before 2.0.0) ---------------------------------------------------
+
+# The old data folder becomes the new one: only a real folder owned by Administrators or SYSTEM,
+# and only when there is no trusted new one yet (one that someone else prepared is put aside
+# first). Initialize-QacDataFolder then sets its permissions again.
+function Move-QacOldData($p) {
+    $trusted = Get-QacTrustedOwners
+    if (-not (Test-QacFolderTrusted $p.OldData $trusted)) { return }
+    if ((Test-QacExists $p.Data) -and -not (Test-QacFolderTrusted $p.Data $trusted)) { [void](Clear-QacUntrusted $p.Data $true $trusted) }
+    if (Test-QacExists $p.Data) { return }
+    [IO.Directory]::Move($p.OldData, $p.Data)
+}
+
+# The old reminder, Start menu shortcut and program folder go. The Windows 11 files and the
+# helper file in the old program folder move to the new one first.
+function Remove-QacOldInstall($p) {
+    $failed = @()
+    try {
+        if (Get-ScheduledTask -TaskName $p.OldTaskName -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $p.OldTaskName -Confirm:$false -ErrorAction Stop }
+    } catch { $failed += 'the old reminder' }
+    try { if (Test-QacExists $p.OldShortcut) { Remove-QacTree $p.OldShortcut } } catch { $failed += 'the old Start menu shortcut' }
+    try {
+        if (Test-QacExists $p.OldInstall) {
+            if (([IO.File]::GetAttributes($p.OldInstall) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Remove-QacLink $p.OldInstall }
+            else {
+                foreach ($n in 'Windows 11', $script:QacHelperName) {
+                    $from = Join-Path $p.OldInstall $n
+                    $to = Join-Path $p.Install $n
+                    if ((Test-QacExists $from) -and -not (Test-QacExists $to)) { Move-Item -LiteralPath $from -Destination $to -ErrorAction Stop }
+                }
+                Remove-QacTree $p.OldInstall
+            }
+        }
+    } catch { $failed += $p.OldInstall }
+    if ($failed.Count) { throw ($failed -join ', ') }
+}
+
 # --- Install -------------------------------------------------------------------------------------
 
 # Installs or upgrades. $Report is called with (percent, plain text). $Stick is the folder the
-# installer exe was started from (the stick's QAC Updater folder): "QAC helper.json" and the
+# installer exe was started from (the stick's QAC Guardian folder): "QAC helper.json" and the
 # Windows 11 files are looked for there and one folder up; without it, beside $Source. Returns
 # @{ ok; warnings; upgraded; install } and throws a plain-worded error when it cannot finish.
 function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scriptblock]$Report = $null, [string]$Stick = '') {
@@ -837,25 +883,32 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     $problem = Test-QacSource $Source
     if ($problem) { throw $problem }
     if (-not $p.IsOverridden -and -not (Test-QacAdmin)) { throw 'The installer needs permission to change this computer. Open it again and choose Yes when Windows asks.' }
-    if (Test-QacInsideFolder $Source $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Updater folder on the USB stick instead.' }
-    if (Test-QacInsideFolder $near $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Updater folder on the USB stick instead.' }
+    if (Test-QacInsideFolder $Source $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Guardian folder on the USB stick instead.' }
+    if (Test-QacInsideFolder $near $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Guardian folder on the USB stick instead.' }
     $newer = Get-QacNewerInstalled
     if ($newer) { throw (Get-QacNewerText $newer) }
-    $upgraded = [bool](Test-Path -LiteralPath $p.Exe)
+    $old = [bool](Test-Path -LiteralPath $p.OldExe)
+    $upgraded = [bool]((Test-Path -LiteralPath $p.Exe) -or $old)
     $same = ($upgraded -and (Compare-QacVersion (Get-QacInstalledVersion) $script:QacVersion) -eq 0)
-    $running = @(Get-QacRunning $p.Install)
-    if ($running.Count) { throw 'QAC Computer Updater is open. Close it, then run the installer again.' }
+    $running = @(Get-QacRunning $p.Install) + @(Get-QacRunning $p.OldInstall)
+    if ($running.Count) { throw 'QAC Computer Guardian is open. Close it, then run the installer again.' }
 
     Step 10 'Setting up the folder for your checks'
+    try { Move-QacOldData $p } catch { $warnings.Add('Your past checks could not be moved from ' + $p.OldData + '.') }
     try { Initialize-QacDataFolder $p.Data '{"reminder":true,"reminderDay":1}' }
     catch { throw ('The folder for your checks could not be set up safely (' + $_.Exception.Message + ').') }
 
     Step 20 'Copying the program'
     try { Copy-QacProgramFiles $Source $p.Install }
-    catch { throw ('The program files could not be copied (' + $_.Exception.Message + '). Close any window that shows QAC Computer Updater and try again.') }
+    catch { throw ('The program files could not be copied (' + $_.Exception.Message + '). Close any window that shows QAC Computer Guardian and try again.') }
 
     # "Need a hand?": optional, so a problem here never stops the install.
     try { [void](Copy-QacHelper $near $p.Install) } catch { }
+
+    if ($old -or (Test-QacExists $p.OldInstall) -or (Test-QacExists $p.OldShortcut)) {
+        Step 40 'Removing the old version'
+        try { Remove-QacOldInstall $p } catch { $warnings.Add('Some of the old version could not be removed (' + $_.Exception.Message + ').') }
+    }
 
     Step 45 'Adding it to the Start menu'
     try { New-QacShortcut } catch { $warnings.Add('The Start menu shortcut could not be added. You can still open the program from its folder.') }
@@ -903,7 +956,7 @@ function Invoke-QacUninstall([bool]$KeepChecks, [scriptblock]$Report = $null) {
     $warnings = New-Object Collections.Generic.List[string]
     if (-not $p.IsOverridden -and -not (Test-QacAdmin)) { throw 'Removing the program needs permission to change this computer. Open the uninstaller again and choose Yes when Windows asks.' }
     $running = @(Get-QacRunning $p.Install)
-    if ($running.Count) { throw 'QAC Computer Updater is open. Close it, then run the uninstaller again.' }
+    if ($running.Count) { throw 'QAC Computer Guardian is open. Close it, then run the uninstaller again.' }
 
     Step 10 'Removing the reminder'
     try { Remove-QacReminder } catch { $warnings.Add('The reminder could not be removed.') }

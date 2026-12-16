@@ -1,4 +1,4 @@
-# QAC Computer Updater (Windows): the window's layout (XAML), as one text for QacApp.ps1.
+# QAC Computer Guardian (Windows): the window's layout (XAML), as one text for QacApp.ps1.
 # The QAC look (docs\DESIGN.md, "The QAC look"): the street sign's green sidebar, paper pages,
 # white cards and the road-sign typeface (Bahnschrift) for headings. Pure ASCII. Dot-sourced by
 # QacApp.ps1.
@@ -6,7 +6,7 @@
 $script:QacXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="QAC Computer Updater" Width="1180" Height="800" MinWidth="940" MinHeight="600"
+        Title="QAC Computer Guardian" Width="1180" Height="800" MinWidth="940" MinHeight="600"
         WindowStartupLocation="CenterScreen" Background="#F4F5F1"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="#15201A"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -469,7 +469,7 @@ $script:QacXaml = @'
               <TextBlock Text="QAC" FontFamily="{StaticResource Sign}" FontWeight="Bold" FontSize="22" Foreground="White"/>
             </Border>
             <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-              <TextBlock Text="Computer Updater" FontSize="15" FontWeight="SemiBold" Foreground="White"/>
+              <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="Computer Guardian" FontSize="15" FontWeight="SemiBold" Foreground="White"/></Viewbox>
               <TextBlock Text="Keeps this PC safer by keeping it up to date" FontSize="12" Foreground="#C4D8CC" TextWrapping="Wrap" Margin="0,2,0,0"/>
             </StackPanel>
           </Grid>
@@ -648,7 +648,7 @@ $script:QacXaml = @'
           <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
             <StackPanel>
               <TextBlock Text="Uninstall" Style="{StaticResource H2}"/>
-              <TextBlock Text="To remove this app and its reminder, open Windows Settings, then Apps (on Windows 10: Apps and features). Find QAC Computer Updater in the list and choose Uninstall. You can choose to keep your past checks." Style="{StaticResource Body}" Margin="0,4,0,0"/>
+              <TextBlock Text="To remove this app and its reminder, open Windows Settings, then Apps (on Windows 10: Apps and features). Find QAC Computer Guardian in the list and choose Uninstall. You can choose to keep your past checks." Style="{StaticResource Body}" Margin="0,4,0,0"/>
             </StackPanel>
           </Border>
 

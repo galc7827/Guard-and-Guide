@@ -1,4 +1,4 @@
-# QAC Computer Updater (Windows): the password checker, the same as app/password.js (see
+# QAC Computer Guardian (Windows): the password checker, the same as app/password.js (see
 # apps/shared/PASSWORD.md). Get-QacPasswordCheck -Text <string> returns what CheckupPassword.check
 # returns, and test/password.test.js checks that the two always agree. The word lists are
 # ..\shared\password.json (node tools/export-password.js). The page's wording, lessons and examples

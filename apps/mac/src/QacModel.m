@@ -1,4 +1,4 @@
-// QAC Mac Updater: files, dates and the report (the kit's engine, run by JavaScriptCore).
+// QAC Mac Guardian: files, dates and the report (the kit's engine, run by JavaScriptCore).
 #import "Qac.h"
 
 NSString *QStr(id v) {
@@ -187,7 +187,7 @@ NSString *QNextReminder(NSString *every, NSInteger day, NSInteger weekday, NSDat
 }
 
 // "Need a hand?": who to ask, from "QAC helper.json" in the data folder (~/Library/Application
-// Support/QAC Mac Updater; the installer writes it there, for this user only). Used only when it is
+// Support/QAC Mac Guardian; the installer writes it there, for this user only). Used only when it is
 // {"name": text, "contact": text}: control and invisible formatting characters are dropped,
 // spaces trimmed, and each is cut to 60 characters. It is only ever shown as plain text.
 static NSString *HelperText(id v) {
@@ -391,7 +391,7 @@ static NSString *IsoOf(NSDate *d) {
     }
     [h appendString:@"</div>"];
   }
-  [h appendString:@"<p class=\"sub\">Made by QAC Mac Updater. Nothing on this Mac was changed by the check.</p></body></html>"];
+  [h appendString:@"<p class=\"sub\">Made by QAC Mac Guardian. Nothing on this Mac was changed by the check.</p></body></html>"];
   return h;
 }
 

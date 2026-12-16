@@ -1,5 +1,5 @@
 'use strict';
-// QAC Computer Updater, the Passwords page on Windows (apps/windows/QacPasswordPage.ps1; what it shows
+// QAC Computer Guardian, the Passwords page on Windows (apps/windows/QacPasswordPage.ps1; what it shows
 // and its privacy rules: apps/shared/PASSWORD.md). The page is built in WPF without a window, checked
 // with the real checker (QacPassword.ps1) in its second runspace. Windows only.
 const test = require('node:test');

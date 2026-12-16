@@ -1,5 +1,5 @@
 // Computer Check-Up Kit: reads browser extension details (read-only).
-// Runs under macOS JXA (osascript -l JavaScript FILE ARGS), in the QAC Mac Updater app's own
+// Runs under macOS JXA (osascript -l JavaScript FILE ARGS), in the QAC Mac Guardian app's own
 // JavaScriptCore (its --run-js mode, for Macs where JXA cannot start) and under node (tests).
 // collect/assess-mac.sh runs it.
 // Args come in threes: kind (chromium|firefox), browser name, folder. Prints one record per line,

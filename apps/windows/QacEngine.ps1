@@ -892,9 +892,9 @@ function QacBackupApps($s) {
 }
 
 function QacIsSystemApp($a) {
-  # Apple's own apps, and this kit's own QAC Mac Updater (as app/engine.js isSystemApp).
+  # Apple's own apps, and this kit's own QAC Mac Guardian, also by its name before 2.0.0 (as app/engine.js isSystemApp).
   return ((Q-Test '^com\.apple\.' (Q-Str-Or $a['bundleId']) '') -or $a['signer'] -ceq 'Apple' -or
-    ($a['bundleId'] -is [string] -and $a['bundleId'] -ceq 'com.qac.macupdater' -and $a['name'] -is [string] -and $a['name'] -ceq 'QAC Mac Updater'))
+    ($a['bundleId'] -is [string] -and $a['bundleId'] -ceq 'com.qac.macupdater' -and $a['name'] -is [string] -and ($a['name'] -ceq 'QAC Mac Guardian' -or $a['name'] -ceq 'QAC Mac Updater')))
 }
 function Q-Str-Or($v) { if (Q-True $v) { return $v } return '' }
 

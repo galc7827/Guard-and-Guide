@@ -1,4 +1,4 @@
-// QAC Mac Updater: the "Learn about AI" page (apps/shared/AI.md), in the QAC look (docs/DESIGN.md).
+// QAC Mac Guardian: the "Learn about AI" page (apps/shared/AI.md), in the QAC look (docs/DESIGN.md).
 // It tells the person about the Government of Canada's free AI course, shows how they can check
 // that the course really is the government's, and opens the course in their own web browser.
 //

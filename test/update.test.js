@@ -665,14 +665,14 @@ test('update window look: the kit keeps its own; the QAC theme reshapes it and i
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// ---- embedded mode: the update UI inside another WPF window (the QAC Computer Updater) ----
+// ---- embedded mode: the update UI inside another WPF window (the QAC Computer Guardian) ----
 const EMBED_HOST = `
 param([string]$Update, [string]$Apps, [string]$Winget, [string]$Kit, [string]$Visit, [string]$Out, [string]$Mode, [string]$Look)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $Prefix = ''
 if ($Look -eq 'qac') {
-    # As QAC Computer Updater does: the kit's window parts, its theme on, and its pages' parts.
+    # As QAC Computer Guardian does: the kit's window parts, its theme on, and its pages' parts.
     $collect = Split-Path $Update
     . ([IO.Path]::Combine($collect, 'WindowParts.ps1'))
     Set-KitTheme 'qac'
@@ -921,7 +921,7 @@ test('update step: what a copied script says is true (stopped part-way, nothing 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('plain words: what QAC Computer Updater shows has no codes, package ids or technician\'s words', win, () => {
+test('plain words: what QAC Computer Guardian shows has no codes, package ids or technician\'s words', win, () => {
   const msgs = [
     'Bypassed - Windows found no updates for this PC, including optional, Preview and Windows version updates.',
     'Installed 1 update(s); 1 need attention: 2026-12 Cumulative Update (Download failed, 0x80070643). Restart, then run setup again for anything Windows offers next.',

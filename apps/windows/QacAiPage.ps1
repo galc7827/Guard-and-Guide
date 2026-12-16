@@ -1,4 +1,4 @@
-# QAC Computer Updater (Windows): the "Learn about AI" page (apps\shared\AI.md): the Government of
+# QAC Computer Guardian (Windows): the "Learn about AI" page (apps\shared\AI.md): the Government of
 # Canada's free online AI course, how to check that it really is the government's, and buttons that
 # open it in the person's own web browser. Drawn in WPF in the QAC look (docs\DESIGN.md) with the
 # shared parts of QacPages.ps1 (New-QacCard, New-QacSignText, New-QacPill, New-QacTile,

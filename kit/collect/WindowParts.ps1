@@ -2,7 +2,7 @@
 # the update window (UpdateWindow.ps1): themes, brushes, text, Segoe MDL2 glyphs and status circles.
 # Dot-sourced after PresentationFramework is loaded.
 
-# Themes. The kit's own windows keep their look (no theme). The QAC Computer Updater app turns
+# Themes. The kit's own windows keep their look (no theme). The QAC Computer Guardian app turns
 # on its own (Set-KitTheme 'qac') before it builds the update screens inside its window: then every
 # colour given to Get-Brush, and every colour and heading font in a window's XAML passed through
 # ConvertTo-KitThemed, is swapped for the QAC street-sign look (docs\DESIGN.md). Kept when this file

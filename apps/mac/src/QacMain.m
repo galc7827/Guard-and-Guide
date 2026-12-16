@@ -1,4 +1,4 @@
-// QAC Mac Updater: the window, the navigation rail and the runs of the check and the updates.
+// QAC Mac Guardian: the window, the navigation rail and the runs of the check and the updates.
 //
 // One window: a rail on the left (Overview, Updates, History, Settings, and under "Training" Scam
 // safety, Password strength, Learn about AI) and the page beside it.
@@ -6,7 +6,7 @@
 // the kit's update-mac.sh) have no window of their own: this window shows their progress, and
 // talks to them through files in a folder of the run (as the kit's update window does).
 //
-// Data: ~/Library/Application Support/QAC Mac Updater (checks/<stamp>/scan.json, update.json,
+// Data: ~/Library/Application Support/QAC Mac Guardian (checks/<stamp>/scan.json, update.json,
 // settings.json). Started with --reminder (by the reminder LaunchAgent) it shows a small notice
 // instead, and only when the last check is old. Test settings, from the environment or from
 // Contents/Resources/qac-env.txt (NAME=value lines): QAC_DATA_DIR, QAC_AGENTS_DIR, QAC_QUICK,
@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static NSString *const kName = @"QAC Mac Updater";
+static NSString *const kName = @"QAC Mac Guardian";
 static NSString *const kVersion = QAC_VERSION;
 
 @implementation QApp {
@@ -107,7 +107,7 @@ static NSString *JSONString(NSString *t) {
   [rail addSubview:badge];
   // the name, and under it the tagline in two short lines
   CGFloat tx = 20 + bs.width + 10, tw = kQRailW - tx - 10;
-  NSTextField *n = QLine(rail, @"Mac Updater", QF(15, YES), [NSColor whiteColor], tx, 48, tw, NSTextAlignmentLeft);
+  NSTextField *n = QLine(rail, @"Mac Guardian", QF(15, YES), [NSColor whiteColor], tx, 48, tw, NSTextAlignmentLeft);
   NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
   ps.lineSpacing = 1;
   NSTextField *tag = [NSTextField wrappingLabelWithString:@""];
@@ -755,7 +755,7 @@ static NSString *JSONString(NSString *t) {
   NSString *script = [self.dataDir stringByAppendingPathComponent:@"uninstall-qac-mac.sh"];
   if (!QExists(script)) return;
   NSAlert *a = [[NSAlert alloc] init];
-  a.messageText = @"Uninstall QAC Mac Updater?";
+  a.messageText = @"Uninstall QAC Mac Guardian?";
   a.informativeText = @"This removes the app and its reminder from this Mac.\n\nDo you want to keep your past computer checks, in case you install it again later?";
   [a addButtonWithTitle:@"Keep my checks"];
   [a addButtonWithTitle:@"Remove everything"];
@@ -992,7 +992,7 @@ static NSString *JSONString(NSString *t) {
   self.resDir = [[NSBundle mainBundle] resourcePath];
   self.envText = QReadFile([self.resDir stringByAppendingPathComponent:@"qac-env.txt"]) ?: @"";
   NSString *d = [self envVal:@"QAC_DATA_DIR"];
-  self.dataDir = d.length ? d : [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/QAC Mac Updater"];
+  self.dataDir = d.length ? d : [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/QAC Mac Guardian"];
   // leftover work folders of an app that was ended roughly
   NSString *tmp = NSTemporaryDirectory();
   for (NSString *x in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:tmp error:nil]) {

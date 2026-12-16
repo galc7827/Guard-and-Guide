@@ -1,4 +1,4 @@
-# QAC Computer Updater, for development: builds "apps\windows\bin\QAC Computer Updater.exe" from
+# QAC Computer Guardian, for development: builds "apps\windows\bin\QAC Computer Guardian.exe" from
 # QacLauncher.cs, with the .NET Framework 4 compiler that Windows includes, and writes
 # built.sha256, which the tests check, so a changed source cannot be left with an old program.
 # The icon is apps\brand\qac.ico when it exists, otherwise the check-up kit's own icon.
@@ -8,7 +8,7 @@ $here = $PSScriptRoot
 $kit = Split-Path -Parent (Split-Path -Parent $here)
 $bin = Join-Path $kit 'apps\windows\bin'
 [void][IO.Directory]::CreateDirectory($bin)
-$exe = Join-Path $bin 'QAC Computer Updater.exe'
+$exe = Join-Path $bin 'QAC Computer Guardian.exe'
 
 $icoRel = 'apps/brand/qac.ico'
 if (-not (Test-Path -LiteralPath (Join-Path $kit $icoRel))) { $icoRel = 'tools/launcher/app.ico' }
@@ -30,7 +30,7 @@ $lines = @(
     (Get-Sha (Join-Path $here 'QacLauncher.cs') $true) + '  tools/qac-launcher/QacLauncher.cs'
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-launcher/app.manifest'
     (Get-Sha $ico $false) + '  ' + $icoRel
-    (Get-Sha $exe $false) + '  apps/windows/bin/QAC Computer Updater.exe'
+    (Get-Sha $exe $false) + '  apps/windows/bin/QAC Computer Guardian.exe'
 )
 [IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")
 Write-Host "Built $exe"

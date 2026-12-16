@@ -1,4 +1,4 @@
-# QAC Computer Updater (Windows): the Passwords page (apps\shared\PASSWORD.md, "The page"), drawn
+# QAC Computer Guardian (Windows): the Passwords page (apps\shared\PASSWORD.md, "The page"), drawn
 # in WPF in the QAC look (docs\DESIGN.md) with the shared parts of QacPages.ps1 (New-QacCard,
 # New-QacSignText, New-QacDot, New-QacIcon, New-QacTile, New-QacPill, New-QacWhatToDo ...).
 # Needs WindowParts.ps1 and QacPages.ps1; the check itself is Get-QacPasswordCheck (QacPassword.ps1),

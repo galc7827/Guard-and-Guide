@@ -18,14 +18,14 @@ const onWindows = process.platform === 'win32';
 
 function sandbox() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-mac-helper-'));
-  const src = path.join(dir, 'QAC Updater');               // the stick's QAC Updater folder
+  const src = path.join(dir, 'QAC Guardian');               // the stick's QAC Guardian folder
   fs.mkdirSync(path.join(src, 'qac', 'install'), { recursive: true });
   for (const f of ['install-qac-mac.sh', 'uninstall-qac-mac.sh']) fs.copyFileSync(path.join(INSTALL, f), path.join(src, 'qac', 'install', f));
-  const pre = path.join(src, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents');
+  const pre = path.join(src, 'qac', 'mac', 'bin', 'QAC Mac Guardian.app', 'Contents');
   fs.mkdirSync(path.join(pre, 'MacOS'), { recursive: true });
-  fs.writeFileSync(path.join(pre, 'MacOS', 'QAC Mac Updater'), '#!/bin/bash\nexit 0\n');
+  fs.writeFileSync(path.join(pre, 'MacOS', 'QAC Mac Guardian'), '#!/bin/bash\nexit 0\n');
   fs.writeFileSync(path.join(pre, 'Info.plist'), '<plist/>\n');
-  const data = path.join(dir, 'Support', 'QAC Mac Updater');
+  const data = path.join(dir, 'Support', 'QAC Mac Guardian');
   const env = { QAC_APPS_DIR: path.join(dir, 'Applications'), QAC_AGENTS_DIR: path.join(dir, 'LaunchAgents'), QAC_DATA_DIR: data, QAC_NO_GUI: '1' };
   const run = (script, args) => spawnSync('bash', [path.join(src, 'qac', 'install', script)].concat(args || []),
     { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, env) });
@@ -56,7 +56,7 @@ test('Mac installer: a good helper file at the top of the stick is copied as it 
     if (!onWindows) assert.equal(fs.statSync(m.helper).mode & 0o777, 0o600);
     assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
 
-    // The one at the top of the stick comes first (as on Windows); one in the QAC Updater folder
+    // The one at the top of the stick comes first (as on Windows); one in the QAC Guardian folder
     // is used only when the top one is missing or not valid.
     const near = '{"contact":"pat@example.com",\r\n  "name":"Zoë Example"}';
     fs.writeFileSync(m.inFolder, near);
@@ -88,7 +88,7 @@ test('Mac installer: a helper file saved with a byte order mark (as some Windows
   } finally { done(m); }
 });
 
-test('Mac installer: when the top helper file is not valid, a good one in the QAC Updater folder is used; with none valid the old copy goes', { skip }, () => {
+test('Mac installer: when the top helper file is not valid, a good one in the QAC Guardian folder is used; with none valid the old copy goes', { skip }, () => {
   const m = sandbox();
   try {
     fs.mkdirSync(m.data, { recursive: true });

@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# QAC Mac Updater: runs the update step with no window of its own, for the app.
+# QAC Mac Guardian: runs the update step with no window of its own, for the app.
 #
 #   bash qac-update.sh RES RUNDIR DATA [WATCHPID] [--dry-run]
 #     RES       the folder the kit's files are in (collect/update-mac.sh is inside it)
@@ -56,12 +56,12 @@ cp "$LATEST/scan.json" "$V/before.json" || fail_start "The update step could not
 
 # The app's own program runs the kit's JavaScript (its --run-js mode; see QacJsHost.m), so the
 # step works where JavaScript for Automation cannot start. Not when RES is not inside the app.
-JSH="$(cd "$RES/.." 2>/dev/null && pwd -P)/MacOS/QAC Mac Updater"
+JSH="$(cd "$RES/.." 2>/dev/null && pwd -P)/MacOS/QAC Mac Guardian"
 [ -f "$JSH" ] && [ -x "$JSH" ] || JSH=""
 CHILD=""
 trap '[ -n "$CHILD" ] && kill -TERM "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; exit 143' TERM INT HUP
 # (The app is "the window": it is also what macOS asks about when a program cannot be changed.)
-CHECKUP_JS_HOST="$JSH" CHECKUP_QAC=1 CHECKUP_HOST="QAC Mac Updater" bash "$RES/collect/update-mac.sh" --embed "$RUN" ${WATCH:+--watch-pid "$WATCH"} --visit "$V" $DRY < /dev/null > "$RUN/update.out" 2>&1 &
+CHECKUP_JS_HOST="$JSH" CHECKUP_QAC=1 CHECKUP_HOST="QAC Mac Guardian" bash "$RES/collect/update-mac.sh" --embed "$RUN" ${WATCH:+--watch-pid "$WATCH"} --visit "$V" $DRY < /dev/null > "$RUN/update.out" 2>&1 &
 CHILD=$!
 { wait "$CHILD"; } 2>/dev/null
 RC=$?

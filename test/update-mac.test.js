@@ -822,15 +822,15 @@ test('Mac update files: plain ASCII scripts with LF line ends; the window loads 
   assert.ok(!/\beval\(|new Function\(/.test(html + fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'mac-update', 'window.js'), 'utf8')));
 });
 
-test('helper choices: the QAC Mac Updater app itself is never listed (updated from the stick, never flagged or removed)', () => {
+test('helper choices: the QAC Mac Guardian app itself is never listed (updated from the stick, never flagged or removed)', () => {
   const mac = makeMac();
   try {
     const beforeFile = path.join(mac.visit, 'before.json');
     const before = JSON.parse(fs.readFileSync(beforeFile, 'utf8'));
-    before.software.apps.push({ name: 'QAC Mac Updater', version: '1.0.1', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
+    before.software.apps.push({ name: 'QAC Mac Guardian', version: '1.0.1', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
     before.software.apps.push({ name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
     fs.writeFileSync(beforeFile, JSON.stringify(before));
-    for (const n of ['QAC Mac Updater', 'Not QAC']) {
+    for (const n of ['QAC Mac Guardian', 'Not QAC']) {
       write(path.join(mac.root, 'Applications', n + '.app', 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>1.0.1</string></dict></plist>\n');
     }
     const inputs = path.join(mac.dir, 'inputs.json');
@@ -838,7 +838,7 @@ test('helper choices: the QAC Mac Updater app itself is never listed (updated fr
     const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, beforeFile, path.join(ROOT, 'kit', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const names = JSON.parse(r.stdout).programs.map((p) => p.name);
-    assert.ok(!names.includes('QAC Mac Updater'), 'the app itself is not listed');
+    assert.ok(!names.includes('QAC Mac Guardian'), 'the app itself is not listed');
     assert.ok(names.includes('Not QAC'), 'another app using the same id is still listed');
   } finally {
     mac.cleanup();

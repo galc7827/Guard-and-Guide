@@ -1,6 +1,6 @@
-# QAC Computer Updater (Windows): the installer window. Started by
-# "Install QAC Computer Updater.exe" (no console window), as administrator.
-# It installs or upgrades the app into C:\Program Files\QAC Computer Updater, keeping the
+# QAC Computer Guardian (Windows): the installer window. Started by
+# "Install QAC Computer Guardian.exe" (no console window), as administrator.
+# It installs or upgrades the app into C:\Program Files\QAC Computer Guardian, keeping the
 # person's settings and past checks. The steps themselves are in QacInstallCommon.ps1.
 #
 #   -Unattended         no window: install now (tests, and a quiet install)
@@ -66,7 +66,7 @@ if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Install QAC Computer Updater" Width="580" SizeToContent="Height"
+        Title="Install QAC Computer Guardian" Width="580" SizeToContent="Height"
         WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
         Background="#F4F5F1" FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#15201A" TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True">
@@ -121,7 +121,7 @@ if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
       <StackPanel Orientation="Horizontal">
         <Image x:Name="Logo" Width="56" Height="56" RenderOptions.BitmapScalingMode="HighQuality"/>
         <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-          <TextBlock x:Name="HeadTitle" FontSize="23" FontFamily="Bahnschrift SemiBold, Segoe UI Variable Display, Segoe UI" Foreground="White" Text="QAC Computer Updater"/>
+          <TextBlock x:Name="HeadTitle" FontSize="23" FontFamily="Bahnschrift SemiBold, Segoe UI Variable Display, Segoe UI" Foreground="White" Text="QAC Computer Guardian"/>
           <TextBlock x:Name="HeadSub" FontSize="13" Foreground="#C4D8CC" Margin="0,3,0,0"/>
         </StackPanel>
       </StackPanel>
@@ -230,7 +230,7 @@ function Show-Page([string]$Name) {
 }
 
 (El 'HeadSub').Text = 'Version ' + $script:QacVersion
-(El 'WelcomeIntro').Text = 'QAC Computer Updater checks this computer for problems and helps keep it up to date.'
+(El 'WelcomeIntro').Text = 'QAC Computer Guardian checks this computer for problems and helps keep it up to date.'
 foreach ($b in @(
     'You will find it in the Start menu.',
     'Once a month, it reminds you to run a check. You can change how often in Settings.',
@@ -257,12 +257,12 @@ if ($newerInstalled) {
 } elseif ($versionCmp -eq 0) {
     (El 'WelcomeTitle').Text = 'Ready to install again'
     (El 'UpgradeNote').Visibility = 'Visible'
-    (El 'UpgradeText').Text = 'This version of QAC Computer Updater is already on this computer. This will install it again. Your settings and past checks are kept.'
+    (El 'UpgradeText').Text = 'This version of QAC Computer Guardian is already on this computer. This will install it again. Your settings and past checks are kept.'
     (El 'BtnPrimary').Content = 'Install again'
 } elseif ($showInstalled) {
     (El 'WelcomeTitle').Text = 'Ready to update'
     (El 'UpgradeNote').Visibility = 'Visible'
-    (El 'UpgradeText').Text = 'QAC Computer Updater is already on this computer. This will update it. Your settings and past checks are kept.'
+    (El 'UpgradeText').Text = 'QAC Computer Guardian is already on this computer. This will update it. Your settings and past checks are kept.'
     (El 'BtnPrimary').Content = 'Update'
 }
 
@@ -293,7 +293,7 @@ function Show-Done($result) {
     Show-Page 'Done'
     $state.page = 'done'
     $word = $(if ($result.reinstalled) { 'installed again' } elseif ($result.upgraded) { 'updated' } else { 'installed' })
-    (El 'DoneTitle').Text = 'QAC Computer Updater is ' + $word
+    (El 'DoneTitle').Text = 'QAC Computer Guardian is ' + $word
     (El 'DoneSub').Text = 'You can find it in the Start menu.'
     (El 'WarnList').Children.Clear()
     if ($result.warnings.Count) {
@@ -305,7 +305,7 @@ function Show-Done($result) {
             [void](El 'WarnList').Children.Add($t)
         }
     }
-    (El 'BtnPrimary').Content = 'Open QAC Computer Updater'
+    (El 'BtnPrimary').Content = 'Open QAC Computer Guardian'
     (El 'BtnPrimary').Visibility = 'Visible'
     (El 'BtnSecondary').Content = 'Close'
     (El 'BtnSecondary').Visibility = 'Visible'
@@ -381,7 +381,7 @@ if ($Preview) {
         'working' { Show-Page 'Working'; (El 'Bar').Value = 55; (El 'WorkStep').Text = 'Adding it to the Start menu'; (El 'BtnPrimary').Visibility = 'Collapsed'; (El 'BtnSecondary').Visibility = 'Collapsed' }
         'done' { Show-Done @{ upgraded = $false; warnings = @() } }
         'done-warn' { Show-Done @{ upgraded = $true; warnings = @('The reminder could not be set up. You can turn it on later in the app''s Settings.') } }
-        'error' { Show-Error 'QAC Computer Updater is open. Close it, then run the installer again.' }
+        'error' { Show-Error 'QAC Computer Guardian is open. Close it, then run the installer again.' }
     }
     if ($SavePng) {
         $win.Show()

@@ -1,5 +1,5 @@
 #!/bin/bash
-# QAC Mac Updater: the installer. "Install QAC Mac Updater.app" runs this (no Terminal): it asks
+# QAC Mac Guardian: the installer. "Install QAC Mac Guardian.app" runs this (no Terminal): it asks
 # in ordinary Mac dialogs, copies the prebuilt app (inside the installer app) into /Applications (as it is, so
 # its signature stays intact), makes the data folder and the reminder (a LaunchAgent), and
 # keeps the uninstaller in the data folder. A "QAC helper.json" on the stick (who set the app up and
@@ -8,21 +8,24 @@
 #
 # For tests, so a test never touches the real /Applications, LaunchAgents or data folder:
 #   QAC_APPS_DIR (instead of /Applications), QAC_AGENTS_DIR (instead of ~/Library/LaunchAgents),
-#   QAC_DATA_DIR (instead of ~/Library/Application Support/QAC Mac Updater),
+#   QAC_DATA_DIR (instead of ~/Library/Application Support/QAC Mac Guardian),
 #   QAC_NO_GUI=1 (no dialogs: install, do not open the app).
 # Exit codes: 0 installed, 1 failed (it said why), 2 cancelled, 3 a newer version is already on
 # this Mac (it said so; nothing was changed).
 # Plain ASCII, LF line endings, no tabs.
 
-TITLE="QAC Mac Updater"
-APP_NAME="QAC Mac Updater.app"
+TITLE="QAC Mac Guardian"
+APP_NAME="QAC Mac Guardian.app"
+# Its name before 2.0.0: an app and data folder under that name are moved over (the bundle id and
+# the reminder's label never changed).
+OLD_NAME="QAC Mac Updater"
 LABEL="com.qac.macupdater.reminder"
-VERSION="1.10.0"
+VERSION="2.0.0"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
-# Where the installer was opened from (the stick's QAC Updater folder): the folder that holds
-# "Install QAC Mac Updater.app" when these files are inside it, else the folder they are in.
+# Where the installer was opened from (the stick's QAC Guardian folder): the folder that holds
+# "Install QAC Mac Guardian.app" when these files are inside it, else the folder they are in.
 case "$SRC" in
   *.app/Contents/Resources) STICK=$(dirname "$(dirname "$(dirname "$SRC")")") ;;
   *) STICK="$SRC" ;;
@@ -51,8 +54,10 @@ override() {
 }
 APPS=$(override QAC_APPS_DIR /Applications) || exit 1
 AGENTS=$(override QAC_AGENTS_DIR "$HOME/Library/LaunchAgents") || exit 1
-DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/QAC Mac Updater") || exit 1
+DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/QAC Mac Guardian") || exit 1
 APP="$APPS/$APP_NAME"
+OLD_APP="$APPS/$OLD_NAME.app"
+OLD_DATA="$(dirname "$DATA")/$OLD_NAME"
 PLIST="$AGENTS/$LABEL.plist"
 GUI=1
 [ "$QAC_NO_GUI" = "1" ] && GUI=0
@@ -67,7 +72,7 @@ on run argv
   set theIcon to note
   if (item 4 of argv) is "stop" then set theIcon to stop
   if (item 4 of argv) is "caution" then set theIcon to caution
-  set r to display dialog (item 1 of argv) with title "QAC Mac Updater" buttons theButtons default button (item 3 of argv) with icon theIcon
+  set r to display dialog (item 1 of argv) with title "QAC Mac Guardian" buttons theButtons default button (item 3 of argv) with icon theIcon
   return button returned of r
 end run
 OSA
@@ -118,24 +123,26 @@ version_cmp() {
 
 # installed_version: the version of the app already in Applications (its Info.plist), or nothing.
 installed_version() {
-  local P="$APP/Contents/Info.plist" V=""
+  local A="$APP" P V=""
+  [ -d "$A" ] || A="$OLD_APP"
+  P="$A/Contents/Info.plist"
   [ -f "$P" ] || return 0
   V=$(LC_ALL=C tr -d '\r\n\t' < "$P" 2>/dev/null | sed -n 's/.*<key>CFBundleShortVersionString<\/key> *<string> *\([^<]*[^< ]\) *<\/string>.*/\1/p' | head -n 1)
   if [ -z "$V" ] && [ -x /usr/bin/defaults ]; then
-    V=$(/usr/bin/defaults read "$APP/Contents/Info" CFBundleShortVersionString 2>/dev/null)
+    V=$(/usr/bin/defaults read "$A/Contents/Info" CFBundleShortVersionString 2>/dev/null)
   fi
   printf '%s' "$V"
 }
 
 if [ ! -d "$SRC/qac/mac/bin/$APP_NAME" ]; then
-  fail "Some of the installer's files are missing, so it cannot start. Copy the installer again from the QAC Updater folder on the USB stick."
+  fail "Some of the installer's files are missing, so it cannot start. Copy the installer again from the QAC Guardian folder on the USB stick."
 fi
 
 # The app needs macOS 10.12 (Sierra) or newer: on an older Mac it would not open, so say so now.
 # (QAC_MACOS_VERSION stands in for this Mac's version in tests.)
 OSV="$QAC_MACOS_VERSION"
 [ -z "$OSV" ] && [ -x /usr/bin/sw_vers ] && OSV=$(/usr/bin/sw_vers -productVersion 2>/dev/null)
-TOO_OLD="QAC Mac Updater needs macOS Sierra (10.12) or newer. This Mac has $OSV, so it cannot be installed here."
+TOO_OLD="QAC Mac Guardian needs macOS Sierra (10.12) or newer. This Mac has $OSV, so it cannot be installed here."
 case "$OSV" in
   10.9|10.9.*|10.1[01]|10.1[01].*) fail "$TOO_OLD You can still check this Mac with Start Check-Up on the USB stick." ;;
   10.[0-8]|10.[0-8].*) fail "$TOO_OLD" ;;
@@ -143,13 +150,13 @@ esac
 
 UPGRADE=0
 SAME=0
-if [ -d "$APP" ]; then
+if [ -d "$APP" ] || [ -d "$OLD_APP" ]; then
   UPGRADE=1
   # An installer from an older USB stick never quietly puts an older version back.
   OLDV=$(installed_version)
   CMP=$(version_cmp "$OLDV" "$VERSION")
   if [ "$CMP" = "1" ]; then
-    NEWER="This Mac already has a newer version of QAC Mac Updater ($OLDV). This USB stick has an older one ($VERSION), so nothing was changed."
+    NEWER="This Mac already has a newer version of QAC Mac Guardian ($OLDV). This USB stick has an older one ($VERSION), so nothing was changed."
     echo "Stopped: $NEWER" >&2
     ask "$NEWER" "OK" "OK" "note" > /dev/null
     exit 3
@@ -157,13 +164,13 @@ if [ -d "$APP" ]; then
   [ "$CMP" = "0" ] && SAME=1
 fi
 if [ "$SAME" = "1" ]; then
-  MSG="This version of QAC Mac Updater is already on this Mac. This will install it again. Your settings and past checks are kept."
+  MSG="This version of QAC Mac Guardian is already on this Mac. This will install it again. Your settings and past checks are kept."
   GO="Install Again"
 elif [ "$UPGRADE" = "1" ]; then
-  MSG="QAC Mac Updater is already on this Mac. This will update it. Your settings and past checks are kept."
+  MSG="QAC Mac Guardian is already on this Mac. This will update it. Your settings and past checks are kept."
   GO="Update"
 else
-  MSG="QAC Mac Updater checks this Mac for problems and helps keep it up to date.
+  MSG="QAC Mac Guardian checks this Mac for problems and helps keep it up to date.
 
 - You will find it in your Applications folder.
 - Once a month, it reminds you to run a check. You can change how often in Settings.
@@ -173,25 +180,27 @@ fi
 CHOICE=$(ask "$MSG" "Cancel,$GO" "$GO" "note") || exit 2
 [ "$CHOICE" = "$GO" ] || exit 2
 
-# Close the app first if it is open.
-if /usr/bin/pgrep -f "$APP/Contents/MacOS" > /dev/null 2>&1; then
-  /usr/bin/osascript - "$APP" > /dev/null 2>&1 <<'OSA'
+# Close the app first if it is open (also under its old name).
+for A in "$APP" "$OLD_APP"; do
+  if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
+    /usr/bin/osascript - "$A" > /dev/null 2>&1 <<'OSA'
 on run argv
   tell application (item 1 of argv) to quit
 end run
 OSA
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    /usr/bin/pgrep -f "$APP/Contents/MacOS" > /dev/null 2>&1 || break
-    sleep 1
-  done
-  if /usr/bin/pgrep -f "$APP/Contents/MacOS" > /dev/null 2>&1; then
-    fail "QAC Mac Updater is open. Close it, then open the installer again."
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1 || break
+      sleep 1
+    done
+    if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
+      fail "QAC Mac Guardian is open. Close it, then open the installer again."
+    fi
   fi
-fi
+done
 # The app: the prebuilt copy from the stick, copied as it is so that its signature stays intact.
 PRE="$SRC/qac/mac/bin/$APP_NAME"
 mkdir -p "$APPS" 2>/dev/null
-NEW="$APPS/.QAC Mac Updater.installing.app"
+NEW="$APPS/.QAC Mac Guardian.installing.app"
 rm -rf "$NEW"
 if command -v ditto > /dev/null 2>&1; then ditto "$PRE" "$NEW"; else cp -R "$PRE" "$NEW"; fi
 if [ $? -ne 0 ] || [ ! -d "$NEW" ]; then
@@ -216,7 +225,7 @@ if [ -x /usr/bin/codesign ]; then
   fi
 fi
 # Swap in the new app, but keep the old one until the new one is really in place.
-OLD="$APPS/.QAC Mac Updater.old.app"
+OLD="$APPS/.QAC Mac Guardian.old.app"
 rm -rf "$OLD"
 if [ -e "$APP" ] && ! mv "$APP" "$OLD"; then
   rm -rf "$NEW"
@@ -228,6 +237,14 @@ if ! mv "$NEW" "$APP"; then
   fail "The app could not be put in $APPS. Make sure you are signed in as an administrator of this Mac, then try again."
 fi
 rm -rf "$OLD"
+# The app under its old name goes (the new one is in place now).
+if [ -d "$OLD_APP" ]; then
+  if [ "$APPS" = "/Applications" ]; then
+    LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    [ -x "$LSR" ] && "$LSR" -u "$OLD_APP" > /dev/null 2>&1
+  fi
+  rm -rf "$OLD_APP"
+fi
 # Make the Mac read the new app's details again. Otherwise macOS (10.12 at least) keeps what it
 # remembered about the old copy at this place, such as the old "needs macOS 10.13", and refuses to
 # open the new one. Not for a test folder (QAC_APPS_DIR), which must not be added to the Mac's list.
@@ -236,13 +253,17 @@ if [ "$APPS" = "/Applications" ]; then
   LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
   [ -x "$LSR" ] && "$LSR" -f "$APP" > /dev/null 2>&1
 fi
-# The data folder and settings (kept when upgrading).
+# The data folder and settings (kept when upgrading). The old data folder becomes the new one
+# when it is a real folder and there is no new one yet.
+if [ -d "$OLD_DATA" ] && [ ! -L "$OLD_DATA" ] && [ ! -e "$DATA" ] && [ ! -L "$DATA" ]; then
+  mv "$OLD_DATA" "$DATA" 2> /dev/null
+fi
 mkdir -p "$DATA/checks"
 chmod 700 "$DATA"
 if [ ! -f "$DATA/settings.json" ]; then
   printf '%s\n' '{"reminder":true,"reminderDay":1}' > "$DATA/settings.json"
 fi
-# "Need a hand?": QAC helper.json from the top of the stick, else from the stick's QAC Updater folder
+# "Need a hand?": QAC helper.json from the top of the stick, else from the stick's QAC Guardian folder
 # (the same order as on Windows): the first one that is the small plain file the app expects is
 # copied (never printed). A file saved with a byte order mark (as some Windows editors do) is fine;
 # the mark is left out. If there are helper files but none is valid, the older copy is removed.
@@ -342,16 +363,16 @@ else
   rm -f "$PLIST"
 fi
 
-if [ "$SAME" = "1" ]; then DONE="QAC Mac Updater is installed again."
-elif [ "$UPGRADE" = "1" ]; then DONE="QAC Mac Updater is updated."
-else DONE="QAC Mac Updater is installed."; fi
+if [ "$SAME" = "1" ]; then DONE="QAC Mac Guardian is installed again."
+elif [ "$UPGRADE" = "1" ]; then DONE="QAC Mac Guardian is updated."
+else DONE="QAC Mac Guardian is installed."; fi
 DONE="$DONE You can find it in your Applications folder."
 [ -n "$WARN" ] && DONE="$DONE
 
 $WARN"
 echo "Installed $VERSION: $APP"
-OPEN=$(ask "$DONE" "Close,Open QAC Mac Updater" "Open QAC Mac Updater" "note") || exit 0
-if [ "$GUI" = "1" ] && [ "$OPEN" = "Open QAC Mac Updater" ]; then
+OPEN=$(ask "$DONE" "Close,Open QAC Mac Guardian" "Open QAC Mac Guardian" "note") || exit 0
+if [ "$GUI" = "1" ] && [ "$OPEN" = "Open QAC Mac Guardian" ]; then
   /usr/bin/open "$APP" > /dev/null 2>&1
 fi
 exit 0

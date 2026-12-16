@@ -1,10 +1,10 @@
 #!/bin/bash
 #
-# QAC Mac Updater: builds the app. Run it on a Mac with the Xcode command line tools.
+# QAC Mac Guardian: builds the app. Run it on a Mac with the Xcode command line tools.
 #
 #   bash apps/mac/build-app.sh [DEST_DIR]
 #
-# Makes "QAC Mac Updater.app" in DEST_DIR (default: apps/mac/bin, the prebuilt app the installer
+# Makes "QAC Mac Guardian.app" in DEST_DIR (default: apps/mac/bin, the prebuilt app the installer
 # copies): a native app (Objective-C, AppKit; no web pages) for macOS 10.12 or later, Intel and
 # Apple Silicon in one program, signed ad hoc (codesign -s -). The kit's scripts it runs are put in
 # Contents/Resources (laid out as the kit is): collect/ (assess-mac.sh, update-mac.sh, rules.json,
@@ -23,9 +23,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 KIT="$REPO/kit"
 DEST="${1:-$HERE/bin}"
-NAME="QAC Mac Updater"
+NAME="QAC Mac Guardian"
 APP="$DEST/$NAME.app"
-VERSION="1.10.0"
+VERSION="2.0.0"
 
 mkdir -p "$DEST"
 rm -rf "$APP"

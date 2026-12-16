@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Writes collect/rules.json: the program patterns from app/kb.js that the update step on the
-// computer needs (junk, remote-control, outdated and questionable programs), so the PowerShell
-// and Mac scripts suggest the same programs as the report. Run it after changing those lists;
-// a test fails while the file is out of date.
+// Writes apps/core/collect/rules.json: the program patterns from apps/core/app/kb.js that the
+// update scripts need (junk, remote-control, outdated and questionable programs), so the
+// PowerShell and Mac scripts suggest the same programs as the QAC apps. Run it after changing
+// those lists; a test fails while the file is out of date.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +10,7 @@ const KB = require('../apps/core/app/kb.js');
 
 function rules() {
   return {
-    note: 'Generated from app/kb.js by tools/make-rules.js. Do not edit by hand.',
+    note: 'Generated from apps/core/app/kb.js by tools/make-rules.js. Do not edit by hand.',
     pups: KB.pups.map((d) => ({ name: d[0], re: d[1] })),
     remoteTools: KB.remoteTools.map((d) => ({ name: d[0], re: d[1] })),
     oldSoftware: KB.oldSoftware.map((d) => ({ name: d.name, re: d.re, platform: d.platform || null, minVersion: d.minVersion || null, update: !!d.update, why: d.why })),

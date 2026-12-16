@@ -493,11 +493,9 @@ test('update-mac.sh --plan-file: runs only what was chosen and checked, and save
     assert.deepEqual([chrome.id, chrome.version, chrome.available, chrome.code], ['google-chrome', '120.0.1', '131.0.2', 0]);
     assert.deepEqual([run.programs[0].id, run.programs[0].available, run.programs[2].code], ['com.mackeeper.MacKeeper', null, null]);
 
-    // The report reads it.
-    const log = Engine.updateLogReview(u, { pre: Engine.prepare(before()) });
-    assert.ok(log);
-    assert.equal(log.programs.length, 15);
-    assert.deepEqual(log.steps.map((s) => s.key), ['macos-updates', 'app-store']);
+    // The report model reads it.
+    const model = Engine.reportModel([{ at: '2026-12-16T10:00:00Z', scan: before() }], u);
+    assert.deepEqual(model.history.map((h) => h.kind), ['update', 'check']);
 
     // A second run is added to the same file.
     const r2 = mac.update(['--plan-file', mac.plan({ programs: [], appStore: true })]);
@@ -712,7 +710,7 @@ test('assess-mac.sh: 2 = UPDATE in the menu, then its log is in the report data;
     assert.equal(kase.after, null);
     assert.equal(kase.updates.runs.length, 1);
     assert.equal(kase.updates.runs[0].programs[0].name, 'Google Chrome');
-    assert.ok(Engine.updateLogReview(kase.updates, { pre: Engine.prepare(kase.before) }));
+    assert.equal(Engine.reportModel([{ at: kase.before.collectedAt, scan: kase.before }], kase.updates).history.filter((h) => h.kind === 'update').length, 1);
 
     // After an update the default is AFTER; "update" also works as a word.
     const r2 = mac.run('assess-mac.sh', args, '2\n');

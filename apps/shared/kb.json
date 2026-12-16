@@ -493,87 +493,6 @@
    "26"
   ]
  },
- "macRamMax": {
-  "MacBookPro5,1": 8,
-  "MacBookPro5,2": 8,
-  "MacBookPro5,3": 8,
-  "MacBookPro5,4": 8,
-  "MacBookPro5,5": 8,
-  "MacBookPro6,1": 8,
-  "MacBookPro6,2": 8,
-  "MacBookPro7,1": 16,
-  "MacBookPro8,1": 16,
-  "MacBookPro8,2": 16,
-  "MacBookPro8,3": 16,
-  "MacBookPro9,1": 16,
-  "MacBookPro9,2": 16,
-  "MacBook5,1": 8,
-  "MacBook5,2": 6,
-  "MacBook6,1": 16,
-  "MacBook7,1": 16,
-  "Macmini3,1": 8,
-  "Macmini4,1": 16,
-  "Macmini5,1": 16,
-  "Macmini5,2": 16,
-  "Macmini5,3": 16,
-  "Macmini6,1": 16,
-  "Macmini6,2": 16,
-  "Macmini8,1": 64,
-  "iMac10,1": 16,
-  "iMac11,1": 16,
-  "iMac11,2": 16,
-  "iMac11,3": 32,
-  "iMac12,1": 16,
-  "iMac12,2": 32,
-  "iMac13,2": 32,
-  "iMac14,2": 32,
-  "iMac15,1": 32,
-  "iMac17,1": 64,
-  "iMac18,3": 64,
-  "iMac19,1": 128,
-  "iMac20,1": 128,
-  "iMac20,2": 128,
-  "MacPro5,1": 64,
-  "MacPro6,1": 128,
-  "MacPro7,1": 1536
- },
- "macSsdUpgrade": {
-  "easy": [
-   "MacBookPro5,",
-   "MacBookPro6,",
-   "MacBookPro7,",
-   "MacBookPro8,",
-   "MacBookPro9,",
-   "MacBook5,",
-   "MacBook6,",
-   "MacBook7,",
-   "Macmini3,",
-   "Macmini4,",
-   "Macmini5,",
-   "Macmini6,",
-   "MacPro"
-  ],
-  "involved": [
-   "iMac7,",
-   "iMac8,",
-   "iMac9,",
-   "iMac10,",
-   "iMac11,",
-   "iMac12,",
-   "iMac13,",
-   "iMac14,",
-   "iMac15,",
-   "iMac16,",
-   "iMac17,",
-   "iMac18,",
-   "iMac19,"
-  ]
- },
- "macKnownIssues": {
-  "MacBookPro8,2": "The 2011 15-inch and 17-inch MacBook Pro often develop graphics-chip (AMD Radeon) failures: a garbled screen, stripes, or restarts. Apple's repair program has ended, but repair shops can disable the faulty chip so the Mac keeps working.",
-  "MacBookPro8,3": "The 2011 15-inch and 17-inch MacBook Pro often develop graphics-chip (AMD Radeon) failures: a garbled screen, stripes, or restarts. Apple's repair program has ended, but repair shops can disable the faulty chip so the Mac keeps working.",
-  "MacBookPro6,2": "Some Mid 2010 15-inch MacBook Pros have a failing NVIDIA graphics chip (kernel panics, restarts). A repair shop may be able to fix it."
- },
  "windows": [
   {
    "build": 2600,
@@ -914,16 +833,6 @@
    "days": 365,
    "skip": true
   }
- },
- "safariLast": {
-  "11": "16.6.1",
-  "12": "17.6",
-  "13": "18.6",
-  "10.11": "11.1.2",
-  "10.12": "12.1.2",
-  "10.13": "13.1.2",
-  "10.14": "14.1.2",
-  "10.15": "15.6.1"
  },
  "remoteTools": [
   [
@@ -1412,91 +1321,6 @@
   "pcloud",
   "sync.com"
  ],
- "passwordCriteria": [
-  {
-   "id": "length",
-   "core": true,
-   "label": "At least 12 characters long, or 3 or more random words",
-   "short": "12+ characters",
-   "miss": "too short",
-   "problem": "is too short"
-  },
-  {
-   "id": "guess",
-   "core": true,
-   "label": "Hard to guess: not a name, birthday, pet, address, team, keyboard pattern (qwerty, 1234) or \"password\"",
-   "short": "hard to guess",
-   "miss": "easy to guess",
-   "problem": "is easy to guess"
-  },
-  {
-   "id": "unique",
-   "label": "Not used for email, banking or any other account (ask the owner)",
-   "short": "not used elsewhere",
-   "miss": "also used for other accounts",
-   "problem": "is also used for other accounts"
-  },
-  {
-   "id": "hidden",
-   "label": "Not written on or near the computer (a note kept safely at home, or a password manager, is fine)",
-   "short": "not left near the computer",
-   "miss": "written down near the computer",
-   "problem": "is written down near the computer"
-  },
-  {
-   "id": "private",
-   "label": "Known only to the people who use this computer (ask the owner)",
-   "short": "kept private",
-   "miss": "known to others",
-   "problem": "is known to people who do not use this computer"
-  }
- ],
- "commonTasks": [
-  "Made a backup or restore point before starting",
-  "Cleaned dust out of the vents and fans",
-  "Ran a full malware scan",
-  "Removed unwanted browser extensions and reset the home page and search engine",
-  "Updated drivers and firmware",
-  "Reviewed startup programs so the computer starts faster",
-  "Set up a password manager",
-  "Turned on two-step verification for key accounts",
-  "Checked the battery, charger and cables",
-  "Showed the owner how to spot scam pop-ups and calls"
- ],
- "updateSteps": {
-  "winget": {
-   "label": "winget repair",
-   "help": "Windows' app installer, which updates the programs; it was missing or not working."
-  },
-  "restore-point": {
-   "label": "Restore point",
-   "help": "A snapshot Windows can go back to if a change causes trouble."
-  },
-  "office": {
-   "label": "Microsoft Office updates",
-   "help": "Fixes for Word, Excel, Outlook and the other Office apps."
-  },
-  "windows-updates": {
-   "label": "Windows updates",
-   "help": "Security fixes and improvements from Microsoft."
-  },
-  "drivers": {
-   "label": "Drivers and firmware",
-   "help": "The small programs that run the computer's parts, and the built-in software (BIOS) that starts it, from its maker."
-  },
-  "win11": {
-   "label": "Upgrade to Windows 11",
-   "help": "The free move from Windows 10. Its regular security updates ended on October 14, 2025."
-  },
-  "macos-updates": {
-   "label": "macOS updates",
-   "help": "Security fixes and improvements from Apple."
-  },
-  "app-store": {
-   "label": "App Store updates",
-   "help": "New versions of the apps that came from the App Store."
-  }
- },
  "checkHelp": {
   "os-support": "The maker still sends fixes for security holes. Without them, the computer gets less safe every month.",
   "os-latest": "Whether a newer version of the system can be installed on this computer.",

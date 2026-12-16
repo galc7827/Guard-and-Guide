@@ -1,4 +1,4 @@
-# QAC apps: the report model in PowerShell 5.1. A port of reportModel() in app/engine.js; test/qac-model.test.js proves it gives the identical structure.
+# QAC apps: the report model in PowerShell 5.1. A port of reportModel() in apps/core/app/engine.js; test/qac-model.test.js proves it gives the identical structure.
 # Use:  . QacEngine.ps1 ; $m = Get-QacReportModelFromDataDir $dataDir   (or Get-QacReportModel -Checks ... -Updates ...)
 # Pure ASCII. Reads the rules from ..\shared\kb.json (Initialize-QacEngine loads them once).
 
@@ -291,7 +291,7 @@ function Q-JsonText($v) { $sb = New-Object System.Text.StringBuilder; Q-ToJson $
 
 # ================================================================ os
 # ---------------------------------------------------------------- os.ps1: prepare, macOS, Windows support, battery, vendor, device name
-# Port of app/engine.js (prepare, macKey..macModel, supportState..supportText, batteryHealth, vendor, deviceSummary.name/modelId).
+# Port of apps/core/app/engine.js (prepare, macKey..macModel, supportState..supportText, batteryHealth, vendor, deviceSummary.name/modelId).
 
 function Q-DeepCopy($v) {
   if ($null -eq $v) { return $null }
@@ -872,7 +872,7 @@ function QacOldSoftware($s) {
   }
   return ,($out.ToArray())
 }
-# Programs the owner chose to leave as they are.
+# Programs the person chose to leave as they are.
 function QacIsIgnored($s, $x) {
   foreach ($i in (Q-Arr $s['ignored'])) { if (QacSameProgram $x $i) { return $true } }
   return $false
@@ -892,7 +892,7 @@ function QacBackupApps($s) {
 }
 
 function QacIsSystemApp($a) {
-  # Apple's own apps, and QAC Mac Guardian itself, also by its name before 2.0.0 (as app/engine.js isSystemApp).
+  # Apple's own apps, and QAC Mac Guardian itself, also by its name before 2.0.0 (as engine.js isSystemApp).
   return ((Q-Test '^com\.apple\.' (Q-Str-Or $a['bundleId']) '') -or $a['signer'] -ceq 'Apple' -or
     ($a['bundleId'] -is [string] -and $a['bundleId'] -ceq 'com.qac.macupdater' -and $a['name'] -is [string] -and ($a['name'] -ceq 'QAC Mac Guardian' -or $a['name'] -ceq 'QAC Mac Updater')))
 }
@@ -1355,7 +1355,7 @@ function QacRedirectReview($s) {
   }
   $total = Q-Num $h['total']
   if ($null -eq $total) { $total = [double]$entries.Count }
-  # A value of only spaces is no value (as app/engine.js redirectReview).
+  # A value of only spaces is no value (as engine.js redirectReview).
   $pxVal = { param($v) if ($v -is [string]) { return ($v -replace '^[ \t\r\n]+|[ \t\r\n]+$', '') } elseif (Q-True $v) { return (Q-Str $v) } else { return '' } }
   $pxServer = & $pxVal $px['server']
   $pxPac = & $pxVal $px['autoConfigUrl']
@@ -1575,7 +1575,6 @@ function QacAdminLabel($r) {
 
 function QacAdminReview($s, $ref) {
   $since = Q-Date (Q-Obj $s['security'])['loginHistorySince']
-  $fresh = Q-Arr $s['newAccounts']
   $isMac = Q-True $s['isMac']
   $list = New-Object System.Collections.ArrayList
   foreach ($a in (Q-Arr $s['accounts'])) {
@@ -1603,7 +1602,7 @@ function QacAdminReview($s, $ref) {
       $r['text'] = 'never signed in'
     }
     # Made recently: not "unused" yet.
-    if ($r['state'] -ceq 'old' -and ((Q-IndexOf $fresh (Q-Lc $a['name'])) -ge 0 -or ($null -ne $created -and (Q-DaysBetween $ref $created) -le $script:UNUSED_DAYS))) {
+    if ($r['state'] -ceq 'old' -and $null -ne $created -and (Q-DaysBetween $ref $created) -le $script:UNUSED_DAYS) {
       $r['state'] = 'new'
       $r['text'] = 'new account'
     }
@@ -2059,7 +2058,7 @@ function QacChecks($s, $ref) {
     foreach ($b in $bs) { if ($b['state'] -ceq 'frozen') { $out[$out.Count - 1]['variant'] = 'frozen'; break } }
   } else { QacAdd $out 'browsers' 'software' 'Web browsers up to date' 'unknown' 'None found' }
   $review = QacAppReview $s
-  # What these lists would also name without the owner's "Ignore".
+  # What these lists would also name without the person's "Ignore".
   $all = QacClone $s
   $all['ignored'] = [object[]]@()
   $allReview = QacAppReview $all

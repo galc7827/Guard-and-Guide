@@ -78,11 +78,14 @@ test('Windows install scripts are plain ASCII (Windows PowerShell reads files wi
 
 test('the built installer matches its source: after a change, run tools/qac-installer/build.ps1', () => {
   const lines = read(path.join(ROOT, 'tools', 'qac-installer', 'built.sha256')).toString().trim().split(/\r?\n/);
-  assert.deepEqual(lines.map((l) => l.slice(66)), ['tools/qac-installer/Installer.cs', 'tools/qac-installer/app.manifest', 'apps/brand/qac.ico', 'apps/install/Install QAC Computer Updater.exe']);
+  const files = lines.map((l) => l.slice(66));
+  assert.deepEqual(files.slice(0, 3), ['tools/qac-installer/Installer.cs', 'tools/qac-installer/app.manifest', 'apps/brand/qac.ico']);
+  assert.equal(files[files.length - 1], 'apps/install/Install QAC Computer Updater.exe');
+  assert.ok(files.length >= 30, 'every file built into the installer is listed');
   for (const l of lines) {
     const file = l.slice(66);
     let b = read(path.join(ROOT, file));
-    if (/\.(cs|manifest)$/.test(file)) b = Buffer.from(b.filter((x) => x !== 13));
+    if (/\.(cs|manifest|ps1|json)$/.test(file)) b = Buffer.from(b.filter((x) => x !== 13));
     assert.equal(sha(b), l.slice(0, 64), file + ' changed: run tools/qac-installer/build.ps1');
   }
 });
@@ -106,40 +109,59 @@ test('the installer exe asks for permission, shows no console, and starts the in
 // ---- Windows: stick folders, install, upgrade, uninstall in test folders ---------------------------------
 
 const BUILD = path.join(ROOT, 'tools', 'qac-build', 'build.ps1');
+const PAYLOAD = path.join(ROOT, 'tools', 'qac-build', 'windows-payload.ps1');
 let stickCache = null;
+// A built stick (out), with the files the Windows installer exe unpacks in a folder on it (win), so
+// the helper file and the Windows 11 files are one folder up from them, as they are from the exe.
 function stick() {
   if (stickCache) return stickCache;
   const out = tmpdir('qac-stick');
   const r = ps(['-File', BUILD, '-Out', out, '-AllowMissingApp']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  stickCache = { out, win: path.join(out, 'QAC Updater'), mac: path.join(out, 'QAC Updater'), log: r.stdout };
-  const app = path.join(stickCache.win, 'QAC Computer Updater.exe');
-  if (!fs.existsSync(app)) fs.copyFileSync(path.join(INSTALL, 'Install QAC Computer Updater.exe'), app);   // stand-in until the app is built
-  const kb = path.join(stickCache.win, 'qac', 'shared', 'kb.json');
-  if (!fs.existsSync(kb)) { fs.mkdirSync(path.dirname(kb), { recursive: true }); fs.writeFileSync(kb, '{}'); }   // stand-in until it is exported
+  const win = path.join(out, 'unpacked');
+  const p = ps(['-File', PAYLOAD, '-Out', win]);
+  assert.equal(p.status, 0, p.stdout + p.stderr);
+  stickCache = { out, win, mac: path.join(out, 'QAC Updater'), log: r.stdout };
   return stickCache;
 }
 test.after(() => { if (stickCache) rm(stickCache.out); });
 
-test('the build puts both installers in the stick\'s QAC Updater folder, with every copy matching its source', { skip: !onWindows && 'Windows only' }, () => {
+test('the build puts the two installers in the stick\'s QAC Updater folder, each one whole, with nothing beside them', { skip: !onWindows && 'Windows only' }, () => {
   const s = stick();
   assert.match(s.log, /every copy matches its source/);
   const has = (base, rels) => { for (const r of rels) assert.ok(fs.existsSync(path.join(base, r)), 'missing ' + r); };
-  has(s.win, ['Install QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/WindowParts.ps1',
+  assert.deepEqual(fs.readdirSync(s.mac).sort(), ['Install QAC Computer Updater.exe', 'Install QAC Mac Updater.app']);
+  assert.equal(sha(read(path.join(s.mac, 'Install QAC Computer Updater.exe'))), sha(read(path.join(INSTALL, 'Install QAC Computer Updater.exe'))));
+  // The Mac installer app holds its scripts and the prebuilt app, so it can be copied on its own.
+  const macApp = path.join(s.mac, 'Install QAC Mac Updater.app');
+  has(macApp, ['Contents/MacOS/Install QAC Mac Updater', 'Contents/Info.plist', 'Contents/Resources/AppIcon.icns',
+    'Contents/Resources/qac/install/install-qac-mac.sh', 'Contents/Resources/qac/install/uninstall-qac-mac.sh']);
+  if (fs.existsSync(path.join(ROOT, 'apps', 'mac', 'bin', 'QAC Mac Updater.app'))) has(macApp, ['Contents/Resources/qac/mac/bin/QAC Mac Updater.app/Contents/Info.plist']);
+  assert.ok(!fs.existsSync(path.join(macApp, 'Contents', 'Resources', 'qac', 'mac', 'src')), 'the prebuilt app holds what it needs: nothing is built on the Mac');
+  // What the Windows installer exe carries and unpacks (windows-payload.ps1).
+  has(s.win, ['QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/WindowParts.ps1',
     'collect/Update-Windows.ps1', 'collect/UpdateCore.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json', 'collect/update/windows_update.ps1',
     'qac/shared/kb.json', 'qac/shared/password.json', 'qac/shared/lessons.json', 'qac/windows/QacApp.ps1', 'qac/windows/QacAiPage.ps1', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']);
-  for (const gone of ['app', 'lib', 'WebView2']) assert.ok(!fs.existsSync(path.join(s.win, gone)), gone + ' is not part of the native app');
-  has(s.mac, ['Install QAC Mac Updater.app/Contents/MacOS/Install QAC Mac Updater', 'Install QAC Mac Updater.app/Contents/Info.plist', 'Install QAC Mac Updater.app/Contents/Resources/AppIcon.icns',
-    'qac/install/install-qac-mac.sh', 'qac/install/uninstall-qac-mac.sh']);
-  assert.ok(!fs.existsSync(path.join(s.mac, 'app')) && !fs.existsSync(path.join(s.mac, 'qac', 'mac', 'src')), 'the prebuilt app holds what it needs: nothing is built on the Mac');
-  if (fs.existsSync(path.join(ROOT, 'apps', 'mac', 'bin', 'QAC Mac Updater.app'))) assert.ok(fs.existsSync(path.join(s.mac, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents')), 'the prebuilt Mac app is on the stick');
-  assert.ok(!fs.existsSync(path.join(s.win, 'qac', 'windows', 'bin')), 'the built app is copied to the top, not into qac\\windows');
-  assert.ok(!fs.existsSync(path.join(s.win, 'collect', 'StartWindow.ps1')), 'the kit-only start window is not installed');
-  for (const f of ['Install QAC Computer Updater.exe', 'qac.ico']) assert.equal(sha(read(path.join(s.win, f))), sha(read(f.endsWith('.exe') ? path.join(INSTALL, f) : path.join(BRAND, f))));
+  for (const gone of ['app', 'lib', 'WebView2', 'qac/windows/bin', 'collect/StartWindow.ps1', 'qac/install/install-qac-mac.sh']) assert.ok(!fs.existsSync(path.join(s.win, gone)), gone + ' is not installed on Windows');
+  assert.equal(sha(read(path.join(s.win, 'qac.ico'))), sha(read(path.join(BRAND, 'qac.ico'))));
   // The "Need a hand?" file is the owner's own: the build never makes or copies it.
   for (const d of [s.out, s.win, s.mac]) assert.ok(!fs.existsSync(path.join(d, 'QAC helper.json')), 'the build made a helper file in ' + d);
-  assert.doesNotMatch(read(BUILD).toString(), /helper/i);
+  for (const f of [BUILD, PAYLOAD]) assert.doesNotMatch(read(f).toString(), /helper/i);
   assert.ok(!fs.existsSync(path.join(ROOT, 'QAC helper.json')), 'no helper file in the repository');
+});
+
+test('the Windows installer exe carries every file it installs', () => {
+  const exe = read(path.join(INSTALL, 'Install QAC Computer Updater.exe'));
+  for (const r of ['QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/update/windows_update.ps1', 'qac/shared/kb.json', 'qac/shared/password.json',
+    'qac/shared/lessons.json', 'qac/windows/QacApp.ps1', 'qac/install/Install-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1', 'qac/install/Uninstall-QacWindows.ps1']) {
+    assert.ok(exe.includes(Buffer.from('payload/' + r)), 'not inside the installer: ' + r);
+  }
+  assert.ok(!exe.includes(Buffer.from('payload/qac/install/install-qac-mac.sh')));
+  // Each built-in file is listed in built.sha256, so a changed one means the exe must be built again.
+  const listed = read(path.join(ROOT, 'tools', 'qac-installer', 'built.sha256')).toString();
+  for (const f of ['apps/windows/QacApp.ps1', 'kit/collect/Assess-Windows.ps1', 'apps/install/Install-QacWindows.ps1', 'apps/shared/kb.json', 'apps/windows/bin/QAC Computer Updater.exe']) {
+    assert.match(listed, new RegExp('  ' + f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\r?\\n'), f + ' is not in built.sha256');
+  }
 });
 
 test('the build leaves files it does not make (such as a note) alone and replaces old ones', { skip: winOnly }, () => {
@@ -150,6 +172,10 @@ test('the build leaves files it does not make (such as a note) alone and replace
     fs.mkdirSync(path.join(q, 'app'), { recursive: true });
     fs.writeFileSync(path.join(q, 'note.txt'), 'stand-in');
     fs.writeFileSync(path.join(q, 'app', 'old-file.js'), 'old');
+    // What 1.9.0 kept beside the installers: gone, now that each installer is whole.
+    fs.mkdirSync(path.join(q, 'qac', 'shared'), { recursive: true });
+    fs.mkdirSync(path.join(q, 'collect'), { recursive: true });
+    for (const f of ['qac/shared/kb.json', 'collect/Assess-Windows.ps1', 'qac.ico', 'QAC Computer Updater.exe']) fs.writeFileSync(path.join(q, f), 'old');
     // The owner's "Need a hand?" file, at the top of the stick and in the app's folder: theirs, left alone.
     fs.writeFileSync(path.join(out, 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
     fs.writeFileSync(path.join(q, 'QAC helper.json'), '{"name":"Sam","contact":"sam@example.com"}');
@@ -158,16 +184,14 @@ test('the build leaves files it does not make (such as a note) alone and replace
     assert.equal(fs.readFileSync(path.join(q, 'note.txt'), 'utf8'), 'stand-in');
     assert.equal(fs.readFileSync(path.join(out, 'QAC helper.json'), 'utf8'), '{"name":"Alex Example","contact":"alex@example.com"}');
     assert.equal(fs.readFileSync(path.join(q, 'QAC helper.json'), 'utf8'), '{"name":"Sam","contact":"sam@example.com"}');
-    assert.ok(!fs.existsSync(path.join(q, 'app', 'old-file.js')));
-    // -Apps: only that installer; the other kind's files go, the note and the helper stay.
+    assert.deepEqual(fs.readdirSync(q).sort(), ['Install QAC Computer Updater.exe', 'Install QAC Mac Updater.app', 'QAC helper.json', 'note.txt']);
+    // -Apps: only that installer; the other one goes, the note and the helper stay.
     const r2 = ps(['-File', BUILD, '-Out', out, '-Apps', 'Mac', '-AllowMissingApp']);
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
-    for (const gone of ['Install QAC Computer Updater.exe', 'QAC Computer Updater.exe', 'qac.ico', 'collect', 'qac/windows', 'qac/shared', 'qac/install/Install-QacWindows.ps1']) assert.ok(!fs.existsSync(path.join(q, gone)), gone);
-    for (const kept of ['Install QAC Mac Updater.app/Contents/Info.plist', 'qac/install/install-qac-mac.sh', 'note.txt', 'QAC helper.json']) assert.ok(fs.existsSync(path.join(q, kept)), kept);
+    assert.deepEqual(fs.readdirSync(q).sort(), ['Install QAC Mac Updater.app', 'QAC helper.json', 'note.txt']);
     const r3 = ps(['-File', BUILD, '-Out', out, '-Apps', 'Windows', '-AllowMissingApp']);
     assert.equal(r3.status, 0, r3.stdout + r3.stderr);
-    for (const gone of ['Install QAC Mac Updater.app', 'qac/mac', 'qac/install/install-qac-mac.sh']) assert.ok(!fs.existsSync(path.join(q, gone)), gone);
-    assert.ok(fs.existsSync(path.join(q, 'Install QAC Computer Updater.exe')));
+    assert.deepEqual(fs.readdirSync(q).sort(), ['Install QAC Computer Updater.exe', 'QAC helper.json', 'note.txt']);
     assert.ok(s);
   } finally { rm(out); }
 });
@@ -397,10 +421,10 @@ test('make-stick: a stick for a person you help has their app, your helper, and 
     assert.match(guide, /"QAC Updater" folder[\s\S]*ON YOUR WINDOWS PC[\s\S]*Install QAC Computer Updater[\s\S]*YOUR CHECK-UPS[\s\S]*Check-Up Reports/);
     assert.doesNotMatch(guide, /ON YOUR MAC|Start Check-Up/);
     assert.ok(!read(path.join(out, 'Read Me First.txt')).some((x) => x > 127));
-    // The installer finds its files, the helper and the Windows 11 files on this stick.
+    // The installer is whole, and finds the helper and the Windows 11 files on this stick.
+    assert.equal(sha(read(path.join(out, 'QAC Updater', 'Install QAC Computer Updater.exe'))), sha(read(path.join(INSTALL, 'Install QAC Computer Updater.exe'))));
     const chk = psCmd(". '" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'; $s = '" + path.join(out, 'QAC Updater').replace(/'/g, "''") + "'; " +
-      "'missing=' + [string](Test-QacSource $s); 'helper=' + (Read-QacHelper $s).name; 'win11=' + [bool](Find-QacWindows11 $s)");
-    assert.match(chk.stdout, /missing=\r?\n/);
+      "'helper=' + (Read-QacHelper $s).name; 'win11=' + [bool](Find-QacWindows11 $s)");
     assert.match(chk.stdout, /helper=Alex Example/);
     assert.match(chk.stdout, /win11=True/);
     // Never another person's check-ups on it, and a name that matches nobody changes nothing.
@@ -765,6 +789,42 @@ test('Windows: the installer refuses to install from the folder it is already in
     assert.match(r.stdout + r.stderr, /already installed/);
     assert.equal(sha(read(marker)), before, 'files left as they were');
     assert.ok(fs.existsSync(path.join(sb.install, 'QAC Computer Updater.exe')));
+  } finally { sb.clean(); }
+});
+
+test('Windows: the installer exe unpacks its files only into a new locked-down folder under C:\\Windows\\Temp, and removes it afterwards', () => {
+  const t = read(path.join(ROOT, 'tools', 'qac-installer', 'Installer.cs')).toString();
+  assert.match(t, /bool packed = !uninstall && HasPayload\(\);/, 'uninstalling uses the installed files, not the ones inside the exe');
+  assert.match(t, /unpacked = Path\.Combine\(TempRoot\(\), InstallPrefix \+ Guid\.NewGuid\(\)/, 'a new folder under C:\\Windows\\Temp, never a user\'s temp folder');
+  assert.match(t, /if \(Directory\.Exists\(unpacked\) \|\| File\.Exists\(unpacked\)\) \{ throw/);
+  assert.match(t, /Directory\.CreateDirectory\(unpacked, LockedDown\(\)\)/, 'made in one step with its final, locked-down permissions');
+  assert.match(t, /new FileStream\(to, FileMode\.CreateNew, FileAccess\.Write\)/, 'files are only created, never overwritten');
+  assert.match(t, /if \(!to\.StartsWith\(top, StringComparison\.OrdinalIgnoreCase\)\) \{ throw/, 'no file lands outside the folder');
+  assert.match(t, /finally\s*\{\s*if \(unpacked != null\) \{ RemoveQuietly\(unpacked\); \}/, 'the folder is removed afterwards');
+  assert.match(t, /a2\.Append\(" -Stick "\)\.Append\(Quote\(dir\)\)/, 'the helper file and Windows 11 files are looked for where the exe was started from');
+});
+
+test('Windows: the installer exe copied on its own (renamed, nothing beside it) installs, uses a helper file beside it, and removes what it unpacked', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  const lone = path.join(sb.dir, 'Downloads');
+  try {
+    fs.mkdirSync(lone, { recursive: true });
+    const exe = path.join(lone, 'setup copy.exe');
+    fs.copyFileSync(path.join(INSTALL, 'Install QAC Computer Updater.exe'), exe);
+    fs.writeFileSync(path.join(lone, 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
+    // C:\Windows\Temp cannot be listed by an ordinary user: the folder is read from the running
+    // install script's command line, then checked by its exact path.
+    const script = "$p = Start-Process -FilePath '" + exe.replace(/'/g, "''") + "' -ArgumentList '-Unattended' -PassThru; $seen = ''; $stick = $false\n" +
+      "while (-not $p.HasExited) { foreach ($c in @(Get-CimInstance Win32_Process -Filter \"ParentProcessId = $($p.Id)\" -ErrorAction SilentlyContinue)) { if (-not $seen -and $c.CommandLine -match '-File \"?(.:\\\\Windows\\\\Temp\\\\qac-install-[0-9a-f]{8})\\\\qac\\\\install\\\\Install-QacWindows\\.ps1') { $seen = $Matches[1]; $stick = $c.CommandLine.Contains('-Stick') } }; Start-Sleep -Milliseconds 100 }\n" +
+      "$p.WaitForExit(); Start-Sleep -Milliseconds 500; 'exit=' + $p.ExitCode; 'seen=' + $seen; 'stick=' + $stick; 'left=' + [bool]($seen -and (Test-Path -LiteralPath $seen))";
+    const r = psCmd(script, sb.env);
+    assert.match(r.stdout, /exit=0/, r.stdout + r.stderr);
+    assert.match(r.stdout, /seen=.:\\Windows\\Temp\\qac-install-[0-9a-f]{8}/i, 'it ran from a folder it unpacked');
+    assert.match(r.stdout, /stick=True/);
+    assert.match(r.stdout, /left=False/, 'the unpacked folder is gone');
+    for (const f of ['QAC Computer Updater.exe', 'Uninstall QAC Computer Updater.exe', 'qac/windows/QacApp.ps1', 'collect/Assess-Windows.ps1', 'qac/shared/kb.json']) assert.ok(fs.existsSync(path.join(sb.install, f)), f);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(sb.install, 'QAC helper.json'), 'utf8')), { name: 'Alex Example', contact: 'alex@example.com' });
+    assert.deepEqual(fs.readdirSync(lone).sort(), ['QAC helper.json', 'setup copy.exe'], 'nothing written beside the exe');
   } finally { sb.clean(); }
 });
 
@@ -1188,10 +1248,29 @@ test('Mac: a missing prebuilt app says so and installs nothing', { skip: bashOnl
   } finally { rm(m.dir); }
 });
 
-test('Mac: the installer app launcher finds its script on the stick', { skip: bashOnly }, () => {
+test('Mac: the installer app copied on its own works: its files are inside it; a helper file at the top of the stick is found', { skip: bashOnly }, () => {
   const m = macSandbox();
   try {
-    // Stick layout: the app sits in the QAC Updater folder, next to qac/.
+    // As build.ps1 makes it: the scripts and the prebuilt app in the installer app's Contents/Resources/qac.
+    const inst = path.join(m.dir, 'Stick', 'QAC Updater', 'Install QAC Mac Updater.app');
+    const res = path.join(inst, 'Contents', 'Resources');
+    fs.mkdirSync(path.join(inst, 'Contents', 'MacOS'), { recursive: true });
+    fs.copyFileSync(path.join(INSTALL, 'Install QAC Mac Updater.app', 'Contents', 'MacOS', 'Install QAC Mac Updater'), path.join(inst, 'Contents', 'MacOS', 'Install QAC Mac Updater'));
+    fs.cpSync(path.join(m.src, 'qac'), path.join(res, 'qac'), { recursive: true });
+    rm(m.src);                                                     // nothing beside the app
+    fs.writeFileSync(path.join(m.dir, 'Stick', 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
+    const r = bash(path.join(inst, 'Contents', 'MacOS', 'Install QAC Mac Updater'), [], Object.assign({ TMPDIR: m.dir }, m.env));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(fs.existsSync(m.app));
+    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), new RegExp('Installed ' + KV_RX));
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(m.dir, 'Support', 'QAC Mac Updater', 'QAC helper.json'), 'utf8')), { name: 'Alex Example', contact: 'alex@example.com' });
+  } finally { rm(m.dir); }
+});
+
+test('Mac: the installer app launcher finds its script beside it (an older stick)', { skip: bashOnly }, () => {
+  const m = macSandbox();
+  try {
+    // The app beside qac/, as sticks made before 1.9.1 have it.
     const appDir = path.join(m.src, 'Install QAC Mac Updater.app', 'Contents', 'MacOS');
     fs.mkdirSync(appDir, { recursive: true });
     fs.copyFileSync(path.join(INSTALL, 'Install QAC Mac Updater.app', 'Contents', 'MacOS', 'Install QAC Mac Updater'), path.join(appDir, 'Install QAC Mac Updater'));

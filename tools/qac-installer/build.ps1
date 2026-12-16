@@ -1,7 +1,9 @@
 # QAC Computer Updater, for development: builds "Install QAC Computer Updater.exe" (into
-# apps\install) from Installer.cs, with the .NET Framework 4 compiler that Windows includes, and
-# writes built.sha256, which the tests check, so a changed source cannot be left with an old
-# program. The icon is apps\brand\qac.ico (redraw it with apps\brand\make-icon.ps1).
+# apps\install) from Installer.cs, with the .NET Framework 4 compiler that Windows includes. Every
+# file it installs (tools\qac-build\windows-payload.ps1 lists them) is built into it, so the exe
+# works on its own: build the app (tools\qac-launcher\build.ps1) first. It writes built.sha256, which
+# the tests check, so a changed source or installed file cannot be left with an old program. The
+# icon is apps\brand\qac.ico (redraw it with apps\brand\make-icon.ps1).
 #   powershell -ExecutionPolicy Bypass -File tools\qac-installer\build.ps1
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
@@ -10,22 +12,28 @@ $exe = Join-Path $kit 'apps\install\Install QAC Computer Updater.exe'
 $ico = Join-Path $kit 'apps\brand\qac.ico'
 if (-not (Test-Path $ico)) { throw 'apps\brand\qac.ico is missing: run apps\brand\make-icon.ps1 first.' }
 
+# The files it installs, built in as resources named payload/<path in the install layout>.
+$payload = @(& (Join-Path $kit 'tools\qac-build\windows-payload.ps1'))
+if ($payload.Count -lt 20) { throw 'The list of files to install is too short.' }
+$res = @($payload | ForEach-Object { '/resource:' + $_.Repo + ',payload/' + ($_.Rel -replace '\\', '/') })
+
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-& $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$exe" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll (Join-Path $here 'Installer.cs')
+& $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$exe" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll @res (Join-Path $here 'Installer.cs')
 if ($LASTEXITCODE) { throw "csc failed ($LASTEXITCODE)." }
 
 # Text files are hashed without carriage returns, so line endings do not matter.
 $sha = [Security.Cryptography.SHA256]::Create()
 function Get-Sha([string]$File, [bool]$Text) {
     $b = [IO.File]::ReadAllBytes($File)
-    if ($Text) { $b = [byte[]]@($b | Where-Object { $_ -ne 13 }) }
+    if ($Text) { $l1 = [Text.Encoding]::GetEncoding(28591); $b = $l1.GetBytes($l1.GetString($b).Replace([string][char]13, '')) }
     return -join ($sha.ComputeHash($b) | ForEach-Object { $_.ToString('x2') })
 }
 $lines = @(
     (Get-Sha (Join-Path $here 'Installer.cs') $true) + '  tools/qac-installer/Installer.cs'
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-installer/app.manifest'
     (Get-Sha $ico $false) + '  apps/brand/qac.ico'
+    foreach ($p in $payload) { (Get-Sha $p.Repo ($p.Repo -match '\.(ps1|json)$')) + '  ' + $p.RepoRel }
     (Get-Sha $exe $false) + '  apps/install/Install QAC Computer Updater.exe'
 )
 [IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")

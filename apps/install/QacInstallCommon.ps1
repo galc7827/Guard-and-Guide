@@ -13,7 +13,7 @@
 #   QAC_FAKE_BUILD      pretend the Windows build number (a Windows 10 PC is below 22000)
 #   QAC_FAKE_FREE_BYTES pretend the free space on the install drive
 
-$script:QacVersion = '1.9.0'
+$script:QacVersion = '1.9.1'
 $script:QacName = 'QAC Computer Updater'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacExeName = 'QAC Computer Updater.exe'
@@ -84,8 +84,8 @@ function Get-QacWindowsBuild {
 # Windows 10 builds are below 22000.
 function Test-QacWindows10 { return ((Get-QacWindowsBuild) -lt 22000) }
 
-# The folder that holds the files to install (the stick's QAC Updater folder,
-# as tools\qac-build\build.ps1 makes it). This script lives in <source>\qac\install.
+# The folder that holds the files to install: the folder the installer exe unpacked them into
+# (tools\qac-build\windows-payload.ps1 lists them). This script lives in <source>\qac\install.
 function Get-QacSourceRoot([string]$ScriptDir) {
     return [IO.Path]::GetFullPath((Join-Path $ScriptDir '..\..'))
 }
@@ -794,9 +794,13 @@ function Set-QacReminder([bool]$Enabled, [int]$Day = 1, [string]$Every = 'month'
 
 # --- Install -------------------------------------------------------------------------------------
 
-# Installs or upgrades. $Report is called with (percent, plain text). Returns
+# Installs or upgrades. $Report is called with (percent, plain text). $Stick is the folder the
+# installer exe was started from (the stick's QAC Updater folder): "QAC helper.json" and the
+# Windows 11 files are looked for there and one folder up; without it, beside $Source. Returns
 # @{ ok; warnings; upgraded; install } and throws a plain-worded error when it cannot finish.
-function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scriptblock]$Report = $null) {
+function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scriptblock]$Report = $null, [string]$Stick = '') {
+    $near = $Source
+    if ($Stick) { $near = $Stick }
     $p = Get-QacPaths
     function Step([int]$Pct, [string]$Text) { if ($Report) { & $Report $Pct $Text } }
     $warnings = New-Object Collections.Generic.List[string]
@@ -806,6 +810,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     if ($problem) { throw $problem }
     if (-not $p.IsOverridden -and -not (Test-QacAdmin)) { throw 'The installer needs permission to change this computer. Open it again and choose Yes when Windows asks.' }
     if (Test-QacInsideFolder $Source $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Updater folder on the USB stick instead.' }
+    if (Test-QacInsideFolder $near $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Updater folder on the USB stick instead.' }
     $newer = Get-QacNewerInstalled
     if ($newer) { throw (Get-QacNewerText $newer) }
     $upgraded = [bool](Test-Path -LiteralPath $p.Exe)
@@ -822,7 +827,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     catch { throw ('The program files could not be copied (' + $_.Exception.Message + '). Close any window that shows QAC Computer Updater and try again.') }
 
     # "Need a hand?": optional, so a problem here never stops the install.
-    try { [void](Copy-QacHelper $Source $p.Install) } catch { }
+    try { [void](Copy-QacHelper $near $p.Install) } catch { }
 
     Step 45 'Adding it to the Start menu'
     try { New-QacShortcut } catch { $warnings.Add('The Start menu shortcut could not be added. You can still open the program from its folder.') }
@@ -836,7 +841,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     catch { $warnings.Add('The reminder could not be set up. You can turn it on later in the app''s Settings.') }
 
     if ($CopyWindows11 -and (Test-QacWindows10)) {
-        $w = Find-QacWindows11 $Source
+        $w = Find-QacWindows11 $near
         $dest = Join-Path $p.Install 'Windows 11'
         if (-not $w) {
             $warnings.Add('The Windows 11 files were not found on the USB stick, so they were not copied.')

@@ -312,8 +312,7 @@ if (Test-Path -LiteralPath $guide) { [IO.File]::SetAttributes($guide, [IO.FileAt
 [IO.File]::WriteAllText($guide, (($g -join "`r`n") + "`r`n"), (New-Object Text.ASCIIEncoding))
 
 # --- 6. Hide what nobody has to open ---------------------------------------------------------------
-foreach ($h in 'app', 'collect', 'QAC helper.json',
-    'QAC Updater\collect', 'QAC Updater\qac', 'QAC Updater\qac.ico', 'QAC Updater\QAC Computer Updater.exe') { Set-Hidden (Join-Path $Out $h) $true }
+foreach ($h in 'app', 'collect', 'QAC helper.json') { Set-Hidden (Join-Path $Out $h) $true }
 foreach ($s in 'Computer Check-Up', 'QAC Updater', 'Check-Up Reports.html', 'Read Me First.txt', 'Check-Ups',
     'Computer Check-Up\Start Check-Up (Windows).exe', 'Computer Check-Up\Start Check-Up (Mac).app',
     'QAC Updater\Install QAC Computer Updater.exe', 'QAC Updater\Install QAC Mac Updater.app') { Set-Hidden (Join-Path $Out $s) $false }

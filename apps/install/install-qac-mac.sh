@@ -1,6 +1,6 @@
 #!/bin/bash
 # QAC Mac Updater: the installer. "Install QAC Mac Updater.app" runs this (no Terminal): it asks
-# in ordinary Mac dialogs, copies the prebuilt app from the stick into /Applications (as it is, so
+# in ordinary Mac dialogs, copies the prebuilt app (inside the installer app) into /Applications (as it is, so
 # its signature stays intact), makes the data folder and the reminder (a LaunchAgent), and
 # keeps the uninstaller in the data folder. A "QAC helper.json" on the stick (who set the app up and
 # how to reach them) is copied into the data folder for the app's "Need a hand?" box. Nothing is
@@ -17,10 +17,16 @@
 TITLE="QAC Mac Updater"
 APP_NAME="QAC Mac Updater.app"
 LABEL="com.qac.macupdater.reminder"
-VERSION="1.9.0"
+VERSION="1.9.1"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
+# Where the installer was opened from (the stick's QAC Updater folder): the folder that holds
+# "Install QAC Mac Updater.app" when these files are inside it, else the folder they are in.
+case "$SRC" in
+  *.app/Contents/Resources) STICK=$(dirname "$(dirname "$(dirname "$SRC")")") ;;
+  *) STICK="$SRC" ;;
+esac
 # A test override (QAC_*_DIR) is believed only when it points into a temporary folder: a stray
 # or planted variable can then never make this script remove or replace anything in the real places.
 # On a Mac the folder must be under /tmp or /var/folders; anywhere else the script stops.
@@ -122,7 +128,7 @@ installed_version() {
 }
 
 if [ ! -d "$SRC/qac/mac/bin/$APP_NAME" ]; then
-  fail "Some of the installer's files are missing, so it cannot start. Set up the USB stick again, then open the installer from its QAC Updater folder."
+  fail "Some of the installer's files are missing, so it cannot start. Copy the installer again from the QAC Updater folder on the USB stick."
 fi
 
 # The app needs macOS 10.12 (Sierra) or newer: on an older Mac it would not open, so say so now.
@@ -247,7 +253,7 @@ HELPER="$DATA/QAC helper.json"
 OFFERED=0
 COPIED=0
 TMPH="$DATA/.helper.$$"
-for H in "$(dirname "$SRC")/QAC helper.json" "$SRC/QAC helper.json"; do
+for H in "$(dirname "$STICK")/QAC helper.json" "$STICK/QAC helper.json"; do
   [ -e "$H" ] || [ -L "$H" ] || continue
   OFFERED=1
   [ -f "$H" ] && [ ! -L "$H" ] || continue

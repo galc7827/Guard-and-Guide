@@ -1,6 +1,10 @@
 // QAC Computer Updater: "Install QAC Computer Updater.exe", the double-click that installs the
-// app from the USB stick. It asks for administrator permission and starts the installer window
-// (qac\install\Install-QacWindows.ps1), with no console window. The copy of this program that
+// app. It carries every file it installs inside itself (built in by build.ps1), so this one file
+// is all it needs: copied alone to another computer, it still works. It asks for administrator
+// permission, unpacks those files into a new folder that only Administrators and SYSTEM can
+// change, starts the installer window from there (qac\install\Install-QacWindows.ps1, with no
+// console window), and removes the folder afterwards. The folder it was started from is passed on
+// as -Stick, where the installer looks for "QAC helper.json" and the Windows 11 files. The copy of this program that
 // the installer puts in the install folder as "Uninstall QAC Computer Updater.exe" (started with
 // --uninstall by Apps & features) runs the uninstaller the same way, from a temporary copy of
 // itself so that the install folder can be removed.
@@ -21,8 +25,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("QAC Computer Updater setup")]
 [assembly: AssemblyDescription("QAC Computer Updater setup")]
 [assembly: AssemblyProduct("QAC Computer Updater")]
-[assembly: AssemblyVersion("1.9.0.0")]
-[assembly: AssemblyFileVersion("1.9.0.0")]
+[assembly: AssemblyVersion("1.9.1.0")]
+[assembly: AssemblyFileVersion("1.9.1.0")]
 
 internal static class Installer
 {
@@ -56,14 +60,16 @@ internal static class Installer
             else if (test) { rest.Append(' ').Append(Quote(a)); }
         }
 
+        // Installing uses the files inside this program; uninstalling uses the installed ones.
+        bool packed = !uninstall && HasPayload();
         string scriptName = uninstall ? "Uninstall-QacWindows.ps1" : "Install-QacWindows.ps1";
         string script = Path.Combine(dir, @"qac\install\" + scriptName);
         if (!File.Exists(script)) { script = Path.Combine(dir, scriptName); }
-        if (!File.Exists(script) || !File.Exists(Path.Combine(Path.GetDirectoryName(script), "QacInstallCommon.ps1")))
+        if (!packed && (!File.Exists(script) || !File.Exists(Path.Combine(Path.GetDirectoryName(script), "QacInstallCommon.ps1"))))
         {
             Say(uninstall
                 ? "Some of the program's files are missing, so it cannot be removed here.\n\nOpen Apps and features in Settings and remove QAC Computer Updater from there, or run the installer from the USB stick again first."
-                : "Some of the installer's files are missing, so it cannot start.\n\nSet up the USB stick again, then open the installer from its QAC Updater folder.");
+                : "Some of the installer's files are missing, so it cannot start.\n\nCopy the installer again from the QAC Updater folder on the USB stick.");
             return 2;
         }
 
@@ -116,10 +122,34 @@ internal static class Installer
             return 0;
         }
 
+        string unpacked = null;
+        if (packed)
+        {
+            // A new folder, made in one step with its final permissions (nobody else may add or
+            // swap a file in it before the elevated installer runs them), filled from this program.
+            unpacked = Path.Combine(TempRoot(), InstallPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
+            if (Directory.Exists(unpacked) || File.Exists(unpacked)) { throw new IOException("temp folder exists"); }
+            Directory.CreateDirectory(unpacked, LockedDown());
+            try
+            {
+                Unpack(unpacked);
+                // The installer copies this program into the install folder as the uninstaller.
+                File.Copy(self, Path.Combine(unpacked, InstallerName), false);
+            }
+            catch (Exception)
+            {
+                RemoveQuietly(unpacked);
+                throw;
+            }
+            script = Path.Combine(unpacked, @"qac\install\" + scriptName);
+        }
+
         ProcessStartInfo psi = new ProcessStartInfo();
         psi.FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
         StringBuilder a2 = new StringBuilder("-NoProfile -STA -ExecutionPolicy Bypass -File ");
-        a2.Append(Quote(script)).Append(rest);
+        a2.Append(Quote(script));
+        if (packed) { a2.Append(" -Stick ").Append(Quote(dir)); }
+        a2.Append(rest);
         psi.Arguments = a2.ToString();
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
@@ -127,13 +157,20 @@ internal static class Installer
         if (IsAdmin()) { CleanEnvironment(psi); }
 
         int code;
-        using (Process p = Process.Start(psi))
+        try
         {
-            // The script shows its own window and exits with 0 (done), 2 (cancelled) or 3
-            // (failed, and it said why). Anything else, or a quick exit, means the window itself
-            // could not open, which would otherwise show nothing at all.
-            p.WaitForExit();
-            code = p.ExitCode;
+            using (Process p = Process.Start(psi))
+            {
+                // The script shows its own window and exits with 0 (done), 2 (cancelled) or 3
+                // (failed, and it said why). Anything else, or a quick exit, means the window itself
+                // could not open, which would otherwise show nothing at all.
+                p.WaitForExit();
+                code = p.ExitCode;
+            }
+        }
+        finally
+        {
+            if (unpacked != null) { RemoveQuietly(unpacked); }
         }
         if (fromTemp)
         {
@@ -157,6 +194,46 @@ internal static class Installer
     }
 
     private const string TempPrefix = "qac-uninstall-";
+    private const string InstallPrefix = "qac-install-";
+    private const string InstallerName = "Install QAC Computer Updater.exe";
+    private const string PayloadPrefix = "payload/";
+
+    // The files to install, built into this program by build.ps1 as resources named payload/<path>.
+    private static bool HasPayload()
+    {
+        foreach (string n in Assembly.GetExecutingAssembly().GetManifestResourceNames())
+        {
+            if (n.StartsWith(PayloadPrefix, StringComparison.Ordinal)) { return true; }
+        }
+        return false;
+    }
+
+    // Writes every payload/<path> resource to <root>\<path>. A name that would land outside root
+    // stops it; files are only ever created, never overwritten.
+    private static void Unpack(string root)
+    {
+        Assembly me = Assembly.GetExecutingAssembly();
+        string top = Path.GetFullPath(root).TrimEnd('\\') + "\\";
+        foreach (string n in me.GetManifestResourceNames())
+        {
+            if (!n.StartsWith(PayloadPrefix, StringComparison.Ordinal)) { continue; }
+            string rel = n.Substring(PayloadPrefix.Length).Replace('/', '\\');
+            if (rel.Length == 0 || Path.IsPathRooted(rel) || rel.Contains(":")) { throw new IOException("bad payload name"); }
+            string to = Path.GetFullPath(Path.Combine(top, rel));
+            if (!to.StartsWith(top, StringComparison.OrdinalIgnoreCase)) { throw new IOException("bad payload name"); }
+            Directory.CreateDirectory(Path.GetDirectoryName(to));
+            using (Stream s = me.GetManifestResourceStream(n))
+            using (FileStream f = new FileStream(to, FileMode.CreateNew, FileAccess.Write))
+            {
+                s.CopyTo(f);
+            }
+        }
+    }
+
+    private static void RemoveQuietly(string folder)
+    {
+        try { Directory.Delete(folder, true); } catch (Exception) { }
+    }
 
     // Where the uninstaller's working copy goes: C:\Windows\Temp, never a user's own temp folder.
     // An elevated PowerShell must not trust the environment it was started from: an ordinary user

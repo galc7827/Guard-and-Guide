@@ -5,6 +5,19 @@ the stick: the check-up tools, QAC Computer Updater (Windows) and QAC Mac Update
 in `VERSION`; `node tools/set-version.js X.Y.Z` writes it everywhere (see "Versions and updates" in
 README.md).
 
+## 1.9.1 - 2026-12-16
+
+- **Each installer works on its own.** "Install QAC Computer Updater.exe" now carries every file it
+  installs inside itself, so the one file can be copied to another computer and run there (before,
+  it needed hidden files beside it and said "Some of the installer's files are missing"). It
+  unpacks them into a new folder in `C:\Windows\Temp` that only administrators can change,
+  installs from there and removes the folder. "Install QAC Mac Updater" holds its scripts and the
+  prebuilt app inside itself the same way. A "QAC helper.json" beside the installer, or one folder
+  up, is still used.
+- The stick's `QAC Updater` folder now holds just the two installers; updating a 1.9.0 stick
+  removes the hidden files that were beside them.
+- The tests check that the installer exe is rebuilt whenever a file it carries changes.
+
 ## 1.9.0 - 2026-12-16
 
 - **The check-up kit and the QAC apps are apart on the stick.** The top of the stick now shows:

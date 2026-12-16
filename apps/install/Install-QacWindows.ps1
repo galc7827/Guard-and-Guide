@@ -6,6 +6,8 @@
 #   -Unattended         no window: install now (tests, and a quiet install)
 #   -CopyWindows11      with -Unattended: also copy the stick's Windows 11 files (Windows 10 only)
 #   -Source <folder>    the folder with the files to install (default: two folders above this script)
+#   -Stick <folder>     where the installer exe was started from: "QAC helper.json" and the Windows 11
+#                       files are looked for there and one folder up (default: beside -Source)
 #   -Preview <page>     development: show one page of the window (welcome, working, done, error)
 #   -SavePng <file>     with -Preview: save the window as a picture and exit
 #   -AutoStart          development and tests: press Install by itself and close the window when it is done (the exit code says how it went)
@@ -18,6 +20,7 @@ param(
     [switch]$Unattended,
     [switch]$CopyWindows11,
     [string]$Source,
+    [string]$Stick,
     [string]$Preview,
     [string]$SavePng,
     [switch]$AutoStart
@@ -27,6 +30,9 @@ $here = $PSScriptRoot
 . (Join-Path $here 'QacInstallCommon.ps1')
 if (-not $Source) { $Source = Get-QacSourceRoot $here }
 $Source = [IO.Path]::GetFullPath($Source)
+if ($Stick) { $Stick = [IO.Path]::GetFullPath($Stick) }
+$near = $Source
+if ($Stick) { $near = $Stick }
 
 if ($Unattended) {
     $newer = Get-QacNewerInstalled
@@ -35,7 +41,7 @@ if ($Unattended) {
         exit 4
     }
     try {
-        $r = Invoke-QacInstall $Source ([bool]$CopyWindows11) $null
+        $r = Invoke-QacInstall $Source ([bool]$CopyWindows11) $null $Stick
         foreach ($w in $r.warnings) { Write-Output ('Warning: ' + $w) }
         Write-Output 'Installed.'
         exit 0
@@ -52,7 +58,7 @@ if ($parts) { . $parts }
 $paths = Get-QacPaths
 $installedVersion = Get-QacInstalledVersion
 $win11 = $null
-if (Test-QacWindows10) { $win11 = Find-QacWindows11 $Source }
+if (Test-QacWindows10) { $win11 = Find-QacWindows11 $near }
 $free = Get-QacFreeBytes $paths.Install
 $win11Room = $false
 if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
@@ -344,15 +350,15 @@ function Start-Install {
     $ps = [powershell]::Create()
     $ps.Runspace = $rs
     [void]$ps.AddScript({
-        param($common, $src, $copyWin11, $sync)
+        param($common, $src, $copyWin11, $sync, $stick)
         $ErrorActionPreference = 'Stop'
         try {
             . $common
             $rep = { param($pct, $text) $sync.pct = $pct; $sync.text = $text }
-            $sync.result = Invoke-QacInstall $src $copyWin11 $rep
+            $sync.result = Invoke-QacInstall $src $copyWin11 $rep $stick
         } catch { $sync.error = $_.Exception.Message }
         $sync.done = $true
-    }).AddArgument((Join-Path $here 'QacInstallCommon.ps1')).AddArgument($Source).AddArgument($copy).AddArgument($sync)
+    }).AddArgument((Join-Path $here 'QacInstallCommon.ps1')).AddArgument($Source).AddArgument($copy).AddArgument($sync).AddArgument([string]$Stick)
     [void]$ps.BeginInvoke()
     $timer.Start()
 }

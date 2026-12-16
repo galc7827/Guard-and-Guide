@@ -13,7 +13,7 @@
 #   QAC_FAKE_BUILD      pretend the Windows build number (a Windows 10 PC is below 22000)
 #   QAC_FAKE_FREE_BYTES pretend the free space on the install drive
 
-$script:QacVersion = '1.9.0'
+$script:QacVersion = '1.9.1'
 $script:QacName = 'QAC Computer Updater'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacExeName = 'QAC Computer Updater.exe'
@@ -84,8 +84,8 @@ function Get-QacWindowsBuild {
 # Windows 10 builds are below 22000.
 function Test-QacWindows10 { return ((Get-QacWindowsBuild) -lt 22000) }
 
-# The folder that holds the files to install (the stick's QAC Updater folder,
-# as tools\qac-build\build.ps1 makes it). This script lives in <source>\qac\install.
+# The folder that holds the files to install: the folder the installer exe unpacked them into
+# (tools\qac-build\windows-payload.ps1 lists them). This script lives in <source>\qac\install.
 function Get-QacSourceRoot([string]$ScriptDir) {
     return [IO.Path]::GetFullPath((Join-Path $ScriptDir '..\..'))
 }
@@ -142,12 +142,40 @@ function Test-QacSource([string]$Source) {
     return $null
 }
 
+# False for a folder on the drive Windows is on. A test can allow that drive (QAC_W11_ANY_DRIVE,
+# like every test setting honoured only when not running as administrator).
+function Test-QacOffSystemDrive([string]$Path) {
+    $p = $Path
+    if ($p.StartsWith('\\?\') -or $p.StartsWith('\\.\')) { $p = $p.Substring(4) }
+    $sys = [IO.Path]::GetPathRoot([Environment]::GetFolderPath('Windows'))
+    if ([IO.Path]::GetPathRoot($p) -ine $sys) { return $true }
+    return [bool](Get-QacOverride 'QAC_W11_ANY_DRIVE')
+}
+
+# Every file in a folder and the folders in it, never through a link (a junction or symbolic
+# link can point anywhere, such as at folders only administrators can read).
+function Get-QacPlainFiles([string]$Dir) {
+    $todo = New-Object 'System.Collections.Generic.Stack[string]'
+    $todo.Push($Dir)
+    while ($todo.Count -gt 0) {
+        foreach ($e in (New-Object IO.DirectoryInfo -ArgumentList $todo.Pop()).GetFileSystemInfos()) {
+            if ($e.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            if ($e -is [IO.DirectoryInfo]) { $todo.Push($e.FullName) } else { $e }
+        }
+    }
+}
+
 # The part of the Windows 11 files on the stick that can be copied: its folder and size.
+# Never from the drive Windows is on: an installer copied into Downloads must not pick up a
+# "Windows 11" folder some other program put there, since the app later runs its setup.exe as
+# administrator. Never through a link either.
 function Find-QacWindows11([string]$Source) {
     foreach ($c in @((Join-Path $Source '..\Windows 11'), (Join-Path $Source 'Windows 11'))) {
-        if (-not (Test-Path -LiteralPath $c)) { continue }
+        if (-not (Test-Path -LiteralPath $c -PathType Container)) { continue }
         $dir = [IO.Path]::GetFullPath($c)
-        $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'README.txt' })
+        if (-not (Test-QacOffSystemDrive $dir)) { continue }
+        if ([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) { continue }
+        try { $files = @(Get-QacPlainFiles $dir | Where-Object { $_.Name -ne 'README.txt' }) } catch { continue }
         $usable = $files | Where-Object { $_.Name -ieq 'setup.exe' -or $_.Extension -ieq '.iso' }
         if (-not $usable) { continue }
         $size = [long]0
@@ -273,7 +301,7 @@ function Copy-QacFile([string]$From, [string]$To) {
 function Copy-QacBig([string]$From, [string]$To, [scriptblock]$OnBytes) {
     $buf = New-Object byte[] (4MB)
     $done = [long]0
-    foreach ($f in (Get-ChildItem -LiteralPath $From -Recurse -File -Force)) {
+    foreach ($f in @(Get-QacPlainFiles $From)) {
         if ($f.Name -eq 'README.txt' -and $f.DirectoryName -eq $From) { continue }
         $rel = $f.FullName.Substring($From.Length).TrimStart('\')
         $dest = Join-Path $To $rel
@@ -794,9 +822,13 @@ function Set-QacReminder([bool]$Enabled, [int]$Day = 1, [string]$Every = 'month'
 
 # --- Install -------------------------------------------------------------------------------------
 
-# Installs or upgrades. $Report is called with (percent, plain text). Returns
+# Installs or upgrades. $Report is called with (percent, plain text). $Stick is the folder the
+# installer exe was started from (the stick's QAC Updater folder): "QAC helper.json" and the
+# Windows 11 files are looked for there and one folder up; without it, beside $Source. Returns
 # @{ ok; warnings; upgraded; install } and throws a plain-worded error when it cannot finish.
-function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scriptblock]$Report = $null) {
+function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scriptblock]$Report = $null, [string]$Stick = '') {
+    $near = $Source
+    if ($Stick) { $near = $Stick }
     $p = Get-QacPaths
     function Step([int]$Pct, [string]$Text) { if ($Report) { & $Report $Pct $Text } }
     $warnings = New-Object Collections.Generic.List[string]
@@ -806,6 +838,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     if ($problem) { throw $problem }
     if (-not $p.IsOverridden -and -not (Test-QacAdmin)) { throw 'The installer needs permission to change this computer. Open it again and choose Yes when Windows asks.' }
     if (Test-QacInsideFolder $Source $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Updater folder on the USB stick instead.' }
+    if (Test-QacInsideFolder $near $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Updater folder on the USB stick instead.' }
     $newer = Get-QacNewerInstalled
     if ($newer) { throw (Get-QacNewerText $newer) }
     $upgraded = [bool](Test-Path -LiteralPath $p.Exe)
@@ -822,7 +855,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     catch { throw ('The program files could not be copied (' + $_.Exception.Message + '). Close any window that shows QAC Computer Updater and try again.') }
 
     # "Need a hand?": optional, so a problem here never stops the install.
-    try { [void](Copy-QacHelper $Source $p.Install) } catch { }
+    try { [void](Copy-QacHelper $near $p.Install) } catch { }
 
     Step 45 'Adding it to the Start menu'
     try { New-QacShortcut } catch { $warnings.Add('The Start menu shortcut could not be added. You can still open the program from its folder.') }
@@ -836,7 +869,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     catch { $warnings.Add('The reminder could not be set up. You can turn it on later in the app''s Settings.') }
 
     if ($CopyWindows11 -and (Test-QacWindows10)) {
-        $w = Find-QacWindows11 $Source
+        $w = Find-QacWindows11 $near
         $dest = Join-Path $p.Install 'Windows 11'
         if (-not $w) {
             $warnings.Add('The Windows 11 files were not found on the USB stick, so they were not copied.')

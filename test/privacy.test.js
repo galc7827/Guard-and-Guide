@@ -36,11 +36,11 @@ const privateWords = () => {
   try { return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length >= 4 && !l.startsWith('#')); } catch (e) { return null; }
 };
 
-test('privacy: no real check-ups, helper contact or built stick is tracked', () => {
+test('privacy: no real checks, helper contact or built installer folder is tracked', () => {
   const files = publicFiles();
   for (const f of files) {
     assert.ok(!/(^|\/)QAC helper\.json$/i.test(f), 'the helper contact is never in git: ' + f);
-    assert.ok(!/^Check-Ups\//i.test(f) && !/^Copy to USB key\//i.test(f), 'no real check-ups or built stick: ' + f);
+    assert.ok(!/^Release\//i.test(f), 'no built installer folder: ' + f);
     assert.ok(!/(^|\/)\.claude\//.test(f) && !/(^|\/)\.env$/.test(f), 'no local tool settings: ' + f);
   }
 });

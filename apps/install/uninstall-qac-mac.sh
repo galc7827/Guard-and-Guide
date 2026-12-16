@@ -1,6 +1,6 @@
 #!/bin/bash
 # QAC Mac Guardian: removes the app, its reminder, its settings and (unless asked to keep
-# them) its past checks. Run from the app's Settings, or from the stick. It asks in ordinary Mac
+# them) its past checks. Run from the app's Settings. It asks in ordinary Mac
 # dialogs whether to keep the past checks.
 #   --keep-checks     keep the past checks (no question)
 #   --remove-checks   remove them too (no question)

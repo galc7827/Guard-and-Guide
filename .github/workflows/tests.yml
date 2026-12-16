@@ -1,4 +1,4 @@
-# Runs the kit's own test runner (npm test) on pull requests and on demand.
+# Runs the tests (npm test) on pull requests and on demand.
 #
 # - Linux only, to keep Actions minutes low. The Mac script is tested here against
 #   simulated macOS tools. The Windows script test needs a real Windows PC, so it is

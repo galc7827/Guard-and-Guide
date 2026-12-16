@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /*
- * Computer Check-Up Kit - one version number for everything on the stick.
+ * QAC apps - one version number for both apps.
  *
  * The version lives in the VERSION file at the top of the repository. Both QAC apps, their
- * installers, the check-up tools and the Start Check-Up program all carry the same number, so a
- * stick, an installed app and a saved check-up can always be told apart by version.
+ * installers and their check and update scripts all carry the same number, so an installer, an
+ * installed app and a saved check can always be told apart by version.
  *
  *   node tools/set-version.js 1.7.0    set a new version everywhere (and in VERSION)
  *   node tools/set-version.js          write the version in VERSION everywhere again
  *   node tools/set-version.js --check  only check that every place has the version in VERSION
  *
  * After a new version: add its notes at the top of CHANGELOG.md, rebuild the programs
- * (tools\launcher\build.ps1, tools\qac-installer\build.ps1, tools\qac-launcher\build.ps1 on
- * Windows; apps/mac/build-app.sh on the build Mac) and run the tests (test/version.test.js checks
- * all of this). Versions are MAJOR.MINOR.PATCH: see "Versions and updates" in README.md.
+ * (tools\qac-launcher\build.ps1, then tools\qac-installer\build.ps1 on Windows;
+ * apps/mac/build-app.sh on a Mac) and run the tests (test/version.test.js checks all of this).
+ * Versions are MAJOR.MINOR.PATCH.
  * Pure ASCII; keeps each file's line endings.
  */
 'use strict';
@@ -37,8 +37,6 @@ const PLACES = [
   ['apps/mac/src/Qac.h', /^#define QAC_VERSION @"([^"]*)"/m],
   ['apps/install/Install QAC Mac Guardian.app/Contents/Info.plist', /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/],
   ['apps/install/Install QAC Mac Guardian.app/Contents/Info.plist', /<key>CFBundleVersion<\/key>\s*<string>([^<]*)<\/string>/],
-  ['tools/launcher/Launcher.cs', /^\[assembly: AssemblyVersion\("([^"]*)"\)\]/m, four],
-  ['tools/launcher/Launcher.cs', /^\[assembly: AssemblyFileVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-installer/Installer.cs', /^\[assembly: AssemblyVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-installer/Installer.cs', /^\[assembly: AssemblyFileVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-launcher/QacLauncher.cs', /^\[assembly: AssemblyVersion\("([^"]*)"\)\]/m, four],

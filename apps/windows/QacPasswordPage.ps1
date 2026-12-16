@@ -517,7 +517,7 @@ function New-QacPwColumns {
     return $g
 }
 
-# Builds the page afresh (nothing from a visit before is kept).
+# Builds the page afresh (nothing from before is kept).
 function Show-QacPasswordPage($Panel) {
     Clear-QacPasswordPage
     $Panel.Children.Clear()

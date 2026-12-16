@@ -1,5 +1,5 @@
-# QAC, for development: puts the two installers on the USB stick, from the repository.
-#   powershell -ExecutionPolicy Bypass -File tools\qac-build\build.ps1 -Out "Copy to USB key"
+# QAC, for development: puts the two installers in a folder, from the repository.
+#   powershell -ExecutionPolicy Bypass -File tools\qac-build\build.ps1 -Out Release
 # Into <Out>\QAC Guardian\ go the two installers, each one whole, so either can be copied on its
 # own: "Install QAC Computer Guardian.exe" carries the files it installs inside itself
 # (tools\qac-installer\build.ps1), and "Install QAC Mac Guardian.app" gets its install scripts and
@@ -17,10 +17,10 @@ param(
     [switch]$AllowMissingApp
 )
 $ErrorActionPreference = 'Stop'
-$kit = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not [IO.Path]::IsPathRooted($Out)) { $Out = Join-Path (Get-Location) $Out }
 $Out = [IO.Path]::GetFullPath($Out)
-if ($Out.TrimEnd('\') -ieq $kit.TrimEnd('\')) { throw 'Out must not be the repository folder itself.' }
+if ($Out.TrimEnd('\') -ieq $repo.TrimEnd('\')) { throw 'Out must not be the repository folder itself.' }
 
 $sha = [Security.Cryptography.SHA256]::Create()
 function Get-FileHashText([string]$File) {
@@ -55,7 +55,7 @@ function Clear-Managed([string]$Root, [string[]]$Names) {
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
     }
 }
-function K([string]$Rel) { return Join-Path $kit $Rel }
+function K([string]$Rel) { return Join-Path $repo $Rel }
 
 # --- The QAC Guardian folder ---------------------------------------------------------------------
 $qac = Join-Path $Out 'QAC Guardian'
@@ -72,7 +72,7 @@ if ($Apps -ne 'Mac') {
 }
 
 # --- Mac ---------------------------------------------------------------------------------------
-# One app: its install scripts and the prebuilt app (it holds the kit's scripts it uses) go inside
+# One app: its install scripts and the prebuilt app (it holds the check and update scripts it uses) go inside
 # it, copied as they are: nothing is built on the person's Mac.
 if ($Apps -ne 'Windows') {
     $inst = Join-Path $qac 'Install QAC Mac Guardian.app'

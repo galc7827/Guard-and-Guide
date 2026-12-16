@@ -624,7 +624,7 @@ function QacWin11Eligibility($s) {
       if ($r -eq '' -or (Q-Lc $r) -ceq 'none') { continue }
       $text = $r
       if ($script:RED_REASONS.ContainsKey((Q-Lc $r))) { $text = $script:RED_REASONS[(Q-Lc $r)] }
-      # A reason this check-up's own findings rule out is from an older run of Windows' check.
+      # A reason this check's own findings rule out is from an older run of Windows' check.
       if (Q-Test 'TPM' $text '') { if ($tpm2) { continue }; $text = $noTpm }
       if (Q-Test 'secure boot' $text 'i') { if (-not (QacIsTrue $s['security']['secureBoot'])) { [void]$fixable.Add($text) } } else { [void]$blockers.Add($text) }
     }
@@ -731,7 +731,7 @@ function QacOsInfo($s, $ref) {
 function QacSupportText($o) {
   $sp = $o['support']
   switch ($sp['state']) {
-    'yes' { if ($sp['newer']) { return 'newer than this kit knows (assumed supported)' } if (Q-True $sp['text']) { return 'supported until ' + $sp['text'] } return 'supported' }
+    'yes' { if ($sp['newer']) { return 'newer than this app knows (assumed supported)' } if (Q-True $sp['text']) { return 'supported until ' + $sp['text'] } return 'supported' }
     'ending' { return 'support ends ' + $sp['text'] }
     'esu' { return 'main support ended ' + $sp['text'] + '; getting extended updates until ' + $sp['esuText'] }
     'no' { return 'support ended ' + $sp['text'] }
@@ -892,7 +892,7 @@ function QacBackupApps($s) {
 }
 
 function QacIsSystemApp($a) {
-  # Apple's own apps, and this kit's own QAC Mac Guardian, also by its name before 2.0.0 (as app/engine.js isSystemApp).
+  # Apple's own apps, and QAC Mac Guardian itself, also by its name before 2.0.0 (as app/engine.js isSystemApp).
   return ((Q-Test '^com\.apple\.' (Q-Str-Or $a['bundleId']) '') -or $a['signer'] -ceq 'Apple' -or
     ($a['bundleId'] -is [string] -and $a['bundleId'] -ceq 'com.qac.macupdater' -and $a['name'] -is [string] -and ($a['name'] -ceq 'QAC Mac Guardian' -or $a['name'] -ceq 'QAC Mac Updater')))
 }
@@ -1602,7 +1602,7 @@ function QacAdminReview($s, $ref) {
       $r['state'] = 'old'
       $r['text'] = 'never signed in'
     }
-    # Made during this visit, or recently: not "unused" yet.
+    # Made recently: not "unused" yet.
     if ($r['state'] -ceq 'old' -and ((Q-IndexOf $fresh (Q-Lc $a['name'])) -ge 0 -or ($null -ne $created -and (Q-DaysBetween $ref $created) -le $script:UNUSED_DAYS))) {
       $r['state'] = 'new'
       $r['text'] = 'new account'
@@ -1687,7 +1687,7 @@ function QacChecks($s, $ref) {
   $osTitle = 'Newest system this computer can run'
   if ($mac) {
     $up = Q-Obj $os['upgrade']
-    if (-not (Q-True $up['known'])) { QacAdd $out 'os-latest' 'system' $osTitle 'unknown' ('Model ' + (Q-Str (QacOr $device['modelId'] '?')) + ' is not in this kit''s list') }
+    if (-not (Q-True $up['known'])) { QacAdd $out 'os-latest' 'system' $osTitle 'unknown' ('Model ' + (Q-Str (QacOr $device['modelId'] '?')) + ' is not in this app''s list') }
     # Past the newest Apple supports on this model: installed with a patcher.
     elseif ((Q-True $up['atNewest']) -and (Q-CmpVer $os['key'] $up['target']) -gt 0) { QacAdd $out 'os-latest' 'system' $osTitle 'pass' ('Yes: it runs ' + (Q-Str $os['label']) + ', newer than Apple supports on this Mac') }
     elseif (Q-True $up['atNewest']) { QacAdd $out 'os-latest' 'system' $osTitle 'pass' ('Yes: ' + (Q-Str $up['targetName']) + ' is the newest for this Mac') }

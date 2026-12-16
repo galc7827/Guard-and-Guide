@@ -6,11 +6,9 @@ everywhere (see "Build" in README.md).
 ## 2.0.0 - 2026-12-16
 
 - **New names:** QAC Computer Updater is now **QAC Computer Guardian**, and QAC Mac Updater is now
-  **QAC Mac Guardian**. The stick's folder is now **QAC Guardian**.
-- Installing over an old version moves the owner's checks and settings to the new name, and removes
-  the old app, Start menu shortcut and reminder. The Windows 11 files already copied are kept.
-- `make-stick.ps1` moves an older stick's **QAC Updater** folder to the new one.
-- The README is now only about the QAC apps.
+  **QAC Mac Guardian**.
+- Installing over an old version moves the checks and settings to the new name, and removes the
+  old app, Start menu shortcut and reminder. The Windows 11 files already copied are kept.
 
 ## 1.10.0 - 2026-12-16
 
@@ -41,39 +39,19 @@ everywhere (see "Build" in README.md).
   installs from there and removes the folder. "Install QAC Mac Updater" holds its scripts and the
   prebuilt app inside itself the same way. A "QAC helper.json" beside the installer, or one folder
   up, is still used.
-- The stick's `QAC Updater` folder now holds just the two installers; updating a 1.9.0 stick
-  removes the hidden files that were beside them.
 - Windows 11 files are never taken from the drive Windows is on (such as Downloads, beside a
   copied installer), and never through a link.
 - The tests check that the installer exe is rebuilt whenever a file it carries changes.
 
 ## 1.9.0 - 2026-12-16
 
-- **The check-up kit and the QAC apps are apart on the stick.** The top of the stick now shows:
-  **Read Me First**, a **Computer Check-Up** folder (Start Check-Up (Windows) and Start Check-Up
-  (Mac), your own tool for a visit), a **QAC Updater** folder (Install QAC Computer Updater and
-  Install QAC Mac Updater, for the computer's owner), **Check-Ups** and **Check-Up Reports**.
-  Running `make-stick.ps1` on a 1.8.0 stick removes what 1.8.0 put in its `Windows` and `Mac`
-  folders, then each folder once nothing else is in it (one with something else in it stays,
-  and it says so). `Check-Ups`, `QAC helper.json` and the Windows 11 files stay as they are; a
-  helper file in the old `Windows` or `Mac` folder moves to the top first.
-- In the repository, Start Check-Up is in `kit/Computer Check-Up`; `tools/qac-build/build.ps1`
-  puts both installers in one `QAC Updater` folder and takes `-Apps Windows` or `-Apps Mac`.
-- The installers' and Start Check-Up's messages name the new folders.
+- `tools/qac-build/build.ps1` puts both installers in one folder, or just one of them with
+  `-Apps Windows` or `-Apps Mac`.
 
 ## 1.8.0 - 2026-12-16
 
-- **A tidier USB stick.** The top of the stick now shows five things: **Read Me First**, a
-  **Windows** folder (Start Check-Up and Install QAC Computer Updater), a **Mac** folder (the
-  same for a Mac), **Check-Ups** and **Check-Up Reports**. Running `make-stick.ps1` on an older
-  stick moves it to this layout: it removes `Start Check-Up (Windows).exe`, `Start Check-Up
-  (Mac).app` and the `QAC Computer Updater` and `QAC Mac Updater` folders, and keeps
-  `Check-Ups`, `QAC helper.json` and the Windows 11 files as they are.
-- **A tidier repository:** `kit/` is the check-up kit, laid out exactly as it goes on the stick;
-  `apps/` holds both QAC apps (`windows`, `mac`, `shared`, `install`, `brand`); `docs/` the
-  design and the sample check-ups. Installed apps keep their own layout, so updating them works as
-  before.
-- The installers' messages name the stick's Windows and Mac folders.
+- **A tidier repository:** `apps/` holds both apps (`windows`, `mac`, `shared`, `install`, `brand`).
+  Installed apps keep their own layout, so updating them works as before.
 
 ## 1.7.0 - 2026-12-16
 
@@ -83,7 +61,7 @@ everywhere (see "Build" in README.md).
   this" tricks, locking accounts, and what to do if it happens. Each lesson shows a realistic
   picture of the scam with its warning signs appearing one by one, asks one question, and ends
   with one habit to remember. Progress is kept only on the computer. The words are in
-  `qac/shared/lessons.json` and their sources in `qac/shared/LESSONS.md`.
+  `apps/shared/lessons.json` and their sources in `apps/shared/LESSONS.md`.
 - **Learn about AI** links to the lessons from its "Stay safe from AI scams" card.
 - **2-step verification on the Password strength page:** a card of its own, right after the
   result, urges turning on 2-step verification (multi-factor authentication, MFA) wherever it is
@@ -118,11 +96,9 @@ everywhere (see "Build" in README.md).
 
 ## 1.6.0 - 2026-12-16
 
-- **One version for the whole kit.** Both apps, their installers, the check-up tools and Start
-  Check-Up now all say 1.6.0 (they were 1.0.0, 1.0.3 and 1.5.0). `VERSION`, this file,
-  `tools/set-version.js` and a test keep every place in step. Each saved check-up records the
-  version that made it, and a stick records its version in its hidden `.qac-stick` file and in
-  Read Me First.
+- **One version for both apps.** Both apps and their installers now say 1.6.0 (they were 1.0.0 and
+  1.0.3). `VERSION`, this file, `tools/set-version.js` and a test keep every place in step. Each
+  saved check records the version that made it.
 - **Password strength is realistic.** Guess times are for a present-day criminal with a rig of
   graphics cards (about a trillion guesses a second, not ten billion), words are priced the way
   attackers guess them, a space or symbol repeated between words counts once, and nothing claims
@@ -139,15 +115,10 @@ everywhere (see "Build" in README.md).
 
 ## Before 1.6.0
 
-Check-up tools 1.5.0, QAC Computer Updater 1.0.0, QAC Mac Updater 1.0.3.
+QAC Computer Updater 1.0.0, QAC Mac Updater 1.0.3.
 
-- 2026-12-16: Sticks for another technician and for a person you help (`make-stick.ps1 -For`).
-  Scroll bars always show when a page needs one (QAC Mac Updater 1.0.3). The stick shows only what
-  a person uses. QAC Mac Updater works on macOS 10.12 (1.0.2) and fixes from an audit.
+- 2026-12-16: Scroll bars always show when a page needs one (QAC Mac Updater 1.0.3). QAC Mac
+  Updater works on macOS 10.12 (1.0.2), and fixes from an audit.
 - 2026-12-15: QAC Computer Updater and QAC Mac Updater (1.0.0): installed one-window apps with
   the check, updates, password strength, "Learn about AI" and "Who to ask for help". A confirmed
   restore point before every update.
-- 2026-12-14: The update step (programs, system updates, Windows 11). Proper check-up windows on
-  Windows and Mac instead of typed menus.
-- 2026-12-13: Before and after check-ups on one stick for Windows and Mac, the report, program
-  updates with winget and Homebrew, browser and network checks, "Repair or replace?".

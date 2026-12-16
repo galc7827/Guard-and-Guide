@@ -1,18 +1,17 @@
 # QAC Computer Guardian, for development: builds "apps\windows\bin\QAC Computer Guardian.exe" from
 # QacLauncher.cs, with the .NET Framework 4 compiler that Windows includes, and writes
 # built.sha256, which the tests check, so a changed source cannot be left with an old program.
-# The icon is apps\brand\qac.ico when it exists, otherwise the check-up kit's own icon.
+# The icon is apps\brand\qac.ico.
 #   powershell -ExecutionPolicy Bypass -File tools\qac-launcher\build.ps1
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$kit = Split-Path -Parent (Split-Path -Parent $here)
-$bin = Join-Path $kit 'apps\windows\bin'
+$repo = Split-Path -Parent (Split-Path -Parent $here)
+$bin = Join-Path $repo 'apps\windows\bin'
 [void][IO.Directory]::CreateDirectory($bin)
 $exe = Join-Path $bin 'QAC Computer Guardian.exe'
 
 $icoRel = 'apps/brand/qac.ico'
-if (-not (Test-Path -LiteralPath (Join-Path $kit $icoRel))) { $icoRel = 'tools/launcher/app.ico' }
-$ico = Join-Path $kit $icoRel
+$ico = Join-Path $repo $icoRel
 
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }

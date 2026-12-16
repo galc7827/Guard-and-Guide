@@ -130,7 +130,7 @@ internal static class QacLauncher
             psi.CreateNoWindow = true;
             psi.WorkingDirectory = Environment.SystemDirectory;
             // Elevated, the app gets a clean environment. An elevation by the same account passes the
-            // caller's variables on, and the kit's code finds programs through SystemRoot, Path,
+            // caller's variables on, and the app's code finds programs through SystemRoot, Path,
             // ProgramFiles and so on: none of those may come from a variable the user could have set.
             // A development run keeps its own, except with QAC_CLEAN_ENV=1 (to try the clean one).
             if (!test) { CleanEnvironment(psi.EnvironmentVariables, false); }
@@ -151,7 +151,7 @@ internal static class QacLauncher
 
     // ---------------------------------------------------------------- places --
 
-    // The install folder: next to this program. The only other place is the kit's own development
+    // The install folder: next to this program. The only other place is the repository's development
     // checkout, three levels up from apps\windows\bin, and only when this program sits in exactly
     // that folder, outside Program Files, and the checkout is a real one (it holds .git and the
     // launcher's source). Anywhere else a missing script means "install again": a folder an
@@ -396,7 +396,7 @@ internal static class QacLauncher
         if (every == "week" && days < ReminderDaysWeek) { return 0; }
         if (every == "month" && days < ReminderDaysMonth) { return 0; }
         if (Has(args, "--check-only")) { return 10; }
-        if (Ask("Time for your computer check-up", ReminderText(days), "Check now", "Not now", true, null))
+        if (Ask("Time to check your computer", ReminderText(days), "Check now", "Not now", true, null))
         {
             ProcessStartInfo go = new ProcessStartInfo(self);
             go.UseShellExecute = true;
@@ -530,7 +530,7 @@ internal static class QacLauncher
     private static int Preview(string which, string png)
     {
         Form f;
-        if (which == "reminder") { f = MakeDialog("Time for your computer check-up", ReminderText(31), "Check now", "Not now", true); }
+        if (which == "reminder") { f = MakeDialog("Time to check your computer", ReminderText(31), "Check now", "Not now", true); }
         else if (which == "permission") { f = MakeDialog("Permission needed", "QAC Computer Guardian needs your permission to check and update this computer.\n\nWhen Windows asks, choose Yes. Nothing is changed until you press a button.", "Try again", "Close", false); }
         else { f = MakeDialog("Some of the app's files are missing, so it cannot start.", "Install QAC Computer Guardian again, then open it from the Start menu.", "OK", null, false); }
         using (f)

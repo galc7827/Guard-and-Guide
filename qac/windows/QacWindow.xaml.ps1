@@ -492,7 +492,7 @@ $script:QacXaml = @'
           <Grid Margin="4,20,4,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock x:Name="AboutName" FontSize="13" Foreground="#5E6A62"/>
-            <TextBlock Grid.Column="1" Text="Made for the neighbours on Queen Anne Circle" FontSize="13" Foreground="#5E6A62"/>
+            <TextBlock Grid.Column="1" Text="Made to help keep your computer safe and up to date" FontSize="13" Foreground="#5E6A62"/>
           </Grid>
         </StackPanel>
       </ScrollViewer>

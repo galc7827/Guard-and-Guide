@@ -33,6 +33,17 @@ const SOURCES = {
   Windows: ['qac/windows/QacWindow.xaml.ps1', 'qac/windows/QacApp.ps1', 'qac/windows/QacCommon.ps1'],
   Mac: ['qac/mac/src/QacPages.m', 'qac/mac/src/QacMain.m', 'qac/mac/src/QacModel.m'],
 };
+test('the Settings footer suits any technician: it names no street or neighbourhood', () => {
+  const win = fs.readFileSync(path.join(ROOT, 'qac/windows/QacWindow.xaml.ps1'), 'utf8');
+  const mac = fs.readFileSync(path.join(ROOT, 'qac/mac/src/QacPages.m'), 'utf8');
+  assert.ok(win.includes('Text="Made to help keep your computer safe and up to date"'));
+  assert.ok(mac.includes('@"Made to help keep your Mac safe and up to date"'));
+  for (const [n, s] of [['Windows', win], ['Mac', mac]]) {
+    const shown = s.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\/.*$/gm, '');
+    assert.doesNotMatch(shown, /Queen Anne|neighbours/i, n + ' shows a street name');
+  }
+});
+
 for (const [name, files] of Object.entries(SOURCES)) {
   test(name + ': Settings > Who to ask for help says the words of qac/DESIGN.md', () => {
     const text = norm(files.map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n'));

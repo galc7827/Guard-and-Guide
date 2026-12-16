@@ -222,7 +222,7 @@ test('qac/mac: the QAC look (qac/DESIGN.md): green sidebar over the page, road-s
   // stringValue on a label, only on the boxes people type in) and when it is drawn by hand.
   assert.match(ui, /void QSignLines\(NSMutableParagraphStyle \*ps, NSFont \*f\) \{\s*if \(!\[f\.fontName hasPrefix:@"DIN"\]\) return;\s*ps\.lineSpacing = 0;\s*ps\.minimumLineHeight = ps\.maximumLineHeight = ceil\(f\.pointSize \* 1\.17\);/);
   for (const fn of ['NSTextField *QAttrText(', 'NSTextField *QLine(', 'void QSetText(']) assert.match(ui.slice(ui.indexOf(fn), ui.indexOf('\n}\n', ui.indexOf(fn))), /QSignLines\(ps, f\);/, fn);
-  const inputs = /^(\[self pwField\]|self\.pwSecure|self\.pwPlain|self\.search|was|now|f)$/;
+  const inputs = /^(\[self pwField\]|self\.pwSecure|self\.pwPlain|self\.search|self\.helpNameBox|self\.helpContactBox|was|now|f)$/;
   for (const f of SOURCES) {
     for (const m of read(path.join(SRC, f)).matchAll(/([\w.\]\[ ]+?)\.stringValue = /g)) assert.match(m[1].trim(), inputs, `${f}: ${m[0]} (use QSetText for a label)`);
   }
@@ -248,6 +248,125 @@ test('qac/mac: "Need a hand?" shows only a valid QAC helper.json from the data f
   assert.match(main, /for \(NSTextField \*t in @\[self\.helpName, self\.helpContact\]\) \{ t\.selectable = NO; t\.allowsEditingTextAttributes = NO; \}/);
   const card = main.slice(main.indexOf('NSDictionary *hp = [self helperInfo]'), main.indexOf('self.helpCard = card;'));
   assert.ok(card.length > 0 && !/NSLinkAttributeName|openURL|NSDataDetector|mailto/.test(card), 'no links made from it');
+});
+
+test('qac/mac: Settings > "Who to ask for help" changes the "Need a hand?" card (qac/DESIGN.md): its words, a safe write, Remove only when someone is set', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const pages = read(path.join(SRC, 'QacPages.m'));
+  const model = read(path.join(SRC, 'QacModel.m'));
+  const design = read(path.join(ROOT, 'qac', 'DESIGN.md')).replace(/\r\n/g, '\n');
+  const settings = pages.slice(pages.indexOf('- (void)buildSettings {'), pages.indexOf('// ------------------------------------------------------------------ Checking'));
+  // The words of qac/DESIGN.md, in the app as Objective-C strings (a quote is \").
+  const words = ['Who to ask for help',
+    'Shown at the bottom of the sidebar under "Need a hand?", so people know who to call or email. Whoever looks after this computer can change it here.',
+    'Name', 'Phone or email', 'Save', 'Remove',
+    'Saved. The sidebar now shows it.', 'Removed. The sidebar no longer shows anyone to ask.',
+    'Fill in both the name and the phone or email.', 'It could not be saved. Please try again.'];
+  const flat = design.replace(/\s*\n\s*/g, ' ');
+  for (const w of words) {
+    assert.ok(flat.includes(w), 'DESIGN.md says: ' + w);
+    assert.ok(pages.includes('@"' + w.replace(/"/g, '\\"') + '"'), 'the app says: ' + w);
+  }
+  // the card comes after "Save a report" and before Privacy
+  const at = (s) => settings.indexOf(s);
+  assert.ok(at('@"Save a report"') < at('@"Who to ask for help"') && at('@"Who to ask for help"') < at('@"Privacy"'));
+  // the boxes: what is set now, one line of plain text, 60 characters at most, Return saves
+  assert.match(settings, /NSDictionary \*hp = \[self helperInfo\];\s*NSString \*hn = hp\[@"name"\], \*hc = hp\[@"contact"\];/);
+  const box = pages.slice(pages.indexOf('@interface QMaxLen'), pages.indexOf('static NSString *KindLabel('));
+  assert.match(box, /if \(t\.length > 60\) t = \[t substringToIndex:\[t rangeOfComposedCharacterSequenceAtIndex:60\]\.location\];/);
+  assert.match(box, /componentsSeparatedByCharactersInSet:\[NSCharacterSet newlineCharacterSet\]\] componentsJoinedByString:@" "\]/);
+  for (const s of ['f.formatter = [[QMaxLen alloc] init];', 'f.allowsEditingTextAttributes = NO;', 'f.importsGraphics = NO;', 'f.cell.usesSingleLineMode = YES;', 'f.cell.wraps = NO;']) assert.ok(box.includes(s), s);
+  assert.ok(!/NSTextView|NSLinkAttributeName|openURL/.test(box), 'plain text boxes, no links');
+  // Remove only when someone is set
+  assert.match(settings, /self\.helpRemove\.hidden = hp == nil;/);
+  // Save: both texts cleaned as when they are read (the reader's own HelperText); nothing is written unless both are there
+  assert.match(model, /NSString \*QHelperText\(id v\) \{ return HelperText\(v\); \}/);
+  const save = pages.slice(pages.indexOf('- (void)helperSave:'), pages.indexOf('- (void)helperRemove:'));
+  assert.match(save, /NSString \*name = QHelperText\(self\.helpNameBox\.stringValue\), \*contact = QHelperText\(self\.helpContactBox\.stringValue\);\s*if \(!name \|\| !contact\) \{ \[self helperSay:@"Fill in both the name and the phone or email\." bad:YES\]; return; \}\s*if \(!\[self writeHelperName:name contact:contact\]\)/);
+  // the sidebar card is made again at once after Save and Remove, from the file, in one place
+  const remove = pages.slice(pages.indexOf('- (void)helperRemove:'), pages.indexOf('@end', pages.indexOf('- (void)helperRemove:')));
+  for (const [what, f] of [['Save', save], ['Remove', remove]]) assert.match(f, /\[self placeHelpCard\];/, what + ' changes the sidebar at once');
+  assert.match(remove, /if \(!\[self writeHelperName:nil contact:nil\]\)/);
+  assert.equal((main.match(/\[\[QCard alloc\] initWithFrame:NSMakeRect\(16, 0, kQRailW - 32, 90\)\]/g) || []).length, 1, 'one place makes the card');
+  assert.match(main, /self\.railVersion = v;\s*\[self placeHelpCard\];/);
+  assert.match(main, /- \(void\)placeHelpCard \{\s*\[self\.helpCard removeFromSuperview\];\s*self\.helpCard = nil;\s*self\.helpName = nil;\s*self\.helpContact = nil;\s*NSDictionary \*hp = \[self helperInfo\];/);
+  // The write: a link or anything but a plain file in its place is refused (before removing or
+  // writing anything); a temporary file in the data folder, made new for this user only (600, not
+  // through a link), then renamed into place; it must read back as what was asked.
+  const w = main.slice(main.indexOf('- (BOOL)writeHelperName:'), main.indexOf('// The sidebar:'));
+  const steps = [
+    'NSDictionary *a = [fm attributesOfItemAtPath:p error:nil];',
+    'if (a && ![a.fileType isEqualToString:NSFileTypeRegular]) return NO;',
+    'if (!name) return (!a || [fm removeItemAtPath:p error:nil]) && ![self helperInfo];',
+    '[NSString stringWithFormat:@"{\\"name\\":%@,\\"contact\\":%@}", jn, jc]',
+    '[self.dataDir stringByAppendingPathComponent:[NSString stringWithFormat:@".helper.%d", (int)getpid()]]',
+    'open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);',
+    'fchmod(fd, 0600) == 0',
+    'rename(tmp.fileSystemRepresentation, p.fileSystemRepresentation) == 0',
+    'if (!ok) { unlink(tmp.fileSystemRepresentation); return NO; }',
+    'NSDictionary *h = [self helperInfo];',
+    'return [h[@"name"] isEqualToString:name] && [h[@"contact"] isEqualToString:contact];'];
+  let last = -1;
+  for (const s of steps) { const i = w.indexOf(s); assert.ok(i > last, 'in order: ' + s); last = i; }
+  assert.match(main, /static NSString \*JSONString\(NSString \*t\) \{\s*NSData \*d = \[NSJSONSerialization dataWithJSONObject:@\[t \?: @""\] options:0 error:nil\];/, 'the texts are escaped by NSJSONSerialization');
+  // test control: savehelper NAME|CONTACT and removehelper go through the page's own buttons
+  assert.match(main, /\[s hasPrefix:@"savehelper "\][\s\S]{0,400}\[self helperSave:nil\];/);
+  assert.match(main, /\[s isEqualToString:@"removehelper"\][\s\S]{0,200}\[self helperRemove:nil\];/);
+});
+
+test('qac/mac: Settings saves and removes "QAC helper.json" safely (the real code, compiled and run on a Mac)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+  // writeHelperName:contact: and helperInfo, taken from QacMain.m into a small program with the
+  // reader of QacModel.m, run in a test folder.
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const model = read(path.join(SRC, 'QacModel.m'));
+  const grab = (src, from, to) => { const i = src.indexOf(from); const j = src.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return src.slice(i, j); };
+  const reader = grab(model, 'static NSString *HelperText(', '@implementation QApp (Model)');   // HelperText, QHelperFrom, QHelperText
+  const info = grab(main, '- (NSDictionary *)helperInfo {', '// TEXT as a JSON string');
+  const jsonString = grab(main, 'static NSString *JSONString(', '// Settings > "Who to ask for help"');
+  const writeHelper = grab(main, '- (BOOL)writeHelperName:', '// The sidebar:');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-helper-write-'));
+  try {
+    const prog = [
+      '#import <Foundation/Foundation.h>', '#include <fcntl.h>', '#include <stdio.h>', '#include <sys/stat.h>', '#include <unistd.h>',
+      'NSString *QReadFile(NSString *p) { return [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:nil]; }',
+      'id QParseJSON(NSString *t) { if (!t) return nil; NSData *d = [t dataUsingEncoding:NSUTF8StringEncoding]; return d ? [NSJSONSerialization JSONObjectWithData:d options:NSJSONReadingMutableContainers error:nil] : nil; }',
+      reader, jsonString,
+      '@interface T : NSObject', '@property (copy) NSString *dataDir;', '- (NSDictionary *)helperInfo;', '@end',
+      '@implementation T', info, writeHelper, '@end',
+      'int main(int argc, char **argv) { @autoreleasepool {',
+      '  T *t = [T new]; t.dataDir = [NSString stringWithUTF8String:argv[1]];',
+      '  NSString *p = [t.dataDir stringByAppendingPathComponent:@"QAC helper.json"];',
+      '  printf("save=%d\\n", [t writeHelperName:QHelperText(@"  Pat \\"Q\\" Smith\\u202e ") contact:QHelperText(@"pat@example.com / 555-0100")]);',
+      '  printf("file=%s\\n", [QReadFile(p) UTF8String]);',
+      '  struct stat st; lstat(p.fileSystemRepresentation, &st); printf("mode=%o\\n", st.st_mode & 0777);',
+      '  NSDictionary *h = [t helperInfo]; printf("read=%s|%s\\n", [h[@"name"] UTF8String], [h[@"contact"] UTF8String]);',
+      '  BOOL rm1 = [t writeHelperName:nil contact:nil];',
+      '  printf("remove=%d exists=%d\\n", rm1, [[NSFileManager defaultManager] fileExistsAtPath:p]);',
+      '  printf("remove-none=%d\\n", [t writeHelperName:nil contact:nil]);',
+      '  NSString *other = [t.dataDir stringByAppendingPathComponent:@"elsewhere.json"]; [@"{}" writeToFile:other atomically:NO encoding:NSUTF8StringEncoding error:nil];',
+      '  symlink(other.fileSystemRepresentation, p.fileSystemRepresentation);',
+      '  BOOL ls = [t writeHelperName:@"A" contact:@"B"];',
+      '  BOOL lr = [t writeHelperName:nil contact:nil];',
+      '  printf("link-save=%d link-remove=%d target=%s\\n", ls, lr, [QReadFile(other) UTF8String]);',
+      '  printf("leftovers=%lu\\n", (unsigned long)[[[[NSFileManager defaultManager] contentsOfDirectoryAtPath:t.dataDir error:nil] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH \'.\'"]] count]);',
+      '} return 0; }'].join('\n');
+    fs.writeFileSync(path.join(dir, 't.m'), prog);
+    const cc = spawnSync('clang', ['-fobjc-arc', '-mmacosx-version-min=10.12', '-Werror=unguarded-availability', '-framework', 'Foundation', '-o', path.join(dir, 't'), path.join(dir, 't.m')], { encoding: 'utf8' });
+    assert.equal(cc.status, 0, cc.stderr);
+    const data = path.join(dir, 'data');
+    const r = spawnSync(path.join(dir, 't'), [data], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const out = Object.fromEntries(r.stdout.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    assert.equal(out.save, '1');
+    assert.equal(out.file, '{"name":"Pat \\"Q\\" Smith","contact":"pat@example.com \\/ 555-0100"}', 'compact JSON, name first, cleaned (no right-to-left override, trimmed)');
+    assert.deepEqual(JSON.parse(out.file), { name: 'Pat "Q" Smith', contact: 'pat@example.com / 555-0100' });
+    assert.equal(out.mode, '600');
+    assert.equal(out.read, 'Pat "Q" Smith|pat@example.com / 555-0100');
+    assert.equal(out.remove, '1 exists=0');
+    assert.equal(out['remove-none'], '1');
+    assert.equal(out['link-save'], '0 link-remove=0 target={}', 'a link in its place is refused and its target left alone');
+    assert.equal(out.leftovers, '0', 'no temporary files left');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ------------------------------------------------------------------ reminder.sh

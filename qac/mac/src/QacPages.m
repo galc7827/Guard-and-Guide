@@ -2,6 +2,82 @@
 // as a road sign, cards, line icons; qac/DESIGN.md). All drawn natively.
 #import "Qac.h"
 
+// ---- Settings > "Who to ask for help": a box for one line of plain text
+// What may be typed: one line (a pasted line break becomes a space), 60 characters at most.
+@interface QMaxLen : NSFormatter
+@end
+@implementation QMaxLen
+- (NSString *)stringForObjectValue:(id)o { return [o isKindOfClass:[NSString class]] ? o : @""; }
+- (BOOL)getObjectValue:(id *)o forString:(NSString *)s errorDescription:(NSString **)e { if (o) *o = s ?: @""; return YES; }
+- (BOOL)isPartialStringValid:(NSString *)s newEditingString:(NSString **)ns errorDescription:(NSString **)e {
+  NSString *t = [[s componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] componentsJoinedByString:@" "];
+  if (t.length > 60) t = [t substringToIndex:[t rangeOfComposedCharacterSequenceAtIndex:60].location];
+  if ([t isEqualToString:s]) return YES;
+  if (ns) *ns = t;
+  return NO;
+}
+@end
+// The box's frame (as the Password strength page's): white, rounded, green while typing in it.
+@interface QFieldBox : NSView
+@property (nonatomic) BOOL focused;
+@end
+@implementation QFieldBox
+- (BOOL)isFlipped { return YES; }
+- (void)setFocused:(BOOL)f { _focused = f; [self setNeedsDisplay:YES]; }
+- (void)drawRect:(NSRect)r {
+  CGFloat in = _focused ? 1 : 0.5;
+  NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, in, in) xRadius:10 yRadius:10];
+  [[NSColor whiteColor] setFill];
+  [p fill];
+  p.lineWidth = _focused ? 2 : 1;
+  [(_focused ? QC(kQGreen) : QC(0xC5CCC3)) setStroke];
+  [p stroke];
+}
+- (void)mouseDown:(NSEvent *)e {
+  for (NSView *v in self.subviews) if ([v acceptsFirstResponder]) { [self.window makeFirstResponder:v]; return; }
+}
+@end
+@interface QBoxField : NSTextField
+@end
+@implementation QBoxField
+- (BOOL)becomeFirstResponder {
+  BOOL ok = [super becomeFirstResponder];
+  if (ok && [self.superview isKindOfClass:[QFieldBox class]]) ((QFieldBox *)self.superview).focused = YES;
+  return ok;
+}
+- (void)textDidEndEditing:(NSNotification *)n {
+  [super textDidEndEditing:n];
+  if ([self.superview isKindOfClass:[QFieldBox class]]) ((QFieldBox *)self.superview).focused = NO;
+}
+@end
+// A box with VALUE in it, W wide and 40 tall at X, Y; Return in it presses ACTION.
+static NSTextField *HelperBox(NSView *parent, NSString *value, NSString *label, CGFloat x, CGFloat y, CGFloat w, id target, SEL action) {
+  QFieldBox *box = [[QFieldBox alloc] initWithFrame:NSMakeRect(x, y, w, 40)];
+  [parent addSubview:box];
+  NSTextField *f = [[QBoxField alloc] initWithFrame:NSZeroRect];
+  f.formatter = [[QMaxLen alloc] init];
+  f.font = QF(15, NO);
+  f.textColor = QC(kQInk);
+  f.bezeled = NO;
+  f.bordered = NO;
+  f.drawsBackground = NO;
+  f.focusRingType = NSFocusRingTypeNone;
+  f.allowsEditingTextAttributes = NO;
+  f.importsGraphics = NO;
+  f.cell.scrollable = YES;
+  f.cell.wraps = NO;
+  f.cell.usesSingleLineMode = YES;
+  f.cell.sendsActionOnEndEditing = NO;
+  f.target = target;
+  f.action = action;
+  f.stringValue = value ?: @"";
+  [f setAccessibilityLabel:label];
+  CGFloat fh = ceil([f.cell cellSizeForBounds:NSMakeRect(0, 0, w - 28, 100)].height);
+  f.frame = NSMakeRect(14, floor((40 - fh) / 2), w - 28, fh);
+  [box addSubview:f];
+  return f;
+}
+
 static NSString *KindLabel(NSString *k, NSString *verdict) {
   if ([k isEqualToString:@"pup"]) return @"Unwanted";
   if ([k isEqualToString:@"remote"]) return @"Remote access";
@@ -558,6 +634,30 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
 - (void)dayChosen:(id)s { [self doSaveSettings]; }
 - (void)setSave:(id)s { [self saveReportNow]; }
 
+// Settings > "Who to ask for help": Save keeps both texts (cleaned as when they are read) as the
+// helper file, Remove deletes it; the sidebar's card changes at once and a note says what happened.
+- (void)helperSay:(NSString *)t bad:(BOOL)bad {
+  self.helperNote = t;
+  self.helperNoteBad = bad;
+  if ([self.curPage isEqualToString:@"settings"]) [self rebuild];
+}
+- (void)helperSave:(id)s {
+  NSString *name = QHelperText(self.helpNameBox.stringValue), *contact = QHelperText(self.helpContactBox.stringValue);
+  if (!name || !contact) { [self helperSay:@"Fill in both the name and the phone or email." bad:YES]; return; }
+  if (![self writeHelperName:name contact:contact]) { [self helperSay:@"It could not be saved. Please try again." bad:YES]; return; }
+  self.helpNameBox = nil;   // the boxes show what was saved
+  self.helpContactBox = nil;
+  [self placeHelpCard];
+  [self helperSay:@"Saved. The sidebar now shows it." bad:NO];
+}
+- (void)helperRemove:(id)s {
+  if (![self writeHelperName:nil contact:nil]) { [self helperSay:@"It could not be saved. Please try again." bad:YES]; return; }
+  self.helpNameBox = nil;
+  self.helpContactBox = nil;
+  [self placeHelpCard];
+  [self helperSay:@"Removed. The sidebar no longer shows anyone to ask." bad:NO];
+}
+
 // A settings card: its title, its words, and (at its right) a button; returns the card.
 - (QCard *)settingsCard:(NSString *)title text:(NSString *)text y:(CGFloat)y right:(CGFloat)rw {
   QCard *c = QMakeCard(self.col, y, QW, 0xFFFFFF, kQLine);
@@ -596,6 +696,30 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   c = [self settingsCard:@"Save a report" text:@"Save your latest check as a file you can keep, print, or send to someone yourself. The app never sends anything." y:y right:170];
   QButton *b = QBtn(c, @"Save report...", 1, self, @selector(setSave:), 0, 0);
   [b setFrameOrigin:NSMakePoint(QW - 28 - b.frame.size.width, (c.frame.size.height - kQBtnH) / 2)];
+  y = NSMaxY(c.frame) + 20;
+  // who to ask for help: the sidebar's "Need a hand?" card (qac/DESIGN.md). The boxes show what is
+  // set; drawn again on the same page (after a note) they keep what was typed.
+  if (self.entering) { self.helperNote = nil; self.helperNoteBad = NO; }
+  NSDictionary *hp = [self helperInfo];
+  NSString *hn = hp[@"name"], *hc = hp[@"contact"];
+  if (!self.entering && self.helpNameBox) { hn = self.helpNameBox.stringValue; hc = self.helpContactBox.stringValue; }
+  c = [self settingsCard:@"Who to ask for help" text:@"Shown at the bottom of the sidebar under \"Need a hand?\", so people know who to call or email. Whoever looks after this computer can change it here." y:y right:0];
+  CGFloat fy = c.frame.size.height - 4, fw = floor((QW - 56 - 20) / 2);
+  QLine(c, @"Name", QF(14, YES), QC(kQInk), 28, fy, fw, NSTextAlignmentLeft);
+  QLine(c, @"Phone or email", QF(14, YES), QC(kQInk), 28 + fw + 20, fy, fw, NSTextAlignmentLeft);
+  self.helpNameBox = HelperBox(c, hn, @"Name", 28, fy + 24, fw, self, @selector(helperSave:));
+  self.helpContactBox = HelperBox(c, hc, @"Phone or email", 28 + fw + 20, fy + 24, fw, self, @selector(helperSave:));
+  CGFloat by = fy + 24 + 40 + 20;
+  QButton *hs = QBtn(c, @"Save", 0, self, @selector(helperSave:), 28, by);
+  self.helpRemove = QBtn(c, @"Remove", 1, self, @selector(helperRemove:), NSMaxX(hs.frame) + 12, by);
+  self.helpRemove.hidden = hp == nil;   // only when someone is set
+  CGFloat ch = by + kQBtnH + 24;
+  self.helpNote = nil;
+  if (self.helperNote.length) {
+    self.helpNote = QText(c, self.helperNote, QF(14, NO), self.helperNoteBad ? QC(0x9F1F14) : QC(0x166534), 28, by + kQBtnH + 12, QW - 56);
+    ch = NSMaxY(self.helpNote.frame) + 22;
+  }
+  c.frame = NSMakeRect(0, y, QW, ch);
   y = NSMaxY(c.frame) + 20;
   // privacy
   c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);

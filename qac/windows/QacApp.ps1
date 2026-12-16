@@ -1,14 +1,15 @@
 # QAC Computer Updater (Windows): the one window, in the QAC street-sign look (qac\DESIGN.md "The
 # QAC look"). "QAC Computer Updater.exe" starts this (as administrator, with no console window).
 # A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Learn about AI,
-# Settings, and "Need a hand?" when the person who set it up left their name) and the page on the right:
+# Settings, and "Need a hand?" when someone to ask is set) and the page on the right:
 #   Overview, the report and History: native WPF pages (QacPages.ps1) drawn from the report model.
 #   Checking: this window; runs collect\Assess-Windows.ps1 in a hidden PowerShell and shows each step.
 #   Updates: the kit's update window (collect\Update-Windows.ps1 -EmbedIn), inside this window.
 #   Password strength: how strong a password is and how to make great ones (nothing typed is kept).
 #   Learn about AI: the Government of Canada's free AI course, how to check it is the government's,
 #       and buttons that open it in the person's own browser (qac\shared\AI.md).
-#   Settings: monthly reminder, Save report, About, how to uninstall.
+#   Settings: monthly reminder, Save report, who to ask for help (the "Need a hand?" card,
+#       changeable here), About, how to uninstall.
 # Things move a little (pages come in, the score ring sweeps, ticks pop): see "motion" in
 # collect\WindowParts.ps1. Off when Windows' animations are off, and in pictures.
 # See qac\DESIGN.md. Nothing leaves the computer (Learn about AI only opens its five web pages).
@@ -636,6 +637,68 @@ function Update-SettingsPage {
     $S.DayRow.IsEnabled = [bool]$S.settings.reminder
     $S.DayRow.Opacity = $(if ($S.settings.reminder) { 1.0 } else { 0.5 })
     $S.quiet = $false
+    Update-QacHelperBoxes
+}
+
+# ------------------------------------------------------------ need a hand --
+# The sidebar's "Need a hand?" card and Settings > "Who to ask for help" (qac\DESIGN.md): plain
+# text only (never a link), from the helper file, and changeable here.
+
+# The sidebar card, from the helper file: shown only when the file is valid. Returns the helper.
+function Update-QacHelperCard {
+    $S = $script:QS
+    $paths = $S.paths
+    $helper = Read-QacHelperCard $paths.HelperFile
+    if ($helper) {
+        $S.HelperName.Text = $helper.name
+        $S.HelperContact.Text = $helper.contact
+        $S.HelperCard.Visibility = 'Visible'
+    } else {
+        $S.HelperName.Text = ''
+        $S.HelperContact.Text = ''
+        $S.HelperCard.Visibility = 'Collapsed'
+    }
+    return $helper
+}
+
+# Settings: the two boxes filled with who is set now; Remove only when someone is.
+function Update-QacHelperBoxes {
+    $S = $script:QS
+    $h = Read-QacHelperCard $S.paths.HelperFile
+    if ($h) { $S.HelperNameBox.Text = $h.name; $S.HelperContactBox.Text = $h.contact }
+    else { $S.HelperNameBox.Text = ''; $S.HelperContactBox.Text = '' }
+    $S.BtnHelperRemove.Visibility = $(if ($h) { 'Visible' } else { 'Collapsed' })
+}
+
+function Set-QacHelperNote([string]$Text, [string]$Color) {
+    $S = $script:QS
+    $S.HelperNote.Text = $Text
+    $S.HelperNote.Foreground = Get-Brush $Color
+    $S.HelperNote.Visibility = 'Visible'
+}
+
+# Settings > Who to ask for help > Save.
+function Save-QacHelperChoice {
+    $S = $script:QS
+    $r = Save-QacHelperCard $S.paths.HelperFile $S.HelperNameBox.Text $S.HelperContactBox.Text
+    if ($r -eq 'saved') {
+        [void](Update-QacHelperCard)
+        Update-QacHelperBoxes
+        Set-QacHelperNote 'Saved. The sidebar now shows it.' '#166534'
+    } elseif ($r -eq 'missing') {
+        Set-QacHelperNote 'Fill in both the name and the phone or email.' '#8A4500'
+    } else {
+        Set-QacHelperNote 'It could not be saved. Please try again.' '#B42318'
+    }
+}
+
+# Settings > Who to ask for help > Remove.
+function Remove-QacHelperChoice {
+    $r = Remove-QacHelperCard $script:QS.paths.HelperFile
+    [void](Update-QacHelperCard)
+    Update-QacHelperBoxes
+    if ($r -eq 'removed') { Set-QacHelperNote 'Removed. The sidebar no longer shows anyone to ask.' '#166534' }
+    else { Set-QacHelperNote 'It could not be saved. Please try again.' '#B42318' }
 }
 
 function Save-QacReminderChoice {
@@ -691,6 +754,7 @@ function Initialize-QacWindow {
     foreach ($n in @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavAi', 'NavSettings', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'HelperCard', 'HelperName', 'HelperContact', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
             'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'DayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder',
+            'HelperNameBox', 'HelperContactBox', 'BtnHelperSave', 'BtnHelperRemove', 'HelperNote',
             'Overlay', 'DlgTitle', 'DlgText', 'DlgNo', 'DlgYes')) {
         $S[$n] = $win.FindName($n)
     }
@@ -698,12 +762,7 @@ function Initialize-QacWindow {
     if ($icon) { try { $win.Icon = $icon } catch {} }
     $S.RailVersion.Text = 'Version ' + $script:QacVersion
     # "Need a hand?": plain text only (never a link), and only when the helper file is valid.
-    $helper = Read-QacHelperCard $paths.HelperFile
-    if ($helper) {
-        $S.HelperName.Text = $helper.name
-        $S.HelperContact.Text = $helper.contact
-        $S.HelperCard.Visibility = 'Visible'
-    }
+    [void](Update-QacHelperCard)
     $win.Add_SourceInitialized({ Set-QacTitleBar $script:QS.win })
     $S.AboutName.Text = $script:QacAppName + ', version ' + $script:QacVersion
     $S.AboutFolder.Text = 'Saved checks: ' + $paths.DataDir
@@ -726,6 +785,12 @@ function Initialize-QacWindow {
     $S.ReminderBox.Add_Click({ Save-QacReminderChoice })
     $S.DayBox.Add_SelectionChanged({ Save-QacReminderChoice })
     $S.BtnSave.Add_Click({ Invoke-QacSaveLatest })
+    $S.BtnHelperSave.Add_Click({ Save-QacHelperChoice })
+    $S.BtnHelperRemove.Add_Click({ Remove-QacHelperChoice })
+    # Enter in either box saves.
+    foreach ($tb in @($S.HelperNameBox, $S.HelperContactBox)) {
+        $tb.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Save-QacHelperChoice } })
+    }
     $S.DlgYes.Add_Click({ Close-Dialog $true })
     $S.DlgNo.Add_Click({ $script:QS.dialogMode = ''; Close-Dialog $false })
     $S.OverallBox.Add_SizeChanged({ Set-Bar $script:QS.frac $true })
@@ -790,7 +855,9 @@ function Set-QacPreview([string]$Screen) {
         'checking-error' { Show-ErrorScreen 'The check stopped before it finished' 'It stopped while: Asking Windows Update for waiting updates. Try again. If it keeps happening, restart the computer first.' }
         { $_ -like 'updates-*' } { }
         'updates' { Show-Page 'updates'; Show-UpdatesNote 'Looking for updates' 'Checking your programs, Windows and drivers. This takes a minute or so.' }
-        'settings' { Show-Page 'settings'; Update-SettingsPage }
+        'settings' { Show-Page 'settings'; Update-SettingsPage
+            # (Further down the page: QAC_PREVIEW_SCROLL, pixels.)
+            if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.SettingsScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
         'overview-failed' { Show-Page 'overview'; Show-QacFailedPage $S.ReportPanel }
         'history' { Show-Page 'history'; Show-QacHistoryPage $S.ReportPanel $S.model }
         'history-detail' { Show-Page 'history'; Show-QacCheckDetail $S.ReportPanel $S.model }

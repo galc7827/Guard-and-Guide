@@ -135,6 +135,62 @@ function Read-QacHelperCard([string]$Path) {
     return $null
 }
 
+# Settings > "Who to ask for help" (qac\DESIGN.md, "Need a hand?"): the helper file is changeable,
+# so other technicians can share the app with their own people. The file is written as
+# {"name":"...","contact":"..."} (UTF-8, no BOM), never through a link, and never half written.
+
+# True when the helper file's place holds something that must not be written through or replaced:
+# a link (reparse point) or a folder.
+function Test-QacHelperBlocked([string]$Full) {
+    try { $a = [IO.File]::GetAttributes($Full) } catch { return $false }
+    return (($a -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or (($a -band [IO.FileAttributes]::Directory) -ne 0)
+}
+
+# Saves who to ask for help: both texts cleaned as the app does when it reads them, written to a
+# temporary file in the same folder, then put in place. 'saved'; 'missing' when either text is empty
+# after cleaning (nothing is written); 'failed' when it could not be written (nothing changed).
+function Save-QacHelperCard([string]$Path, [string]$Name, [string]$Contact) {
+    $n = ConvertTo-QacHelperLine $Name
+    $c = ConvertTo-QacHelperLine $Contact
+    if (-not $n -or -not $c) { return 'missing' }
+    $tmp = $null
+    try {
+        if (-not $Path) { return 'failed' }
+        $full = [IO.Path]::GetFullPath($Path)
+        $dir = [IO.Path]::GetDirectoryName($full)
+        if (-not [IO.Directory]::Exists($dir)) { return 'failed' }
+        if (Test-QacHelperBlocked $full) { return 'failed' }
+        # Cleaning leaves no control characters, so only the backslash and the quote need escaping.
+        $q = { param([string]$s) '"' + $s.Replace('\', '\\').Replace('"', '\"') + '"' }
+        $json = '{"name":' + (& $q $n) + ',"contact":' + (& $q $c) + '}'
+        $tmp = [IO.Path]::Combine($dir, '.QAC helper.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+        [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding($false)))
+        # (No backup copy: [NullString]::Value, since PowerShell would pass $null as an empty path.)
+        if ([IO.File]::Exists($full)) { [IO.File]::Replace($tmp, $full, [NullString]::Value) } else { [IO.File]::Move($tmp, $full) }
+        $tmp = $null
+        return 'saved'
+    } catch {
+        return 'failed'
+    } finally {
+        if ($tmp) { try { [IO.File]::Delete($tmp) } catch {} }
+    }
+}
+
+# Removes who to ask for help (the sidebar then shows no "Need a hand?" card). 'removed' (also when
+# none was set) or 'failed'. A link in its place is removed itself, never what it points to.
+function Remove-QacHelperCard([string]$Path) {
+    try {
+        if (-not $Path) { return 'failed' }
+        $full = [IO.Path]::GetFullPath($Path)
+        try { $a = [IO.File]::GetAttributes($full) } catch [IO.FileNotFoundException] { return 'removed' } catch [IO.DirectoryNotFoundException] { return 'removed' }
+        if (($a -band [IO.FileAttributes]::Directory) -ne 0) { return 'failed' }
+        [IO.File]::Delete($full)
+        return 'removed'
+    } catch {
+        return 'failed'
+    }
+}
+
 # ------------------------------------------------------------- settings --
 
 function Get-QacDefaultSettings { return @{ reminder = $true; reminderDay = 1 } }

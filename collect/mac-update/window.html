@@ -39,8 +39,13 @@
   body.framed .frame-bar { display: flex; flex: none; height: 28px; align-items: center; padding-left: 13px; background: #fff; }
   .frame-bar i { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; background: #FF5F57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.12); }
   .frame-bar i + i { background: #FEBC2E; } .frame-bar i + i + i { background: #28C840; }
-  body.framed ::-webkit-scrollbar { width: 11px; }
-  body.framed ::-webkit-scrollbar-thumb { background: #C9CED6; border-radius: 6px; border: 3px solid transparent; background-clip: content-box; }
+  /* Scroll bars always show where a page or list needs one (macOS would otherwise fade them away
+     until it is scrolled): a grey track with a darker handle. */
+  ::-webkit-scrollbar { width: 14px; height: 14px; }
+  ::-webkit-scrollbar-track { background: #E4E7EC; border-radius: 7px; border: 3px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb { min-height: 28px; background: #707A8A; border-radius: 7px; border: 3px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: #535C6B; }
+  ::-webkit-scrollbar-corner { background: transparent; }
 
   /* ---------------------------------------------------------------- header */
   .top { flex: none; display: flex; align-items: center; padding: 2px 28px 18px; background: #fff; border-bottom: 1px solid var(--line); }

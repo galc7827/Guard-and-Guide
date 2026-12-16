@@ -279,24 +279,61 @@ $script:QacXaml = @'
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- Scroll bars: whenever a page or list needs one it shows, never hidden or faded: a grey
+         track with a darker handle (at least 3:1 against the track). Clicking the track pages. -->
+    <Style x:Key="ScrollPage" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="IsTabStop" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="ScrollBar">
-      <Setter Property="Width" Value="12"/>
-      <Setter Property="MinWidth" Value="12"/>
+      <Setter Property="Width" Value="14"/>
+      <Setter Property="MinWidth" Value="14"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ScrollBar">
-            <Track x:Name="PART_Track" IsDirectionReversed="True">
-              <Track.Thumb>
-                <Thumb>
-                  <Thumb.Template>
-                    <ControlTemplate TargetType="Thumb"><Border CornerRadius="3" Background="#C5CCC3" Margin="3,4"/></ControlTemplate>
-                  </Thumb.Template>
-                </Thumb>
-              </Track.Thumb>
-            </Track>
+            <Grid Background="Transparent">
+              <Border x:Name="Trough" Background="#E2E6DF" CornerRadius="4" Margin="3,2"/>
+              <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="3,2">
+                <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Handle" CornerRadius="4" Background="#6E7A6D"/>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Handle" Property="Background" Value="#4F5A4E"/></Trigger>
+                          <Trigger Property="IsDragging" Value="True"><Setter TargetName="Handle" Property="Background" Value="#3E483D"/></Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Orientation" Value="Horizontal">
+                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                <Setter TargetName="PART_Track" Property="Margin" Value="2,3"/>
+                <Setter TargetName="Trough" Property="Margin" Value="2,3"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="MinWidth" Value="0"/>
+          <Setter Property="Height" Value="14"/>
+          <Setter Property="MinHeight" Value="14"/>
+        </Trigger>
+      </Style.Triggers>
     </Style>
   </Window.Resources>
 

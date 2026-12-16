@@ -20,7 +20,7 @@
 #include <unistd.h>
 
 static NSString *const kName = @"QAC Mac Updater";
-static NSString *const kVersion = @"1.0.2";
+static NSString *const kVersion = @"1.0.3";
 
 @implementation QApp {
   NSTask *_lastTask;
@@ -135,7 +135,7 @@ static NSString *JSONString(NSString *t) {
   self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
   [rail addSubview:self.railBusy];
   // at the foot: the version, and above it who to ask
-  NSTextField *v = QLine(rail, @"Version 1.0.2", QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
+  NSTextField *v = QLine(rail, @"Version 1.0.3", QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
   self.railVersion = v;
   [self placeHelpCard];
@@ -252,7 +252,9 @@ static NSString *JSONString(NSString *t) {
   self.win.restorable = NO;
   // (On a small screen, such as a 13-inch MacBook set to larger text, the window is as big as the
   // screen allows: the page then scrolls sideways too, see layoutContent.)
-  self.win.contentMinSize = NSMakeSize(MIN(kQRailW + QW + 2 * 20, w), MIN(640, h));
+  // (The narrowest window still has room for the column, its margins and the scroll bar.)
+  CGFloat sbw = [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
+  self.win.contentMinSize = NSMakeSize(MIN(kQRailW + QW + 2 * 20 + sbw, w), MIN(640, h));
   self.win.delegate = self;
   self.win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
   self.win.backgroundColor = QC(kQPaper);
@@ -275,6 +277,9 @@ static NSString *JSONString(NSString *t) {
   self.scroll.borderType = NSNoBorder;
   self.scroll.automaticallyAdjustsContentInsets = NO;
   self.scroll.contentInsets = NSEdgeInsetsMake(0, 0, 0, 0);
+  [self keepScrollBars];
+  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scrollerStyleChanged:)
+                                               name:NSPreferredScrollerStyleDidChangeNotification object:nil];
   // (layoutContent keeps the document at least as wide as the column, and the column in its middle)
   self.doc = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w - kQRailW, h)];
   self.scroll.documentView = self.doc;
@@ -352,14 +357,36 @@ static NSString *JSONString(NSString *t) {
   [self placeColumn];
 }
 
-// The page's document is as wide as the space for it, but never narrower than the column and its
-// margins (it scrolls sideways instead of cutting off the right of the page); the column is in its
-// middle.
+// The page's document is as tall as the column (and at least the space for it), and as wide as the
+// space for it but never narrower than the column and its margins (it scrolls sideways instead of
+// cutting off the right of the page); the column is in its middle. While the page is taller than
+// the space, its scroll bar has its own room beside the page (see keepScrollBars).
 - (void)placeColumn {
-  CGFloat dw = MAX(self.scroll.contentSize.width, QW + 2 * 20);
+  CGFloat clipH = self.scroll.contentView.bounds.size.height;
+  CGFloat dh = MAX(kQTop + self.col.frame.size.height + 48, clipH);
+  NSSize cs = [NSScrollView contentSizeForFrameSize:self.scroll.frame.size horizontalScrollerClass:nil
+                              verticalScrollerClass:(dh > clipH + 0.5 ? [NSScroller class] : nil)
+                                         borderType:NSNoBorder controlSize:NSControlSizeRegular
+                                      scrollerStyle:self.scroll.scrollerStyle];
+  CGFloat dw = MAX(floor(cs.width), QW + 2 * 20);
   NSRect d = self.doc.frame;
-  if (fabs(d.size.width - dw) > 0.5) self.doc.frame = NSMakeRect(0, 0, dw, d.size.height);
+  if (fabs(d.size.width - dw) > 0.5 || fabs(d.size.height - dh) > 0.5) self.doc.frame = NSMakeRect(0, 0, dw, dh);
   [self.col setFrameOrigin:NSMakePoint(MAX(20, floor((dw - QW) / 2)), kQTop)];
+}
+
+// macOS normally fades scroll bars away until the page is scrolled (System Preferences > General >
+// Show scroll bars: "Automatically" or "When scrolling"). Here a page that needs a scroll bar
+// always shows it: the classic style, which hides only when everything fits. macOS sets its own
+// style again when that preference changes or a mouse is plugged in or out, so it is set back.
+- (void)keepScrollBars {
+  if (self.scroll.scrollerStyle != NSScrollerStyleLegacy) self.scroll.scrollerStyle = NSScrollerStyleLegacy;
+}
+
+- (void)scrollerStyleChanged:(NSNotification *)n {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self keepScrollBars];
+    [self layoutContent];
+  });
 }
 
 // ------------------------------------------------------------------ pages
@@ -423,10 +450,8 @@ static NSString *JSONString(NSString *t) {
 
 // A builder is done: the column is y tall.
 - (void)endColumn:(CGFloat)y {
-  CGFloat clipH = self.scroll.contentView.bounds.size.height;
-  CGFloat dw = MAX(self.scroll.contentSize.width, QW + 2 * 20);
-  self.col.frame = NSMakeRect(MAX(20, floor((dw - QW) / 2)), kQTop, QW, y);
-  self.doc.frame = NSMakeRect(0, 0, dw, MAX(kQTop + y + 48, clipH));
+  self.col.frame = NSMakeRect(self.col.frame.origin.x, kQTop, QW, y);
+  [self placeColumn];
 }
 
 // ------------------------------------------------------------------ the runs
@@ -850,6 +875,11 @@ static NSString *JSONString(NSString *t) {
       if (![self.curPage isEqualToString:@"passwords"]) [self appendTexts:self.col to:o];
       [o appendFormat:@"helpcard=%@\n", !self.helpCard ? @"-" : self.helpCard.hidden ? @"hidden" : NSStringFromRect(self.helpCard.frame)];
       [o appendFormat:@"doc=%.0f clip=%.0f colx=%.0f\n", self.doc.frame.size.width, self.scroll.contentSize.width, self.col.frame.origin.x];
+      NSScroller *vs = self.scroll.verticalScroller;
+      [o appendFormat:@"macpref=%@\n", [NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? @"always" : @"fades"];
+      [o appendFormat:@"scrollbar=%@ shown=%d doch=%.0f cliph=%.0f hbar=%d minw=%.0f\n", self.scroll.scrollerStyle == NSScrollerStyleLegacy ? @"always" : @"fades",
+        vs && !vs.hidden && vs.alphaValue > 0.5 && self.scroll.hasVerticalScroller, self.doc.frame.size.height, self.scroll.contentView.bounds.size.height,
+        self.scroll.horizontalScroller && !self.scroll.horizontalScroller.hidden, self.win.contentMinSize.width];
       QWriteFile([self.controlDir stringByAppendingPathComponent:@"state.txt"], o);
     } else if ([s isEqualToString:@"quit"]) { _forceQuit = YES; [NSApp terminate:nil]; }
   }

@@ -739,7 +739,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   }
   y = NSMaxY(c.frame) + 20;
   QLine(col, @"QAC Mac Updater, version 1.0.0", QF(13, NO), QC(kQText4), 4, y, 300, NSTextAlignmentLeft);
-  QLine(col, @"Made for the neighbours on Queen Anne Circle", QF(13, NO), QC(kQText4), QW - 404, y, 400, NSTextAlignmentRight);
+  QLine(col, @"Made to help keep your Mac safe and up to date", QF(13, NO), QC(kQText4), QW - 404, y, 400, NSTextAlignmentRight);
   [self endColumn:y + 20];
 }
 

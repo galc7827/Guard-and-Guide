@@ -1,6 +1,7 @@
 // QAC Mac Updater: the window, the navigation rail and the runs of the check and the updates.
 //
-// One window: a rail on the left (Overview, Updates, History, Settings) and the page beside it.
+// One window: a rail on the left (Overview, Updates, History, Passwords, Settings) and the page
+// beside it.
 // Everything is drawn natively. A check (qac-check.sh) and the updates (qac-update.sh, which runs
 // the kit's update-mac.sh) have no window of their own: this window shows their progress, and
 // talks to them through files in a folder of the run (as the kit's update window does).
@@ -20,7 +21,7 @@ static NSString *const kVersion = @"1.0.0";
 @implementation QApp {
   NSTask *_lastTask;
   double _nextSecond;
-  NSString *_lastBuilt;
+  NSString *_lastBuilt, *_lastKey;
   BOOL _forceQuit;
 }
 
@@ -42,52 +43,79 @@ static NSString *const kVersion = @"1.0.0";
 }
 
 // ------------------------------------------------------------------ the window
-- (NSTextField *)railLabel:(NSString *)s font:(NSFont *)f color:(NSColor *)c frame:(NSRect)r {
-  NSTextField *t = [NSTextField labelWithString:s];
-  t.font = f;
-  t.textColor = c;
-  t.frame = r;
-  [self.railView addSubview:t];
-  return t;
+// "Need a hand?": who to ask, when the installer left a valid "QAC helper.json" in the data
+// folder (QHelperFrom checks it); otherwise nil and the card is not shown.
+- (NSDictionary *)helperInfo {
+  NSString *p = [self.dataDir stringByAppendingPathComponent:@"QAC helper.json"];
+  NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath:p error:nil];
+  if (!a || ![a.fileType isEqualToString:NSFileTypeRegular] || a.fileSize > 4096) return nil;
+  return QHelperFrom(QReadFile(p));
 }
 
+// The sidebar: the street sign's green from the top of the window (under its buttons) to the
+// bottom, the faded Q of the street, the QAC badge, the pages, and at the foot who to ask.
 - (void)makeRail:(CGFloat)h {
-  QCard *rail = [[QCard alloc] initWithFrame:NSMakeRect(0, 0, 216, h)];
-  rail.fill = QC(0xF9FAFB);
-  rail.border = nil;
-  rail.radius = 0;
+  QRail *rail = [[QRail alloc] initWithFrame:NSMakeRect(0, 0, kQRailW, h)];
   rail.autoresizingMask = NSViewHeightSizable;
   self.railView = rail;
-  NSImageView *iv = [[NSImageView alloc] initWithFrame:NSMakeRect(18, 22, 40, 40)];
-  iv.image = [NSApp applicationIconImage];
-  [rail addSubview:iv];
-  [self railLabel:kName font:QF(14, YES) color:QC(0x101828) frame:NSMakeRect(64, 24, 146, 18)];
-  [self railLabel:@"Your Mac's check-up" font:QF(11, NO) color:QC(0x667085) frame:NSMakeRect(64, 43, 146, 16)];
+  // the badge and the app's name, under the window's buttons
+  NSSize bs = [QBadge sizeFor:22];
+  QBadge *badge = [[QBadge alloc] initWithFrame:NSMakeRect(20, 54, bs.width, bs.height)];
+  badge.fontSize = 22;
+  [rail addSubview:badge];
+  // the name, and under it the tagline in two short lines
+  CGFloat tx = 20 + bs.width + 10, tw = kQRailW - tx - 10;
+  NSTextField *n = QLine(rail, @"Mac Updater", QF(15, YES), [NSColor whiteColor], tx, 48, tw, NSTextAlignmentLeft);
+  NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
+  ps.lineSpacing = 1;
+  NSTextField *tag = [NSTextField wrappingLabelWithString:@""];
+  tag.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Keeps this Mac safer by keeping it up to date" attributes:@{NSFontAttributeName: QF(12, NO), NSForegroundColorAttributeName: QC(0xC4D8CC), NSParagraphStyleAttributeName: ps}];
+  tag.selectable = NO;
+  tag.frame = NSMakeRect(tx, NSMaxY(n.frame) + 1, tw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
+  [rail addSubview:tag];
+  CGFloat y = MAX(54 + bs.height, NSMaxY(tag.frame)) + 24;
   self.navButtons = [NSMutableDictionary dictionary];
-  NSArray *items = @[@[@"overview", @"Overview"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"settings", @"Settings"]];
-  CGFloat y = 92;
+  NSArray *items = @[@[@"overview", @"Overview"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"passwords", @"Passwords"], @[@"settings", @"Settings"]];
   for (NSArray *it in items) {
-    QNav *b = [[QNav alloc] initWithFrame:NSMakeRect(12, y, 192, 38)];
+    QNav *b = [[QNav alloc] initWithFrame:NSMakeRect(16, y, kQRailW - 32, 44)];
     b.title = it[1];
     b.identifier = it[0];
     b.target = self;
     b.action = @selector(navClicked:);
     [rail addSubview:b];
     self.navButtons[it[0]] = b;
-    y += 42;
+    y += 48;
   }
   self.railBusy = [NSTextField wrappingLabelWithString:@""];
-  self.railBusy.font = QF(12, NO);
-  self.railBusy.textColor = QC(0x667085);
-  self.railBusy.frame = NSMakeRect(18, y + 12, 180, 60);
+  self.railBusy.font = QF(13, NO);
+  self.railBusy.textColor = QC(0xC4D8CC);
+  self.railBusy.selectable = NO;
+  self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
   [rail addSubview:self.railBusy];
-  QCard *card = [[QCard alloc] initWithFrame:NSMakeRect(12, h - 118, 192, 100)];
-  card.autoresizingMask = NSViewMinYMargin;
-  [rail addSubview:card];
-  self.railCard = card;
-  self.railGrade = QLine(card, @"", [NSFont systemFontOfSize:30 weight:NSFontWeightBold], QC(0x12B76A), 14, 10, 80, NSTextAlignmentLeft);
-  self.railScoreLine = QLine(card, @"", QF(13, YES), QC(0x101828), 14, 52, 168, NSTextAlignmentLeft);
-  self.railWhen = QLine(card, @"", QF(11, NO), QC(0x667085), 14, 72, 168, NSTextAlignmentLeft);
+  // at the foot: the version, and above it who to ask
+  NSTextField *v = QLine(rail, @"Version 1.0.0", QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
+  v.autoresizingMask = NSViewMinYMargin;
+  NSDictionary *hp = [self helperInfo];
+  if (hp) {
+    QCard *card = [[QCard alloc] initWithFrame:NSMakeRect(16, 0, kQRailW - 32, 90)];
+    card.fill = QC(kQDeep);
+    card.border = nil;
+    card.radius = 12;
+    NSMutableAttributedString *cap = [[NSMutableAttributedString alloc] initWithString:[@"Need a hand?" uppercaseString]
+      attributes:@{NSFontAttributeName: QF(12, YES), NSForegroundColorAttributeName: QC(0xBFD4C8), NSKernAttributeName: @(0.7)}];
+    NSTextField *c1 = [NSTextField labelWithAttributedString:cap];
+    c1.frame = NSMakeRect(16, 14, card.frame.size.width - 32, 16);
+    [card addSubview:c1];
+    // plain text, never a link: labels that cannot be clicked or followed
+    self.helpName = QText(card, hp[@"name"], QF(15, YES), [NSColor whiteColor], 16, 36, card.frame.size.width - 32);
+    self.helpContact = QText(card, hp[@"contact"], QF(14, NO), QC(0xDCE8E1), 16, NSMaxY(self.helpName.frame) + 2, card.frame.size.width - 32);
+    for (NSTextField *t in @[self.helpName, self.helpContact]) { t.selectable = NO; t.allowsEditingTextAttributes = NO; }
+    CGFloat ch = NSMaxY(self.helpContact.frame) + 14;
+    card.frame = NSMakeRect(16, v.frame.origin.y - 24 - ch, kQRailW - 32, ch);
+    card.autoresizingMask = NSViewMinYMargin;
+    [rail addSubview:card];
+    self.helpCard = card;
+  }
 }
 
 - (void)navClicked:(QNav *)b {
@@ -104,19 +132,7 @@ static NSString *const kVersion = @"1.0.0";
     b.selected = [k isEqualToString:cur];
     b.enabled = !busy;
   }
-  self.railBusy.stringValue = busy ? (self.checkRunning || [self.curPage isEqualToString:@"checking"] ? @"Checking your Mac. The other pages are available again when it finishes." : @"Updating. The other pages are available again when it finishes.") : @"";
-  NSDictionary *m = self.model;
-  if ([m[@"score"] isKindOfClass:[NSNumber class]]) {
-    NSInteger sc = [m[@"score"] integerValue];
-    NSColor *c = sc >= 90 ? QC(0x12B76A) : sc >= 70 ? QC(0xF79009) : QC(0xF04438);
-    self.railCard.hidden = NO;
-    self.railGrade.stringValue = QStr(m[@"grade"]);
-    self.railGrade.textColor = c;
-    self.railScoreLine.stringValue = [NSString stringWithFormat:@"Score %ld - %@", (long)sc, sc >= 90 ? @"in good shape" : sc >= 70 ? @"mostly fine" : @"needs attention"];
-    self.railWhen.stringValue = [NSString stringWithFormat:@"Checked %@", QAgo(QStr(m[@"lastChecked"]))];
-  } else {
-    self.railCard.hidden = YES;
-  }
+  QSetText(self.railBusy, busy ? (self.checkRunning || [self.curPage isEqualToString:@"checking"] ? @"Checking your Mac. The other pages are available again when it finishes." : @"Updating. The other pages are available again when it finishes.") : @"", nil);
 }
 
 - (void)setClosable:(BOOL)flag {
@@ -152,56 +168,66 @@ static NSString *const kVersion = @"1.0.0";
 
 - (void)makeWindow {
   NSRect sf = [[NSScreen mainScreen] visibleFrame];
-  CGFloat w = MIN(1140, sf.size.width - 40), h = MIN(780, sf.size.height - 40);
+  CGFloat w = MIN(1240, sf.size.width - 40), h = MIN(820, sf.size.height - 40);
+  // The green sidebar runs up under the window's buttons: the content fills the whole window and
+  // the title bar is see-through, with no title in it.
   self.win = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, w, h)
-                                         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                                         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
                                            backing:NSBackingStoreBuffered defer:NO];
   self.win.title = kName;
+  self.win.titleVisibility = NSWindowTitleHidden;
+  self.win.titlebarAppearsTransparent = YES;
   self.win.releasedWhenClosed = NO;
-  self.win.contentMinSize = NSMakeSize(1000, 620);
+  // Never brought back by macOS on the next start (with whatever page was showing).
+  self.win.restorable = NO;
+  self.win.contentMinSize = NSMakeSize(kQRailW + QW + 2 * 20, 640);
   self.win.delegate = self;
   self.win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
-  self.win.backgroundColor = [NSColor whiteColor];
+  self.win.backgroundColor = QC(kQPaper);
   NSView *root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, w, h)];
+  root.wantsLayer = YES;   // every view has a layer, for the small animations
   self.win.contentView = root;
-  [self makeRail:h];
-  [root addSubview:self.railView];
-  QContent *content = [[QContent alloc] initWithFrame:NSMakeRect(216, 0, w - 216, h)];
+  QContent *content = [[QContent alloc] initWithFrame:NSMakeRect(kQRailW, 0, w - kQRailW, h)];
   content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   __weak QApp *me = self;
   content.onLayout = ^{ [me layoutContent]; };
   [root addSubview:content];
   self.content = content;
-  QCard *line = [[QCard alloc] initWithFrame:NSMakeRect(216, 0, 1, h)];
-  line.fill = QC(0xEAECF0);
-  line.border = nil;
-  line.radius = 0;
-  line.autoresizingMask = NSViewHeightSizable;
-  [root addSubview:line];
   // the page: a scroll view with a document and, in it, a column of fixed width
-  self.scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, w - 216, h)];
+  self.scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, w - kQRailW, h)];
   self.scroll.hasVerticalScroller = YES;
   self.scroll.drawsBackground = YES;
-  self.scroll.backgroundColor = QC(0xF9FAFB);
+  self.scroll.backgroundColor = QC(kQPaper);
   self.scroll.borderType = NSNoBorder;
-  self.doc = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w - 216, h)];
+  self.scroll.automaticallyAdjustsContentInsets = NO;
+  self.scroll.contentInsets = NSEdgeInsetsMake(0, 0, 0, 0);
+  self.doc = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w - kQRailW, h)];
   self.doc.autoresizingMask = NSViewWidthSizable;
   self.scroll.documentView = self.doc;
-  self.col = [[QFlip alloc] initWithFrame:NSMakeRect(0, 24, QW, 100)];
+  self.col = [[QFlip alloc] initWithFrame:NSMakeRect(0, kQTop, QW, 100)];
   self.col.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin;
   [self.doc addSubview:self.col];
   [content addSubview:self.scroll];
+  // the sidebar over the page (a scroll view may draw past its own edge, under a neighbour)
+  [self makeRail:h];
+  [root addSubview:self.railView positioned:NSWindowAbove relativeTo:nil];
   // the bar at the bottom: a line of text and up to two buttons
-  QCard *bar = [[QCard alloc] initWithFrame:NSMakeRect(0, 0, w - 216, 64)];
+  QCard *bar = [[QCard alloc] initWithFrame:NSMakeRect(0, 0, w - kQRailW, kQBarH)];
   bar.radius = 0;
   bar.border = nil;
   bar.fill = [NSColor whiteColor];
   bar.hidden = YES;
   [content addSubview:bar];
   self.bar = bar;
+  QCard *rule = [[QCard alloc] initWithFrame:NSMakeRect(0, 0, w - kQRailW, 1)];
+  rule.radius = 0;
+  rule.border = nil;
+  rule.fill = QC(kQLine);
+  rule.autoresizingMask = NSViewWidthSizable;
+  [bar addSubview:rule];
   self.barText = [NSTextField labelWithString:@""];
-  self.barText.font = QF(13, NO);
-  self.barText.textColor = QC(0x475467);
+  self.barText.font = QF(14, NO);
+  self.barText.textColor = QC(kQText2);
   self.barText.lineBreakMode = NSLineBreakByTruncatingTail;
   [bar addSubview:self.barText];
   self.b1 = QBtn(bar, @"OK", 0, self, @selector(mainPressed:), 0, 0);
@@ -228,7 +254,7 @@ static NSString *const kVersion = @"1.0.0";
 // The bar under the page: its text, its main button (right) and second button (left of it).
 - (void)setBarText:(NSString *)text main:(NSString *)t1 mainOn:(BOOL)on1 second:(NSString *)t2 secondOn:(BOOL)on2 visible:(BOOL)vis {
   self.bar.hidden = !vis;
-  self.barText.stringValue = text ?: @"";
+  QSetText(self.barText, text, nil);
   self.b1.hidden = !t1.length;
   self.b2.hidden = !t2.length;
   if (t1.length) { self.b1.title = t1; self.b1.enabled = on1; }
@@ -238,18 +264,17 @@ static NSString *const kVersion = @"1.0.0";
 
 - (void)layoutContent {
   NSRect b = self.content.bounds;
-  CGFloat bh = self.bar.hidden ? 0 : 64;
-  self.bar.frame = NSMakeRect(0, 0, b.size.width, 64);
+  CGFloat bh = self.bar.hidden ? 0 : kQBarH;
+  self.bar.frame = NSMakeRect(0, 0, b.size.width, kQBarH);
   self.scroll.frame = NSMakeRect(0, bh, b.size.width, b.size.height - bh);
-  CGFloat x = b.size.width - 24;
+  CGFloat x = b.size.width - 32;
   for (QButton *btn in @[self.b1, self.b2]) {
     if (btn.hidden) continue;
-    CGFloat w = ceil([btn.title sizeWithAttributes:@{NSFontAttributeName: QF(13, YES)}].width) + 30;
-    w = MAX(w, 78);
-    btn.frame = NSMakeRect(x - w, 16, w, 32);
-    x -= w + 10;
+    CGFloat w = QBtnWidth(btn.title);
+    btn.frame = NSMakeRect(x - w, (kQBarH - kQBtnH) / 2, w, kQBtnH);
+    x -= w + 12;
   }
-  self.barText.frame = NSMakeRect(24, 22, MAX(100, x - 24), 20);
+  self.barText.frame = NSMakeRect(32, (kQBarH - 20) / 2, MAX(100, x - 44), 20);
   [self.bar.superview addSubview:self.bar positioned:NSWindowAbove relativeTo:nil];
 }
 
@@ -270,14 +295,21 @@ static NSString *const kVersion = @"1.0.0";
   CGFloat keep = 0;
   BOOL same = [_lastBuilt isEqualToString:self.curPage];
   if (same) keep = self.scroll.contentView.bounds.origin.y;
-  for (NSView *v in [self.col.subviews copy]) [v removeFromSuperview];
-  self.col.frame = NSMakeRect(self.col.frame.origin.x, 24, QW, 100);
-  [self hideBar];
   NSString *p = self.curPage;
+  // Whatever was typed on the Passwords page goes as soon as another page is drawn.
+  if (![p isEqualToString:@"passwords"]) [self pwClear];
+  // A page (or a new screen of Updates) that has just opened comes in with a little motion;
+  // drawing the same one again, as its progress changes, does not.
+  NSString *key = [p isEqualToString:@"updates"] ? [@"updates/" stringByAppendingString:self.updScreen ?: @""] : p;
+  self.entering = ![_lastKey isEqualToString:key];
+  for (NSView *v in [self.col.subviews copy]) [v removeFromSuperview];
+  self.col.frame = NSMakeRect(self.col.frame.origin.x, kQTop, QW, 100);
+  [self hideBar];
   if ([p isEqualToString:@"overview"]) [self buildOverview];
   else if ([p isEqualToString:@"history"]) [self buildHistory];
   else if ([p isEqualToString:@"historydetail"]) [self buildHistoryDetail];
   else if ([p isEqualToString:@"settings"]) [self buildSettings];
+  else if ([p isEqualToString:@"passwords"]) [self buildPasswords];
   else if ([p isEqualToString:@"checking"]) [self buildChecking];
   else if ([p isEqualToString:@"updates"]) [self buildUpdates];
   _lastBuilt = p;
@@ -291,14 +323,17 @@ static NSString *const kVersion = @"1.0.0";
     [self.scroll.contentView scrollToPoint:NSMakePoint(0, 0)];
     [self.scroll reflectScrolledClipView:self.scroll.contentView];
   }
+  if (self.entering) QEnterColumn(self.col, self.scroll.contentView.bounds.size.height + 40);
+  _lastKey = key;
+  self.entering = NO;
 }
 
 // A builder is done: the column is y tall.
 - (void)endColumn:(CGFloat)y {
   CGFloat clipH = self.scroll.contentView.bounds.size.height;
   CGFloat dw = self.scroll.contentView.bounds.size.width;
-  self.col.frame = NSMakeRect(MAX(0, (dw - QW) / 2), 24, QW, y);
-  self.doc.frame = NSMakeRect(0, 0, dw, MAX(y + 48, clipH));
+  self.col.frame = NSMakeRect(MAX(20, floor((dw - QW) / 2)), kQTop, QW, y);
+  self.doc.frame = NSMakeRect(0, 0, dw, MAX(kQTop + y + 48, clipH));
 }
 
 // ------------------------------------------------------------------ the runs
@@ -339,6 +374,9 @@ static NSString *const kVersion = @"1.0.0";
   self.groupDetails = [NSMutableArray arrayWithObjects:@"", @"", @"", @"", @"", @"", nil];
   self.warns = [NSMutableArray array];
   self.groupIndex = -1;
+  self.groupShown = nil;
+  self.checkFracShown = 0;
+  self.checkDoneShown = NO;
   self.stepCount = 0;
   self.stepTotal = 14;
   self.checkEnded = NO;
@@ -388,6 +426,8 @@ static NSString *const kVersion = @"1.0.0";
   self.query = @"";
   self.updScreen = @"checking";
   self.updNetOk = YES;
+  self.workFracShown = 0;
+  self.celebrated = NO;
   NSMutableArray *args = [NSMutableArray arrayWithObjects:self.resDir, self.runDir, self.dataDir, [NSString stringWithFormat:@"%d", self.myPid], nil];
   if (self.updDry) [args addObject:@"--dry-run"];
   [self spawnScript:[self.resDir stringByAppendingPathComponent:@"qac/mac/qac-update.sh"] args:args extraEnv:@{}];
@@ -501,8 +541,7 @@ static NSString *const kVersion = @"1.0.0";
   if (ok) msg = rem ? [NSString stringWithFormat:@"Saved. You will be reminded on day %d of each month.", day] : @"Saved. The reminder is off.";
   else msg = @"The change could not be saved. Please try again.";
   self.saveNote = msg;
-  self.settingsNote.stringValue = msg;
-  self.settingsNote.textColor = ok ? QC(0x067647) : QC(0xB42318);
+  QSetText(self.settingsNote, msg, ok ? QC(0x166534) : QC(0x9F1F14));
 }
 
 // Settings > Uninstall: the uninstaller the installer keeps in the data folder (it asks itself
@@ -580,10 +619,12 @@ static NSString *const kVersion = @"1.0.0";
 }
 
 // One command a line in controlDir/cmd.txt (only when QAC_TEST_CONTROL is set):
-//   goto overview|history|settings|updates|check|checkagain   open a page, start a check
+//   goto overview|history|passwords|settings|updates|check|checkagain   open a page, start a check
+//   pw TEXT | pwshow | pwhide | pwexample N | pwclear   the Passwords page (never logged)
 //   main | second                  press the bar's buttons      yes   answer a question "Start" / "OK"
 //   action NAME|update|remove|keep|ignore    choose for one program    sys macos|store on|off
 //   filter suggested|updates|all    search TEXT    savereport    savesettings DAY on|off
+//   scroll Y    detail N (a History entry)    open N (a Full report row, again to close)
 //   state   write state.txt (with the window number a picture is taken of from outside)    quit
 - (void)runControl {
   NSString *cmdPath = [self.controlDir stringByAppendingPathComponent:@"cmd.txt"];
@@ -592,7 +633,8 @@ static NSString *const kVersion = @"1.0.0";
   [[NSFileManager defaultManager] removeItemAtPath:cmdPath error:nil];
   for (NSString *s in [t componentsSeparatedByString:@"\n"]) {
     if (!s.length) continue;
-    [self logControl:[@"> " stringByAppendingString:s]];
+    [self logControl:[s hasPrefix:@"pw"] ? @"> pw (not logged)" : [@"> " stringByAppendingString:s]];
+    if ([s hasPrefix:@"pw"]) { [self pwTest:s]; continue; }
     if ([s hasPrefix:@"goto "]) {
       NSString *n = [s substringFromIndex:5];
       if ([n isEqualToString:@"updates"]) [self goUpdates];
@@ -612,6 +654,12 @@ static NSString *const kVersion = @"1.0.0";
     else if ([s hasPrefix:@"search "]) { self.query = [[s substringFromIndex:7] lowercaseString]; [self rebuild]; }
     else if ([s hasPrefix:@"scroll "]) { [self.scroll.contentView scrollToPoint:NSMakePoint(0, [[s substringFromIndex:7] doubleValue])]; [self.scroll reflectScrolledClipView:self.scroll.contentView]; }
     else if ([s hasPrefix:@"detail "]) [self testHistDetail:[[s substringFromIndex:7] integerValue]];
+    else if ([s hasPrefix:@"open "]) {
+      NSString *k = [s substringFromIndex:5];
+      if (!self.openRows) self.openRows = [NSMutableSet set];
+      if ([self.openRows containsObject:k]) [self.openRows removeObject:k]; else [self.openRows addObject:k];
+      [self rebuild];
+    }
     else if ([s hasPrefix:@"line "]) { [self onRunLine:[s substringFromIndex:5]]; }
     else if ([s hasPrefix:@"skip "]) {
       NSArray *p = [[s substringFromIndex:5] componentsSeparatedByString:@" "];
@@ -636,6 +684,9 @@ static NSString *const kVersion = @"1.0.0";
         self.barText.stringValue, self.b1.hidden ? @"-" : self.b1.title, self.b2.hidden ? @"-" : self.b2.title];
       for (NSDictionary *k in self.tasks) [o appendFormat:@"task %@ [%@] %@\n", k[@"title"], k[@"state"], k[@"detail"] ?: @""];
       for (NSDictionary *p in self.programs) [o appendFormat:@"program %@ action=%@\n", p[@"name"], p[@"action"]];
+      if ([self.curPage isEqualToString:@"passwords"]) [o appendString:[self pwState]];
+      [o appendFormat:@"helper=%@\n", self.helpCard ? [NSString stringWithFormat:@"%@ | %@", self.helpName.stringValue, self.helpContact.stringValue] : @"-"];
+      [o appendFormat:@"open=%@\n", [[self.openRows allObjects] componentsJoinedByString:@","] ?: @""];
       QWriteFile([self.controlDir stringByAppendingPathComponent:@"state.txt"], o);
     } else if ([s isEqualToString:@"quit"]) { _forceQuit = YES; [NSApp terminate:nil]; }
   }
@@ -665,13 +716,19 @@ static NSString *const kVersion = @"1.0.0";
     return NSTerminateCancel;
   }
   [self.timer invalidate];
+  [self pwClear];
   [self cleanUp];
   return NSTerminateNow;
 }
 
 - (BOOL)windowShouldClose:(id)sender {
   if ([self isBusy]) { [self applicationShouldTerminate:NSApp]; return NO; }
+  [self pwClear];
   return YES;
+}
+- (id)windowWillReturnFieldEditor:(NSWindow *)sender toObject:(id)client {
+  if (client && client == self.pwPlain) return [self pwFieldEditor];
+  return nil;
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
 
@@ -692,6 +749,8 @@ static NSString *const kVersion = @"1.0.0";
   [[NSFileManager defaultManager] createDirectoryAtPath:self.workDir withIntermediateDirectories:YES attributes:nil error:nil];
   NSString *ctl = [self envVal:@"QAC_TEST_CONTROL"];
   self.controlDir = ctl;
+  NSString *mo = [self envVal:@"QAC_MOTION"];
+  QSetMotion([mo isEqualToString:@"on"] || [mo hasPrefix:@"slow"] || (!ctl.length && ![mo isEqualToString:@"off"]), [mo hasPrefix:@"slow"] ? MAX(2, [[mo substringFromIndex:4] doubleValue]) : 1);
   self.curPage = @"overview";
   self.filter = @"suggested";
   self.query = @"";

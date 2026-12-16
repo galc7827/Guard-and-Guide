@@ -1,0 +1,166 @@
+'use strict';
+// QAC Computer Updater, the Passwords page on Windows (qac/windows/QacPasswordPage.ps1; what it shows
+// and its privacy rules: qac/shared/PASSWORD.md). The page is built in WPF without a window, checked
+// with the real checker (QacPassword.ps1) in its second runspace. Windows only.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const WIN = path.join(ROOT, 'qac', 'windows');
+const PAGE = path.join(WIN, 'QacPasswordPage.ps1');
+const skip = process.platform !== 'win32' && 'Windows only';
+
+// Runs a PowerShell snippet with the page loaded; the snippet writes one JSON value last.
+const run = (body, env) => {
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    'Add-Type -AssemblyName PresentationFramework',
+    ". '" + path.join(WIN, 'QacCommon.ps1') + "'",
+    ". '" + path.join(ROOT, 'collect', 'WindowParts.ps1') + "'",
+    ". '" + path.join(WIN, 'QacPassword.ps1') + "'",
+    ". '" + path.join(WIN, 'QacPages.ps1') + "'",
+    ". '" + PAGE + "'",
+    // Every text on a page, and the lines of "What makes it easier to guess".
+    'function Read-QacTexts($el, $list) { if ($el -is [Windows.Controls.TextBlock]) { [void]$list.Add([string]$el.Text) }; foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacTexts $ch $list } } }',
+    'function Read-QacFound { $o = @(); foreach ($c in $script:QacPw.foundList.Children) { if ($c -is [Windows.Controls.TextBlock]) { $o += [string]$c.Text } else { $o += [string]$c.Children[1].Text } }; return , $o }',
+    // Lets the page run (its timers and the second runspace) until Done is true.
+    'function Wait-QacPw([scriptblock]$Done, [int]$Ms = 20000) { $sw = [Diagnostics.Stopwatch]::StartNew(); while (-not (& $Done) -and $sw.ElapsedMilliseconds -lt $Ms) { $f = New-Object Windows.Threading.DispatcherFrame; $t = New-Object Windows.Threading.DispatcherTimer; $t.Interval = [TimeSpan]::FromMilliseconds(20); $t.Tag = $f; $t.Add_Tick({ param($s, $e) $s.Stop(); $s.Tag.Continue = $false }); $t.Start(); [Windows.Threading.Dispatcher]::PushFrame($f) }; return [bool](& $Done) }',
+    'function Get-QacSegs { @($script:QacPw.segs | ForEach-Object { $_.Color.ToString() }) }',
+    body
+  ].join('\n');
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
+    { encoding: 'utf8', timeout: 170000, env: Object.assign({}, process.env, { KIT_NO_MOTION: '1', KIT_MOTION: '' }, env || {}) });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  return JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
+};
+
+test('the page builds in the QAC look: wording, checklist, strength, the time-to-guess sign, examples with their levels, habits', { skip, timeout: 180000 }, () => {
+  const out = run(`
+    $p = New-Object Windows.Controls.StackPanel
+    Show-QacPasswordPage $p
+    $Q = $script:QacPw
+    $empty = New-Object System.Collections.ArrayList; Read-QacTexts $p $empty
+    $emptySegs = Get-QacSegs
+    Set-QacPasswordText 'Fluffy2015' $false $true
+    $weak = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; masked = (Read-QacFound); crack = $Q.crack.Text; compare = $Q.compare.Text; tip = $Q.tip.Text; segs = (Get-QacSegs) }
+    Set-QacPwReveal $true
+    $weak.shown = (Read-QacFound)
+    Set-QacPasswordText 'maple-rocket-whisper-canyon' $true $true
+    $strong = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; segs = (Get-QacSegs); found = (Read-QacFound) }
+    $pills = @{}; foreach ($k in $Q.pills.Keys) { $pills[$k] = @{ text = [string]$Q.pills[$k].Child.Text; shown = [string]$Q.pills[$k].Visibility } }
+    $all = New-Object System.Collections.ArrayList; Read-QacTexts $p $all
+    $info = Get-QacPasswordPage
+    ConvertTo-Json -Compress -Depth 6 -InputObject @{ empty = @($empty); emptySegs = $emptySegs; weak = $weak; strong = $strong; pills = $pills; all = @($all)
+      rules = @($script:QacPwRules | ForEach-Object { $_.title }); engine = @((Get-QacPasswordCheck -Text 'x').checks | ForEach-Object { $_.title })
+      page = $info.page; examples = @($info.examples | ForEach-Object { $_.text }); lessons = @($info.lessons | ForEach-Object { $_.title })
+      boxMax = $Q.box.MaxLength; textMax = $Q.text.MaxLength; undo = $Q.text.IsUndoEnabled; menu = [Windows.Controls.ContextMenuService]::GetIsEnabled($Q.text)
+      spell = [Windows.Controls.SpellCheck]::GetIsEnabled($Q.text); ime = [Windows.Input.InputMethod]::GetIsInputMethodEnabled($Q.text); drop = $Q.text.AllowDrop }`);
+  for (const t of [out.page.title, out.page.intro, out.page.privacy, out.page.checksTitle, out.page.foundTitle, out.page.examplesTitle, out.page.examplesNote, out.page.lessonsTitle, 'Waiting for a password', out.page.crackTitle.toUpperCase()]) assert.ok(out.empty.includes(t), 'shows ' + t);
+  for (const t of out.rules.concat(out.examples, out.lessons)) assert.ok(out.empty.includes(t), 'shows ' + t);
+  assert.deepEqual(out.rules, out.engine, 'the checklist before typing has the checker\'s own titles, in its order');
+  // Grown-up: no wall of bricks, no typing effect, no childish words.
+  assert.ok(!out.all.some((t) => /brick|wall|watch it being typed|super strong|dinosaur|blink/i.test(t)), 'no bricks or childish words');
+  assert.deepEqual(out.emptySegs, Array(5).fill('#FFE8EBE5'), 'the empty meter is five grey parts');
+  assert.equal(out.weak.level, 'Very weak');
+  assert.deepEqual(out.weak.segs, ['#FFB42318'].concat(Array(4).fill('#FFE8EBE5')), 'Very weak: one red part');
+  assert.equal(out.weak.lock, false);
+  assert.equal(out.weak.crack, 'Instantly');
+  assert.match(out.weak.compare, /Guessing software/);
+  assert.ok(out.weak.tip.length > 0);
+  assert.ok(out.weak.masked.length > 0);
+  for (const t of out.weak.masked) assert.ok(!/Fluffy|2015/.test(t), 'while hidden, no piece of the password is shown: ' + t);
+  assert.ok(out.weak.shown.some((t) => t.includes('Fluffy')), 'once shown, the pieces are named');
+  assert.equal(out.strong.level, 'Very strong');
+  assert.deepEqual(out.strong.segs, Array(5).fill('#FF0E5C3A'), 'Very strong: all five parts in sign green');
+  assert.equal(out.strong.lock, true, 'the lock closes at Strong and up');
+  assert.deepEqual(out.strong.found, ['Nothing obvious to guess.']);
+  // Each example shows its level, from the checker.
+  assert.deepEqual(Object.keys(out.pills).sort(), out.examples.slice().sort());
+  assert.deepEqual(out.pills['password'], { text: 'Very weak', shown: 'Visible' });
+  assert.deepEqual(out.pills['maple-rocket-whisper-canyon'], { text: 'Very strong', shown: 'Visible' });
+  assert.equal(out.boxMax, 64); assert.equal(out.textMax, 64);
+  assert.equal(out.undo, false, 'the shown box keeps no undo history');
+  assert.equal(out.menu, false, 'the shown box has no Copy menu');
+  assert.equal(out.spell, false, 'no spelling check on the shown box');
+  assert.equal(out.ime, false, 'no input method on the shown box');
+  assert.equal(out.drop, false, 'nothing is dragged in or out of the shown box');
+});
+
+test('choosing an example or showing the box never shows pieces of an earlier password (each result belongs to its own text)', { skip, timeout: 180000 }, () => {
+  const out = run(`
+    $p = New-Object Windows.Controls.StackPanel
+    Show-QacPasswordPage $p
+    $Q = $script:QacPw
+    # Everything the shown box ever holds, and what was found at each of those moments.
+    $script:seen = New-Object System.Collections.ArrayList
+    $script:foundSeen = New-Object System.Collections.ArrayList
+    $Q.text.Add_TextChanged({ [void]$script:seen.Add([string]$script:QacPw.text.Text); foreach ($t in (Read-QacFound)) { [void]$script:foundSeen.Add($t) } })
+    # A password typed hidden and checked; then an example is chosen.
+    Set-QacPasswordText 'Fluffy2015' $false $true
+    $before = Read-QacFound
+    Select-QacPwExample 'password'
+    $right = Read-QacFound
+    $ok1 = Wait-QacPw { $script:QacPw.foundGen -eq $script:QacPw.gen -and $null -ne $script:QacPw.lastFound }
+    $after = @{ found = (Read-QacFound); level = $Q.label.Text; text = $Q.text.Text }
+    foreach ($t in (Read-QacFound)) { [void]$script:foundSeen.Add($t) }
+    $seen1 = @($script:seen); $foundSeen1 = @($script:foundSeen)
+    # A password typed hidden, then changed (not checked yet), then shown: its pieces wait for its own check.
+    Set-QacPasswordText 'Fluffy2015' $false $true
+    $Q.box.Password = 'Fluffy2015x'
+    Set-QacPwReveal $true
+    $early = Read-QacFound
+    $ok2 = Wait-QacPw { $script:QacPw.foundGen -eq $script:QacPw.gen }
+    $late = Read-QacFound
+    Clear-QacPasswordPage $true
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ before = $before; right = $right; ok1 = $ok1; after = $after; seen = $seen1; foundSeen = $foundSeen1; early = $early; ok2 = $ok2; late = $late }`);
+  assert.ok(out.before.length > 0 && out.before.every((t) => !/Fluffy|2015/.test(t)), 'hidden: found, not named');
+  assert.ok(out.right.every((t) => !/Fluffy|2015/.test(t)), 'right after choosing the example, nothing of the earlier password: ' + out.right);
+  assert.ok(out.seen.every((t) => t === '' || t === 'password'), 'the shown box only ever held the example: ' + out.seen);
+  assert.ok(out.foundSeen.every((t) => !/Fluffy|2015/.test(t)), 'no piece of the earlier password at any moment: ' + out.foundSeen);
+  assert.equal(out.ok1, true, 'the example was checked');
+  assert.equal(out.after.text, 'password');
+  assert.equal(out.after.level, 'Very weak');
+  assert.ok(out.after.found.some((t) => t.includes('("password")')), 'the example\'s own pieces are named: ' + out.after.found);
+  assert.ok(out.early.length > 0 && out.early.every((t) => !/Fluffy|2015/.test(t)), 'shown before its own check: not named yet: ' + out.early);
+  assert.equal(out.ok2, true, 'the changed text was checked');
+  assert.ok(out.late.some((t) => t.includes('Fluffy')), 'after its own check, its pieces are named: ' + out.late);
+});
+
+test('privacy: the page is emptied when it is left and when the window closes; nothing is saved, logged, sent or copied', { skip, timeout: 180000 }, () => {
+  const out = run(`
+    $p = New-Object Windows.Controls.StackPanel
+    Show-QacPasswordPage $p
+    Set-QacPasswordText 'Fluffy2015' $true $true
+    $Q = $script:QacPw
+    $before = @{ children = $p.Children.Count; found = @($Q.lastFound).Count; text = $Q.text.Text }
+    $box = $Q.box; $shown = $Q.text
+    Clear-QacPasswordPage
+    $after = @{ children = $p.Children.Count; box = ($null -eq $Q.box); text = ($null -eq $Q.text); found = ($null -eq $Q.lastFound); want = ($null -eq $Q.want)
+      oldBox = $box.Password; oldText = $shown.Text }
+    Show-QacPasswordPage $p
+    $Q2 = $script:QacPw
+    $again = @{ box = $Q2.box.Password; text = $Q2.text.Text; reveal = $Q2.reveal; label = $Q2.label.Text; same = [object]::ReferenceEquals($Q, $Q2) }
+    Clear-QacPasswordPage $true
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ before = $before; after = $after; again = $again; worker = ($null -eq $script:QacPwWorker) }`);
+  assert.ok(out.before.children > 5 && out.before.found > 0 && out.before.text === 'Fluffy2015');
+  assert.deepEqual(out.after, { children: 0, box: true, text: true, found: true, want: true, oldBox: '', oldText: '' }, 'left: the boxes are emptied and nothing found is kept');
+  assert.deepEqual(out.again, { box: '', text: '', reveal: false, label: 'Waiting for a password', same: false }, 'back again: empty and hidden');
+  assert.equal(out.worker, true, 'closing ends the second runspace');
+  // The app empties it whenever the page is left and when the window closes.
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /\. \(\[IO\.Path\]::Combine\(\$PSScriptRoot, 'QacPasswordPage\.ps1'\)\)/);
+  assert.match(app, /if \(\$S\.page -eq 'passwords' -and \$Name -ne 'passwords'\) \{ Clear-QacPasswordPage \}/);
+  assert.match(app, /\$win\.Add_Closed\(\{\r?\n\s+\$S = \$script:QS\r?\n\s+try \{ Clear-QacPasswordPage \$true \} catch \{\}/);
+  // The page's code never writes, logs, sends or copies anything, and copying from the shown box is cancelled.
+  const pw = fs.readFileSync(PAGE, 'utf8').split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.ok(pw.length > 5000);
+  for (const bad of [/Clipboard/i, /Out-File|Set-Content|Add-Content|WriteAll|AppendAll|\[IO\.File\]::(?!ReadAllText)/i, /Write-(Host|Output|Verbose|Debug|Information|Warning)/i, /Start-Process|Invoke-(WebRequest|RestMethod)|Net\.WebClient|HttpClient/i, /ConvertTo-Json|Export-|Start-Transcript/i, /Write-QacLog|Add-QacLog/i]) assert.ok(!bad.test(pw), 'the Passwords page code must not use ' + bad);
+  assert.match(pw, /AddCopyingHandler\(\$text, \[Windows\.DataObjectCopyingEventHandler\]\{ param\(\$sender, \$e\) \$e\.CancelCommand\(\) \}\)/);
+  // The text reaches the second runspace only as a value: the only script it is given is the checker's own file.
+  assert.deepEqual(pw.match(/AddScript\([^)]*\)/g), ['AddScript([IO.File]::ReadAllText($script:QacPwFile)'], 'one AddScript, the checker file');
+  assert.match(pw, /AddCommand\('Get-QacPasswordCheck'\)\.AddParameter\('Text', \$t\)/);
+  assert.ok(fs.readFileSync(PAGE).every((x) => x < 128), 'pure ASCII');
+});

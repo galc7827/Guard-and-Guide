@@ -80,6 +80,97 @@ NSString *QAgo(NSString *iso) {
   return [NSString stringWithFormat:@"%ld days ago", (long)days];
 }
 
+static NSString *Fmt(NSDate *d, NSString *f) {
+  NSDateFormatter *x = [[NSDateFormatter alloc] init];
+  x.locale = [NSLocale localeWithLocaleIdentifier:@"en_GB"];
+  x.dateFormat = f;
+  NSString *s = [x stringFromDate:d];
+  // "am" / "pm" as most people write them on a Mac set to English
+  s = [s stringByReplacingOccurrencesOfString:@" am" withString:@" AM"];
+  return [s stringByReplacingOccurrencesOfString:@" pm" withString:@" PM"];
+}
+static NSInteger DaysAgo(NSDate *d) {
+  NSCalendar *cal = [NSCalendar currentCalendar];
+  return [cal components:NSCalendarUnitDay fromDate:[cal startOfDayForDate:d] toDate:[cal startOfDayForDate:[NSDate date]] options:0].day;
+}
+static BOOL ThisYear(NSDate *d) {
+  NSCalendar *cal = [NSCalendar currentCalendar];
+  return [cal component:NSCalendarUnitYear fromDate:d] == [cal component:NSCalendarUnitYear fromDate:[NSDate date]];
+}
+// "3 November" (with the year when it is another year).
+NSString *QDayMonth(NSString *iso) {
+  NSDate *d = IsoDate(iso);
+  if (!d) return @"";
+  return Fmt(d, ThisYear(d) ? @"d MMMM" : @"d MMMM yyyy");
+}
+// "Today, 3:42 PM", "Yesterday, 9:10 AM" or "12 December 2026, 10:04 AM".
+NSString *QWhen(NSString *iso) {
+  NSDate *d = IsoDate(iso);
+  if (!d) return @"";
+  NSInteger n = DaysAgo(d);
+  if (n == 0) return [@"Today, " stringByAppendingString:Fmt(d, @"h:mm a")];
+  if (n == 1) return [@"Yesterday, " stringByAppendingString:Fmt(d, @"h:mm a")];
+  return Fmt(d, @"d MMMM yyyy, h:mm a");
+}
+// "Today" or "14 Nov", under a small score sign.
+NSString *QShortDay(NSString *iso) {
+  NSDate *d = IsoDate(iso);
+  if (!d) return @"";
+  if (DaysAgo(d) == 0) return @"Today";
+  return Fmt(d, ThisYear(d) ? @"d MMM" : @"MMM yyyy");
+}
+// "today at 10:02 AM", "yesterday at 9:10 AM" or "on 3 November at 4:18 PM".
+NSString *QCheckedAt(NSString *iso) {
+  NSDate *d = IsoDate(iso);
+  if (!d) return @"";
+  NSInteger n = DaysAgo(d);
+  NSString *t = Fmt(d, @"h:mm a");
+  if (n == 0) return [@"today at " stringByAppendingString:t];
+  if (n == 1) return [@"yesterday at " stringByAppendingString:t];
+  return [NSString stringWithFormat:@"on %@ at %@", QDayMonth(iso), t];
+}
+// The next monthly reminder (day 1 to 28 at 10:00), as "1 January" or with the year.
+NSString *QNextReminder(NSInteger day, BOOL withYear) {
+  NSCalendar *cal = [NSCalendar currentCalendar];
+  NSDate *now = [NSDate date];
+  NSDateComponents *c = [cal components:NSCalendarUnitYear | NSCalendarUnitMonth fromDate:now];
+  c.day = MAX(1, MIN(28, day));
+  c.hour = 10;
+  NSDate *d = [cal dateFromComponents:c];
+  if ([d compare:now] != NSOrderedDescending) {
+    NSDateComponents *one = [[NSDateComponents alloc] init];
+    one.month = 1;
+    d = [cal dateByAddingComponents:one toDate:d options:0];
+  }
+  return Fmt(d, withYear ? @"d MMMM yyyy" : @"d MMMM");
+}
+
+// "Need a hand?": who to ask, from "QAC helper.json" in the data folder (~/Library/Application
+// Support/QAC Mac Updater; the installer writes it there, for this user only). Used only when it is
+// {"name": text, "contact": text}: control and invisible formatting characters are dropped,
+// spaces trimmed, and each is cut to 60 characters. It is only ever shown as plain text.
+static NSString *HelperText(id v) {
+  if (![v isKindOfClass:[NSString class]]) return nil;
+  NSMutableCharacterSet *bad = [[NSCharacterSet controlCharacterSet] mutableCopy];
+  [bad formUnionWithCharacterSet:[NSCharacterSet newlineCharacterSet]];
+  [bad formUnionWithCharacterSet:[NSCharacterSet illegalCharacterSet]];
+  NSString *t = [[(NSString *)v componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@""];
+  t = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+  if (t.length > 60) {
+    t = [t substringToIndex:[t rangeOfComposedCharacterSequenceAtIndex:60].location];
+    t = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+  }
+  return t.length ? t : nil;
+}
+NSDictionary *QHelperFrom(NSString *json) {
+  if (!json.length || json.length > 4096) return nil;
+  id o = QParseJSON(json);
+  if (![o isKindOfClass:[NSDictionary class]]) return nil;
+  NSString *name = HelperText(o[@"name"]), *contact = HelperText(o[@"contact"]);
+  if (!name || !contact) return nil;
+  return @{@"name": name, @"contact": contact};
+}
+
 @implementation QApp (Model)
 
 - (NSArray *)checkFolders {

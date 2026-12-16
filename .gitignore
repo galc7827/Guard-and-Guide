@@ -8,3 +8,6 @@ node_modules/
 # Windows 11 files copied onto the stick (only the note is kept in the repo)
 /Windows 11/*
 !/Windows 11/README.txt
+
+# The owner's own contact for the apps' "Need a hand?" box: put on the USB stick, never in git.
+QAC helper.json

@@ -564,11 +564,54 @@ test('no console window: a console program run as another account goes through a
   assert.deepEqual(got, ['True', 'False', '7']);
 });
 
+// The QAC app turns its look on (Set-KitTheme 'qac'); the kit's own window never has it.
+test('update window look: the kit keeps its own; the QAC theme reshapes it and it still parses', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
+  const body = [
+    "$ErrorActionPreference = 'Stop'",
+    ". '" + path.join(ROOT, 'collect', 'UpdateWindow.ps1') + "'",
+    '$kit = Get-UpdateWindowXaml',
+    '$same = ($kit -ceq $script:WindowXaml) -and -not (Test-QacLook) -and ((Get-KitColor \'#2563EB\') -eq \'#2563EB\')',
+    // The theme alone is not the QAC look: its pages' parts must be there too.
+    "Set-KitTheme 'qac'",
+    '$noParts = -not (Test-QacLook)',
+    ". '" + path.join(ROOT, 'qac', 'windows', 'QacPages.ps1') + "'",
+    '$q = Get-UpdateWindowXaml',
+    '$w = [Windows.Markup.XamlReader]::Parse($q)',
+    "$names = @('HeadBar', 'HeadTitle', 'FootBar', 'HeroCard', 'HeroActions', 'ProgressCard', 'ProgTitle', 'ProgNow', 'TaskList', 'BtnMain') | Where-Object { $null -eq $w.FindName($_) }",
+    "Set-KitTheme ''",
+    '$back = (Get-UpdateWindowXaml) -ceq $script:WindowXaml',
+    "[Console]::Out.WriteLine((ConvertTo-Json -Compress @{ same = $same; noParts = $noParts; missing = @($names); blue = $q.Contains('#2563EB'); green = $q.Contains('#0E5C3A'); back = $back }))",
+  ].join('\r\n');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-look-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'run.ps1'), body, 'utf8');
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'run.ps1')], { encoding: 'utf8', timeout: 100000 });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stderr.trim(), '', r.stderr);
+    const j = JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
+    assert.equal(j.same, true, 'with no theme the kit window\'s XAML and colours are untouched');
+    assert.equal(j.noParts, true, 'the theme without the QAC page parts does not reshape the window');
+    assert.deepEqual(j.missing, [], 'the QAC look has its parts');
+    assert.equal(j.blue, false, 'no kit blue left in the QAC look');
+    assert.equal(j.green, true, 'the QAC green is used');
+    assert.equal(j.back, true, 'turning the theme off gives the kit window back');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // ---- embedded mode: the update UI inside another WPF window (the QAC Computer Updater) ----
 const EMBED_HOST = `
-param([string]$Update, [string]$Apps, [string]$Winget, [string]$Kit, [string]$Visit, [string]$Out, [string]$Mode)
+param([string]$Update, [string]$Apps, [string]$Winget, [string]$Kit, [string]$Visit, [string]$Out, [string]$Mode, [string]$Look)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+$Prefix = ''
+if ($Look -eq 'qac') {
+    # As QAC Computer Updater does: the kit's window parts, its theme on, and its pages' parts.
+    $collect = Split-Path $Update
+    . ([IO.Path]::Combine($collect, 'WindowParts.ps1'))
+    Set-KitTheme 'qac'
+    . ([IO.Path]::Combine((Split-Path $collect), 'qac', 'windows', 'QacPages.ps1'))
+    $Prefix = 'qac-'
+}
 $app = New-Object Windows.Application
 $app.ShutdownMode = 'OnExplicitShutdown'
 $w = New-Object Windows.Window
@@ -599,7 +642,7 @@ function Shot([string]$Name) {
     $bmp.Render($root)
     $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder
     $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
-    $fs = [IO.File]::Create([IO.Path]::Combine($Out, 'embed-' + $Name + '.png'))
+    $fs = [IO.File]::Create([IO.Path]::Combine($Out, 'embed-' + $Prefix + $Name + '.png'))
     try { $enc.Save($fs) } finally { $fs.Dispose() }
 }
 function Collect($El, $List) {
@@ -650,10 +693,22 @@ if ($Mode -eq 'flow') {
     Pump 0.5
     Shot 'work'
     Scan 'work'
+    if ($Look -eq 'qac') {
+        $heads = @($S.TaskList.Children | Where-Object { $_ -is [Windows.Controls.StackPanel] } | ForEach-Object { $_.Children[0].Text })
+        Check 'QAC look: the steps in groups, restore point first' ($S.qac -and $heads[0] -eq 'Safety first' -and $heads -contains 'Programs') ($heads -join ',')
+        Check 'QAC look: page heading and progress card' ($S.HeadTitle.Text -eq 'Updating your computer' -and $S.ProgressCard.Visibility -eq 'Visible' -and $S.FootBar.Visibility -eq 'Collapsed') $S.HeadTitle.Text
+        Check 'QAC look: every step has its row' (@($S.taskRows | Where-Object { $_.qac }).Count -eq @($S.tasks).Count) ('' + @($S.taskRows).Count)
+    } else {
+        Check 'kit look: its own window, no QAC parts' (-not $S.qac -and $null -eq $S.ProgressCard -and $null -eq $S.HeroCard)
+    }
     Check 'work finishes' (WaitFor { $S.finished -and $script:busyLog.Count -ge 2 } 240)
     Check 'OnBusy false at the end' ($script:busyLog[-1] -eq $false) ($script:busyLog -join ',')
     Shot 'done'
     Scan 'done'
+    if ($Look -eq 'qac') {
+        Pump 0.3
+        Check 'QAC look: the end in a card, its button with it' ($S.HeroCard.Visibility -eq 'Visible' -and $S.HeadBar.Visibility -eq 'Collapsed' -and $S.FootBar.Visibility -eq 'Collapsed' -and $S.BtnMain.IsVisible) $S.WorkTitle.Text
+    }
     Check 'OnFinished not called yet' ($null -eq $script:finished)
     Click $S.BtnMain
     Pump 0.3
@@ -667,6 +722,16 @@ if ($Mode -eq 'flow') {
 } else {
     Set-PreviewState $Mode
     Pump 0.5
+    if ($Look -eq 'qac' -and $Mode -eq 'norestore') {
+        $all = New-Object System.Collections.ArrayList
+        Collect $S.win $all
+        Check 'QAC look: nothing was updated, why, and what to do' ($S.WorkTitle.Text -eq 'Nothing was updated' -and $all -contains 'What to do' -and $all -contains 'Could not be made' -and @($all | Where-Object { $_ -eq 'Not started' }).Count -ge 3 -and $S.BtnMain.IsVisible) ($all -join ' | ')
+    }
+    if ($Look -eq 'qac' -and $Mode -eq 'done') {
+        $all = New-Object System.Collections.ArrayList
+        Collect $S.win $all
+        Check 'QAC look: the restart card has the restart buttons' ($all -contains 'Restart to finish' -and $S.BtnMain.Content -eq 'Restart now' -and $S.BtnSecond.Content -eq 'Later' -and $S.BtnSecond.IsVisible) ($all -join ' | ')
+    }
     Check 'no top-level window besides the host' ($app.Windows.Count -eq 1) (@($app.Windows | ForEach-Object { $_.GetType().Name + ':' + $_.Title + ':' + $_.Content }) -join ';')
     Shot $Mode
     Scan $Mode
@@ -706,7 +771,18 @@ test('embedded mode: the update screens run inside another window (choose, confi
     fs.mkdirSync(path.join(f.tmp, 'data-nofiles'));
     fs.mkdirSync(path.join(f.tmp, 'kit2', 'Windows 11'), { recursive: true });
     check(run('choose', path.join(f.tmp, 'data-nofiles'), ONLINE, path.join(f.tmp, 'kit2')), 'no Windows 11 files');
-    for (const n of ['loading', 'choose', 'confirm', 'work', 'done', 'risk', 'win11', 'open', 'offline']) {
+    // The same screens in the QAC app's look: the flow, the restart card, and nothing was updated.
+    const qac = (mode) => {
+      const v = path.join(f.tmp, 'data-qac-' + mode);
+      fs.mkdirSync(v);
+      if (mode === 'flow') fs.writeFileSync(path.join(v, 'update.json'), JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs: [{ name: 'CCleaner', id: 'Piriform.CCleaner', action: 'ignore', result: 'done' }] }] }));
+      const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-Update', UPDATE, '-Apps', f.apps, '-Winget', f.winget, '-Kit', f.kit, '-Visit', v, '-Out', shots, '-Mode', mode, '-Look', 'qac'],
+        { encoding: 'utf8', timeout: 200000, env: Object.assign({}, process.env, { CHECKUP_NET_URL: ONLINE }) });
+      check(r, 'QAC look ' + mode);
+      assert.match(r.stdout, /CHECK\|QAC look: /, 'QAC look ' + mode + ' checked its look');
+    };
+    for (const mode of ['flow', 'done', 'norestore']) qac(mode);
+    for (const n of ['loading', 'choose', 'confirm', 'work', 'done', 'risk', 'win11', 'open', 'offline', 'qac-choose', 'qac-work', 'qac-done', 'qac-norestore']) {
       const b = fs.readFileSync(path.join(shots, 'embed-' + n + '.png'));
       assert.equal(b.subarray(1, 4).toString(), 'PNG', n);
       assert.ok(b.length > 8000, n + ' picture is not blank');

@@ -18,6 +18,7 @@ $script:QacName = 'QAC Computer Updater'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacExeName = 'QAC Computer Updater.exe'
 $script:QacUninstallExeName = 'Uninstall QAC Computer Updater.exe'
+$script:QacHelperName = 'QAC helper.json'
 
 # True when this process is elevated. Cached: the answer cannot change while it runs.
 function Test-QacAdmin {
@@ -132,7 +133,7 @@ function Test-QacSource([string]$Source) {
     $missing = @()
     if (-not $f.Exe) { $missing += 'the program itself' }
     foreach ($d in 'collect', 'qac\shared', 'qac\windows') { if (-not (Test-Path -LiteralPath (Join-Path $Source $d))) { $missing += $d } }
-    if (-not (Test-Path -LiteralPath (Join-Path $Source 'qac\shared\kb.json'))) { $missing += 'qac\shared\kb.json' }
+    foreach ($j in 'kb.json', 'password.json') { if (-not (Test-Path -LiteralPath (Join-Path $Source "qac\shared\$j"))) { $missing += "qac\shared\$j" } }
     foreach ($c in 'Assess-Windows.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'WindowParts.ps1') {
         if (-not (Test-Path -LiteralPath (Join-Path $Source "collect\$c"))) { $missing += "collect\$c" }
     }
@@ -274,7 +275,8 @@ function Copy-QacProgramFiles([string]$Source, [string]$Install) {
     }
     $upd = Join-Path $Source 'collect\update'
     if (Test-Path -LiteralPath $upd) { Copy-QacTree $upd (Join-Path $col 'update') }
-    Copy-QacFile (Join-Path $Source 'qac\shared\kb.json') (Join-Path $Install 'qac\shared\kb.json')
+    # The update knowledge and the Passwords page's word lists.
+    foreach ($j in 'kb.json', 'password.json') { Copy-QacFile (Join-Path $Source "qac\shared\$j") (Join-Path $Install "qac\shared\$j") }
     Copy-QacTree (Join-Path $Source 'qac\windows') (Join-Path $Install 'qac\windows') @('bin', 'lib', 'obj')
     # The install scripts, so Settings can reach the reminder and the uninstaller can run.
     $ins = Join-Path $Install 'qac\install'
@@ -282,6 +284,83 @@ function Copy-QacProgramFiles([string]$Source, [string]$Install) {
         Copy-QacFile (Join-Path $Source "qac\install\$n") (Join-Path $ins $n)
     }
     if ($f.InstallerExe) { Copy-QacFile $f.InstallerExe (Join-Path $Install $script:QacUninstallExeName) }
+}
+
+# --- "Need a hand?" ------------------------------------------------------------------------------
+# Whoever set the app up can put "QAC helper.json" ({ "name": "...", "contact": "..." }) at the top
+# of the USB stick, or in its QAC Computer Updater folder. It is their own file: never in the
+# repository, never made or copied by the build. The installer writes a clean copy (the two texts
+# only) into the install folder, where the app reads it and shows the "Need a hand?" card. A file
+# that is missing, a link, 4 KB or more, not JSON, or without a text name and contact is skipped
+# quietly; an older copy in the install folder is then removed.
+
+# A helper text as it may be shown: control and invisible formatting characters (such as
+# right-to-left overrides) and broken surrogates dropped, runs of spaces made one, trimmed, at most
+# 60 characters.
+function ConvertTo-QacHelperText([string]$Text) {
+    $sb = New-Object Text.StringBuilder
+    $space = $false
+    for ($i = 0; $i -lt $Text.Length; $i++) {
+        $c = $Text[$i]
+        if ([char]::IsHighSurrogate($c)) {
+            if ($i + 1 -lt $Text.Length -and [char]::IsLowSurrogate($Text[$i + 1])) {
+                if ($space -and $sb.Length) { [void]$sb.Append(' ') }
+                $space = $false
+                [void]$sb.Append($c).Append($Text[$i + 1]); $i++
+            }
+            continue
+        }
+        if ($c -eq [char]0xFFFD) { continue }   # what a JSON reader puts for a broken character
+        $cat = [Globalization.CharUnicodeInfo]::GetUnicodeCategory($c)
+        if ($cat -eq 'Control' -or $cat -eq 'Format' -or $cat -eq 'Surrogate' -or $cat -eq 'LineSeparator' -or $cat -eq 'ParagraphSeparator' -or $cat -eq 'PrivateUse' -or $cat -eq 'OtherNotAssigned') {
+            if ([char]::IsWhiteSpace($c)) { $space = $true }
+            continue
+        }
+        if ([char]::IsWhiteSpace($c)) { $space = $true; continue }
+        if ($space -and $sb.Length) { [void]$sb.Append(' ') }
+        $space = $false
+        [void]$sb.Append($c)
+    }
+    $t = $sb.ToString()
+    if ($t.Length -gt 60) {
+        $cut = 60
+        if ([char]::IsLowSurrogate($t[$cut])) { $cut-- }
+        $t = $t.Substring(0, $cut).TrimEnd()
+    }
+    return $t
+}
+
+# The helper from the stick, as @{ name; contact } (clean texts), or $null.
+function Read-QacHelper([string]$Source) {
+    foreach ($c in @((Join-Path $Source ('..\' + $script:QacHelperName)), (Join-Path $Source $script:QacHelperName))) {
+        try {
+            $file = New-Object IO.FileInfo ([IO.Path]::GetFullPath($c))
+            if (-not $file.Exists) { continue }
+            if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            if ($file.Length -lt 2 -or $file.Length -ge 4096) { continue }
+            $j = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($file.FullName)) -ErrorAction Stop
+            if ($j -isnot [Management.Automation.PSCustomObject]) { continue }
+            $n = $j.PSObject.Properties['name']
+            $k = $j.PSObject.Properties['contact']
+            if ($null -eq $n -or $null -eq $k -or $n.Value -isnot [string] -or $k.Value -isnot [string]) { continue }
+            $name = ConvertTo-QacHelperText $n.Value
+            $contact = ConvertTo-QacHelperText $k.Value
+            if (-not $name -or -not $contact) { continue }
+            return [ordered]@{ name = $name; contact = $contact }
+        } catch { continue }
+    }
+    return $null
+}
+
+# Puts the helper's clean copy into the install folder, or removes an older one. $true when copied.
+function Copy-QacHelper([string]$Source, [string]$Install) {
+    $dest = Join-Path $Install $script:QacHelperName
+    $h = Read-QacHelper $Source
+    if (Test-QacExists $dest) { Remove-QacTree $dest }
+    if ($null -eq $h) { return $false }
+    $json = ConvertTo-Json -InputObject $h -Compress
+    [IO.File]::WriteAllText($dest, $json, (New-Object Text.UTF8Encoding($false)))
+    return $true
 }
 
 # --- Data folder -------------------------------------------------------------------------------
@@ -690,6 +769,9 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     Step 20 'Copying the program'
     try { Copy-QacProgramFiles $Source $p.Install }
     catch { throw ('The program files could not be copied (' + $_.Exception.Message + '). Close any window that shows QAC Computer Updater and try again.') }
+
+    # "Need a hand?": optional, so a problem here never stops the install.
+    try { [void](Copy-QacHelper $Source $p.Install) } catch { }
 
     Step 45 'Adding it to the Start menu'
     try { New-QacShortcut } catch { $warnings.Add('The Start menu shortcut could not be added. You can still open the program from its folder.') }

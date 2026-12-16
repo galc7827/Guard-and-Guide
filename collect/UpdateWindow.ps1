@@ -417,7 +417,8 @@ function Get-Plural([int]$N, [string]$One, [string]$Many) { if ($N -eq 1) { retu
 # Shows the window and runs the whole step. Returns @{ started; restart; run }.
 # PreviewFile/PreviewScreen (choose|confirm|work|done): save a picture of that screen and close.
 function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWinget, [string]$CorePath, [string]$PreviewFile = '', [string]$PreviewScreen = '', $Embed = $null) {
-    $win = [Windows.Markup.XamlReader]::Parse($script:WindowXaml)
+    # In the QAC app's theme (Set-KitTheme) when it has turned one on; the kit's own look otherwise.
+    $win = [Windows.Markup.XamlReader]::Parse((Get-UpdateWindowXaml))
     if (-not $Embed) { try { $win.Icon = New-KitIcon } catch {} }
     # Fit small laptop screens: never taller or wider than the work area.
     $wa = [Windows.SystemParameters]::WorkArea
@@ -425,11 +426,12 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     if ($env:CHECKUP_PREVIEW_SIZE -match '^(\d+)x(\d+)$') { $maxW = [double]$Matches[1]; $maxH = [double]$Matches[2] }
     $win.MinWidth = [Math]::Min($win.MinWidth, $maxW); $win.MinHeight = [Math]::Min($win.MinHeight, $maxH)
     $win.Width = [Math]::Min($win.Width, $maxW); $win.Height = [Math]::Min($win.Height, $maxH)
-    $S = @{ win = $win; rows = @(); sys = @{}; tasks = $null; taskRows = @(); working = $false; finished = $false; result = @{ started = $false; restart = $false; run = $null }; filter = 'suggested' }
+    $S = @{ win = $win; rows = @(); sys = @{}; tasks = $null; taskRows = @(); working = $false; finished = $false; result = @{ started = $false; restart = $false; run = $null }; filter = 'suggested'; qac = (Test-QacLook) }
     $script:UW = $S
     $find = { param($n) $win.FindName($n) }
     foreach ($n in @('HeadSub', 'Stepper', 'ChooseScreen', 'SystemList', 'Search', 'TabSuggested', 'TabUpdates', 'TabAll', 'WingetNote', 'WingetText', 'EmptyRing', 'EmptyGlyph', 'ProgramScroll', 'ProgramList', 'EmptyState', 'EmptyTitle', 'EmptyText',
-            'NetBanner', 'NetTitle', 'NetText', 'BtnNet', 'WorkScreen', 'BigIcon', 'WorkTitle', 'WorkSub', 'OverallBox', 'OverallFill', 'OverallText', 'TaskList', 'NextBox', 'NextText', 'Summary', 'BtnSecond', 'BtnMain', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgBody', 'DlgNo', 'DlgYes')) {
+            'NetBanner', 'NetTitle', 'NetText', 'BtnNet', 'WorkScreen', 'BigIcon', 'WorkTitle', 'WorkSub', 'OverallBox', 'OverallFill', 'OverallText', 'TaskList', 'NextBox', 'NextText', 'Summary', 'BtnSecond', 'BtnMain', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgBody', 'DlgNo', 'DlgYes',
+            'HeadBar', 'HeadTitle', 'FootBar', 'HeroCard', 'HeroActions', 'ProgressCard', 'ProgTitle', 'ProgNow')) {
         $S[$n] = & $find $n
     }
     if ($Embed) {
@@ -447,7 +449,9 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     }
     $S.label = $Label
     $S.frac = 0.0
-    $S.OverallBox.Add_SizeChanged({ Set-OverallBar $script:UW.frac })
+    $S.OverallBox.Add_SizeChanged({ Set-OverallBar $script:UW.frac $true })
+    # Buttons give a little press (once for the whole program; nothing without motion).
+    Register-KitPressFeedback
     $S.facts = $Facts
     $S.corePath = $CorePath
     $S.HeadSub.Text = (@($Label, $Facts.osName, $Facts.model) | Where-Object { $_ }) -join $script:Dot
@@ -576,6 +580,8 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     })
 
     $S.preview = [bool]$PreviewFile
+    # Pictures show each screen as it ends up, without motion.
+    if ($PreviewFile) { $script:KitMotion = $false }
     if (-not $PreviewFile) { $win.Add_ContentRendered({ Start-BannerCheck }) }
 
     if ($PreviewFile) {
@@ -1150,14 +1156,17 @@ function Show-WorkScreen($Tasks) {
     $S.WorkTitle.Text = 'Updating ' + $S.label
     $S.WorkSub.Text = 'Keep the PC plugged in and awake. You can leave it to run; this window shows each step as it goes.'
     $S.BigIcon.Children.Clear()
+    $pulse = New-KitPulse 54
+    if ($pulse) { [void]$S.BigIcon.Children.Add($pulse) }
     [void]$S.BigIcon.Children.Add((New-StatusIcon 'running' 54))
     $S.Summary.Text = 'Working... please leave this window open.'
     $S.BtnSecond.Visibility = 'Collapsed'
     $S.BtnMain.Visibility = 'Collapsed'
     $S.TaskList.Children.Clear()
     $S.taskRows = @()
+    if ($S.qac) { Show-QacWorkLook $Tasks }
     $n = 0
-    foreach ($t in $Tasks) {
+    foreach ($t in $(if ($S.qac) { @() } else { $Tasks })) {
         $n++
         $b = New-Object Windows.Controls.Border
         $b.Padding = '18,13,18,13'
@@ -1230,6 +1239,7 @@ function Show-WorkScreen($Tasks) {
         $S.taskRows += @{ task = $t; el = $b; icon = $iconHost; detail = $det; pct = $pct; shown = ''; live = $live; stages = $stages; steps = $steps; bar = $pb; time = $time; close = $close; more = $more }
     }
     Update-TaskRows
+    Invoke-KitStagger $S.TaskList 30
 }
 
 function Update-TaskRows {
@@ -1246,9 +1256,11 @@ function Update-TaskRows {
         # Windows 11 setup was opened and is still going in its own window: not shown as finished.
         if ($state -eq 'done' -and $t.opened) { $state = 'opened' }
         if ($r.shown -ne $state) {
-            $r.icon.Content = New-StatusIcon $state 22
+            $r.icon.Content = $(if ($r.qac) { New-QacTaskMark $state } else { New-StatusIcon $state 22 })
+            # A step that has just finished: its tick pops.
+            if ($state -eq 'done' -and $r.shown -ne '') { Invoke-KitPop $r.icon.Content }
             if ($state -eq 'running') {
-                $r.el.Background = Get-Brush '#F5F8FF'
+                $r.el.Background = Get-Brush $(if ($r.qac) { '#F7FAF8' } else { '#F5F8FF' })
                 # Keep the running step in view, once the window has laid it out.
                 $el = $r.el
                 try { [void]$el.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Loaded, [Action]{ try { $el.BringIntoView() } catch {} }.GetNewClosure()) } catch {}
@@ -1259,6 +1271,7 @@ function Update-TaskRows {
         if ($state -eq 'pending' -and -not $txt) { $txt = 'Waiting' }
         if ($state -eq 'skipped' -and "$($t.state)" -ne 'skipped') { $txt = $(if ($t.skip -eq 'ignore') { 'Ignored: not suggested again' } else { 'Skipped' }) }
         if ($state -eq 'running' -and $t.skip) { $txt = 'Stopping...' }
+        if ($r.qac) { $txt = Set-QacTaskWord $r $state $txt }
         if ($r.detail.Text -ne $txt) { $r.detail.Text = $txt }
         $color = '#667085'
         if ($state -eq 'failed') { $color = '#B42318' } elseif ($state -eq 'attention') { $color = '#B54708' }
@@ -1273,6 +1286,7 @@ function Update-TaskRows {
     $total = [Math]::Max(1, $S.taskRows.Count)
     Set-OverallBar ([Math]::Min(1.0, $doneCount / $total))
     if ($current) { $S.OverallText.Text = ('Step {0} of {1}' -f $current, $S.taskRows.Count) }
+    if ($S.qac) { Update-QacProgress $current ([Math]::Min(1.0, $doneCount / $total)) }
 }
 
 function Format-Elapsed([double]$Seconds) {
@@ -1288,6 +1302,7 @@ function Update-LiveRow($Row, [string]$State) {
     # A running system step (Windows, Office, drivers, BIOS) is never stopped part-way.
     $skippable = -not $t.skip -and ($State -eq 'pending' -or ($State -eq 'running' -and $t.kind -eq 'program'))
     $Row.more.Visibility = $(if ($skippable) { 'Visible' } else { 'Hidden' })
+    if ($Row.qac) { $Row.bar.Visibility = $(if ($State -eq 'running') { 'Visible' } else { 'Collapsed' }) }
     $Row.close.Visibility = $(if ($State -eq 'running' -and $t.canClose -and -not $t.closeRequest) { 'Visible' } else { 'Collapsed' })
     if ($State -ne 'running') { $Row.live.Visibility = 'Collapsed'; return }
     $Row.live.Visibility = 'Visible'
@@ -1337,12 +1352,13 @@ function Show-CloseDialog($Task) {
     Show-Dialog ('Close ' + $name + '?') @('Anything not saved in it may be lost. Windows services it uses are left running.') 'Close it' 'Go back' 'close'
 }
 
-function Set-OverallBar([double]$Fraction) {
+# The bar eases to its new place (at once when the window is resized).
+function Set-OverallBar([double]$Fraction, [bool]$Now = $false) {
     $S = $script:UW
     $S.frac = $Fraction
     $w = $S.OverallBox.ActualWidth * $Fraction
     if ($w -gt 0 -and $w -lt 8) { $w = 8 }
-    $S.OverallFill.Width = $w
+    Set-KitWidth $S.OverallFill $w $Now
 }
 
 function Start-Work {
@@ -1350,6 +1366,7 @@ function Start-Work {
     $plan = Get-Plan
     $tasks = Get-PlanTasks $plan $S.facts
     Show-WorkScreen $tasks
+    $S.workStartedAt = Get-Date
     $S.working = $true
     $S.result.started = $true
     if ($S.embed) { Send-EmbedBusy $true }
@@ -1438,7 +1455,11 @@ function Show-DoneScreen {
         $S.WorkTitle.Text = 'Windows 11 setup is still running'
         $S.WorkSub.Text = 'Everything else you chose has finished. ' + $setupText
     } else {
-        [void]$S.BigIcon.Children.Add((New-StatusIcon 'done' 54))
+        # Only here, when all of it went well: the tick draws itself and a little confetti.
+        if (Test-KitMotion) {
+            [void]$S.BigIcon.Children.Add((New-KitDoneMark 54))
+            Add-KitCelebration $S.BigIcon
+        } else { [void]$S.BigIcon.Children.Add((New-StatusIcon 'done' 54)) }
         $S.WorkTitle.Text = 'All done'
         $S.WorkSub.Text = 'Everything you chose has finished.'
     }
@@ -1474,15 +1495,24 @@ function Show-DoneScreen {
         $S.BtnMain.Content = $(if ($S.embed) { 'Continue' } else { 'Close' })
         $S.BtnSecond.Visibility = 'Collapsed'
     }
+    if ($S.qac) { Show-QacDoneLook ([bool]$noRestore) ($bad -gt 0) ([bool]$setup) ([bool]$win11) }
 }
 
 # For pictures of each screen during development (-Preview).
 function Set-PreviewState([string]$Screen) {
     $S = $script:UW
-    if (-not (Test-Internet)) { Set-ProgramCheck 'offline'; $S.NetBanner.Visibility = 'Visible'; Update-Filter }
+    # Checked with no dispatcher to answer to: from a timer tick (the QAC app's pictures) the check's
+    # answer would wait for this very thread, and it would always seem offline.
+    $ctx = [Threading.SynchronizationContext]::Current
+    [Threading.SynchronizationContext]::SetSynchronizationContext($null)
+    try { $online = Test-Internet } finally { [Threading.SynchronizationContext]::SetSynchronizationContext($ctx) }
+    if (-not $online) { Set-ProgramCheck 'offline'; $S.NetBanner.Visibility = 'Visible'; Update-Filter }
     if ($Screen -eq 'confirm' -or $Screen -eq 'offline') { Invoke-MainButton; return }
     if ($Screen -eq 'risk') { if ($S.sys.win11) { $S.sys.win11.switch.IsChecked = $true }; return }
     if ($Screen -eq 'win11' -and $S.sys.win11) { $S.sys.win11.switch.IsChecked = $true; $S.Overlay.Visibility = 'Collapsed' }
+    # doneok: the end when everything went well.
+    $ok = $Screen -eq 'doneok'
+    if ($ok) { $Screen = 'done' }
     if ($Screen -ne 'work' -and $Screen -ne 'done' -and $Screen -ne 'open' -and $Screen -ne 'win11' -and $Screen -ne 'norestore') { return }
     $plan = Get-Plan
     $tasks = Get-PlanTasks $plan $S.facts
@@ -1508,7 +1538,7 @@ function Set-PreviewState([string]$Screen) {
             elseif ($t.kind -eq 'restore') { $t.detail = 'Made a restore point' }
             else { $t.detail = 'Finished' }
             if ($t.kind -eq 'win11') { $t.opened = $true; $t.serverSetup = $S.facts.win11Verdict -ne 'yes'; $t.detail = Get-Win11OpenText $t.serverSetup }
-            if ($Screen -eq 'done' -and $t.kind -eq 'windows') { $t.state = 'attention'; $t.detail = '2 updates installed; 1 could not install (0x800F0922). Try again after the restart.' }
+            if ($Screen -eq 'done' -and -not $ok -and $t.kind -eq 'windows') { $t.state = 'attention'; $t.detail = '2 updates installed; 1 could not install (0x800F0922). Try again after the restart.' }
         } elseif ($i -eq $at) {
             $t.state = 'running'
             $t.stage = 'Download'; $t.percent = 0.42; $t.detail = 'Version ' + $t.item.available
@@ -1525,6 +1555,490 @@ function Set-PreviewState([string]$Screen) {
         $S.result.restart = $true
         Show-DoneScreen
     }
+}
+
+# ------------------------------------------------------------------ the QAC app's look --
+# Inside QAC Computer Updater (Set-KitTheme 'qac', with its pages' parts from qac\windows\QacPages.ps1
+# loaded), these screens follow its mockups (qac\DESIGN.md "The QAC look"): a page heading, the
+# progress in a card, the steps grouped (Safety first, Programs, Windows and drivers) as rows with a
+# tile and a status on the right, and the end as a card (done, or nothing was updated) with the
+# restart card and every step. The kit's own window keeps its look: none of this runs there.
+
+function Test-QacLook { return ($script:KitTheme -eq 'qac' -and [bool](Get-Command New-QacDot -ErrorAction SilentlyContinue)) }
+
+# The window's XAML: in the QAC look its header, cards, buttons and work screen are reshaped first;
+# then every colour and heading font goes through the theme (ConvertTo-KitThemed).
+$script:QacXamlEdits = @(
+    @('<Setter Property="CornerRadius" Value="12"/>', '<Setter Property="CornerRadius" Value="16"/>'),
+    @('<Border x:Name="B" CornerRadius="8" Background="#2563EB" Padding="22,10" MinWidth="128">', '<Border x:Name="B" CornerRadius="10" Background="#2563EB" Padding="20,0" MinHeight="44" MinWidth="96">'),
+    @('<ContentPresenter HorizontalAlignment="Center" TextElement.Foreground="White" TextElement.FontWeight="SemiBold" TextElement.FontSize="13.5"/>', '<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="White" TextElement.FontWeight="SemiBold" TextElement.FontSize="15"/>'),
+    @('<Border x:Name="B" CornerRadius="8" Background="White" BorderBrush="#D0D5DD" BorderThickness="1" Padding="20,9" MinWidth="110">', '<Border x:Name="B" CornerRadius="10" Background="White" BorderBrush="#D0D5DD" BorderThickness="1" Padding="20,0" MinHeight="44" MinWidth="96">'),
+    @('<ContentPresenter HorizontalAlignment="Center" TextElement.Foreground="#344054" TextElement.FontWeight="SemiBold" TextElement.FontSize="13.5"/>', '<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="#15201A" TextElement.FontWeight="SemiBold" TextElement.FontSize="15"/>'),
+    @('<Border Grid.Row="0" Background="White" BorderBrush="#E4E7EC" BorderThickness="0,0,0,1" Padding="28,18">', '<Border x:Name="HeadBar" Grid.Row="0" Background="Transparent" BorderThickness="0" Padding="40,30,40,4">'),
+    @('<Border Width="44" Height="44" CornerRadius="12">', '<Border Width="44" Height="44" CornerRadius="12" Visibility="Collapsed">'),
+    @('<StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">', '<StackPanel Grid.Column="1" Margin="0" VerticalAlignment="Center">'),
+    @('<TextBlock Text="Update and clean up" FontSize="20" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"/>', '<TextBlock x:Name="HeadTitle" Text="Update your computer" FontSize="34" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>'),
+    @('<TextBlock x:Name="HeadSub" Foreground="#667085" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>', '<TextBlock x:Name="HeadSub" Foreground="#36413A" FontSize="16" Margin="0,8,0,0" TextWrapping="Wrap"/>'),
+    @('<StackPanel x:Name="Stepper" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"/>', '<StackPanel x:Name="Stepper" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,10,0,0"/>'),
+    @('<Grid x:Name="ChooseScreen" Margin="28,22,28,20">', '<Grid x:Name="ChooseScreen" Margin="40,22,40,20">'),
+    @('<StackPanel MaxWidth="780" Margin="28,30,28,28">', '<StackPanel MaxWidth="1000" Margin="40,22,40,40">'),
+    @(@'
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid x:Name="BigIcon" Width="60" Height="60" VerticalAlignment="Top"/>
+            <StackPanel Grid.Column="1" Margin="18,2,0,0" VerticalAlignment="Center">
+              <TextBlock x:Name="WorkTitle" FontSize="24" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>
+              <TextBlock x:Name="WorkSub" Foreground="#667085" Margin="0,4,0,0" TextWrapping="Wrap" FontSize="13.5"/>
+            </StackPanel>
+          </Grid>
+'@, @'
+          <Border x:Name="HeroCard" Style="{StaticResource Card}" Padding="32,28" Visibility="Collapsed">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Grid x:Name="BigIcon" Width="68" Height="68" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="WorkTitle" FontSize="34" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>
+                <TextBlock x:Name="WorkSub" Foreground="#36413A" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="16"/>
+              </StackPanel>
+              <StackPanel x:Name="HeroActions" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0"/>
+            </Grid>
+          </Border>
+'@),
+    @(@'
+          <Grid x:Name="OverallBox" Height="8" Margin="0,24,0,0">
+            <Border CornerRadius="4" Background="#EAECF0"/>
+            <Border x:Name="OverallFill" CornerRadius="4" Background="#2563EB" HorizontalAlignment="Left" Width="0"/>
+          </Grid>
+          <TextBlock x:Name="OverallText" Foreground="#667085" Margin="0,8,0,0" FontSize="12.5"/>
+'@, @'
+          <Border x:Name="ProgressCard" Style="{StaticResource Card}" Padding="28,22,28,24">
+            <StackPanel>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="ProgTitle" Text="Getting ready" FontSize="22" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>
+                <TextBlock x:Name="OverallText" Grid.Column="1" Foreground="#4F5B53" FontSize="15" VerticalAlignment="Bottom" Margin="16,0,0,2"/>
+              </Grid>
+              <Grid x:Name="OverallBox" Height="12" Margin="0,14,0,0">
+                <Border CornerRadius="6" Background="#E8EBE5"/>
+                <Border x:Name="OverallFill" CornerRadius="6" Background="#2563EB" HorizontalAlignment="Left" Width="0"/>
+              </Grid>
+              <TextBlock x:Name="ProgNow" Foreground="#36413A" FontSize="15" Margin="0,14,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+'@),
+    @(@'
+          <Border Style="{StaticResource Card}" Margin="0,16,0,0" ClipToBounds="True">
+            <StackPanel x:Name="TaskList"/>
+          </Border>
+'@, @'
+          <StackPanel x:Name="TaskList" Margin="0,2,0,0"/>
+'@),
+    @('<Border Grid.Row="2" Background="White" BorderBrush="#E4E7EC" BorderThickness="0,1,0,0" Padding="28,14">', '<Border x:Name="FootBar" Grid.Row="2" Background="White" BorderBrush="#E4E7EC" BorderThickness="0,1,0,0" Padding="40,14">')
+)
+
+function Get-UpdateWindowXaml {
+    $x = $script:WindowXaml
+    if (Test-QacLook) {
+        $crlf = [string][char]13 + [char]10
+        $lf = [string][char]10
+        $x = $x.Replace($crlf, $lf)
+        foreach ($e in $script:QacXamlEdits) {
+            $from = $e[0].Replace($crlf, $lf)
+            if (-not $x.Contains($from)) { throw ('The update window is not as the QAC look expects: ' + $from.Trim().Substring(0, [Math]::Min(60, $from.Trim().Length))) }
+            $x = $x.Replace($from, $e[1].Replace($crlf, $lf))
+        }
+    }
+    return (ConvertTo-KitThemed $x)
+}
+
+# The work screen: the page heading says what is happening; the steps are grouped.
+function Show-QacWorkLook($Tasks) {
+    $S = $script:UW
+    $S.HeadTitle.Text = 'Updating your computer'
+    $S.HeadSub.Text = 'You can keep using your computer while this runs. Please leave it plugged in.'
+    $S.HeroCard.Visibility = 'Collapsed'
+    $S.ProgressCard.Visibility = 'Visible'
+    $S.FootBar.Visibility = 'Collapsed'
+    $groups = New-Object System.Collections.Specialized.OrderedDictionary
+    foreach ($t in $Tasks) {
+        $name = switch ("$($t.kind)") { 'restore' { 'Safety first' } 'program' { 'Programs' } default { 'Windows and drivers' } }
+        if (-not $groups.Contains($name)) { $groups[$name] = New-Object System.Collections.ArrayList }
+        [void]$groups[$name].Add($t)
+    }
+    foreach ($name in @($groups.Keys)) {
+        $sec = New-Object Windows.Controls.StackPanel
+        $sec.Margin = '0,24,0,0'
+        $h = New-QacSignText $name 18 '#4F5B53'
+        $h.Margin = '2,0,0,10'
+        [void]$sec.Children.Add($h)
+        $card = New-QacCard '0'
+        $list = New-Object Windows.Controls.StackPanel
+        $card.Child = $list
+        $items = $groups[$name]
+        for ($i = 0; $i -lt $items.Count; $i++) { [void]$list.Children.Add((New-QacTaskRow $items[$i] ($i -eq 0) ($i -eq $items.Count - 1))) }
+        [void]$sec.Children.Add($card)
+        [void]$S.TaskList.Children.Add($sec)
+    }
+    if (@($Tasks | Where-Object { $_.kind -eq 'windows' -or $_.kind -eq 'drivers' -or $_.kind -eq 'office' }).Count) {
+        [void]$S.TaskList.Children.Add((New-QacInfoNote 'Windows may need to restart once, at the end. Nothing restarts without asking, so you can save your work first.'))
+    }
+}
+
+# A blue note (a blue "i" and the words), as under the steps in the mockup.
+function New-QacInfoNote([string]$Text) {
+    $b = New-Object Windows.Controls.Border
+    $b.Background = Get-Brush '#E6EEF9'
+    $b.CornerRadius = 12
+    $b.Padding = '18,14,18,14'
+    $b.Margin = '0,24,0,0'
+    $g = New-Object Windows.Controls.Grid
+    foreach ($w in @('Auto', '*')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
+    $dot = New-Object Windows.Controls.Grid
+    $dot.Width = 22; $dot.Height = 22
+    $dot.VerticalAlignment = 'Top'
+    $e = New-Object Windows.Shapes.Ellipse
+    $e.Fill = Get-Brush '#1D5FB4'
+    [void]$dot.Children.Add($e)
+    $i = New-QacIcon 'info' 14 '#FFFFFF' 2.6
+    $i.HorizontalAlignment = 'Center'; $i.VerticalAlignment = 'Center'
+    [void]$dot.Children.Add($i)
+    [void]$g.Children.Add($dot)
+    $t = New-Text $Text 15 '#1E3A60'
+    $t.TextWrapping = 'Wrap'
+    $t.Margin = '12,1,0,0'
+    [Windows.Controls.Grid]::SetColumn($t, 1)
+    [void]$g.Children.Add($t)
+    $b.Child = $g
+    return $b
+}
+
+# One step as a row: its tile, what it is (and while it runs: its stages and time), and on the right
+# its status (a mark and a word; the bar while it runs) and the skip button.
+function New-QacTaskRow($T, [bool]$First, [bool]$Last) {
+    $S = $script:UW
+    $b = New-Object Windows.Controls.Border
+    $b.Padding = '22,14,14,14'
+    $b.MinHeight = 68
+    if (-not $First) { $b.BorderBrush = Get-Brush '#EEF0EB'; $b.BorderThickness = '0,1,0,0' }
+    $top = $(if ($First) { 15 } else { 0 }); $bottom = $(if ($Last) { 15 } else { 0 })
+    $b.CornerRadius = New-Object Windows.CornerRadius($top, $top, $bottom, $bottom)
+    $g = New-Object Windows.Controls.Grid
+    foreach ($w in @('Auto', '*', 'Auto', 'Auto')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
+    $icon = switch ("$($T.kind)") { 'restore' { 'undo' } 'program' { 'package' } 'office' { 'apps' } 'drivers' { 'chip' } default { 'monitor' } }
+    $tile = New-QacTile $icon $(if ($T.kind -eq 'restore') { 'green' } else { 'grey' })
+    $tile.VerticalAlignment = 'Top'
+    [void]$g.Children.Add($tile)
+    $sp = New-Object Windows.Controls.StackPanel
+    $sp.Margin = '16,0,16,0'
+    $sp.VerticalAlignment = 'Center'
+    [Windows.Controls.Grid]::SetColumn($sp, 1)
+    $title = New-Text $T.title 16 '#15201A' 'SemiBold'
+    $title.TextWrapping = 'Wrap'
+    [void]$sp.Children.Add($title)
+    $det = New-Text '' 14 '#5E6A62'
+    $det.TextWrapping = 'Wrap'
+    $det.Margin = '0,2,0,0'
+    [void]$sp.Children.Add($det)
+    $live = New-Object Windows.Controls.StackPanel
+    $live.Visibility = 'Collapsed'
+    $live.Margin = '0,6,0,0'
+    $stages = New-Object Windows.Controls.StackPanel
+    $stages.Orientation = 'Horizontal'
+    $steps = @{}
+    foreach ($name in @('Download', 'Prepare', 'Install')) {
+        if ($steps.Count) { $a = New-Text ([string][char]0x2192) 13 '#7A857D'; $a.Margin = '8,0'; [void]$stages.Children.Add($a) }
+        $steps[$name] = New-Text $name 13 '#7A857D'
+        [void]$stages.Children.Add($steps[$name])
+    }
+    [void]$live.Children.Add($stages)
+    $time = New-Text '' 13 '#5E6A62'
+    $time.Margin = '0,4,0,0'
+    [void]$live.Children.Add($time)
+    $close = New-Object Windows.Controls.Button
+    $close.Style = $S.win.FindResource('Secondary')
+    $close.Content = 'Close it for me'
+    $close.HorizontalAlignment = 'Left'
+    $close.Margin = '0,10,0,0'
+    $close.Visibility = 'Collapsed'
+    $close.Tag = $T
+    $close.Add_Click({ param($sender, $e) Show-CloseDialog $sender.Tag })
+    [void]$sp.Children.Add($close)
+    [void]$sp.Children.Add($live)
+    [void]$g.Children.Add($sp)
+    # The status: a mark and a word, with the bar under them while it runs.
+    $st = New-Object Windows.Controls.StackPanel
+    $st.VerticalAlignment = 'Center'
+    $st.MinWidth = 150
+    [Windows.Controls.Grid]::SetColumn($st, 2)
+    $line = New-Object Windows.Controls.StackPanel
+    $line.Orientation = 'Horizontal'
+    $line.HorizontalAlignment = 'Right'
+    $iconHost = New-Object Windows.Controls.ContentControl
+    $iconHost.VerticalAlignment = 'Center'
+    $iconHost.Focusable = $false
+    [void]$line.Children.Add($iconHost)
+    $word = New-Text '' 14 '#5E6A62'
+    $word.Margin = '8,0,0,0'
+    $word.VerticalAlignment = 'Center'
+    [void]$line.Children.Add($word)
+    $pct = New-Text '' 14 '#0E5C3A' 'SemiBold'
+    $pct.Margin = '8,0,0,0'
+    $pct.VerticalAlignment = 'Center'
+    [void]$line.Children.Add($pct)
+    [void]$st.Children.Add($line)
+    $pb = New-Object Windows.Controls.ProgressBar
+    $pb.Height = 6
+    $pb.Width = 150
+    $pb.Maximum = 1
+    $pb.BorderThickness = 0
+    $pb.HorizontalAlignment = 'Right'
+    $pb.Margin = '0,8,0,0'
+    $pb.Foreground = Get-Brush '#0E5C3A'
+    $pb.Background = Get-Brush '#E1E6DF'
+    $pb.Visibility = 'Collapsed'
+    [void]$st.Children.Add($pb)
+    [void]$g.Children.Add($st)
+    $more = New-Object Windows.Controls.Button
+    $more.Style = $S.win.FindResource('IconButton')
+    $more.ToolTip = 'Skip'
+    $more.VerticalAlignment = 'Center'
+    $more.Margin = '10,0,0,0'
+    $more.Tag = $T
+    $more.Add_Click({ param($sender, $e) Show-SkipMenu $sender })
+    [Windows.Controls.Grid]::SetColumn($more, 3)
+    [void]$g.Children.Add($more)
+    $b.Child = $g
+    $S.taskRows += @{ task = $T; el = $b; icon = $iconHost; detail = $det; pct = $pct; shown = ''; live = $live; stages = $stages; steps = $steps; bar = $pb; time = $time; close = $close; more = $more; word = $word; qac = $true }
+    return $b
+}
+
+# A step's status mark (the app's dots; the spinner while it runs; a clock while it waits).
+function New-QacTaskMark([string]$State) {
+    switch ($State) {
+        'running' { return (New-StatusIcon 'running' 18) }
+        'pending' { return (New-QacIcon 'clock' 18 '#5E6A62') }
+        'done' { return (New-QacDot 'good' 20) }
+        'attention' { return (New-QacDot 'attention' 20) }
+        'failed' { return (New-QacDot 'problem' 20) }
+        'opened' { return (New-QacDot 'ready' 20) }
+    }
+    return (New-QacDot 'pending' 20)
+}
+
+# A step's status word; returns the detail to show under its name (the kit's "Waiting" is the word here).
+function Set-QacTaskWord($Row, [string]$State, [string]$Detail) {
+    $t = $Row.task
+    $item = $t.item
+    $words = @{ pending = @('Waiting', '#5E6A62', 'Normal'); done = @('Done', '#166534', 'SemiBold'); attention = @('Needs a look', '#8A4500', 'SemiBold')
+                failed = @('Did not work', '#9F1F14', 'SemiBold'); opened = @('Open', '#1D4F91', 'SemiBold'); skipped = @('Skipped', '#5E6A62', 'Normal') }
+    $w = $words[$State]
+    if ($State -eq 'running') {
+        $verb = 'Working'
+        if ($t.kind -eq 'program') { $verb = $(if ($item.action -eq 'remove') { 'Removing' } else { 'Installing' }) }
+        if ($t.skip) { $verb = 'Stopping' }
+        $w = @($verb, '#0E5C3A', 'SemiBold')
+    }
+    if ($State -eq 'failed' -and $t.kind -eq 'restore') { $w = @('Could not be made', '#9F1F14', 'SemiBold') }
+    if ($State -eq 'skipped') {
+        if ("$($t.state)" -eq 'skipped' -and "$($t.detail)" -like 'Not started*') { $w = @('Not started', '#5E6A62', 'Normal') }
+        elseif ($t.skip -eq 'ignore') { $w = @('Ignored', '#5E6A62', 'Normal') }
+    }
+    if (-not $w) { $w = @('', '#5E6A62', 'Normal') }
+    if ($Row.word.Text -ne $w[0]) { $Row.word.Text = $w[0] }
+    $Row.word.Foreground = Get-Brush $w[1]
+    $Row.word.FontWeight = $w[2]
+    # Under the name: what it changes, while it waits; the news, once there is some.
+    $plain = "$($t.detail)"
+    if ($State -eq 'skipped' -and "$($t.state)" -ne 'skipped') { $plain = $(if ($t.skip -eq 'ignore') { 'Not suggested again' } else { '' }) }
+    if ($State -eq 'skipped' -and $plain -like 'Not started*') { $plain = '' }
+    if ($State -eq 'running' -and $t.skip) { $plain = 'Stopping after this step' }
+    if (-not $plain -and $t.kind -eq 'program' -and $item.action -eq 'update' -and $item.version -and $item.available) { $plain = 'Version ' + $item.version + ' to ' + $item.available }
+    if (-not $plain -and $t.kind -eq 'program' -and $item.action -eq 'remove') { $plain = 'To be removed' }
+    $Row.detail.Visibility = $(if ($plain) { 'Visible' } else { 'Collapsed' })
+    return $plain
+}
+
+# The progress card: which step of how many, how far along, and what is happening now.
+function Update-QacProgress($Current, [double]$Fraction) {
+    $S = $script:UW
+    if (-not $S.ProgTitle) { return }
+    $n = $S.taskRows.Count
+    $t = $null
+    $verb = 'Working on'
+    $what = ''
+    if ($Current) {
+        $t = $S.taskRows[$Current - 1].task
+        $what = "$($t.title)"
+        if ($t.kind -eq 'program' -and "$($t.item.name)") {
+            $what = "$($t.item.name)"
+            $verb = $(if ($t.item.action -eq 'remove') { 'Removing' } else { 'Installing' })
+        } elseif ($t.kind -ne 'restore') { $verb = 'Installing' }
+    }
+    if ($Current) { $S.ProgTitle.Text = ('{0} {1} of {2}' -f $verb, $Current, $n) }
+    elseif (-not $S.finished) { $S.ProgTitle.Text = 'Getting ready' }
+    $S.OverallText.Text = ('{0}% done' -f [int][Math]::Floor($Fraction * 100))
+    $S.ProgNow.Inlines.Clear()
+    if ($Current) {
+        $lead = $(if ($t.kind -eq 'program' -and "$($t.item.name)") { 'Now ' + $verb.ToLower() + ' ' } else { 'Now: ' })
+        $S.ProgNow.Inlines.Add((New-Object Windows.Documents.Run($lead)))
+        $r = New-Object Windows.Documents.Run($what)
+        $r.FontWeight = 'SemiBold'
+        $S.ProgNow.Inlines.Add($r)
+        $S.ProgNow.Visibility = 'Visible'
+    } else { $S.ProgNow.Visibility = 'Collapsed' }
+}
+
+# The end, as the mockups have it: a card that says how it went (with its button), the restart
+# card when Windows needs one, what to do when nothing could be changed, and every step.
+function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win11) {
+    $S = $script:UW
+    $S.HeadBar.Visibility = 'Collapsed'
+    $S.ProgressCard.Visibility = 'Collapsed'
+    $S.NextBox.Visibility = 'Collapsed'
+    $S.FootBar.Visibility = 'Collapsed'
+    $S.HeroCard.Visibility = 'Visible'
+    $S.BigIcon.Children.Clear()
+    if ($NoRestore -or $Bad) { [void]$S.BigIcon.Children.Add((New-QacDot 'attention' 64)) }
+    elseif ($Setup) { [void]$S.BigIcon.Children.Add((New-QacDot 'ready' 64)) }
+    elseif (Test-KitMotion) { [void]$S.BigIcon.Children.Add((New-KitDoneMark 64)); Add-KitCelebration $S.BigIcon }
+    else { [void]$S.BigIcon.Children.Add((New-QacDot 'good' 64)) }
+    $tasks = @($S.tasks)
+    if ($NoRestore) {
+        $S.WorkTitle.Text = 'Nothing was updated'
+        $S.WorkSub.Text = 'A restore point could not be made, so nothing was changed on this PC.'
+    } elseif (-not $Bad -and -not $Setup) {
+        $upd = @($tasks | Where-Object { $_.state -eq 'done' -and $_.kind -ne 'restore' -and -not ($_.kind -eq 'program' -and $_.item.action -eq 'remove') }).Count
+        $rem = @($tasks | Where-Object { $_.state -eq 'done' -and $_.kind -eq 'program' -and $_.item.action -eq 'remove' }).Count
+        $parts = @()
+        if ($upd) { $parts += (Get-Plural $upd 'update' 'updates') + ' installed' }
+        if ($rem) { $parts += (Get-Plural $rem 'program' 'programs') + ' removed' }
+        $line = $(if ($parts.Count) { ($parts -join ' and ') } else { 'Everything you chose is done' })
+        if ($S.workStartedAt) { $line += ' in ' + (Get-Plural ([int][Math]::Max(1, [Math]::Round(((Get-Date) - $S.workStartedAt).TotalMinutes))) 'minute' 'minutes') }
+        $S.WorkTitle.Text = 'Your updates are done'
+        $S.WorkSub.Text = $line + '. ' + $S.NextText.Text
+    } else { $S.WorkSub.Text = $S.WorkSub.Text + ' ' + $S.NextText.Text }
+    if ($global:CheckupUpd.DryRun -and -not $NoRestore) { $S.WorkSub.Text += ' (Dry run: nothing was changed.)' }
+    # The buttons leave the bar at the bottom: the restart card has them, or else the card above.
+    foreach ($btn in @($S.BtnSecond, $S.BtnMain)) { if ($btn.Parent -is [Windows.Controls.Panel]) { $btn.Parent.Children.Remove($btn) } }
+    $S.HeroActions.Children.Clear()
+    $S.TaskList.Children.Clear()
+    if ($S.result.restart -and -not $Win11) {
+        $S.BtnSecond.Content = 'Later'
+        [void]$S.TaskList.Children.Add((New-QacNoteCard 'restart' 'Restart to finish' 'Windows needs to restart to finish installing updates. Save anything you are working on first.' @($S.BtnMain, $S.BtnSecond)))
+    } else { $S.BtnMain.Margin = '0'; [void]$S.HeroActions.Children.Add($S.BtnMain) }
+    if ($NoRestore) {
+        $rp = @($tasks | Where-Object { $_.kind -eq 'restore' })[0]
+        $help = ''
+        if ($rp -and "$($rp.detail)" -match ', so nothing was updated\. (.+)$') { $help = $Matches[1] }
+        if (-not $help) { $help = 'You can run the updates again once a restore point can be made.' }
+        [void]$S.TaskList.Children.Add((New-QacNoteCard 'info' 'What to do' $help @()))
+    }
+    $h = New-QacSignText $(if ($NoRestore) { 'What happened' } else { 'What was updated' }) 20 '#15201A'
+    $h.Margin = '2,26,0,10'
+    [void]$S.TaskList.Children.Add($h)
+    $card = New-QacCard '0'
+    $list = New-Object Windows.Controls.StackPanel
+    $card.Child = $list
+    for ($i = 0; $i -lt $tasks.Count; $i++) { [void]$list.Children.Add((New-QacDoneRow $tasks[$i] ($i -eq 0))) }
+    [void]$S.TaskList.Children.Add($card)
+    $S.WorkScreen.ScrollToTop()
+    Invoke-KitStagger $S.TaskList 40
+}
+
+# The amber card (Restart to finish, What to do): a tile, a heading and words, and its buttons.
+function New-QacNoteCard([string]$Icon, [string]$Title, [string]$Text, $Buttons) {
+    $b = New-Object Windows.Controls.Border
+    $b.Background = Get-Brush '#FFF7E8'
+    $b.BorderBrush = Get-Brush '#F1D29A'
+    $b.BorderThickness = 1
+    $b.CornerRadius = 16
+    $b.Padding = '24,20,24,20'
+    $b.Margin = '0,20,0,0'
+    $g = New-Object Windows.Controls.Grid
+    foreach ($w in @('Auto', '*', 'Auto')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
+    $tile = New-QacTile $Icon 'restart'
+    $tile.VerticalAlignment = 'Top'
+    [void]$g.Children.Add($tile)
+    $sp = New-Object Windows.Controls.StackPanel
+    $sp.Margin = '18,0,18,0'
+    $sp.VerticalAlignment = 'Center'
+    [Windows.Controls.Grid]::SetColumn($sp, 1)
+    [void]$sp.Children.Add((New-QacSignText $Title 19 '#15201A'))
+    $tx = New-Text $Text 15 '#4A3A1E'
+    $tx.TextWrapping = 'Wrap'
+    $tx.Margin = '0,4,0,0'
+    [void]$sp.Children.Add($tx)
+    [void]$g.Children.Add($sp)
+    $bp = New-Object Windows.Controls.StackPanel
+    $bp.Orientation = 'Horizontal'
+    $bp.VerticalAlignment = 'Center'
+    [Windows.Controls.Grid]::SetColumn($bp, 2)
+    $k = 0
+    foreach ($btn in @($Buttons)) {
+        if ($null -eq $btn) { continue }
+        $btn.Margin = $(if ($k) { '10,0,0,0' } else { '0' })
+        [void]$bp.Children.Add($btn)
+        $k++
+    }
+    [void]$g.Children.Add($bp)
+    $b.Child = $g
+    return $b
+}
+
+# One step at the end: its mark, its name (and what went wrong, when something did), and on the
+# right what came of it.
+function New-QacDoneRow($T, [bool]$First) {
+    $b = New-Object Windows.Controls.Border
+    $b.Padding = '22,14,22,14'
+    $b.MinHeight = 56
+    if (-not $First) { $b.BorderBrush = Get-Brush '#EEF0EB'; $b.BorderThickness = '0,1,0,0' }
+    $g = New-Object Windows.Controls.Grid
+    foreach ($w in @('Auto', '*', 'Auto')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
+    $state = "$($T.state)"
+    if ($state -eq 'done' -and $T.opened) { $state = 'opened' }
+    $dot = New-QacTaskMark $(if ($state -eq 'pending' -or $state -eq 'running') { 'skipped' } else { $state })
+    $dot.VerticalAlignment = 'Top'
+    $dot.Margin = '0,1,0,0'
+    [void]$g.Children.Add($dot)
+    $sp = New-Object Windows.Controls.StackPanel
+    $sp.Margin = '14,0,16,0'
+    $sp.VerticalAlignment = 'Center'
+    [Windows.Controls.Grid]::SetColumn($sp, 1)
+    $nm = New-Text $T.title 15 '#15201A' 'SemiBold'
+    $nm.TextWrapping = 'Wrap'
+    [void]$sp.Children.Add($nm)
+    $detail = "$($T.detail)"
+    $right = ''; $rc = '#5E6A62'; $rw = 'Normal'
+    switch ($state) {
+        'done' { $right = $detail; $detail = '' }
+        'opened' { $right = 'Open in its own window'; $rc = '#1D4F91'; $rw = 'SemiBold' }
+        'attention' { $right = 'Needs a look'; $rc = '#8A4500'; $rw = 'SemiBold' }
+        'failed' {
+            $right = $(if ($T.kind -eq 'restore') { 'Could not be made' } else { 'Did not work' }); $rc = '#9F1F14'; $rw = 'SemiBold'
+            if ($T.kind -eq 'restore' -and $detail -match '^(.+?), so nothing was updated\.') { $detail = $Matches[1] + '.' }
+        }
+        default {
+            if ($detail -like 'Not started*') { $right = 'Not started'; $detail = '' }
+            elseif ($T.skip -eq 'ignore') { $right = 'Ignored'; $detail = 'Not suggested again' }
+            else { $right = 'Skipped'; if ($detail -eq 'Skipped') { $detail = '' } }
+        }
+    }
+    if ($detail) {
+        $d = New-Text $detail 14 '#5E6A62'
+        $d.TextWrapping = 'Wrap'
+        $d.Margin = '0,2,0,0'
+        [void]$sp.Children.Add($d)
+    }
+    [void]$g.Children.Add($sp)
+    $r = New-Text $right 14 $rc $rw
+    $r.VerticalAlignment = 'Center'
+    $r.TextWrapping = 'Wrap'
+    $r.MaxWidth = 260
+    $r.TextAlignment = 'Right'
+    [Windows.Controls.Grid]::SetColumn($r, 2)
+    [void]$g.Children.Add($r)
+    $b.Child = $g
+    return $b
 }
 
 # ------------------------------------------------------------------ inside the QAC app --
@@ -1600,6 +2114,7 @@ function Show-EmbedLoading([bool]$Busy, [string]$Problem) {
     $title = 'Looking for updates'
     if ($Problem) { $title = 'Could not look for updates' }
     $tt = New-Text $title 22 '#101828' 'SemiBold'
+    if (Test-QacLook) { $tt.FontFamily = Get-QacSignFont; $tt.FontSize = 28; $tt.FontWeight = 'Bold' }
     $tt.HorizontalAlignment = 'Center'
     [void]$sp.Children.Add($tt)
     $sub = 'Checking your programs, Windows and drivers. This takes a minute or so.'

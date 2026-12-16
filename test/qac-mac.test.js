@@ -102,14 +102,115 @@ test('qac/mac/bin: the prebuilt app is the one these sources and the kit\'s file
   const res = path.join(MAC, 'bin', 'QAC Mac Updater.app', 'Contents', 'Resources');
   const pairs = [['collect/assess-mac.sh', 'collect/assess-mac.sh'], ['collect/update-mac.sh', 'collect/update-mac.sh'], ['collect/rules.json', 'collect/rules.json'],
     ['collect/mac-update/helper.js', 'collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'collect/mac-update/jxa-check.js'],
-    ['app/kb.js', 'app/kb.js'], ['app/engine.js', 'app/engine.js'], ['qac/mac/qac-check.sh', 'qac/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'qac/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'qac/mac/reminder.sh']];
+    ['app/kb.js', 'app/kb.js'], ['app/engine.js', 'app/engine.js'], ['app/password.js', 'app/password.js'], ['qac/mac/qac-check.sh', 'qac/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'qac/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'qac/mac/reminder.sh']];
   for (const [inside, kit] of pairs) assert.equal(sha(lf(path.join(res, inside))), sha(lf(path.join(ROOT, kit))), inside + ' in the app is not the kit\'s current file (rebuild the app)');
+  // ...always with LF line ends, whatever checkout it was built from.
+  for (const [inside] of pairs) assert.ok(!fs.readFileSync(path.join(res, inside)).includes(13), inside + ' in the app has CR line ends');
   for (const gone of ['collect/mac-update/window.html', 'collect/mac-update/window.js', 'collect/mac-update/start.html']) assert.ok(!fs.existsSync(path.join(res, gone)), gone + ' is not part of the app');
   const info = read(path.join(MAC, 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist'));
   assert.match(info, /com\.qac\.macupdater/);
   assert.match(info, /<string>10\.13<\/string>/);
   assert.ok(fs.existsSync(path.join(res, 'AppIcon.icns')));
   assert.equal(sha(fs.readFileSync(path.join(res, 'AppIcon.icns'))), sha(fs.readFileSync(path.join(ROOT, 'qac', 'brand', 'QAC.icns'))), 'the app has the QAC icon');
+});
+
+test('qac/mac: the Passwords page keeps what is typed to itself (shared/PASSWORD.md)', () => {
+  const pw = read(path.join(SRC, 'QacPassword.m'));
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const code = pw.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  // The checker is the shared one, run inside the app; the text goes in as a value, not as script.
+  assert.match(pw, /@"app\/password\.js"/);
+  assert.match(code, /callWithArguments:@\[text/);
+  assert.ok(!/evaluateScript:[^\n]*(text|pwText|stringValue)/.test(code), 'what is typed is never pasted into a script');
+  // Nothing typed is logged, saved, put on the clipboard or sent.
+  assert.ok(!/NSLog|generalPasteboard|pasteboardWithName|pasteboardWithUniqueName|writeObjects|QWriteFile|writeToFile|writeToURL|NSUserDefaults|NSURLSession|NSURLConnection|printf/.test(code), 'no logging, saving, clipboard or network');
+  // Hidden (dots) until Show; while hidden, what was found is named without pieces of it.
+  assert.match(code, /NSSecureTextField/);
+  assert.match(code, /self\.pwShown \? QStr\(f\[@"shown"\]\) : QStr\(f\[@"hidden"\]\)/);
+  // The shown box keeps exactly what is typed: no spelling fixes, substitutions, completion or undo.
+  for (const k of ['allowsUndo = NO', 'automaticQuoteSubstitutionEnabled = NO', 'automaticTextReplacementEnabled = NO', 'automaticSpellingCorrectionEnabled = NO', 'continuousSpellCheckingEnabled = NO']) assert.ok(code.includes(k), k);
+  assert.match(main, /windowWillReturnFieldEditor[\s\S]{0,120}pwFieldEditor/);
+  // ...and what it shows cannot be copied, cut, dragged out or handed to a Service.
+  assert.match(code, /\[\[QPwEditor alloc\]/);
+  for (const k of ['- (void)copy:(id)s { NSBeep(); }', '- (void)cut:(id)s { NSBeep(); }', 'writeSelectionToPasteboard:(NSPasteboard *)pb types:(NSArray *)types { return NO; }', 'dragSelectionWithEvent:']) assert.ok(code.includes(k), k);
+  // Cleared when another page is drawn, and when the window closes or the app quits.
+  assert.match(main, /if \(!\[p isEqualToString:@"passwords"\]\) \[self pwClear\]/);
+  assert.match(main, /windowShouldClose[\s\S]{0,160}\[self pwClear\]/);
+  assert.match(main, /applicationShouldTerminate[\s\S]{0,700}\[self pwClear\]/);
+  assert.match(code, /- \(void\)pwClear \{[\s\S]{0,700}self\.pwCtx = nil;[\s\S]{0,80}removeAllActions/);
+  // Test commands that carry a password are never written to the control log.
+  assert.match(main, /\[s hasPrefix:@"pw"\] \? @"> pw \(not logged\)"/);
+  // The box takes at most 64 characters: a huge paste is cut there before it is checked.
+  assert.match(code, /#define PW_MAX 64\b/);
+  assert.match(code, /- \(void\)pwChanged \{\s*\[self pwCap\];\s*\[self pwRender:YES\];/);
+  assert.match(code, /- \(void\)pwCap \{[\s\S]{0,200}if \(t\.length <= PW_MAX\) return;[\s\S]{0,300}substringToIndex:keep/);
+  // No right-click menu, Look Up, speech, prediction or Writing Tools for the shown box.
+  for (const k of ['- (NSMenu *)menuForEvent:(NSEvent *)e { return nil; }', '- (void)quickLookWithEvent:(NSEvent *)e {}', '- (void)startSpeaking:(id)s { NSBeep(); }', '@"setInlinePredictionType:"', '@"setWritingToolsBehavior:"', 'NoAssist(t);']) assert.ok(code.includes(k), k);
+  // An example empties both boxes, and what the page said about them, before it goes in (so no
+  // piece of a hidden password is ever shown); no typewriter, no bricks; the examples' note shows.
+  assert.match(code, /- \(void\)pwUseExample:[\s\S]{0,400}self\.pwSecure\.stringValue = @"";\s*self\.pwPlain\.stringValue = @"";[\s\S]{0,100}self\.pwLast = nil;\s*\[self pwShowBox:YES\];/);
+  assert.ok(!/pwTyping|scheduledTimer|QBrick/.test(code), 'no typewriter, no brick wall');
+  assert.match(code, /@"examplesNote"/);
+});
+
+test('qac/mac: animations are quick and stop when the Mac asks for reduced motion (and in tests)', () => {
+  const ui = read(path.join(SRC, 'QacUI.m'));
+  const main = read(path.join(SRC, 'QacMain.m'));
+  assert.match(ui, /accessibilityDisplayShouldReduceMotion/);
+  assert.match(ui, /BOOL QMotion\(void\)/);
+  assert.match(main, /QSetMotion\([^;]*!ctl\.length/, 'off when a test drives the window, unless QAC_MOTION asks');
+  // Quick: under half a second, but for the score ring's sweep and the confetti, which hold nothing up.
+  const longer = { sweep: 0.8, fall: 1.8 };
+  for (const m of ui.matchAll(/ctx\.duration = QDur\(([\d.]+)\)|QTween\([^,]+, @"(\w+)", ([\d.]+)/g)) assert.ok(Number(m[1] || m[3]) <= (longer[m[2]] || 0.5), 'short: ' + m[0]);
+});
+
+test('qac/mac: the QAC look (qac/DESIGN.md): green sidebar over the page, road-sign typeface from the Mac itself, a window that does not come back by itself', () => {
+  const h = read(path.join(SRC, 'Qac.h'));
+  const ui = read(path.join(SRC, 'QacUI.m'));
+  const main = read(path.join(SRC, 'QacMain.m'));
+  // the colours of the look
+  for (const [k, v] of [['kQGreen', '0x0E5C3A'], ['kQDeep', '0x0A4A2E'], ['kQPaper', '0xF4F5F1'], ['kQInk', '0x15201A'], ['kQRailW', '248']]) assert.match(h, new RegExp(`\\b${k}\\b[^\\n]*${v}`), k);
+  // the sign typeface is the Mac's own DIN (no font is downloaded or put in the app), else the system's bold
+  assert.match(ui, /NSFont \*QSignFont\(CGFloat size\) \{\s*NSFont \*f = \[NSFont fontWithName:@"DINAlternate-Bold" size:size\];\s*return f \?: \[NSFont systemFontOfSize:size weight:NSFontWeightBold\];/);
+  const files = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : [e.name]));
+  assert.ok(!files(MAC).some((f) => /\.(ttf|otf|ttc|woff2?)$/i.test(f)), 'no font files');
+  // the window: content under a clear title bar, the sidebar drawn above the page, not reopened by macOS
+  assert.match(main, /NSWindowStyleMaskFullSizeContentView/);
+  assert.match(main, /self\.win\.titlebarAppearsTransparent = YES;/);
+  assert.match(main, /self\.win\.restorable = NO;/);
+  assert.match(main, /\[root addSubview:self\.railView positioned:NSWindowAbove relativeTo:nil\];/, 'the scroll view may draw past its edge: the sidebar stays on top');
+  assert.match(ui, /@implementation QRail[\s\S]*?- \(NSView \*\)hitTest:[\s\S]*?return v == self \? nil : v;/, 'the green itself lets the window be dragged');
+  // An app for macOS 10.13 gets the old text layout, which sets DIN's lines far apart and low: its
+  // lines have a fixed height wherever it is used, also when a label's words change later (never
+  // stringValue on a label, only on the boxes people type in) and when it is drawn by hand.
+  assert.match(ui, /void QSignLines\(NSMutableParagraphStyle \*ps, NSFont \*f\) \{\s*if \(!\[f\.fontName hasPrefix:@"DIN"\]\) return;\s*ps\.lineSpacing = 0;\s*ps\.minimumLineHeight = ps\.maximumLineHeight = ceil\(f\.pointSize \* 1\.17\);/);
+  for (const fn of ['NSTextField *QAttrText(', 'NSTextField *QLine(', 'void QSetText(']) assert.match(ui.slice(ui.indexOf(fn), ui.indexOf('\n}\n', ui.indexOf(fn))), /QSignLines\(ps, f\);/, fn);
+  const inputs = /^(\[self pwField\]|self\.pwSecure|self\.pwPlain|self\.search|was|now|f)$/;
+  for (const f of SOURCES) {
+    for (const m of read(path.join(SRC, f)).matchAll(/([\w.\]\[ ]+?)\.stringValue = /g)) assert.match(m[1].trim(), inputs, `${f}: ${m[0]} (use QSetText for a label)`);
+  }
+  const pw = read(path.join(SRC, 'QacPassword.m'));
+  assert.match(pw.slice(pw.indexOf('static void DrawCentered('), pw.indexOf('drawWithRect:')), /QSignLines\(ps, at\[NSFontAttributeName\]\);/, 'the sign\'s words keep their line height');
+});
+
+test('qac/mac: "Need a hand?" shows only a valid QAC helper.json from the data folder, as plain text', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const model = read(path.join(SRC, 'QacModel.m'));
+  // the installer's file, by its exact name, in the data folder; a regular file of at most 4 KB
+  assert.match(main, /- \(NSDictionary \*\)helperInfo \{\s*NSString \*p = \[self\.dataDir stringByAppendingPathComponent:@"QAC helper\.json"\];\s*NSDictionary \*a = \[\[NSFileManager defaultManager\] attributesOfItemAtPath:p error:nil\];\s*if \(!a \|\| !\[a\.fileType isEqualToString:NSFileTypeRegular\] \|\| a\.fileSize > 4096\) return nil;\s*return QHelperFrom\(QReadFile\(p\)\);/);
+  assert.match(main, /Library\/Application Support\/QAC Mac Updater/);
+  // {"name", "contact"}: both needed, control and line characters dropped, trimmed, 60 characters at most
+  const fn = model.slice(model.indexOf('static NSString *HelperText('), model.indexOf('@implementation QApp (Model)'));
+  assert.match(fn, /if \(!\[v isKindOfClass:\[NSString class\]\]\) return nil;/);
+  for (const set of ['controlCharacterSet', 'newlineCharacterSet', 'illegalCharacterSet']) assert.ok(fn.includes(set), set);
+  assert.match(fn, /if \(t\.length > 60\) \{\s*t = \[t substringToIndex:\[t rangeOfComposedCharacterSequenceAtIndex:60\]\.location\];/, 'cut at 60, never inside a character');
+  assert.match(fn, /if \(!json\.length \|\| json\.length > 4096\) return nil;/);
+  assert.match(fn, /if \(!\[o isKindOfClass:\[NSDictionary class\]\]\) return nil;/);
+  assert.match(fn, /NSString \*name = HelperText\(o\[@"name"\]\), \*contact = HelperText\(o\[@"contact"\]\);\s*if \(!name \|\| !contact\) return nil;/);
+  // shown as plain words: not selectable, no styled text, no links
+  assert.match(main, /for \(NSTextField \*t in @\[self\.helpName, self\.helpContact\]\) \{ t\.selectable = NO; t\.allowsEditingTextAttributes = NO; \}/);
+  const card = main.slice(main.indexOf('NSDictionary *hp = [self helperInfo]'), main.indexOf('self.helpCard = card;'));
+  assert.ok(card.length > 0 && !/NSLinkAttributeName|openURL|NSDataDetector|mailto/.test(card), 'no links made from it');
 });
 
 // ------------------------------------------------------------------ reminder.sh
@@ -445,7 +546,7 @@ test('build-app.sh: on a Mac it makes a universal native app for macOS 10.13 or 
     assert.match(ver, /LC_VERSION_MIN_MACOSX[\s\S]{0,60}version 10\.13/, 'the Intel program runs on macOS 10.13');
     const res = path.join(app, 'Contents', 'Resources');
     for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/rules.json', 'collect/mac-update/helper.js', 'collect/mac-update/jxa-check.js',
-      'app/engine.js', 'app/kb.js', 'qac/mac/qac-check.sh', 'qac/mac/qac-update.sh', 'qac/mac/reminder.sh', 'AppIcon.icns']) {
+      'app/engine.js', 'app/kb.js', 'app/password.js', 'qac/mac/qac-check.sh', 'qac/mac/qac-update.sh', 'qac/mac/reminder.sh', 'AppIcon.icns']) {
       assert.ok(fs.existsSync(path.join(res, f)), f);
     }
     assert.equal(spawnSync('/usr/bin/codesign', ['--verify', '--deep', app]).status, 0, 'the seal is good');

@@ -80,7 +80,7 @@ const helpers = (body, env) => {
 };
 
 // Loads the model stand-in and the page helpers (functions only; nothing is drawn).
-const withPages = (body, env) => helpers(". '" + path.join(WIN, 'QacModelStub.ps1') + "'; . '" + path.join(WIN, 'QacPages.ps1') + "'; " + body, env);
+const withPages = (body, env) => helpers(". '" + path.join(WIN, 'QacModelStub.ps1') + "'; . '" + path.join(WIN, 'QacPages.ps1') + "'; . '" + path.join(WIN, 'QacPasswordPage.ps1') + "'; " + body, env);
 
 test('the model stand-in gives the report model shape for every sample (the real engine returns the same shape)', { skip, timeout: 120000 }, () => {
   const m = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $one = Get-QacReportModelStub @($c[0]) @() @{}; ConvertTo-Json -Compress -Depth 8 -InputObject @{ m = $m; one = $one }");
@@ -505,9 +505,210 @@ test('the window starts only things from the install folder and keeps its data i
   assert.doesNotMatch(app, /Desktop/);
 });
 
+// ---------------------------------------------------------------- the QAC look (qac/DESIGN.md "The QAC look")
+
+// Every text on a page (a text made of runs is read whole), and every button's automation id.
+const readPage = `
+    $script:texts = New-Object System.Collections.ArrayList; $script:ids = New-Object System.Collections.ArrayList
+    function Read-QacPage($el) {
+      if ($el -is [Windows.Controls.TextBlock]) { $t = [string]$el.Text; if (-not $t) { $t = (@($el.Inlines | ForEach-Object { if ($_ -is [Windows.Documents.Run]) { $_.Text } }) -join '') }; [void]$script:texts.Add($t) }
+      if ($el -is [Windows.Controls.Button]) { [void]$script:ids.Add([string][Windows.Automation.AutomationProperties]::GetAutomationId($el)) }
+      foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacPage $ch } }
+    }
+`;
+const lookLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacEngine.ps1')}'` + readPage;
+
+test('the QAC look: green sidebar with the QAC badge and line icons, the sign typeface, every named part of the window there, and a green Windows 11 title bar', { skip, timeout: 120000 }, () => {
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  const names = app.match(/foreach \(\$n in @\(([\s\S]*?)\)\) \{\s*\$S\[\$n\] = \$win\.FindName\(\$n\)/)[1].match(/'[A-Za-z]+'/g).map((s) => s.slice(1, -1));
+  assert.ok(names.includes('HelperCard') && names.includes('NavOverview') && !names.includes('RailScore'), names.join(' '));
+  const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
+    $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
+    $missing = @(${names.map((n) => "'" + n + "'").join(', ')} | Where-Object { -not $w.FindName($_) })
+    $styles = @('Primary', 'Secondary', 'Plain', 'Nav', 'Toggle', 'Pick', 'Card', 'Ring') | Where-Object { -not $w.TryFindResource($_) }
+    $nav = @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavSettings') | ForEach-Object { [string]$w.FindName($_).Tag }
+    ConvertTo-Json -Compress -InputObject @{ missing = @($missing); styles = @($styles); sidebar = [string]$w.FindName('NavOverview').Parent.Parent.Background
+      helper = [string]$w.FindName('HelperCard').Visibility; nameType = $w.FindName('HelperName').GetType().Name; contactType = $w.FindName('HelperContact').GetType().Name; nav = @($nav) }`);
+  assert.deepEqual(out.missing, [], 'every part the app looks up is in the window');
+  assert.deepEqual(out.styles, [], 'the window has the shared styles');
+  assert.equal(out.helper, 'Collapsed', '"Need a hand?" is hidden until a helper file is read');
+  assert.deepEqual([out.nameType, out.contactType], ['TextBlock', 'TextBlock'], 'the helper is plain text');
+  for (const t of out.nav) assert.match(t, /^M[\d .,A-Za-z-]+$/, 'each page has a line icon');
+  const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
+  assert.match(xaml, /#0E5C3A/, 'sign green');
+  assert.match(xaml, /Bahnschrift/, 'the sign typeface (built into Windows; nothing is downloaded)');
+  assert.doesNotMatch(xaml, /Hyperlink|NavigateUri/, 'nothing in the window is a link');
+  // Windows 11 colours the title bar (caption 35, text 36); Windows 10 ignores it.
+  const tb = app.match(/function Set-QacTitleBar[\s\S]*?\n\}/)[0];
+  assert.match(tb, /DwmSetWindowAttribute\(\$h, 35, \[ref\]\$green, 4\)/);
+  assert.match(tb, /DwmSetWindowAttribute\(\$h, 36, \[ref\]\$white, 4\)/);
+  assert.match(tb, /try \{[\s\S]*\} catch \{\}/);
+  assert.match(app, /Add_SourceInitialized\(\{ Set-QacTitleBar/);
+  assert.match(fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /QacSignFontName = 'Bahnschrift, Segoe UI Variable Display, Segoe UI'/);
+});
+
+test('"Need a hand?": shown only for a valid helper file in the install folder, as plain text, at most 60 characters, without control or hidden characters', { skip, timeout: 120000 }, () => {
+  const tmp = tmpDir('qac-helper-');
+  try {
+    const put = (name, text) => { const f = path.join(tmp, name); fs.writeFileSync(f, text, 'utf8'); return f; };
+    const files = {
+      good: put('good.json', JSON.stringify({ name: 'Alex Example', contact: 'alex@example.com' })),
+      bom: put('bom.json', '\ufeff' + JSON.stringify({ name: 'Alex Example', contact: 'alex@example.com' })),
+      odd: put('odd.json', JSON.stringify({ name: 'Alex\u0007 Exa\u202emple\r\n', contact: 'alex@example.com   ' + 'x'.repeat(80), link: 'https://example.com' })),
+      huge: put('huge.json', JSON.stringify({ name: 'Alex Example', contact: 'alex@example.com', pad: 'x'.repeat(5000) })),
+      number: put('number.json', JSON.stringify({ name: 'Alex Example', contact: 12345 })),
+      list: put('list.json', JSON.stringify(['Alex Example', 'alex@example.com'])),
+      empty: put('empty.json', JSON.stringify({ name: '\u0001\u0002', contact: 'alex@example.com' })),
+      broken: put('broken.json', '{"name": "Alex Example", "contact": '),
+      missing: path.join(tmp, 'missing.json')
+    };
+    const body = Object.keys(files).map((k) => k + " = (Read-QacHelperCard '" + files[k] + "')").join('; ');
+    const out = helpers(`$r = @{ ${body} }; $p = Get-QacPaths '${WIN}'; ConvertTo-Json -Compress -Depth 4 -InputObject @{ r = $r; file = $p.HelperFile }`, { QAC_HELPER_FILE: '' });
+    assert.deepEqual(out.r.good, { name: 'Alex Example', contact: 'alex@example.com' });
+    assert.deepEqual(out.r.bom, { name: 'Alex Example', contact: 'alex@example.com' });
+    assert.equal(out.r.odd.name, 'Alex Example', 'control and right-to-left characters dropped');
+    assert.ok(out.r.odd.contact.length <= 60 && out.r.odd.contact.startsWith('alex@example.com x'), 'cut to 60, spaces made one: ' + out.r.odd.contact);
+    assert.deepEqual(Object.keys(out.r.odd).sort(), ['contact', 'name'], 'only the name and the contact are kept');
+    for (const k of ['huge', 'number', 'list', 'empty', 'broken', 'missing']) assert.equal(out.r[k], null, k + ' is not shown');
+    assert.equal(out.file, path.join(ROOT, 'QAC helper.json'), 'read from the install folder (the app\'s root)');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /\$helper = Read-QacHelperCard \$paths\.HelperFile\r?\n\s+if \(\$helper\) \{\r?\n\s+\$S\.HelperName\.Text = \$helper\.name\r?\n\s+\$S\.HelperContact\.Text = \$helper\.contact\r?\n\s+\$S\.HelperCard\.Visibility = 'Visible'/);
+  const common = fs.readFileSync(path.join(WIN, 'QacCommon.ps1'), 'utf8');
+  assert.match(common, /\$helper = Get-QacOverride \$root 'QAC_HELPER_FILE'/, 'a test override only, ignored by an installed copy');
+  assert.match(common, /Length -lt 2 -or \$file\.Length -ge 4096/);
+  assert.match(common, /ReparsePoint/);
+});
+
+test('Overview: score sign and grade, who and when, at a glance, what changed, what needs attention and the full report, drawn from the real report model', { skip, timeout: 120000 }, () => {
+  const out = withPages(lookLoad + `
+    $c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @()
+    $p = New-Object Windows.Controls.StackPanel
+    Show-QacOverviewPage $p $m
+    Read-QacPage $p
+    # A part of the full report opens (keyboard or mouse) to show its items.
+    $row = $null
+    foreach ($ch in $p.Children) { if ($ch -is [Windows.Controls.Border] -and $ch.Child -is [Windows.Controls.StackPanel]) { foreach ($b in $ch.Child.Children) { if ($b -is [Windows.Controls.Button] -and [Windows.Automation.AutomationProperties]::GetAutomationId($b) -eq 'Section-backup') { $row = $b } } } }
+    $before = [string]$row.Tag.body.Visibility
+    $row.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    $after = [string]$row.Tag.body.Visibility
+    # At a glance, storage: the free space and a bar of how full the drive is.
+    $q = New-Object Windows.Controls.StackPanel
+    Add-QacGlance $q @{ sections = @(@{ key = 'health'; items = @(@{ id = 'disk-space'; status = 'warn'; title = 'Free disk space'; detail = '14 GB free of 476 GB (3%)' }) }) }
+    $script:texts.Clear(); $script:ids.Clear(); Read-QacPage $q
+    $glance = @($script:texts)
+    $bar = $q.Children[0].Children[3].Child.Children[3]
+    $script:texts.Clear(); Read-QacPage $p
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); ids = @($script:ids); score = [string]$m.score; grade = [string]$m.grade; head = [string]$m.headline
+      before = $before; after = $after; glance = $glance; bar = ($bar -is [Windows.Controls.Grid]); barUsed = $bar.ColumnDefinitions[0].Width.Value }`);
+  const t = out.texts;
+  for (const want of ['SCORE', out.score, 'OUT OF 100', out.head, 'Windows updates', 'Programs', 'Protection', 'Storage', 'What needs your attention', 'Full report', 'Everything stays on this computer. Nothing is sent anywhere.']) assert.ok(t.includes(want), 'shows ' + want + ': ' + t.join(' | '));
+  assert.ok(t.some((x) => new RegExp('^Grade ' + out.grade + ' . (Good|Fair|Needs work)$').test(x)), 'the grade pill');
+  assert.ok(t.some((x) => /^Last checked \d+ days ago, on \d{1,2} [A-Z][a-z]+ \d{4}$/.test(x)), 'when it was checked');
+  assert.ok(t.some((x) => /^(One thing is|Two things are|\w+ things are) holding your score down: /.test(x)), 'what holds the score down');
+  assert.ok(t.some((x) => /^(Better|Lower) by \d+ since your check on \d{1,2} [A-Z][a-z]+/.test(x) || /^No change since/.test(x)), 'what changed since the check before');
+  assert.ok(!t.includes('Your full report') && !t.some((x) => /^Held down by/.test(x)), 'the old wording is gone');
+  for (const id of ['Btn-update', 'Btn-check', 'Btn-saveReport', 'Section-system', 'Section-backup']) assert.ok(out.ids.includes(id), id + ': ' + out.ids.join(' '));
+  assert.deepEqual([out.before, out.after], ['Collapsed', 'Visible'], 'a part of the report opens when pressed');
+  assert.ok(t.some((x) => /^What to do: Set up a backup/.test(x)), 'its items say what to do');
+  assert.ok(out.glance.includes('14 GB free of 476 GB'), out.glance.join(' | '));
+  assert.equal(out.glance.filter((x) => x === 'Not known yet').length, 3, 'what was not found says so');
+  assert.ok(out.bar && Math.abs(out.barUsed - (1 - 14 / 476)) < 0.001, 'the bar shows how full the drive is');
+});
+
+test('History: the scores so far, then every check and update newest first; checks open, the first is "First check", one after an update is "Check after updates"', { skip, timeout: 120000 }, () => {
+  const out = withPages(lookLoad + `
+    $c = @(Get-QacSampleChecks)
+    $u = @(@{ startedAt = (Get-Date).AddDays(-20).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = (Get-Date).AddDays(-20).AddMinutes(14).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); steps = @(); programs = @() })
+    $m = Get-QacReportModel -Checks $c -Updates $u
+    $p = New-Object Windows.Controls.StackPanel
+    Show-QacHistoryPage $p $m
+    Read-QacPage $p
+    $e = New-Object Windows.Controls.StackPanel; Show-QacHistoryPage $e $null
+    $script:texts.Clear(); Read-QacPage $e; $empty = @($script:texts)
+    $script:texts.Clear(); $script:ids.Clear(); Read-QacPage $p
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); ids = @($script:ids); empty = $empty; hist = @($m.history | ForEach-Object { @{ kind = $_.kind; at = $_.at; score = $_.score } }) }`);
+  const t = out.texts;
+  const checks = out.hist.filter((h) => h.kind === 'check');
+  assert.ok(checks.length >= 2 && out.hist.some((h) => h.kind !== 'check'), 'two checks and an update: ' + JSON.stringify(out.hist));
+  assert.ok(t.includes('History') && t.includes('Your score so far'));
+  const d = checks[0].score - checks[checks.length - 1].score;
+  assert.ok(t.includes((d > 0 ? 'Up ' : 'Down ') + Math.abs(d) + (Math.abs(d) === 1 ? ' point' : ' points') + ' since this app was set up'), t.join(' | '));
+  assert.ok(t.includes('First check') && t.includes('Check after updates') && t.includes('Updates'), t.join(' | '));
+  assert.ok(t.includes((d > 0 ? '+' : '-') + Math.abs(d)), 'the change since the check before');
+  assert.deepEqual(out.ids.filter((x) => x.startsWith('History-')), checks.map((h) => 'History-' + h.at), 'each check (only) opens, newest first');
+  assert.ok(out.empty.includes('Nothing here yet'), 'with nothing saved yet');
+});
+
 // ---------------------------------------------------------------- pictures of each page
 
-const pageNames = ['overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed'];
+// ---------------------------------------------------------------- Passwords page and motion
+
+// WPF, the shared window parts and the password checker, plus a way to read every text on a page.
+const pwLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacPassword.ps1')}'
+    function Read-QacTexts($el, $list) {
+      if ($el -is [Windows.Controls.TextBlock]) { [void]$list.Add([string]$el.Text) }
+      foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacTexts $ch $list } }
+    }
+    function Read-QacFound { @($script:QacPw.foundList.Children | ForEach-Object { [string]$_.Children[1].Text }) }
+`;
+
+// The Passwords page's own tests are in test/qac-password-page.test.js.
+
+test('reduced motion (Windows animations off): nothing moves and every page is built in its final state; with motion on, it moves', { skip, timeout: 120000 }, () => {
+  const body = pwLoad + `
+    $c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}
+    $p = New-Object Windows.Controls.StackPanel
+    Add-QacHero $p $m $false; Add-QacAttention $p $m
+    $q = New-Object Windows.Controls.StackPanel
+    Show-QacPasswordPage $q
+    Set-QacPasswordText 'Fluffy2015' $false $true
+    $script:moving = 0; $script:faded = 0; $script:moved = 0
+    function Test-QacStill($el) {
+      if ($el -is [Windows.UIElement]) {
+        if ($el.HasAnimatedProperties) { $script:moving++ }
+        if ($el.Opacity -lt 1) { $script:faded++ }
+        $rt = $el.RenderTransform
+        # (The lock's shackle has a move of its own: it is lifted while the lock is open.)
+        if (($rt -is [Windows.Media.TranslateTransform] -or $rt -is [Windows.Media.ScaleTransform]) -and -not [object]::ReferenceEquals($rt, $script:QacPw.lock.Tag.move)) { $script:moved++ }
+      }
+      foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Test-QacStill $ch } }
+    }
+    Test-QacStill $p; Test-QacStill $q
+    $texts = New-Object System.Collections.ArrayList; Read-QacTexts $p $texts
+    ConvertTo-Json -Compress -InputObject @{ motion = (Test-KitMotion); moving = $script:moving; faded = $script:faded; moved = $script:moved; waiting = $script:KitWait.Count
+      score = [string]$m.score; ringShowsScore = $texts.Contains([string]$m.score); ringAtZero = $texts.Contains('0'); lock = $script:QacPw.lock.Tag.move.Y }`;
+  const still = withPages(body, { KIT_NO_MOTION: '1', KIT_MOTION: '' });
+  assert.equal(still.motion, false);
+  assert.deepEqual([still.moving, still.faded, still.moved, still.waiting], [0, 0, 0, 0], 'no animation, nothing faded or moved, nothing waiting to move');
+  assert.equal(still.ringShowsScore, true, 'the ring shows the score at once');
+  assert.equal(still.lock, -7, 'the lock is drawn open (Very weak)');
+  const moving = withPages(body, { KIT_NO_MOTION: '', KIT_MOTION: '1' });
+  assert.equal(moving.motion, true);
+  assert.ok(moving.waiting > 5, 'with motion, the cards and icons wait to move in when shown');
+  assert.ok(moving.moved > 0, 'with motion, elements get their move and pop transforms');
+  assert.equal(moving.ringAtZero, true, 'with motion, the ring starts at 0 and counts up when shown');
+  // Pictures (and so the tests' pictures) never move.
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /if \(\$Preview -and -not \(\$env:QAC_PREVIEW_AT_MS -and \$env:KIT_MOTION -eq '1'\)\) \{ \$script:KitMotion = \$false \}/);
+  const uw = fs.readFileSync(path.join(ROOT, 'collect', 'UpdateWindow.ps1'), 'utf8');
+  assert.match(uw, /if \(\$PreviewFile\) \{ \$script:KitMotion = \$false \}/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
+});
+
+// The update screens (collect\UpdateWindow.ps1) are drawn in the app's look: the theme goes on after the kit's
+// window parts load, and the page parts the look uses are loaded before the update screens are.
+test('the update screens are in the QAC look: the app turns the theme on before it shows them', () => {
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  const at = (x) => app.indexOf(x);
+  const parts = at("'collect\\WindowParts.ps1'"), theme = at("Set-KitTheme 'qac'"), pages = at("'QacPages.ps1'"), upd = at("'collect\\Update-Windows.ps1'");
+  assert.ok(parts > 0 && theme > parts, 'the theme is turned on after WindowParts.ps1 is loaded');
+  assert.ok(pages > 0 && upd > pages && upd > theme, 'the look and its parts are ready before the update screens load');
+  const uw = fs.readFileSync(path.join(ROOT, 'collect', 'UpdateWindow.ps1'), 'utf8');
+  assert.match(uw, /function Test-QacLook \{ return \(\$script:KitTheme -eq 'qac' -and/, 'only the qac theme reshapes the screens');
+});
+
+const pageNames = ['overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed', 'passwords', 'passwords-empty', 'dialog'];
 test('each page of the window draws (pictures for a look; saved in the test folder, not the kit)', { skip, timeout: 280000 }, () => {
   const tmp = tmpDir('qac-pics-');
   try {

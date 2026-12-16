@@ -1,0 +1,91 @@
+# Password checker: what both apps show
+
+A page in both QAC apps ("Passwords" in the rail) that teaches what makes a password strong,
+for adults who are not technical and older children. You type a password and see, as you type:
+a strength meter, how long a computer would take to guess it, a checklist, what makes it weak, and one next step. Below it: short,
+illustrated lessons and examples.
+
+## Privacy (must hold in both apps)
+
+- Nothing typed is saved, logged, sent anywhere, put on the clipboard, or passed to another
+  program. No network. The box is cleared when you leave the page and when the window closes.
+- No command or log gets the text: Windows passes it to the check as a value (never as script
+  text, never to a cmdlet); the Mac calls the function with it as an argument. The shown box has
+  no copy, cut, drag, right-click menu, Look Up, Services, spelling or text prediction.
+- The box hides what is typed (dots) until "Show" is pressed. While hidden, `found` is shown with
+  `hidden` texts (no pieces of the password), never `shown`.
+- The page says so: "Nothing you type here is saved or sent anywhere. It is cleared when you leave
+  this page. You can also try a password that is like yours instead of your real one."
+
+## The engine
+
+- JavaScript: `app/password.js`, global `CheckupPassword` (also `module.exports`). The Mac app
+  runs it in JavaScriptCore like engine.js.
+- PowerShell: `qac/windows/QacPassword.ps1`, `Get-QacPasswordCheck -Text <string>`. Same result,
+  checked by test/password.test.js. Its word lists come from `qac/shared/password.json`, written
+  by `node tools/export-password.js` (a test checks it is current).
+
+`CheckupPassword.check(text)` returns:
+
+```
+{ empty: bool,                       // nothing typed: draw the page's empty state
+  length: n,                         // characters (UTF-16 code units), at most 64
+  classes: { lower, upper, digit, symbol, other },   // bools: kinds of character used
+  bricks: [ { kind: 'lower'|'upper'|'digit'|'symbol'|'other', weak: bool } ],
+                                     // one per character; weak = part of something guessable
+  log10: number,                     // log10 of the guesses needed (2 decimals)
+  level: 0..4,                       // -1 when empty
+  label: 'Very weak'|'Weak'|'Fair'|'Strong'|'Very strong',   // '' when empty
+  color: 'red'|'orange'|'yellow'|'green'|'teal',              // '' when empty
+  crack: 'Instantly' | 'About 3 minutes' | ... | 'Billions of years',
+  compare: 'Guessing software would find it almost at once.' | ... | 'Out of reach of guessing software.',
+  checks: [ { id: 'length'|'common'|'pattern'|'mix', ok: bool, title, detail } ],  // this order
+  found: [ { kind: 'common'|'word'|'wordlike'|'year'|'sequence'|'keyboard'|'repeat',
+             shown: 'a very common password ("password")', hidden: 'a very common password' } ],
+  tip: 'one plain next step' }
+```
+
+- Only the first 64 characters are looked at, and both boxes take at most 64, so a huge paste
+  cannot slow the app down.
+- Typing one of the page's own examples gets the tip "This is an example from this page, so do not
+  use it..." (when it is Fair or stronger): they are published, so never safe to use.
+- Guess time is for one fast password-guessing computer, 10 billion guesses a second (what
+  attackers use on stolen password lists). Levels follow that time: under a second Very weak,
+  under a day Weak, under a year Fair, under 1,000 years Strong, else Very strong.
+- `CheckupPassword.lessons`: `[ { id, title, text } ]`, the short lessons, in order.
+- `CheckupPassword.examples`: `[ { text, note } ]`, examples from very weak to very
+  strong; selecting one puts it in the box (shown, since it is not anyone's password).
+- `CheckupPassword.page`: the page's fixed wording `{ title, intro, privacy, placeholder, show, hide,
+  meterTitle, crackTitle, checksTitle, foundTitle, lessonsTitle, examplesTitle, examplesNote }`;
+  `examplesNote` is shown under "Examples" on both apps.
+
+## The page (both apps, in the QAC look of qac/DESIGN.md)
+
+For adults who are not technical, and older children: calm and plain, like the rest of the app.
+No brick wall, no rainbow of character colours, no confetti. Top to bottom:
+
+1. Title and intro (`page.title`, `page.intro`).
+2. The privacy note: a soft green panel (#E6F0EA, text #0A4A2E) with a lock icon.
+3. One card: the box (hidden by default) and a Show/Hide button. Under a divider, left: a lock
+   icon in the level colour (it closes at Strong and up), "Strength", the label in the sign
+   typeface and level colour, and a meter of 5 segments (empty segments #E8EBE5). Right: the
+   "Time to guess" sign, drawn like the score sign (white plate, 2-3 px ink border), with
+   `crack` in the sign typeface and `compare` under it in small grey text.
+4. Two cards side by side. "Checklist": the 4 checks with status dots (good: green tick; not
+   met: amber "!"; empty page: grey ring). "What makes it easier to guess": `found` with amber
+   "!" dots, or a green tick and "Nothing obvious to guess."; then the next step in the same
+   box as the Overview's "What to do" (paper background, "Next step:" in bold green).
+5. "Examples" (`page.examplesNote` under the heading): one card of rows like the report rows:
+   the example in a monospaced font, its note, a pill in its level colour on the right.
+   Selecting one puts it in the box at once, shown.
+6. "Good password habits": the lessons as cards in two columns, each with a 40 px icon tile
+   in the one green style (#E6F0EA, #0E5C3A).
+
+Level colours: Very weak #B42318, Weak #C2410C, Fair #B45309, Strong #15803D, Very strong #0E5C3A.
+The engine still returns `bricks` (kind and weak per character); the pages need not draw them.
+
+Motion (short and quiet): the meter's segments fill left to right and change colour (about
+200 ms), the sign's text cross-fades, checklist dots pop gently, the lock's shackle closes at
+Strong. Respect the system's "reduce motion" (Windows: SystemParameters.ClientAreaAnimation;
+Mac: accessibilityDisplayShouldReduceMotion): then nothing moves and everything is simply shown.
+

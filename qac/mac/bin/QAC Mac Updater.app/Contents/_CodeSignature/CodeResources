@@ -6,7 +6,7 @@
 	<dict>
 		<key>Resources/AppIcon.icns</key>
 		<data>
-		KNLdaVyMfB2PqRWFbyo5Meg0XHA=
+		VXbMsI0Z6EPtkIS03enaxSKgKNg=
 		</data>
 		<key>Resources/app/engine.js</key>
 		<data>
@@ -15,6 +15,10 @@
 		<key>Resources/app/kb.js</key>
 		<data>
 		xv0VS61kMJvq8cDtpN6HPKAAGZo=
+		</data>
+		<key>Resources/app/password.js</key>
+		<data>
+		EJkQa+Nd8ktEds9DaTfteO5wS4w=
 		</data>
 		<key>Resources/collect/assess-mac.sh</key>
 		<data>
@@ -55,7 +59,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			/vYOPW1uIdNejra8XbVNnm79WPrBIuxLlvpvmQMYSFA=
+			1bd9xGvlHPoIOo3ZyHJgXXCKYATo+r4zT2TM7+YEQ7w=
 			</data>
 		</dict>
 		<key>Resources/app/engine.js</key>
@@ -70,6 +74,13 @@
 			<key>hash2</key>
 			<data>
 			njruOhWadpDA36T7BvnxCbaEnPcTWBQoHkKGvFbpthQ=
+			</data>
+		</dict>
+		<key>Resources/app/password.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			mQyqRi2VDaY9TctyDYaWYdiWJJwoJ2nLA86W/pPcE34=
 			</data>
 		</dict>
 		<key>Resources/collect/assess-mac.sh</key>

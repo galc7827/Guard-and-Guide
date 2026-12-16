@@ -2,8 +2,9 @@
 # QAC Mac Updater: the installer. "Install QAC Mac Updater.app" runs this (no Terminal): it asks
 # in ordinary Mac dialogs, copies the prebuilt app from the stick into /Applications (as it is, so
 # its signature stays intact), makes the data folder and the monthly reminder (a LaunchAgent), and
-# keeps the uninstaller in the data folder. Nothing is built on this Mac. Running it again
-# upgrades in place and keeps the settings and past checks.
+# keeps the uninstaller in the data folder. A "QAC helper.json" on the stick (who set the app up and
+# how to reach them) is copied into the data folder for the app's "Need a hand?" box. Nothing is
+# built on this Mac. Running it again upgrades in place and keeps the settings and past checks.
 #
 # For tests, so a test never touches the real /Applications, LaunchAgents or data folder:
 #   QAC_APPS_DIR (instead of /Applications), QAC_AGENTS_DIR (instead of ~/Library/LaunchAgents),
@@ -62,6 +63,23 @@ on run argv
   return button returned of r
 end run
 OSA
+}
+
+# helper_ok FILE: true when FILE is exactly { "name": "...", "contact": "..." } (either order, any
+# spacing), both plain text: no quotes, backslashes or control characters inside, under 4 KB.
+helper_ok() {
+  local N T S V RE
+  N=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
+  [ -n "$N" ] && [ "$N" -gt 0 ] && [ "$N" -lt 4096 ] || return 1
+  # No NUL bytes (the shell would drop them silently below).
+  [ "$(LC_ALL=C tr -d '\000' < "$1" | wc -c | tr -d ' ')" = "$N" ] || return 1
+  T=$(LC_ALL=C tr '\r\n\t' '   ' < "$1") || return 1
+  case "$T" in *[[:cntrl:]]*) return 1 ;; esac
+  S='[[:space:]]*'
+  V='"[^"\\]*"'
+  RE="^$S\\{$S\"(name|contact)\"$S:$S$V$S,$S\"(name|contact)\"$S:$S$V$S\\}$S\$"
+  [[ $T =~ $RE ]] || return 1
+  [ "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" ]
 }
 
 fail() {
@@ -152,6 +170,22 @@ chmod 700 "$DATA"
 if [ ! -f "$DATA/settings.json" ]; then
   printf '%s\n' '{"reminder":true,"reminderDay":1}' > "$DATA/settings.json"
 fi
+# "Need a hand?": QAC helper.json from the QAC Mac Updater folder or the top of the stick, the first
+# one there is. It is copied (never printed) only when it is the small plain file the app expects;
+# otherwise, and when there is none, no helper is kept (an older copy is removed).
+HELPER="$DATA/QAC helper.json"
+rm -f "$HELPER"
+for H in "$SRC/QAC helper.json" "$(dirname "$SRC")/QAC helper.json"; do
+  [ -f "$H" ] && [ ! -L "$H" ] || continue
+  TMPH="$DATA/.helper.$$"
+  rm -f "$TMPH"
+  if cp "$H" "$TMPH" > /dev/null 2>&1 && helper_ok "$TMPH"; then
+    chmod 600 "$TMPH"
+    mv -f "$TMPH" "$HELPER" > /dev/null 2>&1
+  fi
+  rm -f "$TMPH"
+  break
+done
 # The uninstaller (the app's Settings runs this one). It is not inside the app, so the app's signature stays intact.
 cp "$SRC/qac/install/uninstall-qac-mac.sh" "$DATA/uninstall-qac-mac.sh"
 chmod 755 "$DATA/uninstall-qac-mac.sh"

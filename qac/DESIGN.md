@@ -35,11 +35,75 @@ Left: a narrow navigation rail with the app's name and icon: **Overview**, **Upd
   what changed (before and after).
 - **History**: past checks and update runs, newest first; open any one to see its report and what
   changed since the one before.
+- **Passwords**: a password checker that teaches (meter, lock, guess-time sign, checklist,
+  what makes it guessable, next step, examples, good habits). Contract and privacy rules: `qac/shared/PASSWORD.md`.
 - **Settings**: monthly reminder on/off (and day), "Save report" (HTML file to Documents through
   a save dialog), About (version), how to uninstall.
 
-Look: the kit's look (same colours, fonts, cards, icons; `collect/WindowParts.ps1`). Window about
-1100x760, resizable.
+Look: the QAC look below (the street sign). Window about 1100x760, resizable. Motion: short, quiet animations (pages and cards fade in and rise, the score
+ring sweeps, ticks pop, a light celebration only when updates succeed), all off when the system
+asks for reduced motion and in pictures and tests.
+
+## The QAC look (both apps)
+
+QAC is the street (Queen Anne Circle), so the app looks like its street sign: a green plate with
+white letters, and the score as a white sign you can read from across the room. The approved
+mockups are the boards "Overview", "Updates", "Done", "Nothing was updated", "History",
+"Settings", "Mac" and "The QAC look" on the owner's private design canvas; this section is the
+part of them that both apps must follow.
+
+**Colours.** Sign green #0E5C3A (sidebar, primary buttons, links, focus); deep green #0A4A2E
+(hover, Windows title bar, help card); paper #F4F5F1 (page background); ink #15201A (text);
+secondary text #36413A, #4F5B53, #5E6A62; faint #7A857D. Cards white, border #E2E5DE, radius 16;
+row dividers #EEF0EB; soft panel #FAFBF8; "What to do" box #F4F5F1, radius 10. Sidebar text
+#E2ECE6, muted #C4D8CC; nav hover white at 10%; the selected item is a white pill with green
+semibold text.
+
+**Status, by colour and shape** (a 20 px dot with a white mark): good #15803D tick; needs
+attention #D97706 "!"; problem #B42318 cross; update ready #1D5FB4 down arrow. Pills (background
+/ text): good #E7F3EB / #166534, attention #FDF0D5 / #8A4500, problem #FBE4E1 / #9F1F14, ready
+#E6EEF9 / #1D4F91, neutral #EEF0EB / #4F5B53. Icon tiles 40 px, radius 10: green #E6F0EA /
+#0E5C3A (default), blue #E6EEF9 / #1D4F91, amber #FCEFD9 / #8A4500. Line icons, 2 px stroke.
+
+**Type.** The sign typeface is for page and section headings, the score and the QAC badge. The
+mockups use Overpass, which neither system has; both apps use the road-sign DIN that each system
+already has, so nothing is downloaded or bundled: Windows "Bahnschrift" (SemiBold, Bold; else
+Segoe UI Variable Display), Mac "DIN Alternate" Bold (else the system bold font). Everything else
+is the system font (Segoe UI Variable Text, the Mac system font). Sizes: page title 28-36, section
+heading 22-23, card title 18-19, body 15, secondary 13-14.
+
+**Buttons.** Primary: green fill, white text, deep green on hover, radius 10, at least 44 high.
+Secondary: white, border #C5CCC3, ink text.
+
+**The sidebar** (about 248 wide): sign green; behind its top-left corner, the street itself as a
+faded Q (white at 8%, 9 px round stroke in a 100 x 100 box drawn at 360 px, from -90, -70,
+clipped; path "M24 18 Q34 12 46 14 Q56 16 61 28 L73 58 Q76 68 67 73 L50 83 Q40 89 33 80 L16 40
+Q12 26 24 18 Z" and tail "M69 65 Q76 78 88 88"). Then the QAC badge (the sign typeface, 22 bold,
+white 2 px border, radius 7) beside "Computer Updater" (or "Mac Updater") and "Keeps this PC (or
+Mac) safer by keeping it up to date"; the pages; at the bottom the "Need a hand?" card (deep
+green, radius 12) when a helper is set, and the version.
+
+**Need a hand?** The person who set the app up can put `QAC helper.json`
+(`{ "name": "...", "contact": "..." }`) at the top of the USB stick; the installer copies it into
+the app's folder and the sidebar shows it. Without it the card is not shown. It is plain text
+(never a link), trimmed to 60 characters a line, and never in git.
+
+**Title bar.** Windows 11: deep green with white text (the system draws it; Windows 10 keeps its
+standard bar). Mac: the sidebar's green runs up under the window buttons.
+
+**The score sign.** A white plate (padding 5, radius 14, soft shadow) round an ink border (3 px,
+radius 10): "SCORE", the number (about 76), "OUT OF 100", in the sign typeface; the grade pill
+under it. Before and after use small signs (about 54 wide) with an arrow between.
+
+**The app icon.** The sign: a green plate with a white inner border and "QAC" in the sign
+typeface (Windows corners 14/88; Mac 22/88 with a soft shadow). It replaces the blue shield in
+`qac/brand` (qac.ico, qac-256.png, QAC.icns).
+
+Every page follows its mockup: Overview (score sign, glance tiles, before and after, what needs
+attention, optional extra steps, full report rows, footer), Updates (progress card and stage
+list), Done (big tick, before and after signs, restart card, what was updated, what changed),
+Nothing was updated, History (score line and list), Settings (cards), and Passwords
+(`qac/shared/PASSWORD.md`). The kit's own USB windows keep their look.
 
 ## Architecture: fully native, no web pages
 

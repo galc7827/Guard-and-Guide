@@ -33,11 +33,14 @@ function Get-QacPaths([string]$ScriptDir) {
     if (-not [IO.File]::Exists($exe)) { $exe = [IO.Path]::Combine($root, 'qac\windows\bin\QAC Computer Updater.exe') }
     $ico = [IO.Path]::Combine($root, 'qac.ico')
     if (-not [IO.File]::Exists($ico)) { $ico = [IO.Path]::Combine($root, 'qac\brand\qac.ico') }
+    # "Need a hand?": the installer's clean copy of the helper file, in the install folder.
+    $helper = Get-QacOverride $root 'QAC_HELPER_FILE'
+    if (-not $helper) { $helper = [IO.Path]::Combine($root, 'QAC helper.json') }
     return @{
         Root = $root; DataDir = $data
         ChecksDir = [IO.Path]::Combine($data, 'checks'); SettingsFile = [IO.Path]::Combine($data, 'settings.json')
         UpdateFile = [IO.Path]::Combine($data, 'update.json')
-        Exe = $exe; Icon = $ico
+        Exe = $exe; Icon = $ico; HelperFile = $helper
         AssessScript = [IO.Path]::Combine($root, 'collect\Assess-Windows.ps1')
         UpdateScript = [IO.Path]::Combine($root, 'collect\Update-Windows.ps1')
         TaskPrefix = (Get-QacOverride $root 'QAC_TASK_PREFIX')
@@ -68,6 +71,66 @@ function Read-QacJsonFile([string]$Path) {
         if (-not ($t.StartsWith('{') -and $t.EndsWith('}'))) { return $null }
         $o = (Get-QacJson).DeserializeObject($t)
         if ($o -is [System.Collections.IDictionary]) { return $o }
+    } catch {}
+    return $null
+}
+
+# ------------------------------------------------------------ need a hand --
+# The person who set the app up ("QAC helper.json": { "name": "...", "contact": "..." }, copied
+# into the install folder by the installer). The sidebar shows it as plain text, never as a link,
+# and only when the file is valid: not a link, under 4 KB, one JSON object whose name and contact
+# are both texts. Each text loses control and invisible formatting characters (such as
+# right-to-left overrides), has its runs of spaces made one, and is cut to 60 characters (the same
+# rules as the installer, qac\install\QacInstallCommon.ps1).
+
+function ConvertTo-QacHelperLine([string]$Text) {
+    $sb = New-Object Text.StringBuilder
+    $space = $false
+    for ($i = 0; $i -lt $Text.Length; $i++) {
+        $c = $Text[$i]
+        if ([char]::IsHighSurrogate($c)) {
+            if ($i + 1 -lt $Text.Length -and [char]::IsLowSurrogate($Text[$i + 1])) {
+                if ($space -and $sb.Length) { [void]$sb.Append(' ') }
+                $space = $false
+                [void]$sb.Append($c).Append($Text[$i + 1]); $i++
+            }
+            continue
+        }
+        if ($c -eq [char]0xFFFD) { continue }
+        $cat = [Globalization.CharUnicodeInfo]::GetUnicodeCategory($c)
+        if ($cat -eq 'Control' -or $cat -eq 'Format' -or $cat -eq 'Surrogate' -or $cat -eq 'LineSeparator' -or $cat -eq 'ParagraphSeparator' -or $cat -eq 'PrivateUse' -or $cat -eq 'OtherNotAssigned') {
+            if ([char]::IsWhiteSpace($c)) { $space = $true }
+            continue
+        }
+        if ([char]::IsWhiteSpace($c)) { $space = $true; continue }
+        if ($space -and $sb.Length) { [void]$sb.Append(' ') }
+        $space = $false
+        [void]$sb.Append($c)
+    }
+    $t = $sb.ToString()
+    if ($t.Length -gt 60) {
+        $cut = 60
+        if ([char]::IsLowSurrogate($t[$cut])) { $cut-- }
+        $t = $t.Substring(0, $cut).TrimEnd()
+    }
+    return $t
+}
+
+# @{ name; contact } (clean texts) from the helper file, or $null when there is none or it is not valid.
+function Read-QacHelperCard([string]$Path) {
+    try {
+        if (-not $Path) { return $null }
+        $file = New-Object IO.FileInfo ([IO.Path]::GetFullPath($Path))
+        if (-not $file.Exists) { return $null }
+        if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $null }
+        if ($file.Length -lt 2 -or $file.Length -ge 4096) { return $null }
+        $o = Read-QacJsonFile $file.FullName
+        if ($null -eq $o -or -not $o.ContainsKey('name') -or -not $o.ContainsKey('contact')) { return $null }
+        if ($o['name'] -isnot [string] -or $o['contact'] -isnot [string]) { return $null }
+        $name = ConvertTo-QacHelperLine $o['name']
+        $contact = ConvertTo-QacHelperLine $o['contact']
+        if (-not $name -or -not $contact) { return $null }
+        return @{ name = $name; contact = $contact }
     } catch {}
     return $null
 }

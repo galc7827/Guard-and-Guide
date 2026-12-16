@@ -103,7 +103,7 @@ fi
 rm -f "$PLIST"
 rm -rf "$APP"
 if [ "$KEEP" = "yes" ]; then
-  rm -f "$DATA/settings.json" "$DATA/uninstall-qac-mac.sh"
+  rm -f "$DATA/settings.json" "$DATA/uninstall-qac-mac.sh" "$DATA/QAC helper.json"
   rmdir "$DATA/checks" "$DATA" > /dev/null 2>&1
 else
   rm -rf "$DATA"

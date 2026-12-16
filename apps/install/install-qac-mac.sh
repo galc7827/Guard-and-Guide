@@ -17,7 +17,7 @@
 TITLE="QAC Mac Updater"
 APP_NAME="QAC Mac Updater.app"
 LABEL="com.qac.macupdater.reminder"
-VERSION="1.9.1"
+VERSION="1.9.2"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
@@ -163,12 +163,11 @@ elif [ "$UPGRADE" = "1" ]; then
   MSG="QAC Mac Updater is already on this Mac. This will update it. Your settings and past checks are kept."
   GO="Update"
 else
-  MSG="QAC Mac Updater checks how this Mac is doing and helps keep it up to date.
+  MSG="QAC Mac Updater checks this Mac for problems and helps keep it up to date.
 
-Installing it will:
-- Put it in your Applications folder
-- Remind you once a month to check this Mac (you can change how often in Settings)
-- Keep its checks on this Mac. They are never sent anywhere."
+- You will find it in your Applications folder.
+- Once a month, it reminds you to run a check. You can change how often in Settings.
+- Your check results stay on this Mac. They are never sent anywhere."
   GO="Install"
 fi
 CHOICE=$(ask "$MSG" "Cancel,$GO" "$GO" "note") || exit 2

@@ -121,6 +121,8 @@ function stick() {
   const win = path.join(out, 'unpacked');
   const p = ps(['-File', PAYLOAD, '-Out', win]);
   assert.equal(p.status, 0, p.stdout + p.stderr);
+  // The exe puts a copy of itself there too: the installer installs it as the uninstaller.
+  fs.copyFileSync(path.join(INSTALL, 'Install QAC Computer Updater.exe'), path.join(win, 'Install QAC Computer Updater.exe'));
   stickCache = { out, win, mac: path.join(out, 'QAC Updater'), log: r.stdout };
   return stickCache;
 }
@@ -424,7 +426,7 @@ test('make-stick: a stick for a person you help has their app, your helper, and 
     // The installer is whole, and finds the helper and the Windows 11 files on this stick.
     assert.equal(sha(read(path.join(out, 'QAC Updater', 'Install QAC Computer Updater.exe'))), sha(read(path.join(INSTALL, 'Install QAC Computer Updater.exe'))));
     const chk = psCmd(". '" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'; $s = '" + path.join(out, 'QAC Updater').replace(/'/g, "''") + "'; " +
-      "'helper=' + (Read-QacHelper $s).name; 'win11=' + [bool](Find-QacWindows11 $s)");
+      "'helper=' + (Read-QacHelper $s).name; 'win11=' + [bool](Find-QacWindows11 $s)", { QAC_W11_ANY_DRIVE: '1' });
     assert.match(chk.stdout, /helper=Alex Example/);
     assert.match(chk.stdout, /win11=True/);
     // Never another person's check-ups on it, and a name that matches nobody changes nothing.
@@ -614,24 +616,54 @@ test('Windows: on Windows 10 the Windows 11 files are copied only when asked and
     fs.writeFileSync(path.join(w11, 'setup.exe'), 'setup');
     fs.writeFileSync(path.join(w11, 'sources', 'install.wim'), 'wim');
     // Windows 11 already: nothing to copy.
-    let r = runInstall(sb, ['-CopyWindows11'], { QAC_FAKE_BUILD: '22631' });
+    let r = runInstall(sb, ['-CopyWindows11'], { QAC_FAKE_BUILD: '22631', QAC_W11_ANY_DRIVE: '1' });
     assert.equal(r.status, 0, r.stdout);
     assert.ok(!fs.existsSync(path.join(sb.install, 'Windows 11')));
     // Windows 10, not asked: not copied.
-    r = runInstall(sb, [], { QAC_FAKE_BUILD: '19045' });
+    r = runInstall(sb, [], { QAC_FAKE_BUILD: '19045', QAC_W11_ANY_DRIVE: '1' });
     assert.ok(!fs.existsSync(path.join(sb.install, 'Windows 11')));
     // Windows 10, no room: a plain warning.
-    r = runInstall(sb, ['-CopyWindows11'], { QAC_FAKE_BUILD: '19045', QAC_FAKE_FREE_BYTES: '1000' });
+    r = runInstall(sb, ['-CopyWindows11'], { QAC_FAKE_BUILD: '19045', QAC_FAKE_FREE_BYTES: '1000', QAC_W11_ANY_DRIVE: '1' });
     assert.equal(r.status, 0, r.stdout);
     assert.match(r.stdout, /not enough room on this computer for the Windows 11 files/);
     assert.ok(!fs.existsSync(path.join(sb.install, 'Windows 11')));
     // Windows 10, asked, room: copied (without the note), and kept by the next upgrade.
-    r = runInstall(sb, ['-CopyWindows11'], { QAC_FAKE_BUILD: '19045' });
+    r = runInstall(sb, ['-CopyWindows11'], { QAC_FAKE_BUILD: '19045', QAC_W11_ANY_DRIVE: '1' });
     assert.equal(r.status, 0, r.stdout);
     assert.equal(fs.readFileSync(path.join(sb.install, 'Windows 11', 'sources', 'install.wim'), 'utf8'), 'wim');
     assert.ok(fs.existsSync(path.join(sb.install, 'Windows 11', 'setup.exe')));
     assert.ok(!fs.existsSync(path.join(sb.install, 'Windows 11', 'README.txt')));
   } finally { rm(w11); sb.clean(); }
+});
+
+test('Windows: Windows 11 files on the drive Windows is on (an installer copied into Downloads) are not used, and links are never followed', { skip: winOnly, timeout: 120000 }, () => {
+  const dir = tmpdir('qac-w11');
+  try {
+    const dl = path.join(dir, 'Downloads');
+    const w11 = path.join(dl, 'Windows 11');
+    fs.mkdirSync(path.join(w11, 'sources'), { recursive: true });
+    fs.writeFileSync(path.join(w11, 'setup.exe'), 'setup');
+    fs.writeFileSync(path.join(w11, 'sources', 'install.wim'), 'wim');
+    // A junction inside the folder, to a folder with an .iso in it: neither counted nor copied.
+    const far = path.join(dir, 'elsewhere');
+    fs.mkdirSync(far);
+    fs.writeFileSync(path.join(far, 'secret.iso'), 'not to be copied');
+    assert.equal(spawnSync('cmd.exe', ['/c', 'mklink', '/J', path.join(w11, 'linked'), far]).status, 0);
+    const lib = "'" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'";
+    const find = (env) => psCmd('. ' + lib + "; $w = Find-QacWindows11 '" + dl.replace(/'/g, "''") + "'; if ($w) { 'found ' + $w.Bytes } else { 'none' }", env).stdout.trim();
+    assert.equal(find({}), 'none', 'not from the system drive');
+    assert.equal(find({ QAC_W11_ANY_DRIVE: '1' }), 'found ' + ('setup'.length + 'wim'.length), 'only the plain files count');
+    const dest = path.join(dir, 'copy');
+    const c = psCmd('. ' + lib + "; Copy-QacBig '" + w11.replace(/'/g, "''") + "' '" + dest.replace(/'/g, "''") + "' $null; 'copied'");
+    assert.match(c.stdout, /copied/, c.stdout + c.stderr);
+    assert.ok(fs.existsSync(path.join(dest, 'setup.exe')) && !fs.existsSync(path.join(dest, 'linked')));
+    // The "Windows 11" folder itself a junction: not used.
+    rm(w11);
+    fs.mkdirSync(path.join(far, 'sources'));
+    fs.writeFileSync(path.join(far, 'setup.exe'), 'setup');
+    assert.equal(spawnSync('cmd.exe', ['/c', 'mklink', '/J', w11, far]).status, 0);
+    assert.equal(find({ QAC_W11_ANY_DRIVE: '1' }), 'none');
+  } finally { rm(dir); }
 });
 
 test('Windows: the uninstaller exe removes everything and can keep the past checks', { skip: winOnly, timeout: 240000 }, () => {
@@ -799,6 +831,7 @@ test('Windows: the installer exe unpacks its files only into a new locked-down f
   assert.match(t, /if \(Directory\.Exists\(unpacked\) \|\| File\.Exists\(unpacked\)\) \{ throw/);
   assert.match(t, /Directory\.CreateDirectory\(unpacked, LockedDown\(\)\)/, 'made in one step with its final, locked-down permissions');
   assert.match(t, /new FileStream\(to, FileMode\.CreateNew, FileAccess\.Write\)/, 'files are only created, never overwritten');
+  assert.doesNotMatch(t, /File\.Copy\(self, Path\.Combine\(unpacked/, 'its own copy is written fresh, without read-only or downloaded marks');
   assert.match(t, /if \(!to\.StartsWith\(top, StringComparison\.OrdinalIgnoreCase\)\) \{ throw/, 'no file lands outside the folder');
   assert.match(t, /finally\s*\{\s*if \(unpacked != null\) \{ RemoveQuietly\(unpacked\); \}/, 'the folder is removed afterwards');
   assert.match(t, /a2\.Append\(" -Stick "\)\.Append\(Quote\(dir\)\)/, 'the helper file and Windows 11 files are looked for where the exe was started from');
@@ -815,11 +848,11 @@ test('Windows: the installer exe copied on its own (renamed, nothing beside it) 
     // C:\Windows\Temp cannot be listed by an ordinary user: the folder is read from the running
     // install script's command line, then checked by its exact path.
     const script = "$p = Start-Process -FilePath '" + exe.replace(/'/g, "''") + "' -ArgumentList '-Unattended' -PassThru; $seen = ''; $stick = $false\n" +
-      "while (-not $p.HasExited) { foreach ($c in @(Get-CimInstance Win32_Process -Filter \"ParentProcessId = $($p.Id)\" -ErrorAction SilentlyContinue)) { if (-not $seen -and $c.CommandLine -match '-File \"?(.:\\\\Windows\\\\Temp\\\\qac-install-[0-9a-f]{8})\\\\qac\\\\install\\\\Install-QacWindows\\.ps1') { $seen = $Matches[1]; $stick = $c.CommandLine.Contains('-Stick') } }; Start-Sleep -Milliseconds 100 }\n" +
+      "while (-not $p.HasExited) { foreach ($c in @(Get-CimInstance Win32_Process -Filter \"ParentProcessId = $($p.Id)\" -ErrorAction SilentlyContinue)) { if (-not $seen -and $c.CommandLine -match '-File \"?(.:\\\\Windows\\\\Temp\\\\qac-install-[0-9a-f]{32})\\\\qac\\\\install\\\\Install-QacWindows\\.ps1') { $seen = $Matches[1]; $stick = $c.CommandLine.Contains('-Stick') } }; Start-Sleep -Milliseconds 100 }\n" +
       "$p.WaitForExit(); Start-Sleep -Milliseconds 500; 'exit=' + $p.ExitCode; 'seen=' + $seen; 'stick=' + $stick; 'left=' + [bool]($seen -and (Test-Path -LiteralPath $seen))";
     const r = psCmd(script, sb.env);
     assert.match(r.stdout, /exit=0/, r.stdout + r.stderr);
-    assert.match(r.stdout, /seen=.:\\Windows\\Temp\\qac-install-[0-9a-f]{8}/i, 'it ran from a folder it unpacked');
+    assert.match(r.stdout, /seen=.:\\Windows\\Temp\\qac-install-[0-9a-f]{32}/i, 'it ran from a folder it unpacked');
     assert.match(r.stdout, /stick=True/);
     assert.match(r.stdout, /left=False/, 'the unpacked folder is gone');
     for (const f of ['QAC Computer Updater.exe', 'Uninstall QAC Computer Updater.exe', 'qac/windows/QacApp.ps1', 'collect/Assess-Windows.ps1', 'qac/shared/kb.json']) assert.ok(fs.existsSync(path.join(sb.install, f)), f);

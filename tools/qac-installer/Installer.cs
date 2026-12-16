@@ -127,14 +127,16 @@ internal static class Installer
         {
             // A new folder, made in one step with its final permissions (nobody else may add or
             // swap a file in it before the elevated installer runs them), filled from this program.
-            unpacked = Path.Combine(TempRoot(), InstallPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
+            unpacked = Path.Combine(TempRoot(), InstallPrefix + Guid.NewGuid().ToString("N"));
             if (Directory.Exists(unpacked) || File.Exists(unpacked)) { throw new IOException("temp folder exists"); }
             Directory.CreateDirectory(unpacked, LockedDown());
             try
             {
                 Unpack(unpacked);
                 // The installer copies this program into the install folder as the uninstaller.
-                File.Copy(self, Path.Combine(unpacked, InstallerName), false);
+                // Its bytes only: not a read-only mark or a "downloaded from the internet" mark.
+                byte[] me = File.ReadAllBytes(self);
+                using (FileStream o = new FileStream(Path.Combine(unpacked, InstallerName), FileMode.CreateNew, FileAccess.Write)) { o.Write(me, 0, me.Length); }
             }
             catch (Exception)
             {

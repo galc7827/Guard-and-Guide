@@ -16,6 +16,8 @@ README.md).
   up, is still used.
 - The stick's `QAC Updater` folder now holds just the two installers; updating a 1.9.0 stick
   removes the hidden files that were beside them.
+- Windows 11 files are never taken from the drive Windows is on (such as Downloads, beside a
+  copied installer), and never through a link.
 - The tests check that the installer exe is rebuilt whenever a file it carries changes.
 
 ## 1.9.0 - 2026-12-16

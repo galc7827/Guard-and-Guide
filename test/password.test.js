@@ -126,7 +126,7 @@ test('guess times are realistic: a present-day attacker, words priced as attacke
   for (const pw of ['xK9#mP2$vL7!qR4@nW8z', 'Moon!Kettle7-Grape-Socks', 'q'.repeat(3) + 'Zr8!Wm2#Lk5@Xt9$Hb3%Pv7^', 'my cat likes warm sunny windows']) {
     const r = P.check(pw);
     assert.equal(r.crack, 'Over 100 years', pw);
-    assert.equal(r.compare, 'Too long to guess with today\'s computers.', pw);
+    assert.equal(r.compare, 'Very hard to guess, even for criminals with powerful computers.', pw);
   }
   const words = JSON.stringify(P.examples.concat(['Ilovemygrandkids2024', 'BlueHouseGreenCar77', 'correcthorsebattery'].map((t) => ({ text: t }))).map((e) => P.check(e.text)));
   assert.doesNotMatch(words, /Thousands|Millions|Billions|Trillions|Out of reach/);
@@ -148,8 +148,23 @@ test('the page, lessons and examples are plain words, and the page says nothing 
   assert.match(P.page.privacy, /saved or sent anywhere/);
   assert.ok(P.lessons.length >= 5 && P.lessons.every((l) => l.id && l.title && l.text));
   assert.match(P.page.examplesNote, /only examples: do not use them/);
-  const text = JSON.stringify([P.page, P.lessons, P.examples]);
+  const text = JSON.stringify([P.page, P.lessons, P.mfa, P.examples]);
   assert.doesNotMatch(text, /\b(entropy|brute|hash|bits|zxcvbn)\b/i);
+});
+
+test('2-step verification (MFA) is urged on its own card, not as one habit among many', () => {
+  assert.match(P.mfa.title, /^Turn on 2-step verification wherever you can$/);
+  assert.match(P.mfa.text, /multi-factor authentication \(MFA\)/, 'both names people will see');
+  assert.match(P.mfa.points.join(' '), /email/);
+  assert.match(P.mfa.points.join(' '), /security settings/);
+  assert.match(P.mfa.points.join(' '), /Never read a code out to someone who contacted you/);
+  assert.match(P.mfa.note, /^A 2023 Microsoft study found/, 'the figure says where it comes from');
+  assert.ok(!P.lessons.some((l) => /two-step|2-step/i.test(l.title)), 'not repeated as a habit');
+  assert.equal(P.lessons.length % 2, 0, 'the habits fill two columns evenly');
+  assert.match(P.check('Lantern!Orbit9-Pebble-Tundra').tip, /turn on 2-step verification/, 'a very strong password still needs it');
+  for (const s of [P.mfa.text, ...P.mfa.points, P.mfa.note]) {
+    for (const sentence of s.split(/(?<=\.)\s+/)) assert.ok(sentence.split(/\s+/).length <= 32, 'short sentences: ' + sentence);
+  }
 });
 
 test('app/password.js keeps nothing: no storage, no network, no logging, no timers', () => {
@@ -195,7 +210,7 @@ test('PowerShell gives exactly what JavaScript gives, and quickly enough to foll
       try { assert.deepEqual(got.results[i], want); } catch (e) { bad.push(JSON.stringify(pw) + ': ' + e.message.split('\n').slice(0, 12).join(' ')); }
     });
     assert.deepEqual(bad.slice(0, 5), []);
-    assert.deepEqual(got.page, JSON.parse(JSON.stringify({ page: P.page, lessons: P.lessons, examples: P.examples })));
+    assert.deepEqual(got.page, JSON.parse(JSON.stringify({ page: P.page, lessons: P.lessons, mfa: P.mfa, examples: P.examples })));
     t.diagnostic('PowerShell: ' + got.ms + ' ms for a 24-character password');
     assert.ok(got.ms < 150, 'one check took ' + got.ms + ' ms');
     // The slowest kind of input there is (64 of one letter) still keeps up (the app checks in the background).

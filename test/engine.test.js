@@ -168,7 +168,11 @@ test('cpuWin11 recognizes supported and unsupported processors', () => {
     ['Intel(R) Core(TM) Ultra 7 155H', true],
     ['AMD Ryzen 5 1600 Six-Core Processor', false],
     ['AMD Ryzen 7 3700X 8-Core Processor', true],
-    ['AMD A10-9600P RADEON R5', false]
+    ['AMD A10-9600P RADEON R5', false],
+    ['Intel(R) Celeron(R) CPU J4125 @ 2.00GHz', null],
+    ['Intel Celeron CPU J4125 @ 2.00GHz', null],
+    ['Intel Pentium CPU J5005 @ 1.50GHz', null],
+    ['Intel(R) Pentium(R) Silver J5005 CPU @ 1.50GHz', null]
   ];
   for (const [cpu, want] of cases) assert.equal(Engine.cpuWin11(cpu), want, cpu);
 });

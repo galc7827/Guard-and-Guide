@@ -1,5 +1,5 @@
 #!/bin/bash
-# QAC Mac Updater: removes the app, its monthly reminder, its settings and (unless asked to keep
+# QAC Mac Updater: removes the app, its reminder, its settings and (unless asked to keep
 # them) its past checks. Run from the app's Settings, or from the stick. It asks in ordinary Mac
 # dialogs whether to keep the past checks.
 #   --keep-checks     keep the past checks (no question)
@@ -103,7 +103,7 @@ fi
 rm -f "$PLIST"
 rm -rf "$APP"
 if [ "$KEEP" = "yes" ]; then
-  rm -f "$DATA/settings.json" "$DATA/uninstall-qac-mac.sh" "$DATA/QAC helper.json"
+  rm -f "$DATA/settings.json" "$DATA/lessons-progress.json" "$DATA/uninstall-qac-mac.sh" "$DATA/QAC helper.json"
   rmdir "$DATA/checks" "$DATA" > /dev/null 2>&1
 else
   rm -rf "$DATA"

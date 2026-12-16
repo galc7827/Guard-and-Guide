@@ -294,7 +294,7 @@
     const y = s / 31557600;
     if (y < 1) return 'Guessing software would find it within a year.';
     if (y < 100) return 'Guessing software would need years to find it.';
-    return 'Too long to guess with today\'s computers.';
+    return 'Very hard to guess, even for criminals with powerful computers.';
   }
 
   function check(text) {
@@ -364,8 +364,9 @@
         detail: hasCommon ? 'It is one of the passwords people use most, so it is guessed first.' : 'It is not on the lists of passwords people use most.' },
       { id: 'pattern', ok: !hasPattern, title: 'No easy patterns',
         detail: hasPattern ? 'Patterns like 1234, qwerty, aaa or a year are guessed early.' : 'No 1234, qwerty, repeated letters or years.' },
-      { id: 'mix', ok: kinds >= 3, title: 'A mix of letters, numbers and symbols',
-        detail: kinds >= 3 ? 'A good mix.' : 'Capitals, numbers or symbols help a little. Length helps more.' }
+      // A long passphrase needs no mix: its length already makes it hard to guess.
+      { id: 'mix', ok: kinds >= 3 || n >= 16, title: 'A mix of characters, or extra length',
+        detail: kinds >= 3 ? 'A good mix.' : (n >= 16 ? 'Long enough that a mix is not needed.' : 'Capitals, numbers or symbols help a little. Length helps more.') }
     ];
     let tip;
     if (hasCommon) tip = 'This is one of the most used passwords. Choose something nobody else would.';
@@ -374,7 +375,7 @@
     else if (n < 12) tip = 'Make it longer: add another word.';
     else if (level < 3) tip = 'Add another word, or put a number or symbol somewhere unexpected.';
     else if (level === 3) tip = 'Strong. One more word would make it very strong.';
-    else tip = 'Very strong. Use it for one account only, and let a password manager remember it.';
+    else tip = 'Very strong. Use it for one account only, let a password manager remember it, and turn on 2-step verification.';
     if (level >= 2 && examples.some((e) => e.text === pw)) tip = 'This is an example from this page, so do not use it. Make up your own the same way.';
     return {
       empty: false, length: n, classes,
@@ -387,14 +388,26 @@
   const lessons = [
     { id: 'long', title: 'Length matters most', text: 'Each extra character multiplies the guesses needed. Aim for at least 12. Swapping o for 0 adds very little.' },
     { id: 'phrase', title: 'Use a passphrase', text: 'Four or more unrelated words, such as maple-rocket-whisper-canyon (not that one), are long, easy to remember and hard to guess.' },
-    { id: 'unique', title: 'A different password for each account', text: 'Most passwords are stolen, not guessed: leaked by a website or typed into a fake sign-in page, then tried on other sites. A different password for each account keeps the damage to one.' },
+    { id: 'unique', title: 'A different password for each account', text: 'Many passwords are stolen, not guessed: leaked by a website or typed into a fake sign-in page, then tried on other sites. A different password for each account keeps the damage to one.' },
     { id: 'manager', title: 'Use a password manager', text: 'The one built into your phone or web browser can create and remember a strong password for every account.' },
-    { id: 'twostep', title: 'Turn on two-step verification', text: 'A code from your phone or an authenticator app stops someone signing in, even if they have your password.' },
     { id: 'secret', title: 'Never share it', text: 'Banks and other companies never ask for your password by email, text or phone. Anyone who does is trying to steal it.' },
     { id: 'personal', title: 'Avoid personal details', text: 'Names, birthdays, pets and favourite teams are easy to find on social media.' }
   ];
+  // The one step that protects an account even when its password is stolen: shown on its own card,
+  // after the result and before the examples (qac/shared/PASSWORD.md).
+  const mfa = {
+    title: 'Turn on 2-step verification wherever you can',
+    text: 'Even a very strong password can be stolen, by a fake sign-in page or a website\'s data leak. 2-step verification, also called multi-factor authentication (MFA), means signing in also needs your phone, so a stolen password alone is much harder to use.',
+    points: [
+      'Turn it on for every account that offers it, starting with your email and your bank.',
+      'Look for it in each account\'s security settings. It may be called 2-step verification, two-factor authentication or MFA.',
+      'A code from an authenticator app is safer than a code by text message, but any 2-step verification is much better than none.',
+      'Never read a code out to someone who contacted you.'
+    ],
+    note: 'A 2023 Microsoft study found that it lowered the risk of an account being taken over by more than 99 percent.'
+  };
   const examples = [
-    { text: 'password', note: 'The most guessed password there is.' },
+    { text: 'password', note: 'One of the most guessed passwords there is.' },
     { text: 'Fluffy2015', note: 'A pet\'s name and a year: easy to find out.' },
     { text: 'P@ssw0rd!', note: 'Swapping letters for symbols barely helps.' },
     { text: 'sunny-garden-42', note: 'Words and a number: better, but short.' },
@@ -411,5 +424,5 @@
     examplesNote: 'Select one to see how it rates. These are only examples: do not use them.'
   };
 
-  return { check, lessons, examples, page, lists: { common: COMMON, words: WORDS, names: NAMES } };
+  return { check, lessons, mfa, examples, page, lists: { common: COMMON, words: WORDS, names: NAMES } };
 }));

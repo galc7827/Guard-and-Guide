@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Computer Check-Up")]
 [assembly: AssemblyDescription("Computer Check-Up")]
 [assembly: AssemblyProduct("Computer Check-Up Kit")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
 
 internal static class Launcher
 {
@@ -48,7 +48,7 @@ internal static class Launcher
         {
             if (!File.Exists(Path.Combine(kit, f)))
             {
-                Say("Some of the check-up's files are missing, so it cannot start.\n\nCopy the whole Computer Check-Up folder onto the USB stick again, then open this from there.");
+                Say("Some of the check-up's files are missing, so it cannot start.\n\nAsk the person who set up this USB stick to set it up again, then open this from there.");
                 return 2;
             }
         }

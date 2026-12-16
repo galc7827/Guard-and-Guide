@@ -624,7 +624,8 @@ test('the Start Check-Up app: a script app that runs natively on either chip, st
   assert.equal(key('LSUIElement'), '<true/>');
   assert.equal(key('LSMinimumSystemVersion'), '<string>10.9</string>');
   assert.match(key('LSArchitecturePriority'), /^<array>\s*<string>arm64<\/string>\s*<string>x86_64<\/string>\s*<\/array>$/, 'Apple silicon first: no Rosetta needed');
-  assert.ok(!/colin|@|\.local\b/i.test(plist), 'nothing personal in the app');
+  assert.ok(!/@|\.local\b/i.test(plist), 'no address or computer name in the app');
+  for (const who of [os.userInfo().username, os.hostname()]) if (who && who.length >= 4) assert.ok(!plist.toLowerCase().includes(who.toLowerCase()), 'nothing about this computer or its user in the app');
   const icns = fs.readFileSync(path.join(ROOT, APP, 'Contents', 'Resources', 'AppIcon.icns'));
   assert.equal(icns.subarray(0, 4).toString('latin1'), 'icns');
   assert.equal(icns.readUInt32BE(4), icns.length);

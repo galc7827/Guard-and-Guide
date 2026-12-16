@@ -5,6 +5,47 @@ the stick: the check-up tools, QAC Computer Updater (Windows) and QAC Mac Update
 in `VERSION`; `node tools/set-version.js X.Y.Z` writes it everywhere (see "Versions and updates" in
 README.md).
 
+## 1.7.0 - 2026-12-16
+
+- **Scam safety lessons** in both apps: a new page with 9 short lessons (about 3 minutes each)
+  on the scams AI makes more convincing: copied voices, fake video calls and investment ads,
+  perfect emails, parcel and toll texts, fake bank and tax calls, fake virus warnings and "paste
+  this" tricks, locking accounts, and what to do if it happens. Each lesson shows a realistic
+  picture of the scam with its warning signs appearing one by one, asks one question, and ends
+  with one habit to remember. Progress is kept only on the computer. The words are in
+  `qac/shared/lessons.json` and their sources in `qac/shared/LESSONS.md`.
+- **Learn about AI** links to the lessons from its "Stay safe from AI scams" card.
+- **2-step verification on the Password strength page:** a card of its own, right after the
+  result, urges turning on 2-step verification (multi-factor authentication, MFA) wherever it is
+  offered: what it is, where to find it, that an authenticator app is safer than text codes, and
+  that a 2023 Microsoft study found it lowered the risk of an account being taken over by more than
+  99 percent. The "Very strong" tip says to turn it on too.
+- **Reminder every day, week or month:** Settings now asks how often to be reminded. Every day,
+  the notice shows at 10 AM unless the computer was checked that day; every week, on the chosen
+  weekday unless the last check is under 6 days old; every month, as before (25 days). Existing
+  settings stay monthly.
+- **Training group:** in both apps' sidebars, **Scam safety**, **Password strength** and **Learn
+  about AI** now sit together under a **TRAINING** label, below Overview, Updates, History and
+  Settings.
+- **Ready to be public:** the files name no person, street, private project or computer, and a
+  test keeps it that way.
+
+### Fixed
+
+- **Accuracy:** every lesson and the AI page's safety tips were checked against their sources
+  (Canadian Anti-Fraud Centre, FBI, Microsoft, Apple, Canada Post, CRA and others) and worded so
+  each line is strictly true (for example "never read a code out to someone who contacted you").
+  The Anti-Fraud Centre's phone hours are shown.
+- **Password strength:** a long passphrase (16 characters or more) now meets the "mix" check, so
+  the page's own very strong example no longer shows it as not met.
+- **Words that promised more than the app does:** the restore point "can undo system changes", not
+  everything; the reminder notice says "a few minutes"; the Updates page in the app says to reopen
+  the app when winget did not answer; after updates that need a restart, the app says what
+  **Later** does; the privacy lines say exactly what stays on the computer.
+- **Docs:** button names, the Mac's minimum version, the data folder's permissions, what **Save
+  report** writes on each system, and the Windows 11 note on when `/product server` is used.
+- The reminder notice's buttons are green, like the app.
+
 ## 1.6.0 - 2026-12-16
 
 - **One version for the whole kit.** Both apps, their installers, the check-up tools and Start

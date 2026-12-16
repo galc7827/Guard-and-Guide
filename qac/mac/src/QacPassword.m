@@ -303,7 +303,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   if (![[c evaluateScript:@"typeof CheckupPassword === 'object' && typeof CheckupPassword.check === 'function'"] toBool]) return NO;
   self.pwCtx = c;
   if (!self.pwInfo) {
-    JSValue *v = [c evaluateScript:@"JSON.stringify({ lessons: CheckupPassword.lessons, examples: CheckupPassword.examples, page: CheckupPassword.page, "
+    JSValue *v = [c evaluateScript:@"JSON.stringify({ lessons: CheckupPassword.lessons, mfa: CheckupPassword.mfa, examples: CheckupPassword.examples, page: CheckupPassword.page, "
                                     "checkTitles: CheckupPassword.check('a').checks.map(function (k) { return k.title; }) })"];
     id o = QParseJSON([v isString] ? [v toString] : nil);
     self.pwInfo = [o isKindOfClass:[NSDictionary class]] ? o : @{};
@@ -469,7 +469,29 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   QFlip *fb = [[QFlip alloc] initWithFrame:NSMakeRect(24, 62, cw - 48, PW_CARDS_H - 62 - 20)];
   [fc addSubview:fb];
   V[@"found"] = fb;
-  y += PW_CARDS_H + 28;
+  y += PW_CARDS_H + 16;
+  // ---- 2-step verification (MFA): the one step that protects an account even when its password is
+  // stolen. Its own card, framed in sign green, so it is not lost among the habits below.
+  NSDictionary *mfa = [self.pwInfo[@"mfa"] isKindOfClass:[NSDictionary class]] ? self.pwInfo[@"mfa"] : nil;
+  if (mfa) {
+    QCard *mc = QMakeCard(col, y, QW, 0xFFFFFF, 0x0E5C3A);
+    mc.frame = NSMakeRect(0, y, QW, 100);
+    QMakeTile(mc, LessonIcon(@"twostep"), @"green", 26, 24, 48);
+    CGFloat tx = 26 + 48 + 20, tw = QW - tx - 28;
+    NSTextField *mt = QText(mc, QStr(mfa[@"title"]), QSignFont(21), QC(kQInk), tx, 24, tw);
+    NSTextField *mx = QText(mc, QStr(mfa[@"text"]), QF(15, NO), QC(kQText2), tx, NSMaxY(mt.frame) + 8, tw);
+    CGFloat py = NSMaxY(mx.frame) + 6;
+    NSArray *pts = [mfa[@"points"] isKindOfClass:[NSArray class]] ? mfa[@"points"] : @[];
+    for (id p in pts) {
+      py += 8;
+      QMakeIcon(mc, @"pass", tx, py + 1, 18);
+      NSTextField *pt = QText(mc, QStr(p), QF(15, NO), QC(kQInk), tx + 30, py, tw - 30);
+      py = MAX(NSMaxY(pt.frame), py + 20);
+    }
+    NSTextField *mn = QText(mc, QStr(mfa[@"note"]), QF(13, NO), QC(kQText4), tx, py + 14, tw);
+    mc.frame = NSMakeRect(0, y, QW, NSMaxY(mn.frame) + 24);
+    y = NSMaxY(mc.frame) + 28;
+  } else y += 12;
   // ---- examples, from very weak to very strong: one goes into the box at once, shown
   NSArray *ex = [self.pwInfo[@"examples"] isKindOfClass:[NSArray class]] ? self.pwInfo[@"examples"] : @[];
   if (ex.count) {

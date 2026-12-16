@@ -1,0 +1,76 @@
+'use strict';
+// The repository is public: nothing in it may name a real person, a real computer or a private
+// place. These checks run over every file git tracks or would add (not the ignored ones), built
+// programs included: their readable text (ASCII and UTF-16) is searched too.
+// Real names and places cannot be written here (this file is public too), so they are kept in a
+// file outside the repository, one per line: QAC_PRIVACY_WORDS, or ~/.qac-privacy-words.txt.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const tracked = () => execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\0').filter(Boolean);
+// Tracked, plus new files not yet added (so a check passes before the commit, not only after).
+const publicFiles = () => [...new Set(execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\0').filter(Boolean))]
+  .filter((f) => fs.existsSync(path.join(ROOT, f)) && fs.statSync(path.join(ROOT, f)).isFile());
+const TEXT = /\.(js|json|md|txt|ps1|psm1|sh|m|h|cs|xml|plist|html|css|yml|yaml|manifest|sha256|py)$/i;
+const readText = (f) => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch (e) { return ''; } };
+// What a reader could find in the file: its text, or for a program or picture its bytes read as
+// ASCII and as UTF-16 (how Windows programs keep their strings).
+const readAll = (f) => {
+  if (TEXT.test(f)) return readText(f);
+  try {
+    const b = fs.readFileSync(path.join(ROOT, f));
+    if (b.length > 64 << 20) return '';
+    return b.toString('latin1') + '\n' + b.toString('utf16le') + '\n' + b.subarray(1).toString('utf16le');
+  } catch (e) { return ''; }
+};
+const privateWords = () => {
+  const file = process.env.QAC_PRIVACY_WORDS || path.join(os.homedir(), '.qac-privacy-words.txt');
+  try { return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length >= 4 && !l.startsWith('#')); } catch (e) { return null; }
+};
+
+test('privacy: no real check-ups, helper contact or built stick is tracked', () => {
+  const files = publicFiles();
+  for (const f of files) {
+    assert.ok(!/(^|\/)QAC helper\.json$/i.test(f), 'the helper contact is never in git: ' + f);
+    assert.ok(!/^Check-Ups\//i.test(f) && !/^Copy to USB key\//i.test(f), 'no real check-ups or built stick: ' + f);
+    assert.ok(!/(^|\/)\.claude\//.test(f) && !/(^|\/)\.env$/.test(f), 'no local tool settings: ' + f);
+  }
+});
+
+test('privacy: email addresses are only made-up ones (example.com/org) or software ids', () => {
+  // refunds@cra-secure-portal.com: the made-up scam sender in a Scam safety lesson picture (no
+  // such domain is in use).
+  const allowed = /@(example\.(com|org)|mozilla\.org)$|^noreply@anthropic\.com$|^refunds@cra-secure-portal\.com$/i;
+  // Text and programs: in pictures, random bytes can look like an address.
+  const program = (x) => /\.(exe|dll)$/i.test(x) || /\.app\/Contents\/MacOS\//.test(x);
+  for (const f of publicFiles().filter((x) => TEXT.test(x) || program(x))) {
+    for (const m of readAll(f).matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g)) {
+      assert.ok(allowed.test(m[0]), f + ' has a real-looking email address');
+    }
+  }
+});
+
+test('privacy: nothing names this computer, its user or their home folder', (t) => {
+  if (process.env.CI) return t.skip('only meaningful on a developer computer');
+  const user = os.userInfo().username;
+  const words = [user, os.hostname(), os.homedir()].filter((w) => w && w.length >= 4 && !/^(user|admin|administrator|root|runner|test|pat)$/i.test(w));
+  for (const f of publicFiles()) {
+    const s = readAll(f).toLowerCase();
+    for (const w of words) assert.ok(!s.includes(w.toLowerCase()), f + ' names this computer or its user');
+  }
+});
+
+test('privacy: no file names a word from the private list (names, streets, private projects)', (t) => {
+  const words = privateWords();
+  if (!words) return t.skip('no private word list on this computer');
+  assert.ok(words.length, 'the private word list is empty');
+  for (const f of publicFiles()) {
+    const s = readAll(f).toLowerCase();
+    for (const w of words) assert.ok(!s.includes(w.toLowerCase()), f + ' has a word from the private list (line ' + (words.indexOf(w) + 1) + ')');
+  }
+});

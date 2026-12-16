@@ -1,11 +1,14 @@
 #!/bin/bash
 #
-# QAC Mac Updater: the monthly reminder, a LaunchAgent that opens the app with --reminder.
+# QAC Mac Updater: the reminder, a LaunchAgent that opens the app with --reminder at 10:00.
 #
-#   bash reminder.sh on APP DAY      writes the LaunchAgent (day of the month, 10:00) and loads it
-#   bash reminder.sh off             unloads and removes it
-#   bash reminder.sh status          prints "on DAY" or "off"
-#     APP  the app, e.g. "/Applications/QAC Mac Updater.app"; DAY is 1 to 28
+#   bash reminder.sh on APP DAY [EVERY [WEEKDAY]]   writes the LaunchAgent and loads it
+#   bash reminder.sh off                            unloads and removes it
+#   bash reminder.sh status      prints "on DAY" (monthly), "on week WEEKDAY", "on day" or "off"
+#     APP      the app, e.g. "/Applications/QAC Mac Updater.app"
+#     DAY      day of the month, 1 to 28 (used when EVERY is month)
+#     EVERY    day, week or month (the default)
+#     WEEKDAY  1 (Monday) to 7 (Sunday), used when EVERY is week
 #
 # QAC_AGENTS_DIR is the LaunchAgents folder (default ~/Library/LaunchAgents); when it is set
 # the agent is only written or removed, never loaded (tests). The app asks the person nothing
@@ -33,10 +36,17 @@ case "${1:-}" in
   on)
     APP="${2:-}"
     DAY="${3:-1}"
+    EVERY="${4:-month}"
+    WDAY="${5:-1}"
     case "$DAY" in ''|*[!0-9]*) DAY=1 ;; esac
     DAY=$((10#$DAY))
     [ "$DAY" -lt 1 ] && DAY=1
     [ "$DAY" -gt 28 ] && DAY=28
+    case "$EVERY" in day|week|month) ;; *) EVERY=month ;; esac
+    case "$WDAY" in ''|*[!0-9]*) WDAY=1 ;; esac
+    WDAY=$((10#$WDAY))
+    [ "$WDAY" -lt 1 ] && WDAY=1
+    [ "$WDAY" -gt 7 ] && WDAY=7
     if [ -z "$APP" ]; then echo "Which app?" >&2; exit 2; fi
     mkdir -p "$DIR" || exit 1
     {
@@ -48,7 +58,9 @@ case "${1:-}" in
       printf '    <string>%s</string>\n' "$(xml "$APP")"
       printf '%s\n' '    <string>--args</string>' '    <string>--reminder</string>' '  </array>'
       printf '%s\n' '  <key>StartCalendarInterval</key>' '  <dict>'
-      printf '    <key>Day</key>\n    <integer>%s</integer>\n' "$DAY"
+      # launchd's Weekday: 1 is Monday and 7 is Sunday, as here. Every day: the hour alone.
+      if [ "$EVERY" = "month" ]; then printf '    <key>Day</key>\n    <integer>%s</integer>\n' "$DAY"
+      elif [ "$EVERY" = "week" ]; then printf '    <key>Weekday</key>\n    <integer>%s</integer>\n' "$WDAY"; fi
       printf '%s\n' '    <key>Hour</key>' '    <integer>10</integer>' '    <key>Minute</key>' '    <integer>0</integer>' '  </dict>'
       printf '%s\n' '  <key>RunAtLoad</key>' '  <false/>' '</dict>' '</plist>'
     } > "$PLIST.tmp" || exit 1
@@ -62,11 +74,14 @@ case "${1:-}" in
   status)
     if [ -f "$PLIST" ]; then
       d=$(sed -n '/<key>Day<\/key>/{n;s/[^0-9]//g;p;}' "$PLIST" | head -n 1)
-      echo "on ${d:-1}"
+      w=$(sed -n '/<key>Weekday<\/key>/{n;s/[^0-9]//g;p;}' "$PLIST" | head -n 1)
+      if [ -n "$d" ]; then echo "on $d"
+      elif [ -n "$w" ]; then echo "on week $w"
+      else echo "on day"; fi
     else echo "off"; fi
     ;;
   *)
-    echo "Usage: bash reminder.sh on APP DAY | off | status" >&2
+    echo "Usage: bash reminder.sh on APP DAY [day|week|month [WEEKDAY]] | off | status" >&2
     exit 2
     ;;
 esac

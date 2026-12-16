@@ -64,11 +64,15 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
     $info = Get-QacPasswordPage
     ConvertTo-Json -Compress -Depth 6 -InputObject @{ empty = @($empty); emptySegs = $emptySegs; weak = $weak; strong = $strong; pills = $pills; all = @($all)
       rules = @($script:QacPwRules | ForEach-Object { $_.title }); engine = @((Get-QacPasswordCheck -Text 'x').checks | ForEach-Object { $_.title })
-      page = $info.page; examples = @($info.examples | ForEach-Object { $_.text }); lessons = @($info.lessons | ForEach-Object { $_.title })
+      page = $info.page; examples = @($info.examples | ForEach-Object { $_.text }); lessons = @($info.lessons | ForEach-Object { $_.title }); mfa = @(@($info.mfa.title, $info.mfa.text, $info.mfa.note) + @($info.mfa.points))
       boxMax = $Q.box.MaxLength; textMax = $Q.text.MaxLength; undo = $Q.text.IsUndoEnabled; menu = [Windows.Controls.ContextMenuService]::GetIsEnabled($Q.text)
       spell = [Windows.Controls.SpellCheck]::GetIsEnabled($Q.text); ime = [Windows.Input.InputMethod]::GetIsInputMethodEnabled($Q.text); drop = $Q.text.AllowDrop }`);
   for (const t of [out.page.title, out.page.intro, out.page.privacy, out.page.checksTitle, out.page.foundTitle, out.page.examplesTitle, out.page.examplesNote, out.page.lessonsTitle, 'Waiting for a password', out.page.crackTitle.toUpperCase()]) assert.ok(out.empty.includes(t), 'shows ' + t);
   for (const t of out.rules.concat(out.examples, out.lessons)) assert.ok(out.empty.includes(t), 'shows ' + t);
+  // 2-step verification (MFA) has its own card, with every word of it, before the examples.
+  assert.equal(out.mfa.length, 7);
+  for (const t of out.mfa) assert.ok(out.empty.includes(t), 'the 2-step verification card shows ' + t);
+  assert.ok(out.empty.indexOf(out.mfa[0]) < out.empty.indexOf(out.page.examplesTitle), 'the card comes before the examples');
   assert.deepEqual(out.rules, out.engine, 'the checklist before typing has the checker\'s own titles, in its order');
   // Grown-up: no wall of bricks, no typing effect, no childish words.
   assert.ok(!out.all.some((t) => /brick|wall|watch it being typed|super strong|dinosaur|blink/i.test(t)), 'no bricks or childish words');

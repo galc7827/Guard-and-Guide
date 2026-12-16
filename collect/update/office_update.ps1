@@ -1,4 +1,4 @@
-# Copied from WTS PC Care (galc7827/WTS-Onsite-Toolkit, app/powershell/office_update.ps1, commit 45518b6),
+# Copied from PC Care (the author's earlier tool, app/powershell/office_update.ps1),
 # with its folder and product names changed for the Computer Check-Up Kit.
 [CmdletBinding()]
 param()

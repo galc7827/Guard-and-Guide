@@ -11,7 +11,7 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole kit (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"1.6.0"
+#define QAC_VERSION @"1.7.0"
 
 #define QW 820.0      // the width of the page column
 #define kQTop 32.0    // the space above it
@@ -34,7 +34,8 @@ int QRunJsHost(int argc, const char *argv[]);
 //   line icon    QMakeLineIcon(parent, name, colour, x, y, size); QStrokeIcon to draw one
 //                (names: home refresh clock sliders lock key monitor laptop grid shield drive
 //                globe user archive box chevron chevrondown back arrow bell restart info ruler
-//                words safe phone eyeoff nouser bulb)
+//                words safe phone eyeoff nouser bulb shieldCheck sparkle phoneCall video mail chat bank
+//                warning keyLoop help)
 //   buttons      QBtn(parent, title, 0 primary green | 1 secondary white | 2 danger, target,
 //                action, x, y): kQBtnH (44) high; QBtnWidth(title)
 //   What to do   QWhatToDo(parent, @"What to do:", text, x, y, w): the paper box; returns its bottom
@@ -81,7 +82,8 @@ NSString *QDayMonth(NSString *iso);
 NSString *QWhen(NSString *iso);
 NSString *QShortDay(NSString *iso);
 NSString *QCheckedAt(NSString *iso);
-NSString *QNextReminder(NSInteger day, BOOL withYear);
+BOOL QRecentCheck(NSString *every, NSDate *last, NSDate *at);
+NSString *QNextReminder(NSString *every, NSInteger day, NSInteger weekday, NSDate *last, BOOL withYear);
 NSString *QHTML(NSString *s);
 
 // motion (QacUI.m): quick, small animations, none when the Mac is set to reduce motion
@@ -210,7 +212,7 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSMenuItem *closeItem, *quitItem;
 @property (copy) NSString *curPage;
 @property (strong) NSMutableDictionary *navButtons;
-@property (strong) NSTextField *railBusy, *helpName, *helpContact, *railVersion;
+@property (strong) NSTextField *railBusy, *helpName, *helpContact, *railVersion, *railTraining;
 @property (strong) NSMutableSet *openRows;          // the Full report rows that are open
 @property (strong) QCard *helpCard;
 // the report
@@ -271,9 +273,17 @@ NSColor *QStatusColor(NSString *s);
 @property BOOL pwShown;
 @property (strong) NSDictionary *pwLast;
 @property (strong) NSMutableDictionary *pwViews;
+// the Scam safety lessons (QacLessons.m): the words of qac/shared/lessons.json, what is done, where the person is
+@property (strong) NSDictionary *lsData;
+@property (strong) NSMutableArray *lsDoneIds;           // ids of the lessons finished (lessons-progress.json)
+@property (copy) NSString *lsMode, *lsId;                // home, lesson or done; the lesson open
+@property NSInteger lsStep, lsPicked, lsFlagsShown;      // the step (0 is the first), the answer picked (-1 none), flags on show
+@property CGFloat lsRevealY;                             // how far down the page the result of an answer reaches
+@property (strong) NSTimer *lsTimer;                     // the flags appearing one by one
 // settings page
 @property (strong) QSwitch *remSwitch;
-@property (strong) NSPopUpButton *dayPop;
+@property (strong) NSPopUpButton *dayPop, *everyPop;  // the day (of the month or the week); how often
+@property (copy) NSString *remShown;                  // day, week or month: what the row shows now
 @property (strong) NSTextField *settingsNote;
 // Settings > "Who to ask for help": the two boxes, Remove, and the note under them
 @property (strong) NSTextField *helpNameBox, *helpContactBox, *helpNote;
@@ -313,6 +323,7 @@ NSColor *QStatusColor(NSString *s);
 
 @interface QApp (Model)
 - (void)loadModel;
+- (NSDate *)lastCheckDate;
 - (double)daysSinceCheck;
 - (NSArray *)checkFolders;
 - (NSString *)modelSignature;
@@ -346,6 +357,15 @@ NSColor *QStatusColor(NSString *s);
 
 @interface QApp (Ai)
 - (void)buildAi;
+@end
+
+@interface QApp (Lessons)
+- (void)buildLessons;
+- (NSString *)lessonsKey;       // changes with the lesson and step shown (a new one comes in with motion)
+- (void)lessonsStop;            // stops what moves on the page (the flags appearing)
+- (void)lessonsOpenHome;        // the list of lessons
+- (void)lessonTest:(NSString *)cmd;
+- (NSString *)lessonState;
 @end
 
 @interface QApp (Updates)

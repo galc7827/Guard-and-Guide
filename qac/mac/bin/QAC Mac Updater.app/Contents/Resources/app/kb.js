@@ -32,10 +32,10 @@
       { v: '10.15', name: 'Catalina', end: '2022-07' },
       { v: '11', name: 'Big Sur', end: '2023-09' },
       { v: '12', name: 'Monterey', end: '2024-07' },
-      { v: '13', name: 'Ventura', end: '2025-09' },
-      { v: '14', name: 'Sonoma', end: '2026-09', approx: true },
+      { v: '13', name: 'Ventura', end: '2025-08' },
+      { v: '14', name: 'Sonoma', end: '2026-08' },
       { v: '15', name: 'Sequoia', end: '2027-09', approx: true },
-      // Apple: Intel Macs on Tahoe get security updates for about three years.
+      // Apple has said Intel Macs on Tahoe will get security updates for at least three years.
       { v: '26', name: 'Tahoe', end: '2028-09', approx: true },
       { v: '27', name: 'Golden Gate', end: null }
     ],
@@ -175,7 +175,7 @@
     macKnownIssues: {
       'MacBookPro8,2': 'The 2011 15-inch and 17-inch MacBook Pro often develop graphics-chip (AMD Radeon) failures: a garbled screen, stripes, or restarts. Apple\'s repair program has ended, but repair shops can disable the faulty chip so the Mac keeps working.',
       'MacBookPro8,3': 'The 2011 15-inch and 17-inch MacBook Pro often develop graphics-chip (AMD Radeon) failures: a garbled screen, stripes, or restarts. Apple\'s repair program has ended, but repair shops can disable the faulty chip so the Mac keeps working.',
-      'MacBookPro6,2': 'Some Mid 2010 15-inch MacBook Pros have a failing NVIDIA graphics chip (kernel panics, restarts). Apple\'s repair program has ended.'
+      'MacBookPro6,2': 'Some Mid 2010 15-inch MacBook Pros have a failing NVIDIA graphics chip (kernel panics, restarts). A repair shop may be able to fix it.'
     },
 
     // -------------------------------------------------------------- Windows
@@ -208,7 +208,7 @@
       { build: 26100, product: 'Windows 11', version: '24H2', end: '2026-10-13', entEnd: '2027-10-12', ltscEnd: '2029-10-09' },
       { build: 26200, product: 'Windows 11', version: '25H2', end: '2027-10-12', entEnd: '2028-10-10' },
       { build: 26300, product: 'Windows 11', version: '26H2', end: '2028-10-10', entEnd: '2029-10-09' },
-      { build: 28000, product: 'Windows 11', version: '26H1', end: '2028-03', approx: true }
+      { build: 28000, product: 'Windows 11', version: '26H1', end: '2028-03-14', entEnd: '2029-03-13' }
     ],
     winLatest: { product: 'Windows 11', version: '26H2' },
 
@@ -378,7 +378,7 @@
       office: { label: 'Microsoft Office updates', help: 'Fixes for Word, Excel, Outlook and the other Office apps.' },
       'windows-updates': { label: 'Windows updates', help: 'Security fixes and improvements from Microsoft.' },
       drivers: { label: 'Drivers and firmware', help: 'The small programs that run the computer\'s parts, and the built-in software (BIOS) that starts it, from its maker.' },
-      win11: { label: 'Upgrade to Windows 11', help: 'The free move from Windows 10, whose security updates are ending.' },
+      win11: { label: 'Upgrade to Windows 11', help: 'The free move from Windows 10. Its regular security updates ended on October 14, 2025.' },
       'macos-updates': { label: 'macOS updates', help: 'Security fixes and improvements from Apple.' },
       'app-store': { label: 'App Store updates', help: 'New versions of the apps that came from the App Store.' }
     },
@@ -394,7 +394,7 @@
       activation: 'Whether this copy of Windows is properly licensed.',
       antivirus: 'Watches for viruses and other harmful programs.',
       'defender-extras': 'Tamper protection stops harmful programs from turning Microsoft Defender off. Blocking unwanted apps stops adware and fake "PC cleaners" that come with downloads.',
-      smartscreen: 'Warns before a downloaded program or file that is unknown or unsafe opens. It stops many fake installers and scam "support" tools.',
+      smartscreen: 'Warns before a downloaded program or file that is unknown or unsafe opens. It helps stop fake installers and scam "support" tools.',
       gatekeeper: 'Warns before opening apps from unknown makers.',
       sip: 'Stops harmful software from changing the core of macOS.',
       firewall: 'Blocks unwanted connections from the internet and the network.',
@@ -410,7 +410,7 @@
       'remote-tools': 'Apps that let someone control the computer from far away. Scammers use them.',
       accounts: 'The people who can sign in to this computer.',
       admins: 'Accounts that can change anything on the computer. Unused ones are a risk.',
-      findmy: 'Helps find the Mac if it is lost, and stops a thief from using it.',
+      findmy: 'Helps find the Mac if it is lost. On newer Macs it also stops a thief from erasing and reusing it.',
       browsers: 'The programs you use to go on the internet. They need the latest fixes most of all.',
       pups: 'Programs that slow the computer down, show ads or push paid upgrades.',
       'unusual-apps': 'Programs that are unusual on a home computer and worth asking about.',
@@ -495,19 +495,19 @@
       'os-support': 'Move to a version that still gets security fixes, or plan to replace the computer. If you are not sure, ask someone who knows computers.',
       'os-support/last': 'No macOS that Apple supports on this Mac still gets security fixes, so plan to replace it, and keep your files backed up until then. If you are not sure, ask someone who knows Macs.',
       'os-support/esu': 'The extended security fixes end on the date shown. Before then, move to a newer system if this computer can run one, or plan to replace the computer. If you are not sure, ask someone who knows computers.',
-      'os-latest': { windows: 'Install the newest Windows this computer can run (Start, then Settings, then Windows Update).', mac: 'Install the newest macOS this Mac can run (Apple menu, then System Settings or System Preferences, then Software Update).',
-        macOld: 'Install the newer macOS named above from the App Store: Apple\'s web page "How to download and install macOS" has a link that opens it there. If you are not sure, ask someone who knows Macs.' },
+      'os-latest': { windows: 'Install the newest Windows this computer can run (Start, then Settings, then Windows Update; Windows 10: Settings, then Update & Security, then Windows Update).', mac: 'Install the newest macOS this Mac can run (Apple menu, then System Settings, then General, then Software Update; older macOS: System Preferences, then Software Update).',
+        macOld: 'Install the newer macOS named above. Apple\'s web page "How to download and install macOS" has the link (the App Store or a download). If you are not sure, ask someone who knows Macs.' },
       'os-latest/fixable': 'Windows 11 needs a change to the computer\'s startup (BIOS) settings first, so Windows Update does not offer it yet. Ask someone who knows computers to make the change.',
-      'updates-pending': { windows: 'Install the waiting updates (Start, then Settings, then Windows Update), then restart if it asks.', mac: 'Install the waiting updates (Apple menu, then System Settings or System Preferences, then Software Update), then restart if it asks.',
+      'updates-pending': { windows: 'Install the waiting updates (Start, then Settings, then Windows Update; Windows 10: Settings, then Update & Security, then Windows Update), then restart if it asks.', mac: 'Install the waiting updates (Apple menu, then System Settings, then General, then Software Update; older macOS: System Preferences, then Software Update), then restart if it asks.',
         macOld: 'Install the waiting updates: open the App Store app, click Updates, then Update All. Restart if it asks.' },
       'updates-recent': { windows: 'Run the updater: no Windows updates have been installed for a long time.', mac: 'Run the updater: no macOS updates have been installed for a long time.' },
-      'updates-auto': { windows: 'Turn automatic updates back on (Start, then Settings, then Windows Update) so the computer keeps itself safe.', mac: 'Turn automatic updates back on (Apple menu, then System Settings or System Preferences, then Software Update) so the Mac keeps itself safe.',
+      'updates-auto': { windows: 'Turn automatic updates back on (Start, then Settings, then Windows Update; Windows 10: Settings, then Update & Security, then Windows Update) so the computer keeps itself safe. If Windows Update says some settings are managed, or will not start, ask someone who knows computers.', mac: 'Turn automatic updates back on (Apple menu, then System Settings, then General, then Software Update; older macOS: System Preferences, then Software Update) so the Mac keeps itself safe.',
         macOld: 'Turn automatic updates back on (Apple menu, then System Preferences, then App Store, then tick "Automatically check for updates" and the boxes under it) so the Mac keeps itself safe.' },
       'mac-parts': 'Install the newest macOS this Mac can run. If that does not fix it, ask someone who knows Macs to reinstall macOS from Recovery (this keeps your files).',
       reboot: { windows: 'Restart the computer so the updates can finish.', mac: 'Restart the Mac so the updates can finish.' },
       activation: 'Activate Windows: Start, then Settings, then System (Windows 11) or Update & Security (Windows 10), then Activation.',
       antivirus: { windows: { fail: 'Turn on virus protection. Windows Security (Microsoft Defender) is free and built in: open Start and type Windows Security.',
-        warn: 'Let your virus protection update: open it and look for Update. If it has run out, renew it or uninstall it; Windows Security (Microsoft Defender) then takes over for free.' }, mac: 'Keep macOS up to date: Apple\'s built-in protection (XProtect) updates with it. A free scanner such as Malwarebytes is an optional extra.' },
+        warn: 'Let your virus protection update: open it and look for Update. If it has run out, renew it or uninstall it; Windows Security (Microsoft Defender) then takes over for free.' }, mac: 'Apple\'s built-in protection (XProtect) updates by itself. Keep automatic updates on and keep macOS up to date. A free scanner such as Malwarebytes is an optional extra.' },
       'antivirus/defender': { windows: 'Let Microsoft Defender update: open Start, type Windows Security, then Virus & threat protection, then Protection updates, then Check for updates.' },
       'defender-extras': 'Turn on what is off: open Start and type Windows Security. Tamper protection is under Virus & threat protection, then Manage settings. Blocking unwanted apps is under App & browser control, then Reputation-based protection settings, then Potentially unwanted app blocking.',
       smartscreen: 'Turn the warnings back on: open Start and type Windows Security, then App & browser control, then Reputation-based protection settings, then turn on Check apps and files.',
@@ -523,10 +523,10 @@
         warn: 'Make the computer ask for a password: press Start, type netplwiz and press Enter, tick "Users must enter a user name and password to use this computer", then OK. If that box is missing, first turn off "only allow Windows Hello sign-in" (Start, then Settings, then Accounts, then Sign-in options).',
         fail: 'Make the computer ask for a password: press Start, type netplwiz and press Enter, tick "Users must enter a user name and password to use this computer", then OK. The password is also saved where other programs can read it: ask someone who knows computers to remove it.' }, mac: 'Make the Mac ask for a password when it starts (Apple menu, then System Settings or System Preferences, then Users & Groups, then turn off automatic login).' },
       guest: { windows: 'Turn off the guest account: press Start, type Computer Management and open it, then Local Users and Groups, then Users. Double-click Guest, tick "Account is disabled", then OK. If Local Users and Groups is not there, ask someone who knows computers.', mac: 'Turn off the guest user (Apple menu, then System Settings or System Preferences, then Users & Groups).' },
-      'remote-services': { windows: 'Turn off remote access unless you use it (Start, then Settings, then System, then Remote Desktop).', mac: 'Turn off remote access unless you use it (Apple menu, then System Settings or System Preferences, then Sharing).' },
+      'remote-services': { windows: 'Turn off remote access unless you use it (Start, then Settings, then System, then Remote Desktop).', mac: 'Turn off remote access unless you use it (Apple menu, then System Settings, then General, then Sharing; older macOS: System Preferences, then Sharing).' },
       'remote-tools': { windows: 'If you do not use these remote-control programs, uninstall them (Start, then Settings, then Apps). Scammers use them to take over computers.', mac: 'If you do not use these remote-control apps, drag them to the Trash from the Applications folder. Scammers use them to take over computers.' },
       accounts: '',
-      admins: { windows: 'Remove or downgrade administrator accounts that nobody uses (Start, then Settings, then Accounts, then Other users).', mac: 'Remove or downgrade administrator accounts that nobody uses (Apple menu, then System Settings or System Preferences, then Users & Groups).' },
+      admins: { windows: 'Remove or downgrade administrator accounts that nobody uses (Start, then Settings, then Accounts, then Other users; Family & other users on Windows 10).', mac: 'Remove or downgrade administrator accounts that nobody uses (Apple menu, then System Settings or System Preferences, then Users & Groups).' },
       browsers: { windows: 'Update your web browser (open it, then its menu, then Help or About).', mac: 'Update your web browser (open it, then its menu, then About). Safari updates with macOS.' },
       'browsers/frozen': { windows: 'A browser marked "no longer updated" gets no more fixes on this version of Windows. Move to a newer Windows if this computer can run one. Until then, use a browser that is still updated here, if there is one, and do not use the old one for banking or shopping. Update any other browser from its menu, then Help or About.',
         mac: 'A browser marked "no longer updated" gets no more fixes on this version of macOS. Move to a newer macOS if this Mac can run one. Until then, use a browser that is still updated here, if there is one, and do not use the old one for banking or shopping. Update any other browser from its menu, then About.' },
@@ -541,13 +541,13 @@
       'wifi-security': 'Set a good password (WPA2 or WPA3) on your Wi-Fi in the router\'s settings. If this is not your own Wi-Fi, do not use it for banking or shopping.',
       'wifi-signal': 'Move the router somewhere central and high, or use the computer closer to it.',
       dns: 'Set the internet address lookup (DNS) back to automatic unless someone set it on purpose.',
-      shares: { windows: 'Stop sharing folders on the network that you do not need to share (File Explorer, right-click the folder, then Properties, then Sharing).', mac: 'Stop sharing folders on the network that you do not need to share (Apple menu, then System Settings or System Preferences, then Sharing, then File Sharing).' },
+      shares: { windows: 'Stop sharing folders on the network that you do not need to share (File Explorer, right-click the folder, then Properties, then Sharing).', mac: 'Stop sharing folders on the network that you do not need to share (Apple menu, then System Settings, then General, then Sharing, then File Sharing; older macOS: System Preferences, then Sharing).' },
       'disk-health': 'Back up your files now and have the drive checked or replaced soon.',
       'disk-space': { windows: 'Free up space: delete files you do not need, empty the Recycle Bin, or move photos to an external drive.', mac: 'Free up space: delete files you do not need, empty the Trash, or move photos to an external drive.' },
       'storage-type': 'A solid-state drive (SSD) would make this computer much faster.',
       memory: 'More memory (RAM) would make the computer faster, if it can take more.',
       battery: 'Replace the battery soon, or keep the computer plugged in.',
-      backup: { windows: 'Set up a backup (File History, or an online service such as OneDrive) and check it runs.', mac: 'Set up Time Machine with an external drive (Apple menu, then System Settings or System Preferences, then Time Machine), or a full online backup service, and check it runs.' },
+      backup: { windows: 'Set up a backup (File History, or an online service such as OneDrive) and check it runs.', mac: 'Set up Time Machine with an external drive (Apple menu, then System Settings, then General, then Time Machine; older macOS: System Preferences, then Time Machine), or a full online backup service, and check it runs.' },
       gatekeeper: 'Turn the Mac\'s app safety check (Gatekeeper) back on (Apple menu, then System Settings or System Preferences, then Privacy & Security or Security & Privacy).',
       sip: 'Turn System Integrity Protection back on (from Recovery mode). Ask someone who knows Macs if unsure.',
       findmy: 'Turn on Find My Mac (Apple menu, then System Settings or System Preferences, then Apple Account or iCloud) so you can find or lock it if it is lost.'

@@ -2,7 +2,7 @@
 # be tested. No window code here. Pure ASCII. Dot-sourced by QacApp.ps1.
 
 $script:QacAppName = 'QAC Computer Updater'
-$script:QacVersion = '1.6.0'
+$script:QacVersion = '1.7.0'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'QAC Computer Updater reminder'
 
@@ -193,18 +193,62 @@ function Remove-QacHelperCard([string]$Path) {
 
 # ------------------------------------------------------------- settings --
 
-function Get-QacDefaultSettings { return @{ reminder = $true; reminderDay = 1 } }
+# settings.json: reminder (on or off), reminderEvery (day, week or month; month when missing, so
+# older files keep working), reminderDay (1 to 28) and reminderWeekday (1 Monday to 7 Sunday).
+function Get-QacDefaultSettings { return [ordered]@{ reminder = $true; reminderEvery = 'month'; reminderDay = 1; reminderWeekday = 1 } }
 
 function ConvertTo-QacSettings($In) {
     $s = Get-QacDefaultSettings
     if ($In -is [System.Collections.IDictionary]) {
-        if ($In.ContainsKey('reminder') -and $In['reminder'] -is [bool]) { $s.reminder = $In['reminder'] }
-        if ($In.ContainsKey('reminderDay')) {
+        # (By its keys: a hashtable, an ordered one and the JSON reader's dictionary all have them.)
+        $keys = @($In.Keys | ForEach-Object { "$_" })
+        if ($keys -contains 'reminder' -and $In['reminder'] -is [bool]) { $s.reminder = $In['reminder'] }
+        if ($keys -contains 'reminderEvery' -and @('day', 'week', 'month') -contains "$($In['reminderEvery'])") { $s.reminderEvery = "$($In['reminderEvery'])" }
+        if ($keys -contains 'reminderDay') {
             $d = 0
             if ([int]::TryParse("$($In['reminderDay'])", [ref]$d) -and $d -ge 1 -and $d -le 28) { $s.reminderDay = $d }
         }
+        if ($keys -contains 'reminderWeekday') {
+            $d = 0
+            if ([int]::TryParse("$($In['reminderWeekday'])", [ref]$d) -and $d -ge 1 -and $d -le 7) { $s.reminderWeekday = $d }
+        }
     }
     return $s
+}
+
+# Was the computer checked recently enough (last check $Last) that the reminder at $At stays quiet?
+# Every day: checked that same day. Every week: under 6 days before. Every month: under 25 days.
+function Test-QacRecentCheck([string]$Every, $Last, [datetime]$At) {
+    if ($null -eq $Last) { return $false }
+    if ($Every -eq 'day') { return ([datetime]$Last).Date -eq $At.Date }
+    $limit = 25
+    if ($Every -eq 'week') { $limit = 6 }
+    return (($At - [datetime]$Last).TotalDays -lt $limit)
+}
+
+# The next reminder that will really show (10:00 every day, on the chosen weekday, or on the chosen
+# day of the month), or $null when it is off. One too soon after the last check ($Last) is skipped.
+function Get-QacNextReminder($Settings, [datetime]$Now, $Last = $null) {
+    if (-not $Settings -or -not $Settings.reminder) { return $null }
+    $every = "$($Settings.reminderEvery)"
+    if ($every -ne 'day' -and $every -ne 'week') { $every = 'month' }
+    if ($every -eq 'month') {
+        $day = [int]$Settings.reminderDay
+        if ($day -lt 1 -or $day -gt 28) { $day = 1 }
+        $at = New-Object DateTime($Now.Year, $Now.Month, $day, 10, 0, 0)
+    } else {
+        $at = $Now.Date.AddHours(10)
+        if ($every -eq 'week') {
+            # Here 1 is Monday and 7 Sunday; .NET counts Sunday as 0.
+            $wd = [int]$Settings.reminderWeekday
+            if ($wd -lt 1 -or $wd -gt 7) { $wd = 1 }
+            $at = $at.AddDays((($wd % 7) - [int]$at.DayOfWeek + 7) % 7)
+        }
+    }
+    $next = { param($d) if ($every -eq 'month') { $d.AddMonths(1) } elseif ($every -eq 'week') { $d.AddDays(7) } else { $d.AddDays(1) } }
+    if ($at -le $Now) { $at = & $next $at }
+    for ($i = 0; $i -lt 3 -and (Test-QacRecentCheck $every $Last $at); $i++) { $at = & $next $at }
+    return $at
 }
 
 # The folder the installer made for the app's data must be the real one: there, not a link to
@@ -238,7 +282,7 @@ function Write-QacSettings([hashtable]$Paths, $Settings) {
     $problem = Get-QacDataProblem $Paths
     if ($problem) { throw $problem }
     # Written in place: the installer gives this file its own permissions (every account may read
-    # it, for the monthly reminder, while the checks are for administrators only), and a file put
+    # it, for the reminder, while the checks are for administrators only), and a file put
     # in its place would take the folder's instead. A damaged file reads as the defaults.
     $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes((Get-QacJson).Serialize($s))
     $mode = [IO.FileMode]::CreateNew
@@ -324,21 +368,32 @@ function ConvertTo-QacFileName([string]$Name, [string]$Ext = '.txt') {
 
 # ------------------------------------------------------------- reminder --
 
-function Get-QacReminderXml([string]$Exe, [int]$Day) {
+# The task's schedule: every day, every week on the chosen weekday (1 Monday to 7 Sunday), or every
+# month on the chosen day (1 to 28), at 10:00.
+function Get-QacScheduleXml([string]$Every, [int]$Day, [int]$Weekday) {
+    if ($Every -eq 'day') { return '<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>' }
+    if ($Every -eq 'week') {
+        if ($Weekday -lt 1 -or $Weekday -gt 7) { $Weekday = 1 }
+        $n = @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')[$Weekday - 1]
+        return '<ScheduleByWeek><WeeksInterval>1</WeeksInterval><DaysOfWeek><' + $n + ' /></DaysOfWeek></ScheduleByWeek>'
+    }
+    $Day = [Math]::Min(28, [Math]::Max(1, $Day))
+    return '<ScheduleByMonth><DaysOfMonth><Day>' + $Day + '</Day></DaysOfMonth><Months><January/><February/><March/><April/><May/><June/><July/><August/><September/><October/><November/><December/></Months></ScheduleByMonth>'
+}
+
+function Get-QacReminderXml([string]$Exe, [int]$Day, [string]$Every = 'month', [int]$Weekday = 1) {
     $x = [Security.SecurityElement]
     $start = (Get-Date).Date.ToString('yyyy-MM-dd') + 'T10:00:00'
+    $schedule = Get-QacScheduleXml $Every $Day $Weekday
     return @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Once a month, a friendly reminder to check this computer with QAC Computer Updater.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>A friendly reminder to check this computer with QAC Computer Updater.</Description></RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
       <StartBoundary>$start</StartBoundary>
       <Enabled>true</Enabled>
-      <ScheduleByMonth>
-        <DaysOfMonth><Day>$Day</Day></DaysOfMonth>
-        <Months><January/><February/><March/><April/><May/><June/><July/><August/><September/><October/><November/><December/></Months>
-      </ScheduleByMonth>
+      $schedule
     </CalendarTrigger>
   </Triggers>
   <Principals>
@@ -361,13 +416,13 @@ function Get-QacReminderXml([string]$Exe, [int]$Day) {
 "@
 }
 
-# Turns the monthly reminder on (for the chosen day) or off. Returns @{ ok; error }.
-function Set-QacReminder([hashtable]$Paths, [bool]$On, [int]$Day) {
+# Turns the reminder on (how often, and on which day) or off. Returns @{ ok; error }.
+function Set-QacReminder([hashtable]$Paths, [bool]$On, [int]$Day, [string]$Every = 'month', [int]$Weekday = 1) {
     $name = $Paths.TaskPrefix + $script:QacTaskName
     try {
         if ($On) {
             if (-not [IO.File]::Exists($Paths.Exe)) { return @{ ok = $false; error = 'The app program was not found.' } }
-            [void](Register-ScheduledTask -TaskName $name -Xml (Get-QacReminderXml $Paths.Exe $Day) -Force -ErrorAction Stop)
+            [void](Register-ScheduledTask -TaskName $name -Xml (Get-QacReminderXml $Paths.Exe $Day $Every $Weekday) -Force -ErrorAction Stop)
         } else {
             if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction Stop }
         }

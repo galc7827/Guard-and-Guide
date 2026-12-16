@@ -162,17 +162,24 @@ test('the saved report is plain printable text with the score, what needs attent
   assert.equal(out.h, 'Computer check-up.txt');
 });
 
-test('settings: kept in settings.json, bad values fall back, and the reminder day stays 1 to 28', { skip }, () => {
+test('settings: kept in settings.json, bad values fall back, the day stays 1 to 28 and the weekday 1 to 7, how often is day, week or month', { skip }, () => {
   const tmp = tmpDir('qac-set-');
   try {
     const out = helpers(`$p = Get-QacPaths '${WIN}'; $a = Read-QacSettings $p; [void](Write-QacSettings $p @{ reminder = $false; reminderDay = 15 }); $b = Read-QacSettings $p;
       [IO.File]::WriteAllText($p.SettingsFile, '{"reminder":"yes","reminderDay":99}'); $c = Read-QacSettings $p;
       [IO.File]::WriteAllText($p.SettingsFile, 'garbage'); $d = Read-QacSettings $p;
-      ConvertTo-Json -Compress -InputObject @{ a = $a; b = $b; c = $c; d = $d; file = $p.SettingsFile; data = $p.DataDir }`, { QAC_DATA_DIR: tmp });
-    assert.deepEqual(out.a, { reminder: true, reminderDay: 1 });
-    assert.deepEqual(out.b, { reminder: false, reminderDay: 15 });
-    assert.deepEqual(out.c, { reminder: true, reminderDay: 1 });
-    assert.deepEqual(out.d, { reminder: true, reminderDay: 1 });
+      [void](Write-QacSettings $p ([ordered]@{ reminder = $true; reminderEvery = 'week'; reminderDay = 3; reminderWeekday = 7 })); $e = Read-QacSettings $p; $eFile = [IO.File]::ReadAllText($p.SettingsFile);
+      [IO.File]::WriteAllText($p.SettingsFile, '{"reminder":true,"reminderEvery":"yearly","reminderWeekday":8}'); $f = Read-QacSettings $p;
+      [IO.File]::WriteAllText($p.SettingsFile, '{"reminder":true,"reminderEvery":"day"}'); $g = Read-QacSettings $p;
+      ConvertTo-Json -Compress -InputObject @{ a = $a; b = $b; c = $c; d = $d; e = $e; eFile = $eFile; f = $f; g = $g; file = $p.SettingsFile; data = $p.DataDir }`, { QAC_DATA_DIR: tmp });
+    assert.deepEqual(out.a, { reminder: true, reminderEvery: 'month', reminderDay: 1, reminderWeekday: 1 });
+    assert.deepEqual(out.b, { reminder: false, reminderEvery: 'month', reminderDay: 15, reminderWeekday: 1 });
+    assert.deepEqual(out.c, { reminder: true, reminderEvery: 'month', reminderDay: 1, reminderWeekday: 1 });
+    assert.deepEqual(out.d, { reminder: true, reminderEvery: 'month', reminderDay: 1, reminderWeekday: 1 });
+    assert.deepEqual(out.e, { reminder: true, reminderEvery: 'week', reminderDay: 3, reminderWeekday: 7 });
+    assert.equal(out.eFile, '{"reminder":true,"reminderEvery":"week","reminderDay":3,"reminderWeekday":7}', 'the same keys, in the same order, as the Mac app writes');
+    assert.deepEqual(out.f, { reminder: true, reminderEvery: 'month', reminderDay: 1, reminderWeekday: 1 }, 'an unknown how-often or weekday falls back');
+    assert.deepEqual(out.g, { reminder: true, reminderEvery: 'day', reminderDay: 1, reminderWeekday: 1 });
     assert.equal(out.data, tmp, 'QAC_DATA_DIR moves the data folder (outside Program Files)');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
@@ -187,7 +194,7 @@ test('settings are saved in place, so the file keeps the permissions the install
       $kept = @((Get-Acl -LiteralPath $p.SettingsFile).Access | Where-Object { -not $_.IsInherited -and $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545' }).Count;
       ConvertTo-Json -Compress -InputObject @{ kept = $kept; now = (Read-QacSettings $p); left = @([IO.Directory]::GetFileSystemEntries($p.DataDir) | ForEach-Object { [string][IO.Path]::GetFileName($_) }) }`, { QAC_DATA_DIR: tmp });
     assert.equal(out.kept, 1, 'the explicit Users read rule is still on the file');
-    assert.deepEqual(out.now, { reminder: false, reminderDay: 9 });
+    assert.deepEqual(out.now, { reminder: false, reminderEvery: 'month', reminderDay: 9, reminderWeekday: 1 });
     assert.deepEqual(out.left, ['settings.json'], 'no temporary file left behind');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
@@ -219,10 +226,21 @@ test('the saved checks are read oldest first, damaged ones and stray folders are
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-test('the monthly reminder task: monthly on the chosen day at 10:00, for any user, not elevated, runs --reminder', { skip }, () => {
-  const out = helpers(`$x = Get-QacReminderXml 'C:\\Program Files\\QAC Computer Updater\\QAC Computer Updater.exe' 17; $d = New-Object Xml.XmlDocument; $d.LoadXml($x); ConvertTo-Json -Compress -InputObject @{ xml = $x }`);
+test('the reminder task: every day, week (on the chosen weekday) or month (on the chosen day) at 10:00, for any user, not elevated, runs --reminder', { skip }, () => {
+  const out = helpers(`$exe = 'C:\\Program Files\\QAC Computer Updater\\QAC Computer Updater.exe'; $x = Get-QacReminderXml $exe 17; $d = New-Object Xml.XmlDocument; $d.LoadXml($x)
+    $w = [xml](Get-QacReminderXml $exe 17 'week' 7); $w2 = [xml](Get-QacReminderXml $exe 17 'week' 1); $dy = [xml](Get-QacReminderXml $exe 17 'day' 3); $big = [xml](Get-QacReminderXml $exe 40)
+    ConvertTo-Json -Compress -InputObject @{ xml = $x; week = $w.Task.Triggers.CalendarTrigger.ScheduleByWeek.DaysOfWeek.FirstChild.Name; weekEvery = $w.Task.Triggers.CalendarTrigger.ScheduleByWeek.WeeksInterval
+      monday = $w2.Task.Triggers.CalendarTrigger.ScheduleByWeek.DaysOfWeek.FirstChild.Name; day = $dy.Task.Triggers.CalendarTrigger.ScheduleByDay.DaysInterval
+      dayMonth = [bool]$dy.Task.Triggers.CalendarTrigger.ScheduleByMonth; big = $big.Task.Triggers.CalendarTrigger.ScheduleByMonth.DaysOfMonth.Day; weekArgs = $w.Task.Actions.Exec.Arguments }`);
+  assert.equal(out.week, 'Sunday', 'weekday 7 is Sunday');
+  assert.equal(out.monday, 'Monday', 'weekday 1 is Monday');
+  assert.equal(out.weekEvery, '1');
+  assert.equal(out.day, '1', 'every day');
+  assert.equal(out.dayMonth, false);
+  assert.equal(out.big, '28', 'the day is kept within 1 to 28');
+  assert.equal(out.weekArgs, '--reminder');
   const x = out.xml;
-  assert.match(x, /<Day>17<\/Day>/);
+  assert.match(x, /<ScheduleByMonth><DaysOfMonth><Day>17<\/Day><\/DaysOfMonth><Months><January\/>.*<December\/><\/Months><\/ScheduleByMonth>/, 'every month, by default');
   assert.match(x, /T10:00:00<\/StartBoundary>/);
   assert.match(x, /<StartWhenAvailable>true<\/StartWhenAvailable>/, 'run if missed');
   assert.match(x, /<GroupId>S-1-5-32-545<\/GroupId>/, 'any signed-in user');
@@ -231,11 +249,34 @@ test('the monthly reminder task: monthly on the chosen day at 10:00, for any use
   assert.match(x, /QAC Computer Updater\.exe/);
 });
 
+test('the next reminder shown on each page skips one that stays quiet because the computer was checked recently', { skip }, () => {
+  const out = helpers(`$now = [datetime]'2026-12-16T09:00:00'; $f = 'ddd yyyy-MM-dd HH:mm'
+    function N($every, $day, $wd, $last) { $r = Get-QacNextReminder @{ reminder = $true; reminderEvery = $every; reminderDay = $day; reminderWeekday = $wd } $now $(if ($last) { [datetime]$last } else { $null }); if ($r) { $r.ToString($f, [Globalization.CultureInfo]::InvariantCulture) } else { 'none' } }
+    ConvertTo-Json -Compress -InputObject @{
+      off = $(if (Get-QacNextReminder @{ reminder = $false; reminderEvery = 'day' } $now) { 'set' } else { 'none' })
+      day = (N 'day' 1 1 $null); dayChecked = (N 'day' 1 1 '2026-12-16T08:00:00'); dayYesterday = (N 'day' 1 1 '2026-12-15T20:00:00')
+      wed = (N 'week' 1 3 $null); mon = (N 'week' 1 1 $null); sun = (N 'week' 1 7 $null); monChecked = (N 'week' 1 1 '2026-12-16T08:00:00'); monOld = (N 'week' 1 1 '2026-12-10T08:00:00')
+      month = (N 'month' 1 1 $null); monthChecked = (N 'month' 1 1 '2026-12-10T08:00:00'); monthOld = (N 'month' 1 1 '2026-11-20T08:00:00'); oldFile = (N $null 20 $null $null) }`);
+  assert.equal(out.off, 'none');
+  assert.equal(out.day, 'Wed 2026-12-16 10:00', 'later today');
+  assert.equal(out.dayChecked, 'Thu 2026-12-17 10:00', 'checked today: tomorrow');
+  assert.equal(out.dayYesterday, 'Wed 2026-12-16 10:00');
+  assert.equal(out.wed, 'Wed 2026-12-16 10:00', 'this Wednesday, later today');
+  assert.equal(out.mon, 'Mon 2026-12-21 10:00');
+  assert.equal(out.sun, 'Sun 2026-12-20 10:00', 'weekday 7 is Sunday');
+  assert.equal(out.monChecked, 'Mon 2026-12-28 10:00', 'checked 5 days before: that Monday stays quiet');
+  assert.equal(out.monOld, 'Mon 2026-12-21 10:00', 'checked 11 days before');
+  assert.equal(out.month, 'Fri 2027-01-01 10:00');
+  assert.equal(out.monthChecked, 'Mon 2027-02-01 10:00', 'checked 22 days before 1 January: that one stays quiet');
+  assert.equal(out.monthOld, 'Fri 2027-01-01 10:00');
+  assert.equal(out.oldFile, 'Sun 2026-12-20 10:00', 'a settings file from before how-often means every month');
+});
+
 const isAdmin = onWindows && spawnSync('powershell.exe', ['-NoProfile', '-Command', "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"], { encoding: 'utf8' }).stdout.trim() === 'True';
 test('the reminder task is made and removed with a test name (needs administrator rights, so only where they exist)', { skip: skip || (!isAdmin && 'needs administrator rights'), timeout: 120000 }, () => {
   const prefix = 'QACTEST-' + crypto.randomBytes(4).toString('hex') + '-';
   try {
-    const out = helpers(`$p = Get-QacPaths '${WIN}'; $a = Set-QacReminder $p $true 9; $n = $p.TaskPrefix + $script:QacTaskName; $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; $found = [bool]$t; $b = Set-QacReminder $p $false 9; $gone = -not (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue); ConvertTo-Json -Compress -InputObject @{ a = $a.ok; found = $found; b = $b.ok; gone = $gone }`, { QAC_TASK_PREFIX: prefix });
+    const out = helpers(`$p = Get-QacPaths '${WIN}'; $a = Set-QacReminder $p $true 9 'week' 2; $n = $p.TaskPrefix + $script:QacTaskName; $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; $found = [bool]$t; $b = Set-QacReminder $p $false 9; $gone = -not (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue); ConvertTo-Json -Compress -InputObject @{ a = $a.ok; found = $found; b = $b.ok; gone = $gone }`, { QAC_TASK_PREFIX: prefix });
     assert.deepEqual(out, { a: true, found: true, b: true, gone: true });
   } finally { spawnSync('schtasks.exe', ['/Delete', '/TN', prefix + 'QAC Computer Updater reminder', '/F'], { encoding: 'utf8' }); }
 });
@@ -245,7 +286,7 @@ test('the reminder task is made and removed with a test name (needs administrato
 const reminderRun = (data) => spawnSync(EXE, ['--reminder', '--check-only'], { encoding: 'utf8', timeout: 30000, env: Object.assign({}, process.env, { QAC_DATA_DIR: data }) }).status;
 const stampOf = (daysAgo) => { const d = new Date(Date.now() - daysAgo * 86400000); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
 
-test('--reminder: silent when the last check is under 25 days old or the reminder is off; otherwise it shows the notice', { skip, timeout: 120000 }, () => {
+test('--reminder: silent when the reminder is off or the computer was checked recently (today, 6 or 25 days); otherwise it shows the notice', { skip, timeout: 120000 }, () => {
   const tmp = tmpDir('qac-rem-');
   try {
     assert.equal(reminderRun(tmp), 10, 'no check yet: the notice shows');
@@ -264,6 +305,18 @@ test('--reminder: silent when the last check is under 25 days old or the reminde
     fs.rmSync(d26, { recursive: true, force: true });
     fs.mkdirSync(path.join(tmp, 'checks', stampOf(1)), { recursive: true });   // a folder with no scan.json is not a check
     assert.equal(reminderRun(tmp), 10, 'a folder with no scan.json does not count');
+    // Every week: quiet under 6 days. Every day: quiet when checked today.
+    fs.writeFileSync(path.join(tmp, 'settings.json'), '{"reminder":true,"reminderEvery":"week","reminderDay":1,"reminderWeekday":3}');
+    const d5 = mk(5);
+    assert.equal(reminderRun(tmp), 0, 'weekly, 5 days: nothing');
+    fs.rmSync(d5, { recursive: true, force: true });
+    const d7 = mk(7);
+    assert.equal(reminderRun(tmp), 10, 'weekly, 7 days: the notice shows');
+    fs.writeFileSync(path.join(tmp, 'settings.json'), '{"reminder":true,"reminderEvery":"day","reminderDay":1,"reminderWeekday":3}');
+    assert.equal(reminderRun(tmp), 10, 'daily, last check a week ago: the notice shows');
+    fs.rmSync(d7, { recursive: true, force: true });
+    mk(0);
+    assert.equal(reminderRun(tmp), 0, 'daily, checked today: nothing');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
@@ -708,7 +761,7 @@ test('Overview: score sign and grade, who and when, at a glance, what changed, w
     ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); ids = @($script:ids); score = [string]$m.score; grade = [string]$m.grade; head = [string]$m.headline
       before = $before; after = $after; glance = $glance; bar = ($bar -is [Windows.Controls.Grid]); barUsed = $bar.ColumnDefinitions[0].Width.Value }`);
   const t = out.texts;
-  for (const want of ['SCORE', out.score, 'OUT OF 100', out.head, 'Windows updates', 'Programs', 'Protection', 'Storage', 'What needs your attention', 'Full report', 'Everything stays on this computer. Nothing is sent anywhere.']) assert.ok(t.includes(want), 'shows ' + want + ': ' + t.join(' | '));
+  for (const want of ['SCORE', out.score, 'OUT OF 100', out.head, 'Windows updates', 'Programs', 'Protection', 'Storage', 'What needs your attention', 'Full report', 'Your checks stay on this computer. They are never sent anywhere.']) assert.ok(t.includes(want), 'shows ' + want + ': ' + t.join(' | '));
   assert.ok(t.some((x) => new RegExp('^Grade ' + out.grade + ' . (Good|Fair|Needs work)$').test(x)), 'the grade pill');
   assert.ok(t.some((x) => /^Last checked \d+ days ago, on \d{1,2} [A-Z][a-z]+ \d{4}$/.test(x)), 'when it was checked');
   assert.ok(t.some((x) => /^(One thing is|Two things are|\w+ things are) holding your score down: /.test(x)), 'what holds the score down');
@@ -901,7 +954,7 @@ test('the window: no function of the app has the name of one in the update scrip
 });
 
 test('the window: a reminder day still waiting to be saved is saved when Settings opens again, not lost', { skip, timeout: 120000 }, () => {
-  const out = helpers(appFns(['Update-SettingsPage', 'Save-QacReminderChoice']) + `
+  const out = helpers(appFns(['Update-SettingsPage', 'Save-QacReminderChoice', 'Get-QacReminderEvery', 'Update-QacReminderRow']) + `
     function Get-Brush { 'brush' }
     function Update-QacHelperBoxes { }
     function Write-QacSettings($Paths, $Values) { [void]$script:writes.Add([int]$Values.reminderDay); return @{ reminder = $Values.reminder; reminderDay = $Values.reminderDay } }
@@ -909,9 +962,9 @@ test('the window: a reminder day still waiting to be saved is saved when Setting
     $script:writes = New-Object System.Collections.ArrayList
     Add-Type -AssemblyName WindowsBase; $timer = New-Object Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromSeconds(30)
-    $part = { [pscustomobject]@{ Text = ''; Visibility = 'Collapsed'; Foreground = $null; IsChecked = $true; SelectedItem = $null; IsEnabled = $true; Opacity = 1.0 } }
+    $part = { [pscustomobject]@{ Text = ''; Visibility = 'Collapsed'; Foreground = $null; IsChecked = $true; SelectedItem = $null; SelectedIndex = -1; IsEnabled = $true; Opacity = 1.0 } }
     $S = @{ quiet = $false; paths = @{}; settings = @{ reminder = $true; reminderDay = 1 }; dayTimer = $timer }
-    foreach ($n in 'SaveNote', 'ReminderBox', 'DayBox', 'DayRow', 'ReminderNote') { $S[$n] = & $part }
+    foreach ($n in 'SaveNote', 'ReminderBox', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'DayRow', 'ReminderNote') { $S[$n] = & $part }
     $script:QS = $S
     # Day 15 picked, Settings left and opened again before the timer ticks.
     $S.DayBox.SelectedItem = 15; $timer.Start()
@@ -993,29 +1046,29 @@ const aiLinks = () => [...AI_SPEC.slice(AI_SPEC.indexOf('## Links (exact)'), AI_
 const AI_CHAPTERS = [['What is AI?', 'What AI is and why it matters.'], ['How AI Learns & Makes Decisions', 'How AI learns from examples, and where you already meet it.'],
   ['Risks & Realities', 'Using AI safely and fairly, and protecting your privacy.'], ['Daily Life Logistics', 'How AI can help with learning, work and everyday tasks.'],
   ["AI and Canada's Economy", 'How AI is changing jobs and businesses in Canada.'], ['The Future of AI in Canada', 'How Canadians can help shape what comes next.']];
-const AI_GOOD = 'Government of Canada websites end in canada.ca or gc.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.';
+const AI_GOOD = 'Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.';
 const AI_TEXTS = ['Learn about AI',
   'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
   'FREE COURSE', 'AI for All: Essentials for Canadians', 'Free', 'Online', 'English and French',
   'Six chapters you can take online, in English or French. It is free for everyone in Canada.',
-  'Opens canadians.ailiteracyforall.ca in your web browser.',
+  'Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.',
   'What the six chapters cover'].concat(...AI_CHAPTERS, [
   'Is it really from the Government of Canada?',
   'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.',
   'Opens ised-isde.canada.ca in your web browser.',
   'Good to know: ' + AI_GOOD,
   'Stay safe from AI scams',
-  "Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits keep you safe.",
-  "Agree on a family safe word", "If a call sounds like family asking for money, ask for the word. A copied voice will not know it.",
+  "Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits help keep you safe.",
+  "Agree on a family secret word", "If a call sounds like family asking for money, ask for the word. A scammer using a copied voice should not know it.",
   "Hang up and call back", "If a call, text or email says it is your bank, the government or a relative in trouble, call back on a number you already know.",
-  "Never let a caller into your computer", "Real companies do not call to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.",
+  "Never let a caller into your computer", "Hang up on anyone who calls out of the blue to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.",
   "Warnings with a phone number are fake", "A pop-up that says your computer is infected and gives a number to call is a scam. Close the browser, or restart the computer.",
-  "No gift cards, crypto or wire transfers", "Nobody real asks to be paid that way. Being rushed to pay is the surest sign of a scam.",
-  "Go to websites yourself", "AI writes messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app.",
+  "No gift cards, crypto or wire transfers to anyone who contacts you first", "Scammers ask to be paid this way because the money is hard to get back. Being rushed to pay is a big warning sign.",
+  "Go to websites yourself", "AI can write messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app.",
   'If it happened: ' + "Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.",
   'Also free: courses for students and teachers',
   'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.',
-  'These buttons only open the course websites. Nothing from this computer is sent anywhere.']);
+  'The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.']);
 
 test('Learn about AI: the words of qac/shared/AI.md, in its order and nothing else; each button opens its own page of the five', { skip, timeout: 120000 }, () => {
   // The words checked here are the spec's own.
@@ -1039,6 +1092,8 @@ test('Learn about AI: the words of qac/shared/AI.md, in its order and nothing el
     # What each button opens when pressed (the opener is swapped for one that only writes it down).
     $script:opened = New-Object System.Collections.ArrayList
     function Open-QacAiLink($Url) { [void]$script:opened.Add([string]$Url); return $true }
+    # The card's other button opens the lessons page inside the app (see qac-lessons-windows.test.js).
+    function Show-Page([string]$Name) { }
     foreach ($b in $script:btns) { $b.el.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
     ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); opened = @($script:opened); pills = $pills
       want = @(@('good', 'ready', 'neutral') | ForEach-Object { '#FF' + $script:QacPills[$_][0].Substring(1) })
@@ -1048,9 +1103,12 @@ test('Learn about AI: the words of qac/shared/AI.md, in its order and nothing el
   assert.deepEqual(out.pills, out.want, 'Free (good), Online (ready), English and French (neutral)');
   const links = aiLinks();
   assert.equal(links.length, 5);
-  assert.deepEqual(out.btns.map((b) => [b.name, b.url]), links, 'five buttons, in the order and with the words and web pages of AI.md');
-  assert.deepEqual(out.btns.map((b) => b.id), ['Ai-course', 'Ai-french', 'Ai-proof', 'Ai-students', 'Ai-teachers']);
-  assert.equal(out.btns[1].lang, 'fr-ca', 'the French button is read out in French');
+  const web = out.btns.filter((b) => b.id !== 'Ai-lessons');
+  assert.equal(out.btns.length, 6, 'the five web buttons and the button that opens the scam safety lessons');
+  assert.deepEqual(web.map((b) => [b.name, b.url]), links, 'five web buttons, in the order and with the words and web pages of AI.md');
+  assert.deepEqual(web.map((b) => b.id), ['Ai-course', 'Ai-french', 'Ai-proof', 'Ai-students', 'Ai-teachers']);
+  assert.equal(out.btns.find((b) => b.id === 'Ai-lessons').url, '', 'the lessons button carries no web address');
+  assert.equal(web[1].lang, 'fr-ca', 'the French button is read out in French');
   assert.deepEqual(out.opened, links.map((l) => l[1]), 'each button opens its own page, through the one opener');
 });
 
@@ -1089,10 +1147,10 @@ test('Learn about AI: the opener starts only Explorer, only with one of the five
   assert.doesNotMatch(fs.readFileSync(path.join(WIN, 'QacPasswordPage.ps1'), 'utf8'), /explorer|Process\]::Start|Start-Process|Open-QacAiLink/i);
 });
 
-test('Learn about AI: in the sidebar after Password strength, with the light bulb of AI.md, and shown by the app', () => {
+test('Learn about AI: in the sidebar (last, under the Training label), with the light bulb of AI.md, and shown by the app', () => {
   const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
   const nav = [...xaml.matchAll(/<RadioButton x:Name="(Nav\w+)" Style="\{StaticResource Nav\}" GroupName="nav" Content="([^"]+)"(?: IsChecked="True")? Tag="([^"]+)"\/>/g)].map((m) => ({ name: m[1], label: m[2], icon: m[3] }));
-  assert.deepEqual(nav.map((n) => n.name), ['NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavAi', 'NavSettings']);
+  assert.deepEqual(nav.map((n) => n.name), ['NavOverview', 'NavUpdates', 'NavHistory', 'NavSettings', 'NavLessons', 'NavPasswords', 'NavAi']);
   const ai = nav.find((n) => n.name === 'NavAi');
   assert.equal(ai.label, 'Learn about AI');
   assert.ok(AI_SPEC.includes('Label: **Learn about AI**'));
@@ -1106,6 +1164,37 @@ test('Learn about AI: in the sidebar after Password strength, with the light bul
   assert.match(app, /'ai' \{ \$S\.NavAi\.IsChecked = \$true \}/);
   assert.match(app, /if \(\$Name -eq 'ai'\) \{ Show-QacAiPage \$S\.AiPanel; \$S\.AiScreen\.ScrollToTop\(\) \}/);
   assert.match(app, /-PreviewScreen [^\r\n]*\|ai\|/, 'a picture of it: -PreviewScreen ai');
+});
+
+test('the sidebar: Overview, Updates, History, Settings, then a TRAINING label (not a page), then Scam safety, Password strength and Learn about AI', { skip, timeout: 120000 }, () => {
+  const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
+  const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
+    $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
+    $list = $w.FindName('NavList')
+    $l = $w.FindName('NavTraining')
+    $help = $w.FindName('HelperCard').Child.Children[0]
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ order = @($list.Children | ForEach-Object { if ($_ -is [Windows.Controls.RadioButton]) { $_.Name + ':' + $_.Content } else { $_.Name + ':' + $_.GetType().Name } })
+      label = @{ type = $l.GetType().Name; text = $l.Text; size = $l.FontSize; weight = [string]$l.FontWeight; color = [string]$l.Foreground; margin = [string]$l.Margin; focusable = $l.Focusable; hit = $l.IsHitTestVisible; parent = ($l.Parent -eq $list) }
+      help = @{ text = $help.Text; size = $help.FontSize; weight = [string]$help.FontWeight; color = [string]$help.Foreground }
+      tab = @($list.Children | ForEach-Object { if ($_.Focusable -and $_.IsTabStop) { $_.Name } }); group = @($list.Children | Where-Object { $_ -is [Windows.Controls.RadioButton] } | ForEach-Object { $_.GroupName } | Select-Object -Unique) }`);
+  assert.deepEqual(out.order, ['NavOverview:Overview', 'NavUpdates:Updates', 'NavHistory:History', 'NavSettings:Settings', 'NavTraining:TextBlock', 'NavLessons:Scam safety', 'NavPasswords:Password strength', 'NavAi:Learn about AI'], 'the visual order (and so the Tab order)');
+  assert.equal(out.label.type, 'TextBlock', 'a label, not a radio button');
+  assert.equal(out.label.text, 'TRAINING');
+  assert.equal(out.label.parent, true);
+  assert.equal(out.label.focusable, false, 'not focusable');
+  assert.equal(out.label.hit, false, 'not clickable');
+  assert.ok(!out.tab.includes('NavTraining'), 'Tab skips it');
+  assert.deepEqual(out.group, ['nav'], 'the three Training pages are in the same group as the others: one page at a time');
+  // Styled like the "NEED A HAND?" label: 12 px SemiBold #BFD4C8; 22 above, 6 below, its left edge on the nav icons (the items pad 14).
+  assert.equal(out.label.size, 12); assert.equal(out.help.size, 12);
+  assert.equal(out.label.weight, out.help.weight); assert.equal(out.label.weight, 'SemiBold');
+  assert.equal(out.label.color, out.help.color); assert.equal(out.label.color, '#FFBFD4C8');
+  assert.equal(out.label.margin, '14,22,0,6');
+  assert.match(xaml, /<ControlTemplate TargetType="RadioButton">\s*<Border x:Name="B" CornerRadius="10" Background="Transparent" Padding="14,0"/, 'the nav items pad 14, so the icons start 14 in');
+  // At the smallest window the list is tighter, so it cannot run into the card or the version line.
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /function Update-QacSidebarFit \{/);
+  assert.match(app, /\$win\.Add_SizeChanged\(\{ Update-QacSidebarFit \}\)/);
 });
 
 // The update screens (collect\UpdateWindow.ps1) are drawn in the app's look: the theme goes on after the kit's

@@ -116,15 +116,82 @@ $script:QacXaml = @'
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- Scam safety (QacLessonsPage.ps1). A whole lesson card that is a button: white, green edge on hover. -->
+    <Style x:Key="RingCard">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate><Border Margin="-4" CornerRadius="20" BorderThickness="2" BorderBrush="#0E5C3A"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="CardButton" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource RingCard}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" CornerRadius="16" Background="White" BorderBrush="#E2E5DE" BorderThickness="1" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#0E5C3A"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#FAFBF8"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- A quiz answer: a full-width white button with its words at the left; the page turns its edge
+         and fill green (right) or red (wrong) once one is picked. -->
+    <Style x:Key="Choice" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderBrush" Value="#C5CCC3"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" CornerRadius="10" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1.5" Padding="18,12" MinHeight="48">
+              <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#0E5C3A"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Cursor" Value="Arrow"/><Setter TargetName="B" Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- A small text button (the lessons' "All lessons" link): green words, a soft tile on hover. -->
+    <Style x:Key="LinkButton" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource RingRow}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" CornerRadius="8" Background="Transparent" Padding="8,6,12,6" MinHeight="36">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#E6F0EA"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <!-- The sidebar's pages: a line icon (Tag: path data in a 24 x 24 box) and the name. -->
     <Style x:Key="Nav" TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource RingLight}"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="MinHeight" Value="44"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="B" CornerRadius="10" Background="Transparent" Padding="14,0" MinHeight="44">
+            <Border x:Name="B" CornerRadius="10" Background="Transparent" Padding="14,0" MinHeight="{TemplateBinding MinHeight}">
               <Grid VerticalAlignment="Center">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Viewbox Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center">
@@ -343,8 +410,8 @@ $script:QacXaml = @'
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
 
-    <!-- The sidebar: the street sign's green, with the street itself (Queen Anne Circle, a Q)
-         faded into its top corner. -->
+    <!-- The sidebar: the street sign's green, with a faded Q
+         in its top corner. -->
     <Border x:Name="Sidebar" Background="#0E5C3A" ClipToBounds="True">
       <Grid>
         <Canvas IsHitTestVisible="False">
@@ -355,7 +422,7 @@ $script:QacXaml = @'
             </Grid>
           </Viewbox>
         </Canvas>
-        <Grid Margin="16,24,16,22">
+        <Grid x:Name="SidebarGrid" Margin="16,24,16,22">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid Margin="6,0,6,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -367,13 +434,16 @@ $script:QacXaml = @'
               <TextBlock Text="Keeps this PC safer by keeping it up to date" FontSize="12" Foreground="#C4D8CC" TextWrapping="Wrap" Margin="0,2,0,0"/>
             </StackPanel>
           </Grid>
-          <StackPanel Grid.Row="1" Margin="0,28,0,0">
+          <StackPanel x:Name="NavList" Grid.Row="1" Margin="0,28,0,0">
             <RadioButton x:Name="NavOverview" Style="{StaticResource Nav}" GroupName="nav" Content="Overview" IsChecked="True" Tag="M3 10.5 L12 3 L21 10.5 M5 9.5 V21 H19 V9.5 M10 21 V15 H14 V21"/>
             <RadioButton x:Name="NavUpdates" Style="{StaticResource Nav}" GroupName="nav" Content="Updates" Tag="M20 11 A8 8 0 0 0 5.1 7.5 M4 4 V8 H8 M4 13 A8 8 0 0 0 18.9 16.5 M20 20 V16 H16"/>
             <RadioButton x:Name="NavHistory" Style="{StaticResource Nav}" GroupName="nav" Content="History" Tag="M3 12 A9 9 0 1 0 21 12 A9 9 0 1 0 3 12 Z M12 7 V12 L15 14"/>
+            <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" GroupName="nav" Content="Settings" Tag="M4 6 H13 M17 6 H20 M4 12 H7 M11 12 H20 M4 18 H15 M19 18 H20 M13 6 A2 2 0 1 0 17 6 A2 2 0 1 0 13 6 Z M7 12 A2 2 0 1 0 11 12 A2 2 0 1 0 7 12 Z M15 18 A2 2 0 1 0 19 18 A2 2 0 1 0 15 18 Z"/>
+            <!-- A small section label, not a page: it takes no click and no Tab. -->
+            <TextBlock x:Name="NavTraining" Text="TRAINING" FontSize="12" FontWeight="SemiBold" Foreground="#BFD4C8" Margin="14,22,0,6" Focusable="False" IsHitTestVisible="False"/>
+            <RadioButton x:Name="NavLessons" Style="{StaticResource Nav}" GroupName="nav" Content="Scam safety" Tag="M12 3 L20 6 V12 C20 16.5 16.6 20.2 12 21 C7.4 20.2 4 16.5 4 12 V6 Z M8.5 12 L11 14.5 L15.5 10"/>
             <RadioButton x:Name="NavPasswords" Style="{StaticResource Nav}" GroupName="nav" Content="Password strength" Tag="M7 11 H17 A2 2 0 0 1 19 13 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V13 A2 2 0 0 1 7 11 Z M8 11 V8 A4 4 0 0 1 16 8 V11"/>
             <RadioButton x:Name="NavAi" Style="{StaticResource Nav}" GroupName="nav" Content="Learn about AI" Tag="M9 18 H15 M10 21 H14 M12 3 A6 6 0 0 0 8 13.5 C8.6 14.1 9 14.9 9 16 H15 C15 14.9 15.4 14.1 16 13.5 A6 6 0 0 0 12 3 Z"/>
-            <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" GroupName="nav" Content="Settings" Tag="M4 6 H13 M17 6 H20 M4 12 H7 M11 12 H20 M4 18 H15 M19 18 H20 M13 6 A2 2 0 1 0 17 6 A2 2 0 1 0 13 6 Z M7 12 A2 2 0 1 0 11 12 A2 2 0 1 0 7 12 Z M15 18 A2 2 0 1 0 19 18 A2 2 0 1 0 15 18 Z"/>
           </StackPanel>
           <!-- "Need a hand?": who set the app up, from "QAC helper.json" (plain text, never a link). -->
           <Border x:Name="HelperCard" Grid.Row="3" Background="#0A4A2E" CornerRadius="12" Padding="16,14" Visibility="Collapsed" Margin="0,0,0,16">
@@ -448,6 +518,12 @@ $script:QacXaml = @'
         <StackPanel x:Name="AiPanel" MaxWidth="1000" Margin="40,32,40,48"/>
       </ScrollViewer>
 
+      <!-- Scam safety: short lessons on the scams AI makes more convincing (QacLessonsPage.ps1,
+           qac\shared\LESSONS.md). Drawn pictures only: no links, nothing is sent. -->
+      <ScrollViewer x:Name="LessonsScreen" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="LessonsPanel" MaxWidth="1000" Margin="40,32,40,48"/>
+      </ScrollViewer>
+
       <!-- Settings -->
       <ScrollViewer x:Name="SettingsScreen" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel MaxWidth="1000" Margin="40,32,40,48">
@@ -458,15 +534,18 @@ $script:QacXaml = @'
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel Margin="0,0,20,0">
-                  <TextBlock Text="Monthly reminder" Style="{StaticResource H2}"/>
-                  <TextBlock Text="Once a month, a small notice asks if you would like to check your computer. It never starts anything by itself." Style="{StaticResource Body}" Margin="0,4,0,0"/>
+                  <TextBlock Text="Reminder" Style="{StaticResource H2}"/>
+                  <TextBlock Text="A small notice asks if you would like to check your computer, unless it was checked recently. It never starts anything by itself." Style="{StaticResource Body}" Margin="0,4,0,0"/>
                 </StackPanel>
-                <CheckBox x:Name="ReminderBox" Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Top" AutomationProperties.Name="Remind me every month"/>
+                <CheckBox x:Name="ReminderBox" Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Top" AutomationProperties.Name="Remind me to check this computer"/>
               </Grid>
               <StackPanel x:Name="DayRow" Orientation="Horizontal" Margin="0,16,0,0">
-                <TextBlock Text="Remind me on day" VerticalAlignment="Center" FontSize="15"/>
+                <TextBlock Text="Remind me" VerticalAlignment="Center" FontSize="15"/>
+                <ComboBox x:Name="EveryBox" Style="{StaticResource Pick}" Width="150" Margin="10,0,0,0" AutomationProperties.Name="How often"/>
+                <TextBlock x:Name="DayOnText" Text="on day" VerticalAlignment="Center" FontSize="15" Margin="10,0,0,0"/>
                 <ComboBox x:Name="DayBox" Style="{StaticResource Pick}" Width="80" Margin="10,0,0,0" AutomationProperties.Name="Day of the month"/>
-                <TextBlock Text="of each month, at 10:00 AM" VerticalAlignment="Center" FontSize="15" Margin="10,0,0,0"/>
+                <ComboBox x:Name="WeekdayBox" Style="{StaticResource Pick}" Width="150" Margin="10,0,0,0" AutomationProperties.Name="Day of the week" Visibility="Collapsed"/>
+                <TextBlock Text="at 10:00 AM" VerticalAlignment="Center" FontSize="15" Margin="10,0,0,0"/>
               </StackPanel>
               <TextBlock x:Name="ReminderNote" Margin="0,12,0,0" Foreground="#166534" TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel>
@@ -520,7 +599,7 @@ $script:QacXaml = @'
                     <Path Data="M7 11 H17 A2 2 0 0 1 19 13 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V13 A2 2 0 0 1 7 11 Z M8 11 V8 A4 4 0 0 1 16 8 V11" Stroke="#0E5C3A" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                   </Grid>
                 </Viewbox>
-                <TextBlock Grid.Column="1" Text="Everything stays on this computer. The app never reads your saved passwords, browsing history or files, and nothing is sent anywhere." Style="{StaticResource Body}" Foreground="#36413A"/>
+                <TextBlock Grid.Column="1" Text="Your checks stay on this computer and are never sent anywhere. The app never reads your saved passwords, browsing history, cookies or personal files. From your web browsers, it notes only their add-ons, search engine and the websites allowed to send you notifications." Style="{StaticResource Body}" Foreground="#36413A"/>
               </Grid>
               <TextBlock x:Name="AboutFolder" FontSize="13" Foreground="#5E6A62" TextWrapping="Wrap" Margin="0,10,0,0"/>
             </StackPanel>
@@ -529,7 +608,7 @@ $script:QacXaml = @'
           <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
             <StackPanel>
               <TextBlock Text="Uninstall" Style="{StaticResource H2}"/>
-              <TextBlock Text="To remove this app and its monthly reminder, open Windows Settings, then Apps (on Windows 10: Apps and features). Find QAC Computer Updater in the list and choose Uninstall. You can choose to keep your past checks." Style="{StaticResource Body}" Margin="0,4,0,0"/>
+              <TextBlock Text="To remove this app and its reminder, open Windows Settings, then Apps (on Windows 10: Apps and features). Find QAC Computer Updater in the list and choose Uninstall. You can choose to keep your past checks." Style="{StaticResource Body}" Margin="0,4,0,0"/>
             </StackPanel>
           </Border>
 

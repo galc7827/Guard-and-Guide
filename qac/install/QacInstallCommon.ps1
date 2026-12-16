@@ -13,7 +13,7 @@
 #   QAC_FAKE_BUILD      pretend the Windows build number (a Windows 10 PC is below 22000)
 #   QAC_FAKE_FREE_BYTES pretend the free space on the install drive
 
-$script:QacVersion = '1.6.0'
+$script:QacVersion = '1.7.0'
 $script:QacName = 'QAC Computer Updater'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacExeName = 'QAC Computer Updater.exe'
@@ -133,7 +133,7 @@ function Test-QacSource([string]$Source) {
     $missing = @()
     if (-not $f.Exe) { $missing += 'the program itself' }
     foreach ($d in 'collect', 'qac\shared', 'qac\windows') { if (-not (Test-Path -LiteralPath (Join-Path $Source $d))) { $missing += $d } }
-    foreach ($j in 'kb.json', 'password.json') { if (-not (Test-Path -LiteralPath (Join-Path $Source "qac\shared\$j"))) { $missing += "qac\shared\$j" } }
+    foreach ($j in 'kb.json', 'password.json', 'lessons.json') { if (-not (Test-Path -LiteralPath (Join-Path $Source "qac\shared\$j"))) { $missing += "qac\shared\$j" } }
     foreach ($c in 'Assess-Windows.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'WindowParts.ps1') {
         if (-not (Test-Path -LiteralPath (Join-Path $Source "collect\$c"))) { $missing += "collect\$c" }
     }
@@ -305,8 +305,8 @@ function Copy-QacProgramFiles([string]$Source, [string]$Install) {
     }
     $upd = Join-Path $Source 'collect\update'
     if (Test-Path -LiteralPath $upd) { Copy-QacTree $upd (Join-Path $col 'update') }
-    # The update knowledge and the Passwords page's word lists.
-    foreach ($j in 'kb.json', 'password.json') { Copy-QacFile (Join-Path $Source "qac\shared\$j") (Join-Path $Install "qac\shared\$j") }
+    # The update knowledge, the Passwords page's word lists and the Scam safety lessons' words.
+    foreach ($j in 'kb.json', 'password.json', 'lessons.json') { Copy-QacFile (Join-Path $Source "qac\shared\$j") (Join-Path $Install "qac\shared\$j") }
     Copy-QacTree (Join-Path $Source 'qac\windows') (Join-Path $Install 'qac\windows') @('bin', 'lib', 'obj')
     # The install scripts, so Settings can reach the reminder and the uninstaller can run.
     $ins = Join-Path $Install 'qac\install'
@@ -408,7 +408,7 @@ function Copy-QacHelper([string]$Source, [string]$Install) {
 #  - a junction or symbolic link in its place is removed (never followed);
 #  - a folder that someone else owns is renamed aside, never used;
 #  - a new folder is created in one step with its final owner (Administrators) and permissions.
-# Users get only what the monthly reminder needs: the names of the folders in checks\ and
+# Users get only what the reminder needs: the names of the folders in checks\ and
 # settings.json. The checks themselves (accounts, programs, serial number) and update.json
 # are Administrators and SYSTEM only.
 # (In a test, not elevated, the person running the test is the owner and keeps full control so
@@ -574,16 +574,19 @@ function Initialize-QacDataFolder([string]$Data, [string]$DefaultSettings) {
 }
 
 function Get-QacSettings([string]$Data) {
-    $s = @{ reminder = $true; reminderDay = 1 }
+    $s = @{ reminder = $true; reminderEvery = 'month'; reminderDay = 1; reminderWeekday = 1 }
     $f = Join-Path $Data 'settings.json'
     if (Test-Path -LiteralPath $f) {
         try {
             $j = Get-Content -LiteralPath $f -Raw -ErrorAction Stop | ConvertFrom-Json
             if ($null -ne $j.reminder) { $s.reminder = [bool]$j.reminder }
             if ($j.reminderDay) { $s.reminderDay = [int]$j.reminderDay }
+            if (@('day', 'week') -contains "$($j.reminderEvery)") { $s.reminderEvery = "$($j.reminderEvery)" }
+            if ($j.reminderWeekday) { $s.reminderWeekday = [int]$j.reminderWeekday }
         } catch { }
     }
     $s.reminderDay = [Math]::Min(28, [Math]::Max(1, [int]$s.reminderDay))
+    $s.reminderWeekday = [Math]::Min(7, [Math]::Max(1, [int]$s.reminderWeekday))
     return $s
 }
 
@@ -719,27 +722,33 @@ function Set-QacUninstallEntry {
     Set-ItemProperty -LiteralPath $p.UninstallKey -Name EstimatedSize -Value (Get-QacFolderKb $p.Install) -Type DWord
 }
 
-# --- Monthly reminder ----------------------------------------------------------------------------
+# --- Reminder -------------------------------------------------------------------------------------
 
-function Get-QacTaskXml([string]$Exe, [int]$Day) {
+# Every day, every week on the chosen weekday (1 Monday to 7 Sunday), or every month on the chosen
+# day (1 to 28), at 10:00 (the app's Settings writes the same schedule).
+function Get-QacTaskXml([string]$Exe, [int]$Day, [string]$Every = 'month', [int]$Weekday = 1) {
     $Day = [Math]::Min(28, [Math]::Max(1, $Day))
+    $Weekday = [Math]::Min(7, [Math]::Max(1, $Weekday))
     $e = [Security.SecurityElement]::Escape($Exe)
     $months = 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'
     $m = ($months | ForEach-Object { "<$_ />" }) -join ''
+    $schedule = "<ScheduleByMonth>`r`n        <DaysOfMonth><Day>$Day</Day></DaysOfMonth>`r`n        <Months>$m</Months>`r`n      </ScheduleByMonth>"
+    if ($Every -eq 'day') { $schedule = '<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>' }
+    if ($Every -eq 'week') {
+        $n = @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')[$Weekday - 1]
+        $schedule = "<ScheduleByWeek><WeeksInterval>1</WeeksInterval><DaysOfWeek><$n /></DaysOfWeek></ScheduleByWeek>"
+    }
     return @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>A monthly reminder to check this computer with QAC Computer Updater.</Description>
+    <Description>A friendly reminder to check this computer with QAC Computer Updater.</Description>
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
       <StartBoundary>2026-01-01T10:00:00</StartBoundary>
       <Enabled>true</Enabled>
-      <ScheduleByMonth>
-        <DaysOfMonth><Day>$Day</Day></DaysOfMonth>
-        <Months>$m</Months>
-      </ScheduleByMonth>
+      $schedule
     </CalendarTrigger>
   </Triggers>
   <Principals>
@@ -774,11 +783,11 @@ function Remove-QacReminder {
     }
 }
 
-# Turns the monthly reminder on (at the given day, 10:00) or off. Needs administrator permission.
-function Set-QacReminder([bool]$Enabled, [int]$Day = 1) {
+# Turns the reminder on (how often, and on which day, at 10:00) or off. Needs administrator permission.
+function Set-QacReminder([bool]$Enabled, [int]$Day = 1, [string]$Every = 'month', [int]$Weekday = 1) {
     $p = Get-QacPaths
     if (-not $Enabled) { Remove-QacReminder; return }
-    $xml = Get-QacTaskXml $p.Exe $Day
+    $xml = Get-QacTaskXml $p.Exe $Day $Every $Weekday
     [void](Register-ScheduledTask -TaskName $p.TaskName -Xml $xml -Force -ErrorAction Stop)
 }
 
@@ -820,10 +829,10 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     Step 55 'Adding it to Apps and features'
     try { Set-QacUninstallEntry } catch { $warnings.Add('It could not be added to the list of installed apps, so it will not show under Apps and features.') }
 
-    Step 62 'Setting up the monthly reminder'
+    Step 62 'Setting up the reminder'
     $s = Get-QacSettings $p.Data
-    try { Set-QacReminder $s.reminder $s.reminderDay }
-    catch { $warnings.Add('The monthly reminder could not be set up. You can turn it on later in the app''s Settings.') }
+    try { Set-QacReminder $s.reminder $s.reminderDay $s.reminderEvery $s.reminderWeekday }
+    catch { $warnings.Add('The reminder could not be set up. You can turn it on later in the app''s Settings.') }
 
     if ($CopyWindows11 -and (Test-QacWindows10)) {
         $w = Find-QacWindows11 $Source
@@ -862,8 +871,8 @@ function Invoke-QacUninstall([bool]$KeepChecks, [scriptblock]$Report = $null) {
     $running = @(Get-QacRunning $p.Install)
     if ($running.Count) { throw 'QAC Computer Updater is open. Close it, then run the uninstaller again.' }
 
-    Step 10 'Removing the monthly reminder'
-    try { Remove-QacReminder } catch { $warnings.Add('The monthly reminder could not be removed.') }
+    Step 10 'Removing the reminder'
+    try { Remove-QacReminder } catch { $warnings.Add('The reminder could not be removed.') }
     Step 30 'Removing the Start menu shortcut'
     try { if (Test-Path -LiteralPath $p.Shortcut) { Remove-Item -LiteralPath $p.Shortcut -Force -ErrorAction Stop } } catch { $warnings.Add('The Start menu shortcut could not be removed.') }
     Step 45 'Removing it from Apps and features'
@@ -878,7 +887,7 @@ function Invoke-QacUninstall([bool]$KeepChecks, [scriptblock]$Report = $null) {
             } elseif (-not (Test-QacFolderTrusted $p.Data (Get-QacTrustedOwners))) {
                 $warnings.Add('The folder ' + $p.Data + ' is not owned by Administrators, so it was left alone.')
             } elseif ($KeepChecks) {
-                foreach ($n in 'settings.json') { Remove-QacTree (Join-Path $p.Data $n) }
+                foreach ($n in 'settings.json', 'lessons-progress.json') { Remove-QacTree (Join-Path $p.Data $n) }
                 if (-not (Get-ChildItem -LiteralPath $p.Data -Force -ErrorAction SilentlyContinue)) { Remove-QacTree $p.Data }
             } else {
                 Remove-QacTree $p.Data

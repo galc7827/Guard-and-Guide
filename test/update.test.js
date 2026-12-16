@@ -29,7 +29,7 @@ test('the PC Care scripts are only the five copied ones, each with its source no
   assert.deepEqual(fs.readdirSync(dir).sort(), ['lenovo_client_update.ps1', 'office_update.ps1', 'repair_winget.ps1', 'vendor_driver_update.ps1', 'windows_update.ps1']);
   for (const f of fs.readdirSync(dir)) {
     const t = fs.readFileSync(path.join(dir, f), 'utf8');
-    assert.match(t, /^﻿?# Copied from WTS PC Care/);
+    assert.match(t, /^﻿?# Copied from PC Care/);
     assert.ok(!/WTS Onsite Toolkit|WTSOnsiteToolkit|WTSDell|WTSLenovo/.test(t), f + ' still names the old product folders');
   }
 });

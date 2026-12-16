@@ -127,7 +127,7 @@ test('the build makes both stick folders, with every copy matching its source', 
   const has = (base, rels) => { for (const r of rels) assert.ok(fs.existsSync(path.join(base, r)), 'missing ' + r); };
   has(s.win, ['Install QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/WindowParts.ps1',
     'collect/Update-Windows.ps1', 'collect/UpdateCore.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json', 'collect/update/windows_update.ps1',
-    'qac/shared/kb.json', 'qac/shared/password.json', 'qac/windows/QacApp.ps1', 'qac/windows/QacAiPage.ps1', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']);
+    'qac/shared/kb.json', 'qac/shared/password.json', 'qac/shared/lessons.json', 'qac/windows/QacApp.ps1', 'qac/windows/QacAiPage.ps1', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']);
   for (const gone of ['app', 'lib', 'WebView2']) assert.ok(!fs.existsSync(path.join(s.win, gone)), gone + ' is not part of the native app');
   has(s.mac, ['Install QAC Mac Updater.app/Contents/MacOS/Install QAC Mac Updater', 'Install QAC Mac Updater.app/Contents/Info.plist', 'Install QAC Mac Updater.app/Contents/Resources/AppIcon.icns',
     'qac/install/install-qac-mac.sh', 'qac/install/uninstall-qac-mac.sh']);
@@ -414,7 +414,7 @@ test('Windows: install lays out the files, data folder permissions, shortcut ide
     assert.match(r.stdout, /Installed\./);
     const i = sb.install;
     for (const f of ['QAC Computer Updater.exe', 'Uninstall QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json',
-      'collect/update/windows_update.ps1', 'qac/shared/kb.json', 'qac/shared/password.json', 'qac/windows/QacPassword.ps1', 'qac/windows/QacPasswordPage.ps1', 'qac/windows/QacAiPage.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']) assert.ok(fs.existsSync(path.join(i, f)), 'missing ' + f);
+      'collect/update/windows_update.ps1', 'qac/shared/kb.json', 'qac/shared/password.json', 'qac/shared/lessons.json', 'qac/windows/QacPassword.ps1', 'qac/windows/QacPasswordPage.ps1', 'qac/windows/QacAiPage.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']) assert.ok(fs.existsSync(path.join(i, f)), 'missing ' + f);
     for (const gone of ['app', 'lib', 'WebView2']) assert.ok(!fs.existsSync(path.join(i, gone)), gone + ' is not part of the native app');
     assert.ok(!fs.existsSync(path.join(i, 'Windows 11')), 'no Windows 11 files unless asked');
     // The data folder: Administrators and SYSTEM full, Users read only.
@@ -464,7 +464,7 @@ test('Windows: install lays out the files, data folder permissions, shortcut ide
   } finally { sb.clean(); }
 });
 
-test('Windows: the monthly reminder task XML runs the app with --reminder, monthly, not elevated, for any user', { skip: winOnly }, () => {
+test('Windows: the reminder task XML runs the app with --reminder, monthly by default, or every day or week, not elevated, for any user', { skip: winOnly }, () => {
   const r = psCmd(". '" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'; Get-QacTaskXml 'C:\\Program Files\\A & B\\QAC Computer Updater.exe' 40");
   const xml = r.stdout;
   assert.match(xml, /<Command>C:\\Program Files\\A &amp; B\\QAC Computer Updater\.exe<\/Command>/);
@@ -477,6 +477,13 @@ test('Windows: the monthly reminder task XML runs the app with --reminder, month
   assert.match(xml, /<RunLevel>LeastPrivilege<\/RunLevel>/, 'not elevated');
   const wf = psCmd("[xml]$x = @'\n" + xml + "\n'@; $x.Task.Triggers.CalendarTrigger.ScheduleByMonth.DaysOfMonth.Day");
   assert.equal(wf.stdout.trim(), '28', 'well-formed XML');
+  const lib = ". '" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'; ";
+  const wk = psCmd(lib + "$x = [xml](Get-QacTaskXml 'C:\\a.exe' 5 'week' 7); $t = $x.Task.Triggers.CalendarTrigger; $t.ScheduleByWeek.DaysOfWeek.FirstChild.Name + ' ' + $t.ScheduleByWeek.WeeksInterval + ' ' + [bool]$t.ScheduleByMonth");
+  assert.equal(wk.stdout.trim(), 'Sunday 1 False', 'every week, on Sunday (7)');
+  const dy = psCmd(lib + "$x = [xml](Get-QacTaskXml 'C:\\a.exe' 5 'day' 3); $t = $x.Task.Triggers.CalendarTrigger; $t.ScheduleByDay.DaysInterval + ' ' + [bool]$t.ScheduleByMonth + ' ' + $t.StartBoundary");
+  assert.equal(dy.stdout.trim(), '1 False 2026-01-01T10:00:00', 'every day at 10:00');
+  const st = psCmd(lib + "$d = Join-Path $env:TEMP ('qacset-' + [guid]::NewGuid()); [void](New-Item -ItemType Directory $d); [IO.File]::WriteAllText((Join-Path $d 'settings.json'), '{\"reminder\":true,\"reminderEvery\":\"week\",\"reminderDay\":40,\"reminderWeekday\":9}'); $s = Get-QacSettings $d; [IO.File]::WriteAllText((Join-Path $d 'settings.json'), '{\"reminder\":true,\"reminderEvery\":\"hourly\"}'); $o = Get-QacSettings $d; Remove-Item -Recurse $d; $s.reminderEvery + ' ' + $s.reminderDay + ' ' + $s.reminderWeekday + ' ' + $o.reminderEvery");
+  assert.equal(st.stdout.trim(), 'week 28 7 month', 'the installer reads how often, and keeps the days in range');
 });
 
 test('Windows: upgrading in place keeps settings, past checks and the Windows 11 files, and replaces old program files', { skip: winOnly, timeout: 240000 }, () => {
@@ -554,6 +561,7 @@ test('Windows: the uninstaller exe removes everything and can keep the past chec
       assert.equal(runInstall(sb).status, 0);
       fs.mkdirSync(path.join(sb.data, 'checks', '2026-12-01 100000'));
       fs.writeFileSync(path.join(sb.data, 'checks', '2026-12-01 100000', 'scan.json'), '{}');
+      fs.writeFileSync(path.join(sb.data, 'lessons-progress.json'), '{"done":["voice"]}');
       // The way Apps & features starts it (one round without --uninstall: the file name alone means uninstall): the installed Uninstall exe, which carries on from a temporary copy.
       const exe = path.join(sb.install, 'Uninstall QAC Computer Updater.exe');
       const run = psCmd("$p = Start-Process -FilePath '" + exe + "' -ArgumentList " + (keep ? "'-KeepChecks'" : "'--uninstall','-RemoveChecks'") + ",'-Quiet' -PassThru -Wait; $p.ExitCode; Start-Sleep 1", sb.env);
@@ -563,6 +571,7 @@ test('Windows: the uninstaller exe removes everything and can keep the past chec
       assert.ok(!fs.existsSync(path.join(sb.dir, 'Programs', 'QAC Computer Updater.lnk')), 'shortcut removed');
       assert.equal(psCmd("Test-Path -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "'").stdout.trim(), 'False', 'Apps and features entry removed');
       assert.ok(!fs.existsSync(path.join(sb.data, 'settings.json')));
+      assert.ok(!fs.existsSync(path.join(sb.data, 'lessons-progress.json')), 'lesson progress goes with the settings');
       if (keep) assert.ok(fs.existsSync(path.join(sb.data, 'checks', '2026-12-01 100000', 'scan.json')), 'past checks kept');
       else assert.ok(!fs.existsSync(sb.data), 'past checks removed too');
     } finally { sb.clean(); }
@@ -984,13 +993,34 @@ test('Mac: install, upgrade and uninstall in test folders', { skip: bashOnly }, 
     fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderDay":15}');
     assert.equal(bash(inst, [], m.env).status, 0);
     assert.ok(fs.existsSync(m.plist));
+    // Weekly (on the chosen weekday, 7 is Sunday) and daily (the hour alone) are kept on an upgrade.
+    fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderEvery":"week","reminderDay":15,"reminderWeekday":7}');
+    assert.equal(bash(inst, [], m.env).status, 0);
+    let when = fs.readFileSync(m.plist, 'utf8');
+    assert.match(when, /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Weekday<\/key>\s*<integer>7<\/integer>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
+    assert.doesNotMatch(when, /<key>Day<\/key>/);
+    fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderEvery":"day","reminderDay":15,"reminderWeekday":2}');
+    assert.equal(bash(inst, [], m.env).status, 0);
+    when = fs.readFileSync(m.plist, 'utf8');
+    assert.match(when, /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
+    assert.doesNotMatch(when, /<key>(Day|Weekday)<\/key>/);
+    // A damaged file with huge numbers: only 1 to 28 and 1 to 7 reach the plist.
+    fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderEvery":"week","reminderDay":123456789012345678901,"reminderWeekday":99999999999999999999}');
+    assert.equal(bash(inst, [], m.env).status, 0);
+    when = fs.readFileSync(m.plist, 'utf8');
+    assert.match(when, /<key>Weekday<\/key>\s*<integer>1<\/integer>/, 'a weekday out of range falls back to Monday');
+    fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderDay":123456789012345678901}');
+    assert.equal(bash(inst, [], m.env).status, 0);
+    assert.match(fs.readFileSync(m.plist, 'utf8'), /<key>Day<\/key>\s*<integer>1<\/integer>/, 'a day out of range falls back to 1');
 
     // Uninstall with the one in the data folder (as Settings does), keeping the checks.
+    fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'lessons-progress.json'), '{"done":["voice"]}');
     r = bash(m.uninstall, ['--quiet', '--keep-checks'], m.env);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(!fs.existsSync(m.app) && !fs.existsSync(m.plist));
     assert.ok(fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'checks', '2026-12-01 100000', 'scan.json')), 'past checks kept');
     assert.ok(!fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'settings.json')) && !fs.existsSync(m.uninstall));
+    assert.ok(!fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'lessons-progress.json')), 'lesson progress goes with the settings');
     // And once more, removing everything.
     assert.equal(bash(inst, [], m.env).status, 0);
     r = bash(m.uninstall, ['--quiet'], m.env);
@@ -1185,7 +1215,7 @@ test('Windows: the install copies every file the app needs, identical to the rep
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const want = [];
     for (const f of fs.readdirSync(path.join(ROOT, 'qac', 'windows'))) if (fs.statSync(path.join(ROOT, 'qac', 'windows', f)).isFile()) want.push(['qac/windows/' + f, 'qac/windows/' + f]);
-    want.push(['qac/shared/kb.json', 'qac/shared/kb.json'], ['qac/shared/password.json', 'qac/shared/password.json'], ['qac/brand/qac.ico', 'qac.ico']);
+    want.push(['qac/shared/kb.json', 'qac/shared/kb.json'], ['qac/shared/password.json', 'qac/shared/password.json'], ['qac/shared/lessons.json', 'qac/shared/lessons.json'], ['qac/brand/qac.ico', 'qac.ico']);
     for (const f of ['Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json']) want.push(['collect/' + f, 'collect/' + f]);
     for (const f of fs.readdirSync(path.join(ROOT, 'collect', 'update'))) want.push(['collect/update/' + f, 'collect/update/' + f]);
     if (fs.existsSync(path.join(ROOT, 'qac', 'windows', 'bin', 'QAC Computer Updater.exe'))) want.push(['qac/windows/bin/QAC Computer Updater.exe', 'QAC Computer Updater.exe']);

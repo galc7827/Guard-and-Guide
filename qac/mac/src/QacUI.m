@@ -292,6 +292,18 @@ static NSDictionary *IconSpecs(void) {
     @"phone": @[@"R 7 2 10 20 2", @"M9.5 12l2 2 3.5-4"],
     @"eyeoff": @[@"M3 12s3.5-6.5 9-6.5 9 6.5 9 6.5-3.5 6.5-9 6.5S3 12 3 12z", @"C 12 12 2.5", @"M4 20 20 4"],
     @"nouser": @[@"C 10 8 4", @"M3 20.5a7 7 0 0 1 14 0", @"M17 4l4 4M21 4l-4 4"],
+    // the Scam safety lessons (qac/shared/LESSONS.md); phoneCall and keyLoop are its "phone" and
+    // "key", kept apart from the phone and key above
+    @"shieldCheck": @[@"M12 3 L20 6 V12 C20 16.5 16.6 20.2 12 21 C7.4 20.2 4 16.5 4 12 V6 Z M8.5 12 L11 14.5 L15.5 10"],
+    @"sparkle": @[@"M12 3 L13.8 8.2 L19 10 L13.8 11.8 L12 17 L10.2 11.8 L5 10 L10.2 8.2 Z M19 15 L19.7 17.3 L22 18 L19.7 18.7 L19 21 L18.3 18.7 L16 18 L18.3 17.3 Z"],
+    @"phoneCall": @[@"M6 3 H9 L11 8 L8.5 9.5 A12 12 0 0 0 14.5 15.5 L16 13 L21 15 V18 A3 3 0 0 1 18 21 A15 15 0 0 1 3 6 A3 3 0 0 1 6 3 Z"],
+    @"video": @[@"M4 7 H14 A2 2 0 0 1 16 9 V15 A2 2 0 0 1 14 17 H4 A2 2 0 0 1 2 15 V9 A2 2 0 0 1 4 7 Z M16 10.5 L22 7 V17 L16 13.5"],
+    @"mail": @[@"M4 5 H20 A1 1 0 0 1 21 6 V18 A1 1 0 0 1 20 19 H4 A1 1 0 0 1 3 18 V6 A1 1 0 0 1 4 5 Z M3.5 6 L12 13 L20.5 6"],
+    @"chat": @[@"M5 4 H19 A2 2 0 0 1 21 6 V15 A2 2 0 0 1 19 17 H10 L6 20.5 V17 H5 A2 2 0 0 1 3 15 V6 A2 2 0 0 1 5 4 Z"],
+    @"bank": @[@"M3 9 L12 4 L21 9 Z M5 10 V17 M9.5 10 V17 M14.5 10 V17 M19 10 V17 M3 20 H21"],
+    @"warning": @[@"M12 3.5 L22 20 H2 Z M12 10 V14 M12 17 V17.01"],
+    @"keyLoop": @[@"M4 15 A4 4 0 1 0 12 15 A4 4 0 1 0 4 15 Z M11 12 L20 3 M16 7 L19 10 M18.5 4.5 L21 7"],
+    @"help": @[@"M3 12 A9 9 0 1 0 21 12 A9 9 0 1 0 3 12 Z M8.5 12 A3.5 3.5 0 1 0 15.5 12 A3.5 3.5 0 1 0 8.5 12 Z M5.6 5.6 L9.5 9.5 M14.5 14.5 L18.4 18.4 M18.4 5.6 L14.5 9.5 M9.5 14.5 L5.6 18.4"],
     @"bulb": @[@"M9 18 H15 M10 21 H14 M12 3 A6 6 0 0 0 8 13.5 C8.6 14.1 9 14.9 9 16 H15 C15 14.9 15.4 14.1 16 13.5 A6 6 0 0 0 12 3 Z"]
   };
   return d;
@@ -721,7 +733,7 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
 
 // ------------------------------------------------------------------ the sidebar
 static NSString *NavIcon(NSString *page) {
-  NSDictionary *m = @{@"overview": @"home", @"updates": @"refresh", @"history": @"clock", @"passwords": @"lock", @"ai": @"bulb", @"settings": @"sliders"};
+  NSDictionary *m = @{@"overview": @"home", @"updates": @"refresh", @"history": @"clock", @"lessons": @"shieldCheck", @"passwords": @"lock", @"ai": @"bulb", @"settings": @"sliders"};
   return m[page ?: @""] ?: @"home";
 }
 
@@ -763,8 +775,7 @@ static NSString *NavIcon(NSString *page) {
 - (BOOL)acceptsFirstResponder { return NO; }
 @end
 
-// The sign green, and behind its top corner the street itself: Queen Anne Circle as a faded Q
-// (the loop, and the road out of it as the tail).
+// The sign green, and behind its top corner a faded Q (the loop, and the road out of it as the tail).
 @implementation QRail
 - (BOOL)isFlipped { return YES; }
 - (void)resizeSubviewsWithOldSize:(NSSize)o { [super resizeSubviewsWithOldSize:o]; if (_onLayout) _onLayout(); }

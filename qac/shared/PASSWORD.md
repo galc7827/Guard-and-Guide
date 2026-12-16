@@ -9,8 +9,9 @@ illustrated lessons and examples.
 
 - Nothing typed is saved, logged, sent anywhere, put on the clipboard, or passed to another
   program. No network. The box is cleared when you leave the page and when the window closes.
-- No command or log gets the text: Windows passes it to the check as a value (never as script
-  text, never to a cmdlet); the Mac calls the function with it as an argument. The shown box has
+- No command or log gets the text: Windows passes it to the checker function as a parameter value
+  (never built into script text; an administrator's PowerShell logging policy could still record
+  parameter values); the Mac calls the function with it as an argument. The shown box has
   no copy, cut, drag, right-click menu, Look Up, Services, spelling or text prediction.
 - The box hides what is typed (dots) until "Show" is pressed. While hidden, `found` is shown with
   `hidden` texts (no pieces of the password), never `shown`.
@@ -38,7 +39,7 @@ illustrated lessons and examples.
   label: 'Very weak'|'Weak'|'Fair'|'Strong'|'Very strong',   // '' when empty
   color: 'red'|'orange'|'yellow'|'green'|'teal',              // '' when empty
   crack: 'Instantly' | 'About 3 minutes' | ... | 'About 40 years' | 'Over 100 years',
-  compare: 'Guessing software would find it almost at once.' | ... | 'Too long to guess with today\'s computers.',
+  compare: 'Guessing software would find it almost at once.' | ... | 'Very hard to guess, even for criminals with powerful computers.',
   checks: [ { id: 'length'|'common'|'pattern'|'mix', ok: bool, title, detail } ],  // this order
   found: [ { kind: 'common'|'word'|'wordlike'|'year'|'sequence'|'keyboard'|'repeat',
              shown: 'a very common password ("password")', hidden: 'a very common password' } ],
@@ -51,8 +52,8 @@ illustrated lessons and examples.
   use it..." (when it is Fair or stronger): they are published, so never safe to use.
 - Guess time is realistic, not alarming and not flattering. It is for a criminal with a rig of
   modern graphics cards guessing against a website's stolen password list that was stored with a
-  fast scramble: about a trillion (10^12) guesses a second. One RTX 5090 tries about 200 billion
-  MD5 or 300 billion NTLM guesses a second (hashcat benchmarks, 2025), and criminals use several.
+  fast scramble: about a trillion (10^12) guesses a second. One RTX 5090 tries about 220 billion
+  MD5 or 330 billion NTLM guesses a second (hashcat benchmarks, 2025), and criminals use several.
   Sites that store passwords well are far slower to attack, and a sign-in page allows only a few
   tries, so this is the bad case. Levels follow that time: under a second Very weak, under a day
   Weak, under a year Fair, under 100 years Strong, else Very strong.
@@ -64,7 +65,13 @@ illustrated lessons and examples.
   "same as before" (x2), so maple-rocket-whisper is not priced as three random symbols.
 - The real danger for most people is not guessing but reuse, leaks and fake sign-in pages; the
   "A different password for each account" lesson says so in plain words.
-- `CheckupPassword.lessons`: `[ { id, title, text } ]`, the short lessons, in order.
+- `CheckupPassword.lessons`: `[ { id, title, text } ]`, the short lessons, in order (an even number,
+  so they fill two columns).
+- `CheckupPassword.mfa`: `{ title, text, points: [ ... ], note }`, the 2-step verification (MFA)
+  card. Sources: Get Cyber Safe (Government of Canada) "Multi-factor authentication": turn it on
+  wherever it is offered, in each account's security settings; Microsoft Research, "How effective
+  is multifactor authentication at deterring cyberattacks?" (May 2023): MFA lowered the risk of
+  compromise by 99.22%, and authenticator apps did better than text-message codes.
 - `CheckupPassword.examples`: `[ { text, note } ]`, examples from very weak to very
   strong; selecting one puts it in the box (shown, since it is not anyone's password).
 - `CheckupPassword.page`: the page's fixed wording `{ title, intro, privacy, placeholder, show, hide,
@@ -87,10 +94,14 @@ No brick wall, no rainbow of character colours, no confetti. Top to bottom:
    met: amber "!"; empty page: grey ring). "What makes it easier to guess": `found` with amber
    "!" dots, or a green tick and "Nothing obvious to guess."; then the next step in the same
    box as the Overview's "What to do" (paper background, "Next step:" in bold green).
-5. "Examples" (`page.examplesNote` under the heading): one card of rows like the report rows:
+5. The 2-step verification card (`mfa`), full width, framed in sign green (2 px #0E5C3A): a 48 px
+   green icon tile (the phone), the title in the sign typeface, the text, each point with a green
+   tick, and the note in small grey text. It is the one step that protects an account even when
+   its password is stolen, so it comes right after the result, not among the habits.
+6. "Examples" (`page.examplesNote` under the heading): one card of rows like the report rows:
    the example in a monospaced font, its note, a pill in its level colour on the right.
    Selecting one puts it in the box at once, shown.
-6. "Good password habits": the lessons as cards in two columns, each with a 40 px icon tile
+7. "Good password habits": the lessons as cards in two columns, each with a 40 px icon tile
    in the one green style (#E6F0EA, #0E5C3A).
 
 Level colours: Very weak #B42318, Weak #C2410C, Fair #B45309, Strong #15803D, Very strong #0E5C3A.

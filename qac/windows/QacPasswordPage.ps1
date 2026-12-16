@@ -34,7 +34,7 @@ $script:QacPwRules = @(
     @{ id = 'length'; title = '12 characters or more' }
     @{ id = 'common'; title = 'Not a common password' }
     @{ id = 'pattern'; title = 'No easy patterns' }
-    @{ id = 'mix'; title = 'A mix of letters, numbers and symbols' }
+    @{ id = 'mix'; title = 'A mix of characters, or extra length' }
 )
 $script:QacPwMaxLength = 64
 # The habits' line icons (24 x 24, drawn like the rest of the app's icons).
@@ -720,6 +720,50 @@ function Show-QacPasswordPage($Panel) {
     [void]$two.Children.Add($fc)
     [void]$Panel.Children.Add($two)
     $P.foundList = $fl; $P.tip = $tipBox.Tag.text
+
+    # 2-step verification (MFA): the one step that protects an account even when its password is
+    # stolen. Its own card, framed in sign green, so it is not lost among the habits below.
+    if ($info.mfa) {
+        $m = $info.mfa
+        $mc = New-QacCard '26,24,28,24'
+        $mc.Margin = '0,16,0,0'
+        $mc.BorderBrush = Get-Brush '#0E5C3A'
+        $mc.BorderThickness = '2'
+        [Windows.Automation.AutomationProperties]::SetAutomationId($mc, 'PwMfa')
+        $mg = New-Object Windows.Controls.Grid
+        $m0 = New-Object Windows.Controls.ColumnDefinition; $m0.Width = 'Auto'
+        $m1 = New-Object Windows.Controls.ColumnDefinition; $m1.Width = '*'
+        $mg.ColumnDefinitions.Add($m0); $mg.ColumnDefinitions.Add($m1)
+        $mt = New-QacTile $script:QacPwHabitIcons['twostep'] 'green' 48
+        $mt.Margin = '0,0,20,0'; $mt.VerticalAlignment = 'Top'
+        [void]$mg.Children.Add($mt)
+        $ms = New-Object Windows.Controls.StackPanel
+        [Windows.Controls.Grid]::SetColumn($ms, 1)
+        [void]$ms.Children.Add((New-QacSignText "$($m.title)" 21 '#15201A'))
+        $mx = New-QacWrapText "$($m.text)" 15 '#3D4A42'
+        $mx.Margin = '0,8,0,6'
+        [void]$ms.Children.Add($mx)
+        foreach ($pt in @($m.points)) {
+            $pg = New-Object Windows.Controls.Grid
+            $pg.Margin = '0,8,0,0'
+            $p0 = New-Object Windows.Controls.ColumnDefinition; $p0.Width = 'Auto'
+            $p1 = New-Object Windows.Controls.ColumnDefinition; $p1.Width = '*'
+            $pg.ColumnDefinitions.Add($p0); $pg.ColumnDefinitions.Add($p1)
+            $pd = New-QacDot 'good' 18
+            $pd.Margin = '0,1,12,0'; $pd.VerticalAlignment = 'Top'
+            [void]$pg.Children.Add($pd)
+            $px = New-QacWrapText "$pt" 15 '#15201A'
+            [Windows.Controls.Grid]::SetColumn($px, 1)
+            [void]$pg.Children.Add($px)
+            [void]$ms.Children.Add($pg)
+        }
+        $mn = New-QacWrapText "$($m.note)" 13 '#5E6A62'
+        $mn.Margin = '0,14,0,0'
+        [void]$ms.Children.Add($mn)
+        [void]$mg.Children.Add($ms)
+        $mc.Child = $mg
+        [void]$Panel.Children.Add($mc)
+    }
 
     # Examples: rows like the report's, each with its level; one goes into the box when chosen.
     $note2 = "$($words.examplesNote)"

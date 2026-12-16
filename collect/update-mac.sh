@@ -42,8 +42,8 @@
 #                        this stops when it is gone
 #
 # Needs OS X 10.10 or later (the window uses WebKit through JavaScript for Automation).
-# Methods ported from WTS Mac Care (repository WTS-Onsite-Toolkit, branch
-# claude/mac-updater-prototype-dbbf76, mac/wts_mac/*.py) are noted where they are used.
+# Methods ported from Mac Care (the author's earlier Mac tool, in Python) are noted where they
+# are used.
 
 VISIT=""
 NICKNAME=""

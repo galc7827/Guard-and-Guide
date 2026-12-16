@@ -49,6 +49,17 @@ $script:QacIconPaths = @{
     cross = 'M7 7 L17 17 M17 7 L7 17'
     down = 'M12 5 V15 M7.5 11 L12 15.5 L16.5 11'
     info = 'M12 11 V17 M12 7.5 V7.51'
+    # Scam safety (qac\shared\LESSONS.md, "Icons").
+    shieldCheck = 'M12 3 L20 6 V12 C20 16.5 16.6 20.2 12 21 C7.4 20.2 4 16.5 4 12 V6 Z M8.5 12 L11 14.5 L15.5 10'
+    sparkle = 'M12 3 L13.8 8.2 L19 10 L13.8 11.8 L12 17 L10.2 11.8 L5 10 L10.2 8.2 Z M19 15 L19.7 17.3 L22 18 L19.7 18.7 L19 21 L18.3 18.7 L16 18 L18.3 17.3 Z'
+    phone = 'M6 3 H9 L11 8 L8.5 9.5 A12 12 0 0 0 14.5 15.5 L16 13 L21 15 V18 A3 3 0 0 1 18 21 A15 15 0 0 1 3 6 A3 3 0 0 1 6 3 Z'
+    video = 'M4 7 H14 A2 2 0 0 1 16 9 V15 A2 2 0 0 1 14 17 H4 A2 2 0 0 1 2 15 V9 A2 2 0 0 1 4 7 Z M16 10.5 L22 7 V17 L16 13.5'
+    mail = 'M4 5 H20 A1 1 0 0 1 21 6 V18 A1 1 0 0 1 20 19 H4 A1 1 0 0 1 3 18 V6 A1 1 0 0 1 4 5 Z M3.5 6 L12 13 L20.5 6'
+    chat = 'M5 4 H19 A2 2 0 0 1 21 6 V15 A2 2 0 0 1 19 17 H10 L6 20.5 V17 H5 A2 2 0 0 1 3 15 V6 A2 2 0 0 1 5 4 Z'
+    bank = 'M3 9 L12 4 L21 9 Z M5 10 V17 M9.5 10 V17 M14.5 10 V17 M19 10 V17 M3 20 H21'
+    warning = 'M12 3.5 L22 20 H2 Z M12 10 V14 M12 17 V17.01'
+    key = 'M4 15 A4 4 0 1 0 12 15 A4 4 0 1 0 4 15 Z M11 12 L20 3 M16 7 L19 10 M18.5 4.5 L21 7'
+    help = 'M3 12 A9 9 0 1 0 21 12 A9 9 0 1 0 3 12 Z M8.5 12 A3.5 3.5 0 1 0 15.5 12 A3.5 3.5 0 1 0 8.5 12 Z M5.6 5.6 L9.5 9.5 M14.5 14.5 L18.4 18.4 M18.4 5.6 L14.5 9.5 M9.5 14.5 L5.6 18.4'
 }
 
 function Get-QacSignFont {
@@ -929,17 +940,17 @@ function Add-QacSections($Panel, $Model, [string]$SaveArg = '') {
     }
 }
 
-# The next monthly reminder (day 1 to 28 at 10:00), or $null when it is off.
-function Get-QacNextReminder($Settings, [datetime]$Now) {
-    if (-not $Settings -or -not $Settings.reminder) { return $null }
-    $day = [int]$Settings.reminderDay
-    if ($day -lt 1 -or $day -gt 28) { $day = 1 }
-    $at = New-Object DateTime($Now.Year, $Now.Month, $day, 10, 0, 0)
-    if ($at -le $Now) { $at = $at.AddMonths(1) }
-    return $at
+# When the newest saved check was made (local time), or $null (Get-QacNextReminder skips a reminder
+# that would stay quiet because of it).
+function Get-QacLastCheckAt {
+    try {
+        $c = @($script:QS.data.checks)
+        if (-not $c.Count) { return $null }
+        return [datetime]::ParseExact("$($c[-1].at)", 'yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AdjustToUniversal').ToLocalTime()
+    } catch { return $null }
 }
 
-# The page's last line: nothing leaves the computer, and when the next reminder is.
+# The page's last line: the checks stay on the computer, and when the next reminder is.
 function Add-QacFooter($Panel) {
     $g = New-Object Windows.Controls.Grid
     $g.Margin = '0,28,0,0'
@@ -949,16 +960,16 @@ function Add-QacFooter($Panel) {
     $i = New-QacIcon 'lock' 16 '#5E6A62'
     $i.Margin = '0,0,8,0'
     [void]$l.Children.Add($i)
-    [void]$l.Children.Add((New-Text 'Everything stays on this computer. Nothing is sent anywhere.' 13 '#5E6A62'))
+    [void]$l.Children.Add((New-Text 'Your checks stay on this computer. They are never sent anywhere.' 13 '#5E6A62'))
     [void]$g.Children.Add($l)
     if ($script:QS -and $script:QS.settings) {
-        $next = Get-QacNextReminder $script:QS.settings (Get-Date)
+        $next = Get-QacNextReminder $script:QS.settings (Get-Date) (Get-QacLastCheckAt)
         $r = New-Object Windows.Controls.StackPanel
         $r.Orientation = 'Horizontal'; $r.Margin = '16,0,0,0'
         $b = New-QacIcon 'bell' 16 '#5E6A62'
         $b.Margin = '0,0,8,0'
         [void]$r.Children.Add($b)
-        [void]$r.Children.Add((New-Text $(if ($next) { 'Next reminder: ' + (Format-QacDay $next) } else { 'The monthly reminder is off' }) 13 '#5E6A62'))
+        [void]$r.Children.Add((New-Text $(if ($next) { 'Next reminder: ' + (Format-QacDay $next) } else { 'The reminder is off' }) 13 '#5E6A62'))
         [Windows.Controls.Grid]::SetColumn($r, 1)
         [void]$g.Children.Add($r)
     }
@@ -994,7 +1005,7 @@ function Add-QacBigCard($Panel, $Lead, [string]$Title, [string]$Text, [string]$M
 function Show-QacOverviewPage($Panel, $Model) {
     $Panel.Children.Clear()
     if (-not $Model) {
-        Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Welcome to QAC Computer Updater' 'This app looks over your computer, tells you in plain words how it is doing, and helps keep it up to date.' 'A check usually takes a few minutes. It only looks: it does not change anything, and nothing leaves your computer.' (New-QacButton 'Check my computer' $true 'check')
+        Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Welcome to QAC Computer Updater' 'This app looks over your computer, tells you in plain words how it is doing, and helps keep it up to date.' 'A check usually takes a few minutes. It only looks: it does not change your programs, files or settings, and the results stay on this computer.' (New-QacButton 'Check my computer' $true 'check')
         Add-QacFooter $Panel
         return
     }

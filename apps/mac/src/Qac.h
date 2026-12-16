@@ -11,7 +11,7 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole kit (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"1.9.2"
+#define QAC_VERSION @"1.10.0"
 
 #define QW 820.0      // the width of the page column
 #define kQTop 32.0    // the space above it
@@ -105,7 +105,8 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @property CGFloat radius;
 @end
 @interface QButton : NSButton
-@property NSInteger style;   // 0 primary, 1 secondary, 2 danger
+@property NSInteger style;   // 0 primary, 1 secondary, 2 danger, 3 white on the green Home card, 4 an outline on it
+@property (copy) NSString *icon;   // a line icon before the title (style 3)
 @end
 @interface QIcon : NSView
 @property (nonatomic, copy) NSString *kind;   // pass warn fail info unknown pending running done attention failed skipped started
@@ -233,6 +234,7 @@ NSColor *QStatusColor(NSString *s);
 @property BOOL quitting;
 // a check
 @property BOOL checkRunning, checkAgain, thenUpdates, checkEnded, checkFailed, checkStopping;
+@property (copy) NSString *thenNav;   // the sidebar item shown while a check that goes on to the updates runs
 @property (strong) NSMutableArray *groupStates, *groupDetails, *warns;
 @property NSInteger groupIndex, stepCount, stepTotal;
 @property double checkStarted;
@@ -304,6 +306,7 @@ NSColor *QStatusColor(NSString *s);
 - (void)hideBar;
 - (void)updateRail;
 - (void)startCheck:(BOOL)again thenUpdates:(BOOL)thenUpd;
+- (void)checkThenUpdates:(NSString *)nav;
 - (void)goUpdates;
 - (void)cancelUpdates;
 - (void)writeRun:(NSString *)name text:(NSString *)t;
@@ -333,6 +336,7 @@ NSColor *QStatusColor(NSString *s);
 @end
 
 @interface QApp (Pages)
+- (void)buildHome;
 - (void)buildOverview;
 - (void)buildHistory;
 - (void)buildSettings;

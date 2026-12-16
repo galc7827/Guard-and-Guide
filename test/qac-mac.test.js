@@ -1101,7 +1101,7 @@ test('apps/mac: small screens, the Updates item, the report, Uninstall and click
   assert.match(main, /rail\.onLayout = \^\{ \[me layoutHelpCard\]; \};/);
   // Updates clicked again while it is open keeps the choices
   // ...only while the run has not ended: on an end screen, Updates again starts a fresh search
-  assert.match(main, /if \(\[page isEqualToString:@"updates"\] && self\.updActive && !self\.updEnded && \[self\.curPage isEqualToString:@"updates"\]\) \{ \[self updateRail\]; return; \}\s*if \(\[page isEqualToString:@"updates"\]\) \{ \[self goUpdates\]; return; \}/);
+  assert.match(main, /if \(\[page isEqualToString:@"updates"\] && self\.updActive && !self\.updEnded && \[self\.curPage isEqualToString:@"updates"\]\) \{ \[self updateRail\]; return; \}\s*if \(\[page isEqualToString:@"updates"\]\) \{ \[self checkThenUpdates:@"updates"\]; return; \}/);
   // another page does not run the engine again unless the saved checks or the log changed
   assert.match(main, /- \(void\)newModelPage \{\s*if \(self\.model && \[\[self modelSignature\] isEqualToString:self\.modelSig\]\) return;\s*\[self loadModel\];/);
   assert.match(read(path.join(SRC, 'QacModel.m')), /- \(void\)loadModel \{\s*self\.modelSig = \[self modelSignature\];/);
@@ -1117,18 +1117,41 @@ test('apps/mac: small screens, the Updates item, the report, Uninstall and click
   assert.match(at, /t\.selectable = YES;[\s\S]{0,200}t\.allowsEditingTextAttributes = YES;/);
 });
 
-test('apps/mac: the sidebar is Overview, Updates, History, Settings, a "Training" label, then Scam safety, Password strength and Learn about AI (the light bulb of apps/shared/AI.md)', () => {
+test('apps/mac: the sidebar is Home, Last report, Updates, History, Settings, a "Training" label, then Scam safety, Password strength and Learn about AI (the light bulb of apps/shared/AI.md)', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
-  assert.match(main, /@\[@"overview", @"Overview"\], @\[@"updates", @"Updates"\], @\[@"history", @"History"\], @\[@"settings", @"Settings"\],\s*@\[@"-", @"Training"\], @\[@"lessons", @"Scam safety"\], @\[@"passwords", @"Password strength"\], @\[@"ai", @"Learn about AI"\]\];/);
+  assert.match(main, /@\[@"home", @"Home"\], @\[@"overview", @"Last report"\], @\[@"updates", @"Updates"\], @\[@"history", @"History"\], @\[@"settings", @"Settings"\],\s*@\[@"-", @"Training"\], @\[@"lessons", @"Scam safety"\], @\[@"passwords", @"Password strength"\], @\[@"ai", @"Learn about AI"\]\];/);
   // the label is plain text like "Need a hand?": 12 point semibold, the same pale green, in line with the icons, never a button
   assert.match(main, /if \(\[it\[0\] isEqualToString:@"-"\]\) \{[\s\S]*?uppercaseString[\s\S]*?QF\(12, YES\), NSForegroundColorAttributeName: QC\(0xBFD4C8\)[\s\S]*?NSTextField \*tl = \[NSTextField labelWithAttributedString:cap\];\s*tl\.frame = NSMakeRect\(30, y \+ 18,[\s\S]*?y = NSMaxY\(tl\.frame\) \+ 6;\s*continue;/);
   assert.match(main, /else if \(\[p isEqualToString:@"ai"\]\) \[self buildAi\];/, 'the page is drawn by buildAi');
-  assert.match(main, /goto overview\|history\|passwords\|ai\|settings/, 'the test control opens it with goto ai');
+  assert.match(main, /goto home\|overview\|history\|passwords\|ai\|settings/, 'the test control opens it with goto ai');
+  assert.match(ui, /@"home": @"home", @"overview": @"report", @"updates": @"refresh"/, 'Home has the house; Last report a page of lines');
   assert.match(read(path.join(SRC, 'Qac.h')), /@interface QApp \(Ai\)\s*- \(void\)buildAi;\s*@end/);
   assert.match(ui, /@"passwords": @"lock", @"ai": @"bulb", @"settings": @"sliders"/);
   const bulb = read(AI_MD).match(/icon: a light bulb[^`]*`([^`]+)`/)[1];
   assert.ok(ui.includes('@"bulb": @[@"' + bulb + '"]'), 'the bulb is the path of AI.md');
+});
+
+test('apps/mac: Home: one Start button checks the Mac first, then opens the updates (a check in the last hour is enough); the two steps joined; the three training pages', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const pages = read(path.join(SRC, 'QacPages.m'));
+  const home = between(pages, '- (void)buildHome {', '// ------------------------------------------------------------------ Overview');
+  for (const t of ['Check and update this Mac', 'One button does both, in order: it checks the Mac first, then opens the updates for you to choose.', 'Start', 'See the last report', 'Only check',
+    'Check my Mac', 'Update it', 'Not checked yet', 'Opens when the check is done', 'Updates were waiting at the last check', 'Some updates could not be checked last time', 'Nothing was waiting at the last check',
+    'Training', 'Scam safety', 'Password strength', 'Learn about AI']) assert.ok(home.includes('@"' + t + '"'), t);
+  assert.match(home, /if \(has\) \[side addObject:@\[@"See the last report"/, 'no last report before the first check');
+  assert.match(pages, /- \(void\)homeStart:\(id\)s \{ \[self checkThenUpdates:@"home"\]; \}/);
+  assert.match(pages, /- \(void\)ovUpdate:\(id\)s \{ \[self checkThenUpdates:@"updates"\]; \}/, 'Update now on the report checks first too');
+  assert.match(pages, /NSArray \*p = @\[@"lessons", @"passwords", @"ai"\];/, 'the tiles open only the three training pages');
+  const flow = between(main, '- (void)checkThenUpdates:(NSString *)nav {', '- (void)finishCheckAfter {');
+  assert.match(flow, /if \(\[self checkedLately\]\) \{ \[self goUpdates\]; return; \}\s*\[self startCheck:NO thenUpdates:YES\];/);
+  assert.match(flow, /return m >= -5 && m < 60;/, 'a check in the last hour is enough');
+  assert.match(main, /if \(self\.thenUpdates\) \{ self\.thenUpdates = NO; self\.thenNav = nil; self\.curPage = @"overview"; \[self goUpdates\]; return; \}/, 'after the check, on to the updates');
+  assert.match(main, /if \(again\) \[self startCheck:YES thenUpdates:NO\];/, 'the updates end with a check');
+  assert.match(main, /self\.curPage = then \? @"home" : @"overview";/, 'stopped: back to Home');
+  assert.match(pages, /if \(self\.thenUpdates\) sub = \[@"Step 1 of 2: when the check is done, the updates open\. "/);
+  assert.match(main, /else \{ self\.curPage = @"home"; \[self rebuild\]; \}/, 'the window opens on Home');
+  assert.match(main, /if \(\[p isEqualToString:@"home"\]\) \[self buildHome\];/);
 });
 
 // On some older Macs JavaScript for Automation cannot start at all (a newer iPhone and iPad support

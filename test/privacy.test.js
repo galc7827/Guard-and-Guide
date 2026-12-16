@@ -72,8 +72,10 @@ test('privacy: no file names a word from the private list (names, streets, priva
   const words = privateWords();
   if (!words) return t.skip('no private word list on this computer');
   assert.ok(words.length, 'the private word list is empty');
+  // A name with dashes (a repository's) is also found written with spaces or run together.
+  const forms = (w) => [...new Set([w, w.replace(/-/g, ' '), w.replace(/-/g, '')].map((x) => x.toLowerCase()))].filter((x) => x.length >= 4);
   for (const f of publicFiles()) {
     const s = readAll(f).toLowerCase();
-    for (const w of words) assert.ok(!s.includes(w.toLowerCase()), f + ' has a word from the private list (line ' + (words.indexOf(w) + 1) + ')');
+    for (const w of words) assert.ok(!forms(w).some((x) => s.includes(x)), f + ' has a word from the private list (line ' + (words.indexOf(w) + 1) + ')');
   }
 });

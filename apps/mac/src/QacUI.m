@@ -265,6 +265,7 @@ static NSDictionary *IconSpecs(void) {
   static NSDictionary *d;
   if (!d) d = @{
     @"home": @[@"M3 10.5 12 3l9 7.5", @"M5 9.5V21h14V9.5", @"M10 21v-6h4v6"],
+    @"report": @[@"R 5 3 14 18 2", @"M9 8h6M9 12h6M9 16h4"],
     @"refresh": @[@"M20 11a8 8 0 0 0-14.9-3.5", @"M4 4v4h4", @"M4 13a8 8 0 0 0 14.9 3.5", @"M20 20v-4h-4"],
     @"clock": @[@"C 12 12 9", @"M12 7v5l3 2"],
     @"sliders": @[@"M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1", @"C 15 6 2", @"C 9 12 2", @"C 17 18 2"],
@@ -441,6 +442,13 @@ void QFinishListCard(QCard *c, CGFloat h) {
 }
 - (void)resetCursorRects { if (self.action) [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]]; }
 - (void)drawRect:(NSRect)r {
+  if (self.radius > 0) {   // a whole card that is a button (Home's training tiles)
+    NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5) xRadius:self.radius yRadius:self.radius];
+    [(_hover ? QC(kQSoft) : (self.fill ?: [NSColor whiteColor])) setFill];
+    [p fill];
+    if (self.border) { [(_hover ? QC(0xA3ACA5) : self.border) setStroke]; p.lineWidth = 1; [p stroke]; }
+    return;
+  }
   [(_hover ? QC(kQSoft) : (self.fill ?: [NSColor whiteColor])) setFill];
   NSRectFill(self.bounds);
   if (self.topRule) { [QC(kQRule) setFill]; NSRectFill(NSMakeRect(0, 0, self.bounds.size.width, 1)); }
@@ -539,19 +547,31 @@ QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFl
   BOOL on = self.isEnabled, down = self.isHighlighted, hov = _hover && on && !down;
   NSColor *fill, *text, *stroke = nil;
   if (_style == 0) { fill = down ? QC(0x083D27) : hov ? QC(kQDeep) : QC(kQGreen); text = [NSColor whiteColor]; }
-  else {
+  else if (_style == 3) { fill = down ? QC(0xDCE8E1) : hov ? QC(0xE6F0EA) : [NSColor whiteColor]; text = QC(kQGreen); }
+  else if (_style == 4) {
+    fill = [NSColor colorWithCalibratedWhite:1 alpha:down ? 0.18 : hov ? 0.10 : 0];
+    text = [NSColor whiteColor];
+    stroke = [NSColor colorWithCalibratedWhite:1 alpha:hov ? 1 : 0.6];
+  } else {
     fill = down ? QC(0xE8EBE5) : hov ? QC(kQPaper) : [NSColor whiteColor];
     text = _style == 2 ? QC(0x9F1F14) : QC(kQInk);
     stroke = hov ? QC(0xA3ACA5) : QC(0xC5CCC3);
   }
   NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5) xRadius:10 yRadius:10];
-  [[fill colorWithAlphaComponent:on ? 1 : 0.45] setFill];
+  // (the colour's own see-through part is kept: the outline button on Home has a clear fill)
+  [[fill colorWithAlphaComponent:fill.alphaComponent * (on ? 1 : 0.45)] setFill];
   [p fill];
-  if (stroke) { [[stroke colorWithAlphaComponent:on ? 1 : 0.6] setStroke]; [p stroke]; }
+  if (stroke) { [[stroke colorWithAlphaComponent:stroke.alphaComponent * (on ? 1 : 0.6)] setStroke]; [p stroke]; }
   NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
   ps.alignment = NSTextAlignmentCenter;
-  NSDictionary *at = @{NSFontAttributeName: QF(14, YES), NSForegroundColorAttributeName: [text colorWithAlphaComponent:on ? 1 : 0.55], NSParagraphStyleAttributeName: ps};
+  NSDictionary *at = @{NSFontAttributeName: QF(_style == 3 ? 17 : 14, YES), NSForegroundColorAttributeName: [text colorWithAlphaComponent:on ? 1 : 0.55], NSParagraphStyleAttributeName: ps};
   NSSize ts = [self.title sizeWithAttributes:at];
+  if (_icon.length) {   // the icon, then the title, together in the middle
+    CGFloat iw = 20, gap = 10, x = floor((self.bounds.size.width - iw - gap - ts.width) / 2);
+    QStrokeIcon(_icon, NSMakeRect(x, floor((self.bounds.size.height - iw) / 2), iw, iw), [text colorWithAlphaComponent:on ? 1 : 0.55], 2.2);
+    [self.title drawInRect:NSMakeRect(x + iw + gap, (self.bounds.size.height - ts.height) / 2, ts.width + 2, ts.height) withAttributes:at];
+    return;
+  }
   [self.title drawInRect:NSMakeRect(0, (self.bounds.size.height - ts.height) / 2, self.bounds.size.width, ts.height) withAttributes:at];
 }
 - (BOOL)acceptsFirstResponder { return NO; }
@@ -733,7 +753,7 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
 
 // ------------------------------------------------------------------ the sidebar
 static NSString *NavIcon(NSString *page) {
-  NSDictionary *m = @{@"overview": @"home", @"updates": @"refresh", @"history": @"clock", @"lessons": @"shieldCheck", @"passwords": @"lock", @"ai": @"bulb", @"settings": @"sliders"};
+  NSDictionary *m = @{@"home": @"home", @"overview": @"report", @"updates": @"refresh", @"history": @"clock", @"lessons": @"shieldCheck", @"passwords": @"lock", @"ai": @"bulb", @"settings": @"sliders"};
   return m[page ?: @""] ?: @"home";
 }
 

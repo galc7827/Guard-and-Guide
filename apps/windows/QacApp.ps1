@@ -17,7 +17,7 @@
 # See docs\DESIGN.md. Nothing leaves the computer (Learn about AI only opens its five web pages).
 #
 # Development and tests:
-#   -Preview <png> -PreviewScreen overview|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|ai|lessons|lesson|settings|dialog
+#   -Preview <png> -PreviewScreen home|home-first|overview|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|ai|lessons|lesson|settings|dialog
 #       saves a picture of one page (with a sample of Pat's laptop as the data) and stops.
 #       lesson: one step of a lesson, QAC_PREVIEW_LESSON=<lessonId>:<stepIndex>[:pick<N>] (or <lessonId>:done for the
 #       finish screen); QAC_PREVIEW_DONE=ai,voice shows those lessons as done (nothing is saved).
@@ -249,9 +249,10 @@ function Show-Page([string]$Name) {
     $S.LessonsScreen.Visibility = 'Collapsed'
     $navName = $Name
     switch ($Name) {
+        'home' { $S.ReportScroll.Visibility = 'Visible' }
         'overview' { $S.ReportScroll.Visibility = 'Visible' }
         'history' { $S.ReportScroll.Visibility = 'Visible' }
-        'checking' { $S.CheckScreen.Visibility = 'Visible'; $navName = 'overview' }
+        'checking' { $S.CheckScreen.Visibility = 'Visible'; $navName = $(if ($S.thenUpdate -and $S.thenUpdateNav) { $S.thenUpdateNav } else { 'overview' }) }
         'updates' { $S.UpdatesBorder.Visibility = 'Visible' }
         'passwords' { $S.PasswordScreen.Visibility = 'Visible' }
         'ai' { $S.AiScreen.Visibility = 'Visible' }
@@ -260,6 +261,7 @@ function Show-Page([string]$Name) {
     }
     $S.navQuiet = $true
     switch ($navName) {
+        'home' { $S.NavHome.IsChecked = $true }
         'overview' { $S.NavOverview.IsChecked = $true }
         'updates' { $S.NavUpdates.IsChecked = $true }
         'history' { $S.NavHistory.IsChecked = $true }
@@ -272,6 +274,7 @@ function Show-Page([string]$Name) {
     if ($S.previewHold) { return }
     if (($Name -eq 'overview' -or $Name -eq 'history') -and $S.reportFailed) { Show-QacFailedPage $S.ReportPanel; $S.ReportScroll.ScrollToTop() }
     elseif ($Name -eq 'overview') { Show-QacOverviewPage $S.ReportPanel $S.model; $S.ReportScroll.ScrollToTop() }
+    elseif ($Name -eq 'home') { Show-QacHomePage $S.ReportPanel $S.model; $S.ReportScroll.ScrollToTop() }
     elseif ($Name -eq 'history') { Show-QacHistoryPage $S.ReportPanel $S.model; $S.ReportScroll.ScrollToTop() }
     if ($Name -eq 'updates') { Start-QacUpdates }
     if ($Name -eq 'settings') { Update-SettingsPage }
@@ -286,6 +289,7 @@ function Show-PageMotion([string]$Name) {
     $S = $script:QS
     if (-not (Test-KitMotion)) { return }
     switch ($Name) {
+        'home' { Invoke-KitStagger $S.ReportPanel }
         'overview' { Invoke-KitStagger $S.ReportPanel }
         'history' { Invoke-KitStagger $S.ReportPanel }
         'checking' { Invoke-KitFadeIn $S.CheckScreen.Content 0 10 }
@@ -304,10 +308,12 @@ function Invoke-QacNav([string]$Name) {
     if ($Name -eq 'overview' -and $S.checking) { Show-Page 'checking'; return }
     # A check that went wrong while another page was being looked at: Overview shows that, once.
     if ($Name -eq 'overview' -and $S.errorUnseen) { $S.errorUnseen = $false; Show-Page 'checking'; return }
+    # Checking always comes before updating (Start-QacCheckThenUpdate).
+    if ($Name -eq 'updates' -and $S.page -ne 'updates') { Start-QacCheckThenUpdate 'updates'; return }
     # The page already shown: Overview and History are drawn again (from one past check, History
     # goes back to the list), and so is Scam safety (from a lesson back to the list); the others stay
     # as they are (nothing typed is lost).
-    if ($Name -eq $S.page -and $Name -ne 'overview' -and $Name -ne 'history' -and $Name -ne 'lessons') { return }
+    if ($Name -eq $S.page -and $Name -ne 'home' -and $Name -ne 'overview' -and $Name -ne 'history' -and $Name -ne 'lessons') { return }
     Show-Page $Name
 }
 
@@ -366,7 +372,10 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
     $S = $script:QS
     switch ($Action) {
         'check' { Start-QacCheck $false }
-        'update' { Show-Page 'updates' }
+        'start' { Start-QacCheckThenUpdate 'home' }
+        'update' { Start-QacCheckThenUpdate 'updates' }
+        'report' { Show-Page 'overview' }
+        'page' { if (@('lessons', 'passwords', 'ai') -contains $Arg) { Show-Page $Arg } }
         'history' { Show-Page 'history' }
         'openCheck' {
             $m = Get-QacModelAt $Arg
@@ -416,6 +425,27 @@ function Save-QacReportFile($Model) {
 
 # ---------------------------------------------------------------- checking --
 
+# Checking always comes before updating. Start (Home), Update now (the report) and Updates (the
+# sidebar) check the computer first, then open the updates; the updates end with another check
+# (QacOnDone). Straight to the updates when they are already open, when a check is running (they
+# open when it ends), or when the computer was checked in the last hour.
+function Start-QacCheckThenUpdate([string]$Nav = 'home') {
+    $S = $script:QS
+    if ($S.updatesStarted -or $S.updateBusy -or $S.checking -or (Test-QacCheckedLately)) { Show-Page 'updates'; return }
+    $S.thenUpdate = $true
+    $S.thenUpdateNav = $Nav
+    Start-QacCheck $false
+    if (-not $S.checking) { $S.thenUpdate = $false }
+}
+
+# True when the newest saved check is less than an hour old.
+function Test-QacCheckedLately {
+    $at = Get-QacLastCheckAt
+    if (-not $at) { return $false }
+    $m = ((Get-Date) - $at).TotalMinutes
+    return ($m -ge -5 -and $m -lt 60)
+}
+
 function Start-QacCheck([bool]$Again) {
     $S = $script:QS
     if ($S.checking) { Show-Page 'checking'; return }
@@ -452,6 +482,7 @@ function Start-QacCheck([bool]$Again) {
     Set-BigIcon $S.BigIcon 'running'
     if ($Again) { $S.ChkTitle.Text = 'Checking your computer again' } else { $S.ChkTitle.Text = 'Checking your computer' }
     $S.ChkSub.Text = 'This usually takes a few minutes. Nothing on your computer is changed, and you can keep using it.'
+    if ($S.thenUpdate) { $S.ChkSub.Text = 'Step 1 of 2: when the check is done, the updates open. ' + $S.ChkSub.Text }
     $S.groupState = @()
     foreach ($g in $script:ScanGroups) { $S.groupState += @{ state = 'pending'; detail = '' } }
     $S.groupIndex = -1
@@ -540,15 +571,20 @@ function Complete-QacCheck {
     # Only the check page moves on to the report: a person looking at another page (Passwords,
     # Updates, Settings) is left there.
     $onCheck = ($S.page -eq 'checking')
+    # A check started by Start (or Update now, or Updates) goes on to the updates.
+    $then = [bool]$S.thenUpdate
+    $S.thenUpdate = $false
     if ($c.stopped) {
         try { $dir = [IO.Path]::GetDirectoryName($c.file); if ([IO.Directory]::Exists($dir) -and @([IO.Directory]::GetFileSystemEntries($dir)).Count -eq 0) { [IO.Directory]::Delete($dir) } } catch {}
-        if ($onCheck) { Show-Page 'overview' }
+        if ($onCheck) { Show-Page $(if ($then) { 'home' } else { 'overview' }) }
         return
     }
     if ($c.done -and [IO.File]::Exists($c.file)) {
         $S.autoOk = $true
         Update-QacData
-        if ($onCheck) { Show-Page 'overview' }
+        if ($onCheck -and $then) { Show-Page 'updates' }
+        elseif ($onCheck) { Show-Page 'overview' }
+        elseif ($S.page -eq 'home') { Show-Page 'home' }
         elseif ($S.page -eq 'history' -and -not $S.historyDetail) { Show-Page 'history' }
         elseif ($S.page -eq 'updates' -and -not $S.updatesStarted) { Start-QacUpdates }
         if ($S.autoClose) { $S.closing = $true; $S.win.Close() }
@@ -882,12 +918,12 @@ function Invoke-QacSaveLatest {
 function Initialize-QacWindow {
     $win = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
     $paths = $script:Paths
-    $S = @{ win = $win; paths = $paths; page = 'overview'; checking = $false; updateBusy = $false; updatesStarted = $false; wantUpdates = $false
+    $S = @{ win = $win; paths = $paths; page = 'home'; thenUpdate = $false; thenUpdateNav = ''; checking = $false; updateBusy = $false; updatesStarted = $false; wantUpdates = $false
             data = $null; model = $null; detailModel = $null; frac = 0.0; closing = $false; exit = $false; navQuiet = $false; quiet = $false
             frame = $null; child = $null; dialogYes = $null; dialogMode = ''; autoOk = $false; autoClose = $false; previewHold = $false
             settings = (Read-QacSettings $paths) }
     $script:QS = $S
-    foreach ($n in @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'HelperCard', 'HelperName', 'HelperContact', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
+    foreach ($n in @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'HelperCard', 'HelperName', 'HelperContact', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
             'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder',
             'HelperNameBox', 'HelperContactBox', 'BtnHelperSave', 'BtnHelperRemove', 'HelperNote',
@@ -913,6 +949,7 @@ function Initialize-QacWindow {
     $win.Width = [Math]::Min($win.Width, $maxW); $win.Height = [Math]::Min($win.Height, $maxH)
     if ($env:QAC_PREVIEW_SIZE) { $win.Width = $maxW; $win.Height = $maxH }
 
+    $S.NavHome.Add_Checked({ Invoke-QacNavChecked 'home' })
     $S.NavOverview.Add_Checked({ Invoke-QacNavChecked 'overview' })
     $S.NavUpdates.Add_Checked({ Invoke-QacNavChecked 'updates' })
     $S.NavHistory.Add_Checked({ Invoke-QacNavChecked 'history' })
@@ -920,6 +957,7 @@ function Initialize-QacWindow {
     $S.NavLessons.Add_Checked({ Invoke-QacNavChecked 'lessons' })
     $S.NavAi.Add_Checked({ Invoke-QacNavChecked 'ai' })
     $S.NavSettings.Add_Checked({ Invoke-QacNavChecked 'settings' })
+    $S.NavHome.Add_Click({ Invoke-QacNavClick 'home' })
     $S.NavOverview.Add_Click({ Invoke-QacNavClick 'overview' })
     $S.NavUpdates.Add_Click({ Invoke-QacNavClick 'updates' })
     $S.NavHistory.Add_Click({ Invoke-QacNavClick 'history' })
@@ -995,7 +1033,7 @@ function Set-QacPreview([string]$Screen) {
     # QAC_PREVIEW_REAL=1: the real report model, from the saved checks when there are any, else from the samples.
     if ($script:Q.PreviewReal -and @(Get-QacChecks $S.paths).Count -gt 0) { Update-QacData }
     else { $S.model = Get-QacModelFor $S.data.checks $S.data.updates }
-    if ($Screen -eq 'overview-first') { $S.model = $null }
+    if ($Screen -eq 'overview-first' -or $Screen -eq 'home-first') { $S.model = $null }
     if ($Screen -eq 'overview-failed') { $S.model = $null; $S.reportFailed = $true }
     switch ($Screen) {
         'checking' {
@@ -1017,6 +1055,7 @@ function Set-QacPreview([string]$Screen) {
             # (Further down the page: QAC_PREVIEW_SCROLL, pixels.)
             if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.SettingsScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
         'overview-failed' { Show-Page 'overview'; Show-QacFailedPage $S.ReportPanel }
+        { $_ -eq 'home' -or $_ -eq 'home-first' } { Show-Page 'home'; Show-QacHomePage $S.ReportPanel $S.model }
         'history' { Show-Page 'history'; Show-QacHistoryPage $S.ReportPanel $S.model }
         'history-detail' { Show-Page 'history'; Show-QacCheckDetail $S.ReportPanel $S.model }
         'passwords' { Show-Page 'passwords'; Show-QacPasswordPage $S.PwPanel; Set-QacPasswordText 'Fluffy2015' $true $true }
@@ -1114,7 +1153,7 @@ function Save-QacPicture {
 function Open-QacFirstReport {
     $S = $script:QS
     Update-QacData
-    if ($S.page -eq 'overview' -or $S.page -eq 'history') { Show-Page $S.page }
+    if ($S.page -eq 'home' -or $S.page -eq 'overview' -or $S.page -eq 'history') { Show-Page $S.page }
     if ($script:Q.Auto -eq 'check' -and -not $S.autoStarted) { $S.autoStarted = $true; Start-QacCheck $false }
 }
 

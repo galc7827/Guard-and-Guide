@@ -5,6 +5,21 @@ the stick: the check-up tools, QAC Computer Updater (Windows) and QAC Mac Update
 in `VERSION`; `node tools/set-version.js X.Y.Z` writes it everywhere (see "Versions and updates" in
 README.md).
 
+## 1.10.0 - 2026-12-16
+
+- **A Home page** in both apps (Windows and Mac), shown when the app opens. One big green card,
+  **Check and update this computer**, with a **Start** button that does both in order: it checks
+  the computer first, then opens the updates to choose from (the updates end with another check,
+  as before). Beside it: **See the last report** and **Only check**. A line joins the two steps,
+  "1 Check my computer" and "2 Update it", each with how it stood at the last check. Below, under
+  **Training**: Scam safety, Password strength and Learn about AI.
+- Checking always comes before updating: **Start**, **Update now** on the report and **Updates**
+  in the sidebar check the computer first, unless it was checked in the last hour. While that
+  check runs it says "Step 1 of 2: when the check is done, the updates open."
+- The sidebar starts with **Home**; **Overview** is now called **Last report**.
+- A test no longer names another project, and the privacy test now also finds a private name
+  written with spaces in place of its dashes.
+
 ## 1.9.2 - 2026-12-16
 
 - Plainer words on the installers' first page (Windows and Mac): what the app does, where to

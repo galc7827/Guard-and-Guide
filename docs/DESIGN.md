@@ -21,12 +21,24 @@ Names, exactly: **QAC Computer Updater** (Windows), **QAC Mac Updater** (Mac). V
 
 ## The one window
 
-Left: a narrow navigation rail with the app's name and icon: **Overview**, **Updates**,
-**History**, **Settings** (the app's main job: keeping the computer up to date), then a small
+Left: a narrow navigation rail with the app's name and icon: **Home**, **Last report** (the
+Overview), **Updates**, **History**, **Settings** (the app's main job: keeping the computer up to
+date), then a small
 section label **TRAINING** and its pages, each its own item: **Scam safety**, **Password
 strength**, **Learn about AI**. Right: the page.
 
-- **Overview** (start page): big status (score ring and grade, one-line plain headline, "Last
+- **Home** (start page): one green card (sign green, radius 16, a faint ring in its corner),
+  "Check and update this computer" (Mac: "this Mac") in the sign typeface, white, and one line on
+  what it does. **Start** (white, green text and the updates icon) checks the computer, then opens
+  the updates; at its right, outlined in white, **See the last report** (once there is a check)
+  and **Only check**. Under them, a band joins the two steps: a white circle "1", "Check my
+  computer" and when it was last checked with its score; a short line; "2", "Update it" and
+  whether updates were waiting, could not all be checked, or nothing was waiting at the last
+  check. Below, the heading **Training** and three tiles (icon, name, one line, an arrow), each
+  opening its page. Checking always comes first: Start, Update now and Updates check the computer
+  first unless it was checked in the last hour; that check says "Step 1 of 2: when the check is
+  done, the updates open." and ends on the updates. Stopped, it goes back to Home.
+- **Last report** (the Overview): big status (score ring and grade, one-line plain headline, "Last
   checked 3 days ago"), what needs attention (each with what to do, plain), two buttons:
   **Update now** and **Check again**. Below: the full report for the latest check.
   First run (no check yet): a welcome and **Check my computer** (Mac: **Check my Mac**).
@@ -94,7 +106,7 @@ faded Q (white at 8%, 9 px round stroke in a 100 x 100 box drawn at 360 px, from
 clipped; path "M24 18 Q34 12 46 14 Q56 16 61 28 L73 58 Q76 68 67 73 L50 83 Q40 89 33 80 L16 40
 Q12 26 24 18 Z" and tail "M69 65 Q76 78 88 88"). Then the QAC badge (the sign typeface, 22 bold,
 white 2 px border, radius 7) beside "Computer Updater" (or "Mac Updater") and "Keeps this PC (or
-Mac) safer by keeping it up to date"; the pages (Overview, Updates, History, Settings; then the
+Mac) safer by keeping it up to date"; the pages (Home, Last report, Updates, History, Settings; then the
 label "TRAINING", 12 px semibold #BFD4C8 like "NEED A HAND?", not clickable, and Scam safety,
 Password strength, Learn about AI); at the bottom the "Need a hand?" card (deep
 green, radius 12) when a helper is set, and the version.

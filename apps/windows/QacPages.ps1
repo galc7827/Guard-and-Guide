@@ -41,6 +41,8 @@ $script:QacIconPaths = @{
     restart = 'M4 12 A8 8 0 1 0 6.3 6.3 M4 4 V8 H8'
     chip = 'M7 5 H17 A2 2 0 0 1 19 7 V17 A2 2 0 0 1 17 19 H7 A2 2 0 0 1 5 17 V7 A2 2 0 0 1 7 5 Z M9 9 H15 V15 H9 Z M9 2 V5 M15 2 V5 M9 19 V22 M15 19 V22 M2 9 H5 M2 15 H5 M19 9 H22 M19 15 H22'
     arrow = 'M5 12 H19 M13 6 L19 12 L13 18'
+    report = 'M7 3 H17 A2 2 0 0 1 19 5 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V5 A2 2 0 0 1 7 3 Z M9 8 H15 M9 12 H15 M9 16 H13'
+    bulb = 'M9 18 H15 M10 21 H14 M12 3 A6 6 0 0 0 8 13.5 C8.6 14.1 9 14.9 9 16 H15 C15 14.9 15.4 14.1 16 13.5 A6 6 0 0 0 12 3 Z'
     chevron = 'M9 6 L15 12 L9 18'
     chevronDown = 'M6 9 L12 15 L18 9'
     back = 'M15 6 L9 12 L15 18'
@@ -1016,6 +1018,171 @@ function Show-QacOverviewPage($Panel, $Model) {
     Add-QacOptional $Panel $Model
     Add-QacSections $Panel $Model 'latest'
     Add-QacFooter $Panel
+}
+
+# Home: what the app is for, first. Checking and updating go together, always in that order, so one
+# button does both (Start: the check, then the updates, which end with another check), with the two
+# steps and how they stood at the last check under it. Then the training pages, and the footer.
+function Show-QacHomePage($Panel, $Model) {
+    $Panel.Children.Clear()
+    $hero = New-Object Windows.Controls.Border
+    $hero.Background = Get-Brush '#0E5C3A'
+    $hero.CornerRadius = 16
+    $root = New-Object Windows.Controls.Grid
+    # A faint ring in the corner, like the sidebar's.
+    $ring = New-Object Windows.Shapes.Ellipse
+    $ring.Width = 300; $ring.Height = 300; $ring.StrokeThickness = 36
+    $ring.Stroke = Get-Brush '#12FFFFFF'
+    $ring.HorizontalAlignment = 'Right'; $ring.VerticalAlignment = 'Top'
+    $ring.Margin = '0,-90,-70,0'; $ring.IsHitTestVisible = $false
+    [void]$root.Children.Add($ring)
+    $g = New-Object Windows.Controls.Grid
+    $g.Margin = '34,30,34,26'
+    Add-QacColumns $g @('*', 'Auto')
+    foreach ($i in 0..1) { $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = 'Auto'; $g.RowDefinitions.Add($rd) }
+    $left = New-Object Windows.Controls.StackPanel
+    $who = ''
+    if ($Model -and $Model.computer -and $Model.computer.name) { $who = "$($Model.computer.name)" }
+    if ($Model -and $Model.computer -and $Model.computer.os) { if ($who) { $who += $script:QacMid }; $who += "$($Model.computer.os)" }
+    if ($who) { $m = New-QacWrapText $who 14 '#C4D8CC'; $m.Margin = '0,0,0,6'; [void]$left.Children.Add($m) }
+    $h = New-QacSignText 'Check and update this computer' 34 '#FFFFFF'
+    $h.TextWrapping = 'Wrap'
+    [void]$left.Children.Add($h)
+    $sub = New-QacWrapText 'One button does both, in order: it checks the computer first, then opens the updates for you to choose.' 16 '#E2ECE6'
+    $sub.Margin = '0,10,0,0'
+    [void]$left.Children.Add($sub)
+    $start = New-QacHomeButton 'Start' 'OnGreen' 'start' 'updates'
+    $start.HorizontalAlignment = 'Left'; $start.Margin = '0,22,0,22'
+    [void]$left.Children.Add($start)
+    [void]$g.Children.Add($left)
+    $right = New-Object Windows.Controls.StackPanel
+    $right.Margin = '28,62,0,0'; $right.VerticalAlignment = 'Top'
+    [Windows.Controls.Grid]::SetColumn($right, 1)
+    if ($Model) { $b = New-QacHomeButton 'See the last report' 'OnGreenLine' 'report'; $b.Margin = '0,0,0,10'; [void]$right.Children.Add($b) }
+    [void]$right.Children.Add((New-QacHomeButton 'Only check' 'OnGreenLine' 'check'))
+    [void]$g.Children.Add($right)
+    # The two steps, joined, and how they stood at the last check.
+    $s1 = 'Not checked yet'
+    $s2 = 'Opens when the check is done'
+    if ($Model) {
+        $at = ConvertTo-QacLocal "$($Model.lastChecked)"
+        if ($at) { $s1 = 'Last checked ' + (Format-QacAgo $at) }
+        if ("$($Model.score)" -ne '') {
+            $word = @{ good = 'Good'; fair = 'Fair'; poor = 'Needs work' }["$($Model.condition)"]
+            $s1 += $script:QacMid + 'score ' + $Model.score
+            if ($word) { $s1 += ', ' + $word }
+        }
+        # Never "nothing" when a part of it could not be checked.
+        $waiting = $false; $unknown = $false
+        foreach ($id in 'updates-pending', 'app-updates', 'browsers') {
+            $it = Get-QacItem $Model $id
+            if ($it -and ("$($it.status)" -eq 'warn' -or "$($it.status)" -eq 'fail')) { $waiting = $true }
+            elseif ($it -and "$($it.status)" -eq 'unknown') { $unknown = $true }
+        }
+        $s2 = $(if ($waiting) { 'Updates were waiting at the last check' } elseif ($unknown) { 'Some updates could not be checked last time' } else { 'Nothing was waiting at the last check' })
+    }
+    $track = New-Object Windows.Controls.Border
+    $track.Background = Get-Brush '#1AFFFFFF'
+    $track.CornerRadius = 10; $track.Padding = '16,12,16,12'
+    [Windows.Controls.Grid]::SetRow($track, 1); [Windows.Controls.Grid]::SetColumnSpan($track, 2)
+    $tg = New-Object Windows.Controls.Grid
+    Add-QacColumns $tg @('Auto', '*', 'Auto', 'Auto', '*')
+    $steps = @(@('1', 'Check my computer', $s1, 0), @('2', 'Update it', $s2, 3))
+    foreach ($st in $steps) {
+        $n = New-Object Windows.Controls.Border
+        $n.Width = 28; $n.Height = 28; $n.CornerRadius = 14; $n.Background = Get-Brush '#FFFFFF'
+        $n.VerticalAlignment = 'Center'; $n.Margin = '0,0,12,0'
+        $nt = New-QacSignText $st[0] 15 '#0E5C3A'
+        $nt.HorizontalAlignment = 'Center'; $nt.VerticalAlignment = 'Center'
+        $n.Child = $nt
+        [Windows.Controls.Grid]::SetColumn($n, $st[3])
+        [void]$tg.Children.Add($n)
+        $tx = New-Object Windows.Controls.StackPanel
+        $tx.VerticalAlignment = 'Center'
+        [void]$tx.Children.Add((New-Text $st[1] 15 '#FFFFFF' 'SemiBold'))
+        $d = New-QacWrapText $st[2] 13 '#C4D8CC'
+        $d.Margin = '0,2,0,0'
+        [void]$tx.Children.Add($d)
+        [Windows.Controls.Grid]::SetColumn($tx, $st[3] + 1)
+        [void]$tg.Children.Add($tx)
+    }
+    $line = New-Object Windows.Controls.Border
+    $line.Width = 40; $line.Height = 2; $line.Background = Get-Brush '#80FFFFFF'
+    $line.Margin = '16,0,16,0'; $line.VerticalAlignment = 'Center'
+    [Windows.Controls.Grid]::SetColumn($line, 2)
+    [void]$tg.Children.Add($line)
+    $track.Child = $tg
+    [void]$g.Children.Add($track)
+    [void]$root.Children.Add($g)
+    $hero.Child = $root
+    Set-QacRoundClip $hero
+    [void]$Panel.Children.Add($hero)
+    # Training.
+    [void]$Panel.Children.Add((New-QacHeading 'Training'))
+    $tiles = New-Object Windows.Controls.Grid
+    Add-QacColumns $tiles @('*', '16', '*', '16', '*')
+    $list = @(@('lessons', 'shieldCheck', 'Scam safety', 'Short lessons on spotting scams by phone, email and text'),
+              @('passwords', 'lock', 'Password strength', 'See how strong a password is, and how to make a better one'),
+              @('ai', 'bulb', 'Learn about AI', 'What it is, what it is good for, and how to use it safely'))
+    for ($i = 0; $i -lt $list.Count; $i++) {
+        $t = New-QacHomeTile $list[$i][0] $list[$i][1] $list[$i][2] $list[$i][3]
+        [Windows.Controls.Grid]::SetColumn($t, $i * 2)
+        [void]$tiles.Children.Add($t)
+    }
+    [void]$Panel.Children.Add($tiles)
+    Add-QacFooter $Panel
+}
+
+# A Home button: Start (OnGreen, with the updates icon) or the smaller ones beside it (OnGreenLine).
+function New-QacHomeButton([string]$Text, [string]$Style, [string]$Action, [string]$Icon = '') {
+    $b = New-Object Windows.Controls.Button
+    $st = Get-QacLookStyle $Style
+    if ($st) { $b.Style = $st }
+    if ($Icon) {
+        $sp = New-Object Windows.Controls.StackPanel
+        $sp.Orientation = 'Horizontal'
+        $ic = New-QacIcon $Icon 20 '#0E5C3A' 2.2
+        $ic.Margin = '0,0,10,0'; $ic.VerticalAlignment = 'Center'
+        [void]$sp.Children.Add($ic)
+        $t = New-Text $Text 17 '#0E5C3A' 'SemiBold'
+        $t.VerticalAlignment = 'Center'
+        [void]$sp.Children.Add($t)
+        $b.Content = $sp
+    } else { $b.Content = $Text }
+    [Windows.Automation.AutomationProperties]::SetName($b, $Text)
+    [Windows.Automation.AutomationProperties]::SetAutomationId($b, ('Btn-' + $Action))
+    $b.Tag = @{ action = $Action; arg = '' }
+    $b.Add_Click({ param($s, $e) Invoke-QacAction $s.Tag.action $s.Tag.arg })
+    return $b
+}
+
+# A training tile on Home: a whole card that opens its page.
+function New-QacHomeTile([string]$Page, [string]$Icon, [string]$Title, [string]$Text) {
+    $b = New-Object Windows.Controls.Button
+    $st = Get-QacLookStyle 'CardButton'
+    if ($st) { $b.Style = $st } else { $b.HorizontalContentAlignment = 'Stretch' }
+    $b.Padding = '20,18,20,20'
+    $b.Tag = @{ action = 'page'; arg = $Page }
+    [Windows.Automation.AutomationProperties]::SetName($b, $Title)
+    [Windows.Automation.AutomationProperties]::SetAutomationId($b, ('Tile-' + $Page))
+    $g = New-Object Windows.Controls.Grid
+    Add-QacColumns $g @('*', 'Auto')
+    $sp = New-Object Windows.Controls.StackPanel
+    $tile = New-QacTile $Icon 'green' 40
+    $tile.HorizontalAlignment = 'Left'; $tile.Margin = '0,0,0,14'
+    [void]$sp.Children.Add($tile)
+    [void]$sp.Children.Add((New-QacSignText $Title 18 '#15201A'))
+    $d = New-QacWrapText $Text 14 '#4F5B53'
+    $d.Margin = '0,6,0,0'
+    [void]$sp.Children.Add($d)
+    [void]$g.Children.Add($sp)
+    $go = New-QacIcon 'arrow' 18 '#5E6A62'
+    $go.VerticalAlignment = 'Top'; $go.Margin = '12,2,0,0'
+    [Windows.Controls.Grid]::SetColumn($go, 1)
+    [void]$g.Children.Add($go)
+    $b.Content = $g
+    $b.Add_Click({ param($s, $e) Invoke-QacAction $s.Tag.action $s.Tag.arg })
+    return $b
 }
 
 # While the app opens: the saved checks are being read and the report made.

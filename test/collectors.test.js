@@ -5,7 +5,7 @@
  *    versions of the macOS tools (system_profiler, defaults, diskutil, ...) and a fake file system:
  *    a BEFORE run, then AFTER runs, checking the saved files, the backup copy and the saved list.
  *    On Windows this needs Git Bash. It proves the parsing and file handling, not real macOS behavior.
- *  - Windows: runs collect/Assess-Windows.ps1 for real on this PC, BEFORE then AFTER, into a temp
+ *  - Windows: runs collect/Assess-Windows.ps1 for real on this PC, saving one check into a temp
  *    folder (Windows only; it only reads system settings; no update scan).
  */
 const test = require('node:test');
@@ -604,31 +604,34 @@ test('Mac collector: without Homebrew, newer versions come from Homebrew\'s publ
   }
 });
 
-test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process.platform !== 'win32' && 'Windows only', timeout: 300000 }, () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-win-'));
-  const data = path.join(tmp, 'Check-Ups');
-  const bk = path.join(tmp, 'backup');
+test('Windows collector: a real check on this PC, saved as one file, with its progress lines', { skip: process.platform !== 'win32' && 'Windows only', timeout: 300000 }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-win-'));
+  const scan = path.join(tmp, 'checks', 'scan.json');
   const run = (args) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'apps', 'core', 'collect', 'Assess-Windows.ps1'),
-    '-DataDir', data, '-BackupDir', bk, '-SkipUpdateScan'].concat(args), { encoding: 'utf8', timeout: 140000, cwd: tmp });
+    '-Ui', '-NoOpen', '-SkipUpdateScan', '-ScanFile', scan].concat(args), { encoding: 'utf8', timeout: 140000, cwd: tmp });
   try {
-    const r = run(['-Phase', 'pre', '-Owner', 'Pat Smith', '-Nickname', 'Office PC']);
+    const r = run([]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const cases = dirs(data);
-    assert.equal(cases.length, 1);
-    const caseDir = path.join(data, cases[0]);
-    const visits = dirs(caseDir);
-    assert.equal(visits.length, 1);
-    assert.match(visits[0], /^\d{4}-\d\d-\d\d \d{4}$/);
-    const visitDir = path.join(caseDir, visits[0]);
-    const raw = fs.readFileSync(path.join(visitDir, 'before.json'));
+    // The app reads progress lines: "@@QAC@@" and a JSON object, from start to done.
+    const msgs = r.stdout.split(/\r?\n/).filter((l) => l.startsWith('@@QAC@@')).map((l) => JSON.parse(l.slice(7)));
+    assert.equal(msgs[0].t, 'start');
+    assert.ok(msgs[0].total > 20);
+    assert.ok(msgs.filter((m) => m.t === 'step').length >= msgs[0].total - 2, 'a line for each step');
+    assert.deepEqual(msgs[msgs.length - 1], { t: 'done', file: scan });
+    assert.ok(!r.stdout.includes('@@CHECK' + 'UP@@'), 'the old marker is gone');
+    // Only the check's own file is written: no folders, backup copies or lists.
+    assert.deepEqual(fs.readdirSync(tmp), ['checks']);
+    assert.deepEqual(fs.readdirSync(path.dirname(scan)), ['scan.json']);
+    const raw = fs.readFileSync(scan);
     assert.notEqual(raw[0], 0xEF, 'no UTF-8 BOM');
     const j = JSON.parse(raw.toString('utf8'));
+    // Saved checks must keep loading in the app's History: the top-level shape does not change.
+    assert.deepEqual(Object.keys(j).sort(), ['accounts', 'backup', 'battery', 'collectedAt', 'collector', 'device', 'elevated', 'errors', 'network', 'os', 'phase', 'platform', 'schema', 'security', 'software', 'storage', 'updates', 'visit', 'win11']);
     assert.equal(j.schema, 'checkup/1');
     assert.equal(j.platform, 'windows');
     assert.equal(j.phase, 'pre');
     assert.ok(j.device.key);
-    assert.ok(cases[0].endsWith(' - ' + j.device.key), 'folder is named by computer and ID');
-    assert.deepEqual(j.visit, { owner: 'Pat Smith', nickname: 'Office PC', notes: [] });
+    assert.deepEqual(j.visit, { owner: null, nickname: null, notes: [] });
     assert.ok(j.os.build > 0);
     assert.ok(j.software.apps.length > 0);
     for (const app of j.software.apps) {
@@ -679,7 +682,6 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
     assert.ok(j.network.hosts && Array.isArray(j.network.hosts.entries) && j.network.hosts.entries.length <= 50);
     for (const h of j.network.hosts.entries) assert.deepEqual(Object.keys(h).sort(), ['host', 'ip']);
     assert.deepEqual(j.errors, [], 'no collection errors');
-    assert.deepEqual(fs.readdirSync(bk).sort(), [j.device.key + '-before.json', j.device.key + '-visit.txt'], 'backup copy kept on the PC');
     // Accounts carry when they were last used (null when never), and the review reads them.
     assert.ok(j.accounts.length > 0);
     for (const acc of j.accounts) {
@@ -691,51 +693,14 @@ test('Windows collector: real BEFORE and AFTER runs on this PC', { skip: process
     if (j.accounts.some((acc) => acc.admin && acc.enabled)) assert.ok(m.checksPre.find((c) => c.id === 'admins'), 'administrator accounts row');
     assert.ok(typeof m.scorePre.pct === 'number');
 
-    // The update step's log (update.json) goes into the report data with the scans.
-    const updLog = { version: 1, runs: [{ startedAt: '2026-12-13T10:00:00Z', finishedAt: '2026-12-13T10:20:00Z', computer: 'PC', dryRun: false, restartNeeded: true,
-      steps: [{ key: 'windows-updates', state: 'done', message: 'Installed 3 updates </script>\u2028' }],
-      programs: [{ name: 'Zoom Workplace', id: 'Zoom.Zoom', action: 'update', version: '6.1', available: '7.2.5', result: 'done', code: 0, message: 'Updated to 7.2.5' }] }] };
-    fs.writeFileSync(path.join(visitDir, 'update.json'), JSON.stringify(updLog), 'utf8');
-
-    // AFTER, with a note holding characters that break JavaScript files if not escaped.
-    const note = 'Fixed C:\\Temp\u2028then rebooted';
-    const r2 = run(['-Phase', 'post', '-Notes', note]);
-    assert.equal(r2.status, 0, r2.stderr + r2.stdout);
-    assert.deepEqual(dirs(caseDir), visits);
-    const a = readJson(path.join(visitDir, 'after.json'));
-    assert.deepEqual(a.visit, { owner: 'Pat Smith', nickname: 'Office PC', notes: [note] });
-    const jsText = fs.readFileSync(path.join(visitDir, 'checkup-data.js'), 'utf8');
-    assert.ok(!jsText.includes('\u2028') && jsText.includes('\\u2028'), 'line separator escaped');
-    const kase = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
-    assert.equal(kase.id, cases[0] + '/' + visits[0]);
-    assert.equal(kase.after.visit.notes[0], note);
-    assert.deepEqual(kase.updates, updLog, 'update log carried into the report data');
-    const index = loadJs(path.join(data, 'index.js'), 'CHECKUP_INDEX');
-    assert.equal(index.length, 1);
-    assert.deepEqual([index[0].platform, index[0].owner, index[0].before, index[0].after], ['windows', 'Pat Smith', j.collectedAt, a.collectedAt]);
-    assert.ok(fs.existsSync(path.join(visitDir, 'Open report.html')));
-    // A second AFTER keeps the first as a re-check.
-    // A damaged or tampered update log is left out rather than written into the page's script.
-    fs.writeFileSync(path.join(visitDir, 'update.json'), '{"runs":[]};globalThis.HACKED=1;({"a":1}', 'utf8');
-    const r3 = run(['-Phase', 'post', '-Notes', 'Second look']);
-    assert.equal(r3.status, 0, r3.stderr + r3.stdout);
-    const kase3 = loadJs(path.join(visitDir, 'checkup-data.js'), 'CHECKUP_CASE');
-    assert.equal(kase3.rechecks.length, 1);
-    assert.equal(kase3.updates, null, 'tampered update log left out');
-    assert.ok(!fs.readFileSync(path.join(visitDir, 'checkup-data.js'), 'utf8').includes('HACKED'));
-    fs.rmSync(path.join(visitDir, 'update.json'));
-    assert.equal(kase3.rechecks[0].visit.notes[0], note);
-    assert.deepEqual(kase3.after.visit.notes, ['Second look']);
-    assert.equal(readJson(path.join(visitDir, 'summary.json')).scans, 3);
-    assert.deepEqual(fs.readdirSync(tmp), ['Check-Ups'], 'backup removed; no stray files');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
 test('Windows collector: extensions and browser settings from a fixture profile folder', { skip: process.platform !== 'win32' && 'Windows only', timeout: 300000 }, () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-winx-'));
-  const data = path.join(tmp, 'Check-Ups');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-winx-'));
+  const scan = path.join(tmp, 'scan.json');
   const profiles = path.join(tmp, 'Users');
   buildChromeFixture(path.join(profiles, 'pat', 'AppData', 'Local', 'Google', 'Chrome', 'User Data'));
   buildFirefoxFixture(path.join(profiles, 'pat', 'AppData', 'Roaming', 'Mozilla', 'Firefox', 'Profiles'));
@@ -752,11 +717,10 @@ test('Windows collector: extensions and browser settings from a fixture profile 
     'Name    Id          Version Available\r\n' + '-'.repeat(40) + '\r\n' + 'Node.js OpenJS.NodeJS 24.18.0 24.22.3\r\n', 'utf8');
   try {
     const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'apps', 'core', 'collect', 'Assess-Windows.ps1'),
-      '-DataDir', data, '-BackupDir', path.join(tmp, 'backup'), '-SkipUpdateScan', '-ProfilesDir', profiles, '-AppUpdatesFile', wingetFile, '-Phase', 'pre'], { encoding: 'utf8', timeout: 140000, cwd: tmp });
+      '-Ui', '-NoOpen', '-ScanFile', scan, '-SkipUpdateScan', '-ProfilesDir', profiles, '-AppUpdatesFile', wingetFile], { encoding: 'utf8', timeout: 140000, cwd: tmp });
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const caseDir = path.join(data, dirs(data)[0]);
-    const j = readJson(path.join(caseDir, dirs(caseDir)[0], 'before.json'));
-    assert.equal(j.collector.version, fs.readFileSync(path.join(__dirname, '..', 'VERSION'), 'utf8').trim(), 'the kit\'s version');
+    const j = readJson(scan);
+    assert.equal(j.collector.version, fs.readFileSync(path.join(__dirname, '..', 'VERSION'), 'utf8').trim(), 'the app\'s version');
     assert.deepEqual(j.software.appUpdates, { tool: 'winget', checked: true, reason: null, detail: null, list: [
       { name: 'Git', id: 'Git.Git', version: '2.55.0.3', available: '2.56.1.2' },
       { name: 'Microsoft Visual C++ v14 Redistributa\u2026', id: 'Microsoft.VCRedist.2015+.x64', version: '14.50.35719.0', available: '14.52.37029.0' },
@@ -772,12 +736,12 @@ test('Windows collector: extensions and browser settings from a fixture profile 
 });
 
 test('Windows program icons: an .ico that keeps its sizes as PNG pictures is read as a picture, not noise', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-ico-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-ico-'));
   try {
     const ico = path.join(tmp, 'app.ico');
     const out = path.join(tmp, 'out.txt');
     const script = path.join(tmp, 'run.ps1');
-    // The function as the check-up has it, run on an .ico with one 48x48 PNG entry, solid red.
+    // The function as the check has it, run on an .ico with one 48x48 PNG entry, solid red.
     const src = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'Assess-Windows.ps1'), 'utf8');
     const fn = /\$script:iconCache = @\{\}\r?\nfunction Get-AppIconUri[\s\S]*?\r?\n\}\r?\n/.exec(src);
     assert.ok(fn, 'Get-AppIconUri is in Assess-Windows.ps1');
@@ -813,7 +777,7 @@ test('Windows winget: as administrator only the signed App Installer under Progr
   const stop = body.indexOf('if ($IsAdmin) { return $null }');
   assert.ok(stop > 0, 'administrator stops before the per-user lookups');
   for (const s of ['LOCALAPPDATA', 'Get-Command']) assert.ok(body.indexOf(s) > stop, s + ' only when not administrator');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-wg-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-wg-'));
   try {
     // A planted winget.exe in a fake AppData that is also on Path; Program Files has no App Installer.
     const local = path.join(tmp, 'Local');
@@ -848,7 +812,7 @@ test('Lenovo driver helper turns on TLS 1.2 before any download', { skip: proces
     const on = body[0].indexOf('Enable-LenovoTls12');
     assert.ok(on > 0 && on < body[0].indexOf('Resolve-LenovoModule') && on < body[0].indexOf('Import-Module'), entry + ' turns on TLS 1.2 first');
   }
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-tls-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-tls-'));
   try {
     fs.writeFileSync(path.join(tmp, 'fn.ps1'), fn[0], 'utf8');
     const script = path.join(tmp, 'run.ps1');

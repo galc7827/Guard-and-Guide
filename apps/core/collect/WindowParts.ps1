@@ -132,6 +132,20 @@ function New-StatusIcon([string]$State, [double]$Size = 22) {
     return $g
 }
 
+# A place of its own on the taskbar. Without it Windows shows these windows as PowerShell, with
+# PowerShell's icon. Set when this file is loaded, before any window is made (the app sets its own
+# afterwards).
+$script:QacCoreAppId = 'QAC.ComputerGuardian.Window'
+function Set-QacCoreTaskbarId {
+    try {
+        if (-not ('QacCore.Taskbar' -as [type])) {
+            Add-Type -Namespace QacCore -Name Taskbar -ErrorAction Stop -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);'
+        }
+        [void][QacCore.Taskbar]::SetCurrentProcessExplicitAppUserModelID($script:QacCoreAppId)
+    } catch {}
+}
+Set-QacCoreTaskbarId
+
 # ------------------------------------------------------------------- motion --
 # Short, quiet animations that make the windows feel alive: things fade in and rise into place,
 # status circles pop, bars ease, the "all done" check draws itself. Each one is quick (well under

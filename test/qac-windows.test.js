@@ -33,7 +33,7 @@ test('the built program matches its source: after a change, run tools/qac-launch
   assert.equal(files[0], 'tools/qac-launcher/QacLauncher.cs');
   assert.equal(files[1], 'tools/qac-launcher/app.manifest');
   assert.equal(files[3], 'apps/windows/bin/QAC Computer Guardian.exe');
-  // The app's own icon once the installer work has made it; the kit's until then.
+  // The app's own icon once the installer work has made it; the launcher's own until then.
   const own = fs.existsSync(path.join(ROOT, 'apps', 'brand', 'qac.ico'));
   assert.equal(files[2], own ? 'apps/brand/qac.ico' : 'tools/launcher/app.ico', 'the icon changed: run tools/qac-launcher/build.ps1');
   for (const l of lines) {
@@ -48,8 +48,8 @@ test('the program is a window program (no console ever), as the invoker, with th
   const cs = fs.readFileSync(path.join(LAUNCHER, 'QacLauncher.cs'), 'utf8');
   assert.match(cs, /AssemblyTitle\("QAC Computer Guardian"\)/);
   assert.match(cs, /AssemblyProduct\("QAC Computer Guardian"\)/);
-  const kitVersion = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
-  assert.ok(cs.includes('AssemblyVersion("' + kitVersion + '.0")'), 'the kit version (VERSION), as Windows writes it');
+  const appVersion = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
+  assert.ok(cs.includes('AssemblyVersion("' + appVersion + '.0")'), 'the version (VERSION), as Windows writes it');
   assert.match(cs, /up\.Verb = "runas"/);
   assert.match(cs, /psi\.UseShellExecute = false;\s*psi\.CreateNoWindow = true;/);
   assert.match(cs, /Try again/);
@@ -60,7 +60,7 @@ test('the program is a window program (no console ever), as the invoker, with th
   assert.equal(b.toString('latin1', pe, pe + 2), 'PE');
   assert.equal(b.readUInt16LE(pe + 24 + 68), 2, 'subsystem 2 = Windows GUI, so no console window');
   assert.ok(b.includes(Buffer.from('QAC Computer Guardian', 'utf16le')));
-  assert.ok(b.includes(Buffer.from(kitVersion + '.0', 'utf16le')), 'the built program carries the kit version');
+  assert.ok(b.includes(Buffer.from(appVersion + '.0', 'utf16le')), 'the built program carries the version');
 });
 
 test('the build script puts the program where the installer looks for it, with no console flag', () => {
@@ -549,13 +549,13 @@ test('-UpdateDryRun (tests only, never an installed copy) runs the Updates page 
 test('the window starts only things from the install folder and keeps its data in the data folder', () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   const common = fs.readFileSync(path.join(WIN, 'QacCommon.ps1'), 'utf8');
-  assert.match(common, /AssessScript = \[IO\.Path\]::Combine\(\$kitDir, 'collect\\Assess-Windows\.ps1'\)/);
-  assert.match(common, /UpdateScript = \[IO\.Path\]::Combine\(\$kitDir, 'collect\\Update-Windows\.ps1'\)/);
-  // The scripts are the install folder's own; the repository's kit\ folder only outside Program Files.
-  assert.match(common, /\$kitDir = \$root\r?\n\s*if \(-not \[IO\.File\]::Exists\(\[IO\.Path\]::Combine\(\$root, 'collect\\Assess-Windows\.ps1'\)\) -and -not \(Test-QacUnderProgramFiles \$root\)\) \{\r?\n\s*\$kitDir = \[IO\.Path\]::Combine\(\$root, 'kit'\)/);
+  assert.match(common, /AssessScript = \[IO\.Path\]::Combine\(\$coreDir, 'collect\\Assess-Windows\.ps1'\)/);
+  assert.match(common, /UpdateScript = \[IO\.Path\]::Combine\(\$coreDir, 'collect\\Update-Windows\.ps1'\)/);
+  // The scripts are the install folder's own; the repository's apps\core folder only outside Program Files.
+  assert.match(common, /\$coreDir = \$root\r?\n\s*if \(-not \[IO\.File\]::Exists\(\[IO\.Path\]::Combine\(\$root, 'collect\\Assess-Windows\.ps1'\)\) -and -not \(Test-QacUnderProgramFiles \$root\)\) \{\r?\n\s*\$coreDir = \[IO\.Path\]::Combine\(\$root, 'apps\\core'\)/);
   assert.match(common, /Test-QacUnderProgramFiles/);
   assert.match(app, /-ScanFile/);
-  assert.match(app, /EmbedIn \$script:QS\.UpdatesHost -Owner \$script:QS\.win -Visit \$script:Paths\.DataDir -KitRoot \$script:Paths\.Kit -OnFinished .* -OnBusy/);
+  assert.match(app, /EmbedIn \$script:QS\.UpdatesHost -OwnerWindow \$script:QS\.win -DataDir \$script:Paths\.DataDir -AppRoot \$script:Paths\.Root -OnFinished .* -OnBusy/);
   assert.match(app, /QAC\.ComputerUpdater|QacAppId/);
   assert.match(common, /QacAppId = 'QAC\.ComputerUpdater'/);
   assert.doesNotMatch(app, /Desktop/);
@@ -1025,7 +1025,7 @@ test('the window: each past check is worked out once (the model cache), the wind
   assert.match(fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /A check usually takes a few minutes\./);
 });
 
-// The Updates page dot-sources the kit's update scripts into the app's own scope, so a function of the
+// The Updates page dot-sources the update scripts into the app's own scope, so a function of the
 // same name there replaces the app's (as Show-Dialog and Format-Elapsed once did: every question then
 // went to the hidden update window, and the check's clock stopped).
 test('the window: no function of the app has the name of one in the update scripts it loads (they would replace it)', { skip, timeout: 120000 }, () => {
@@ -1120,8 +1120,6 @@ test('reduced motion (Windows animations off): nothing moves and every page is b
   // Pictures (and so the tests' pictures) never move.
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   assert.match(app, /if \(\$Preview -and -not \(\$env:QAC_PREVIEW_AT_MS -and \$env:QAC_MOTION -eq '1'\)\) \{ \$script:QacMotion = \$false \}/);
-  const uw = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1'), 'utf8');
-  assert.match(uw, /if \(\$PreviewFile\) \{ \$script:QacMotion = \$false \}/);
   assert.match(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
 });
 
@@ -1286,7 +1284,7 @@ test('the sidebar: Home, Last report, Updates, History, Settings, then a TRAININ
   assert.match(app, /\$win\.Add_SizeChanged\(\{ Update-QacSidebarFit \}\)/);
 });
 
-// The update screens (collect\UpdateWindow.ps1) are drawn in the app's look: the theme goes on after the kit's
+// The update screens (collect\UpdateWindow.ps1) are drawn in the app's look: the theme goes on after the
 // window parts load, and the page parts the look uses are loaded before the update screens are.
 test('the update screens are in the QAC look: the app turns the theme on before it shows them', () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
@@ -1299,7 +1297,7 @@ test('the update screens are in the QAC look: the app turns the theme on before 
 });
 
 const pageNames = ['home', 'home-first', 'overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed', 'passwords', 'passwords-empty', 'ai', 'dialog'];
-test('each page of the window draws (pictures for a look; saved in the test folder, not the kit)', { skip, timeout: 280000 }, () => {
+test('each page of the window draws (pictures for a look; saved in the test folder)', { skip, timeout: 280000 }, () => {
   const tmp = tmpDir('qac-pics-');
   try {
     for (const name of pageNames) {
@@ -1366,6 +1364,6 @@ test('a real check runs from the program and is saved as checks\\<time>\\scan.js
     assert.equal(scan.schema, 'checkup/1');
     assert.equal(scan.platform, 'windows');
     assert.ok(scan.os && scan.device && scan.security && scan.software);
-    assert.deepEqual(fs.readdirSync(tmp).sort(), ['checks'], 'no Check-Ups folder, copy or list was made');
+    assert.deepEqual(fs.readdirSync(tmp).sort(), ['checks'], 'no other folder, copy or list was made');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

@@ -197,7 +197,6 @@ function Initialize-JsonParser {
     } catch { return $false }
 }
 
-
 # Identify this PC: firmware serial number, else hardware UUID, else its name.
 function Test-ValidId([string]$Value) {
     $v = "$Value".ToLower()
@@ -1618,6 +1617,7 @@ Invoke-Section 'Windows 11 readiness' {
 
 # ----------------------------------------------------------------- output --
 
+# The saved check keeps the shape the app's History has always read (schema, phase and visit stay).
 $result = @{
     schema = 'checkup/1'
     collector = @{ name = 'Assess-Windows.ps1'; version = $CollectorVersion; psVersion = "$($PSVersionTable.PSVersion)" }

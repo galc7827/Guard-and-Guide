@@ -871,13 +871,12 @@ test('apps/mac: nothing the app says uses the kit\'s own words (owner, stick, US
 });
 
 // ---------------------------------------------------------------------------------- Learn about AI
-// The page of apps/shared/AI.md: its words in its order, its five links and no other, opened in one
+// The page of apps/shared/AI.md: its words in its order, its four links and no other, opened in one
 // place that refuses any other address. (test/qac-ai.test.js checks that both apps say the same.)
 const AI_MD = path.join(ROOT, 'apps', 'shared', 'AI.md');
 const AI_SRC = path.join(SRC, 'QacAi.m');
 const AI_URLS = [
   'https://canadians.ailiteracyforall.ca/the-course',
-  'https://lescanadiens.xn--littratieeniapourtous-e5b.ca/le-cours',
   'https://ised-isde.canada.ca/site/ised/en/ai-literacy-building-knowledge-and-skills-canadians',
   'https://students.ailiteracyforall.ca/',
   'https://educators.ailiteracyforall.ca/',
@@ -888,11 +887,10 @@ const AI_WORDS = [
   'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
   'FREE COURSE',
   'AI for All: Essentials for Canadians',
-  'Free', 'Online', 'English and French',
-  'Six chapters you can take online, in English or French. It is free for everyone in Canada.',
+  'Free', 'Online',
+  'Six chapters you can take online. It is free for everyone in Canada.',
   'Start the course',
-  'Le cours en fran\\u00e7ais',
-  'Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.',
+  'Opens canadians.ailiteracyforall.ca in your web browser.',
   'What the six chapters cover',
   'What is AI?', 'What AI is and why it matters.',
   'How AI Learns & Makes Decisions', 'How AI learns from examples, and where you already meet it.',
@@ -935,21 +933,21 @@ test('apps/mac: the Learn about AI page says the words of apps/shared/AI.md, in 
   }
   // the pieces of the look the spec names
   assert.match(src, /@"AI for All: Essentials for Canadians", QSignFont\(/, 'the title in the sign typeface');
-  assert.match(src, /@\[@\[@"Free", @"good"\], @\[@"Online", @"ready"\], @\[@"English and French", @"neutral"\]\]/, 'the pills and their kinds');
+  assert.match(src, /@\[@\[@"Free", @"good"\], @\[@"Online", @"ready"\]\]/, 'the pills and their kinds');
   assert.match(src, /QMakeLineIcon\(c3, @"shield"/, 'the shield on the proof card');
   assert.match(src, /QWhatToDo\(c3, @"Good to know:"/, 'the paper box on the proof card');
   assert.match(src, /QMakeLineIcon\(col, @"lock"[^\n]*\n[^\n]*@"The web buttons only open/, 'the privacy line with its lock');
   // the buttons: which is primary, and which link each one opens (its place in the list)
   const buttons = [...src.matchAll(/aiButton:@"([^"]+)" style:(\d) link:(kAi\w+)/g)].map((m) => [m[1], +m[2], m[3]]);
-  assert.deepEqual(buttons, [['Start the course', 0, 'kAiCourse'], ['Le cours en fran\\u00e7ais', 1, 'kAiFrench'], ['See the Government of Canada page', 1, 'kAiProof'],
+  assert.deepEqual(buttons, [['Start the course', 0, 'kAiCourse'], ['See the Government of Canada page', 1, 'kAiProof'],
     ['For students', 1, 'kAiStudents'], ['For teachers', 1, 'kAiTeachers']]);
-  assert.match(src, /enum \{ kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers = 4 \};/);
+  assert.match(src, /enum \{ kAiCourse = 0, kAiProof = 1, kAiStudents = 2, kAiTeachers = 3 \};/);
   assert.equal((src.match(/@selector\(aiLinkPressed:\)/g) || []).length, 1, 'every link button is made by aiButton');
 });
 
-test('apps/mac: the Learn about AI page opens its five links and nothing else, through one function', () => {
+test('apps/mac: the Learn about AI page opens its four links and nothing else, through one function', () => {
   const src = read(AI_SRC);
-  // the list is the five of AI.md, in its order, and no other address is written in the app
+  // the list is the four of AI.md, in its order, and no other address is written in the app
   assert.deepEqual([...aiLinksBlock(src).matchAll(/@"([^"]*)"/g)].map((m) => m[1]), AI_URLS);
   const spec = read(AI_MD);
   assert.deepEqual(spec.slice(spec.indexOf('## Links (exact)'), spec.indexOf('## The page')).match(/https:\/\/\S+(?= \|)/g), AI_URLS);

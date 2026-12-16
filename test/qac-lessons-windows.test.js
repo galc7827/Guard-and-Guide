@@ -409,7 +409,7 @@ test('the window builds with the page parts, and the Learn about AI card has the
   assert.equal(out.content, 'Take the scam safety lessons');
   assert.equal(out.before, 0);
   assert.deepEqual(out.shown, ['lessons'], 'it switches to the Scam safety page, inside the app');
-  assert.deepEqual(out.ids, ['Ai-course', 'Ai-french', 'Ai-proof', 'Ai-lessons', 'Ai-students', 'Ai-teachers'], 'the five web buttons stay, and this one comes in the scam card');
+  assert.deepEqual(out.ids, ['Ai-course', 'Ai-proof', 'Ai-lessons', 'Ai-students', 'Ai-teachers'], 'the four web buttons stay, and this one comes in the scam card');
   assert.equal(out.last, true, 'the last thing in its card');
   assert.equal(out.boxBefore.trim(), 'If it happened:', 'right after the card\'s box');
   const ai = fs.readFileSync(path.join(WIN, 'QacAiPage.ps1'), 'utf8');

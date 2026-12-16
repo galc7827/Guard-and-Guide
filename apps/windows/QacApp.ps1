@@ -14,7 +14,7 @@
 #       changeable here), About, how to uninstall.
 # Things move a little (pages come in, the score ring sweeps, ticks pop): see "motion" in
 # collect\WindowParts.ps1. Off when Windows' animations are off, and in pictures.
-# See docs\DESIGN.md. Nothing leaves the computer (Learn about AI only opens its five web pages).
+# See docs\DESIGN.md. Nothing leaves the computer (Learn about AI only opens its four web pages).
 #
 # Development and tests:
 #   -Preview <png> -PreviewScreen home|home-first|overview|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|ai|lessons|lesson|settings|dialog

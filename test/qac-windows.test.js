@@ -1138,9 +1138,9 @@ const AI_CHAPTERS = [['What is AI?', 'What AI is and why it matters.'], ['How AI
 const AI_GOOD = 'Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.';
 const AI_TEXTS = ['Learn about AI',
   'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
-  'FREE COURSE', 'AI for All: Essentials for Canadians', 'Free', 'Online', 'English and French',
-  'Six chapters you can take online, in English or French. It is free for everyone in Canada.',
-  'Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.',
+  'FREE COURSE', 'AI for All: Essentials for Canadians', 'Free', 'Online',
+  'Six chapters you can take online. It is free for everyone in Canada.',
+  'Opens canadians.ailiteracyforall.ca in your web browser.',
   'What the six chapters cover'].concat(...AI_CHAPTERS, [
   'Is it really from the Government of Canada?',
   'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.',
@@ -1159,7 +1159,7 @@ const AI_TEXTS = ['Learn about AI',
   'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.',
   'The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.']);
 
-test('Learn about AI: the words of apps/shared/AI.md, in its order and nothing else; each button opens its own page of the five', { skip, timeout: 120000 }, () => {
+test('Learn about AI: the words of apps/shared/AI.md, in its order and nothing else; each button opens its own page of the four', { skip, timeout: 120000 }, () => {
   // The words checked here are the spec's own.
   for (const t of AI_TEXTS) if (!/^(Good to know|If it happened): /.test(t) && !AI_CHAPTERS.some((c) => c.includes(t))) assert.ok(AI_SPEC.includes(t), 'AI.md says: ' + t);
   assert.ok(AI_SPEC.includes('Small caps label: FREE COURSE') && AI_SPEC.includes('lead "Good to know:": ' + AI_GOOD));
@@ -1185,23 +1185,22 @@ test('Learn about AI: the words of apps/shared/AI.md, in its order and nothing e
     function Show-Page([string]$Name) { }
     foreach ($b in $script:btns) { $b.el.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
     ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); opened = @($script:opened); pills = $pills
-      want = @(@('good', 'ready', 'neutral') | ForEach-Object { '#FF' + $script:QacPills[$_][0].Substring(1) })
+      want = @(@('good', 'ready') | ForEach-Object { '#FF' + $script:QacPills[$_][0].Substring(1) })
       btns = @($script:btns | ForEach-Object { @{ name = $_.name; id = $_.id; url = $_.url; lang = $_.lang } }) }`);
   assert.deepEqual(out.texts.filter((t) => !/^\d$/.test(t)), AI_TEXTS, 'the page says the words of AI.md, top to bottom, and nothing else');
   assert.deepEqual(out.texts.filter((t) => /^\d$/.test(t)), ['1', '2', '3', '4', '5', '6', '1', '2', '3', '4', '5', '6'], 'the chapters, then the scam habits, are numbered');
-  assert.deepEqual(out.pills, out.want, 'Free (good), Online (ready), English and French (neutral)');
+  assert.deepEqual(out.pills, out.want, 'Free (good), Online (ready)');
   const links = aiLinks();
-  assert.equal(links.length, 5);
+  assert.equal(links.length, 4);
   const web = out.btns.filter((b) => b.id !== 'Ai-lessons');
-  assert.equal(out.btns.length, 6, 'the five web buttons and the button that opens the scam safety lessons');
-  assert.deepEqual(web.map((b) => [b.name, b.url]), links, 'five web buttons, in the order and with the words and web pages of AI.md');
-  assert.deepEqual(web.map((b) => b.id), ['Ai-course', 'Ai-french', 'Ai-proof', 'Ai-students', 'Ai-teachers']);
+  assert.equal(out.btns.length, 5, 'the four web buttons and the button that opens the scam safety lessons');
+  assert.deepEqual(web.map((b) => [b.name, b.url]), links, 'four web buttons, in the order and with the words and web pages of AI.md');
+  assert.deepEqual(web.map((b) => b.id), ['Ai-course', 'Ai-proof', 'Ai-students', 'Ai-teachers']);
   assert.equal(out.btns.find((b) => b.id === 'Ai-lessons').url, '', 'the lessons button carries no web address');
-  assert.equal(web[1].lang, 'fr-ca', 'the French button is read out in French');
   assert.deepEqual(out.opened, links.map((l) => l[1]), 'each button opens its own page, through the one opener');
 });
 
-test('Learn about AI: the opener starts only Explorer, only with one of the five pages, and refuses anything else', { skip, timeout: 120000 }, () => {
+test('Learn about AI: the opener starts only Explorer, only with one of the four pages, and refuses anything else', { skip, timeout: 120000 }, () => {
   const out = withPages(lookLoad + `
     . '${AI_PAGE}'
     $bad = @('https://canadians.ailiteracyforall.ca/', 'http://canadians.ailiteracyforall.ca/the-course', 'HTTPS://canadians.ailiteracyforall.ca/the-course',
@@ -1216,9 +1215,9 @@ test('Learn about AI: the opener starts only Explorer, only with one of the five
     $starts = @($script:QacAiLinks.Values | ForEach-Object { $s = Get-QacAiLinkStart $_; @{ file = $s.FileName; args = $s.Arguments; shell = $s.UseShellExecute } })
     ConvertTo-Json -Compress -Depth 4 -InputObject @{ refused = $refused; others = $others; opened = $opened; starts = $starts; links = @($script:QacAiLinks.Values); win = [Environment]::GetFolderPath('Windows') }`);
   assert.ok(out.refused.length >= 17 && out.refused.every((x) => x === true), 'refused: ' + JSON.stringify(out.refused));
-  assert.deepEqual(out.others, [true, true, true], 'nothing but the exact text of one of the five');
+  assert.deepEqual(out.others, [true, true, true], 'nothing but the exact text of one of the four');
   assert.ok(out.opened.every((x) => x === false));
-  assert.deepEqual(out.links, aiLinks().map((l) => l[1]), 'exactly the five pages of AI.md');
+  assert.deepEqual(out.links, aiLinks().map((l) => l[1]), 'exactly the four pages of AI.md');
   out.starts.forEach((s, i) => {
     assert.equal(s.file.toLowerCase(), path.join(out.win, 'explorer.exe').toLowerCase(), 'Explorer, so the browser runs as the person, not as administrator');
     assert.equal(s.args, out.links[i], 'the page, as it is, is the only argument');

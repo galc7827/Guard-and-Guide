@@ -6,34 +6,31 @@ really is from the Government of Canada, and opens the course in their web brows
 
 Sources (read 2026-12-15):
 - the course: https://canadians.ailiteracyforall.ca/ ("AI for All: Essentials for Canadians",
-  powered by Amii, funded by the Government of Canada; six chapters; free; English and French)
+  powered by Amii, funded by the Government of Canada; six chapters; free)
 - the proof: https://ised-isde.canada.ca/site/ised/en/ai-literacy-building-knowledge-and-skills-canadians
   (Innovation, Science and Economic Development Canada, "AI Literacy Initiative: Building
   Canadians' knowledge and skills", which links to the course)
 
 ## Rules
 
-- The page only opens web pages, and only these five, written in the app as they are here.
+- The page only opens web pages, and only these four, written in the app as they are here.
   Nothing is built from data, nothing is sent, nothing is downloaded.
 - Windows: the app runs as administrator, so a link is opened through Explorer
   (`explorer.exe <url>`), which opens it in the person's own browser as themselves, not as
   administrator. Mac: `NSWorkspace openURL:`.
 - No Government of Canada or Amii logo or flag: the text says who runs it; the proof is the
   government's own page.
-- Plain ASCII sources: "francais" with c-cedilla is written as an escape
-  (PowerShell `[char]0x00E7`, Objective-C `ç`).
 
 ## Links (exact)
 
 | Button | URL |
 |---|---|
 | Start the course | https://canadians.ailiteracyforall.ca/the-course |
-| Le cours en fran&ccedil;ais | https://lescanadiens.xn--littratieeniapourtous-e5b.ca/le-cours |
 | See the Government of Canada page | https://ised-isde.canada.ca/site/ised/en/ai-literacy-building-knowledge-and-skills-canadians |
 | For students | https://students.ailiteracyforall.ca/ |
 | For teachers | https://educators.ailiteracyforall.ca/ |
 
-(Five buttons; the course's home page https://canadians.ailiteracyforall.ca/ is named in the
+(Four buttons; the course's home page https://canadians.ailiteracyforall.ca/ is named in the
 proof card's text only.)
 
 ## The page (top to bottom; the words are exact)
@@ -44,10 +41,10 @@ Under it: A free online course from the Government of Canada explains artificial
 ### Card 1: the course
 - Small caps label: FREE COURSE
 - Title (sign typeface): AI for All: Essentials for Canadians
-- Pills: Free (good), Online (ready), English and French (neutral)
-- Text: Six chapters you can take online, in English or French. It is free for everyone in Canada.
-- Buttons: **Start the course** (primary), **Le cours en fran&ccedil;ais** (secondary)
-- Small text under the buttons: Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.
+- Pills: Free (good), Online (ready)
+- Text: Six chapters you can take online. It is free for everyone in Canada.
+- Button: **Start the course** (primary)
+- Small text under the button: Opens canadians.ailiteracyforall.ca in your web browser.
 
 ### Card 2: What the six chapters cover
 A numbered list (the course's own chapter names, then one line in plain words):
@@ -80,9 +77,9 @@ the FBI's warnings on AI voice cloning and "tech support" scams (FBI IC3 alerts 
 - The paper "What to do" box, lead "If it happened:": Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.
   (1-888-495-8501 is the Canadian Anti-Fraud Centre's toll-free line, checked 2026-12-16 on
   justice.gc.ca and the Centre's own pages. It is text, not a link: the page still opens only
-  the five links below.)
+  the four links below.)
 - Under the box, a secondary button: Take the scam safety lessons. It opens the app's own Scam
-  safety page (apps/shared/LESSONS.md); it is not one of the five links and opens no web page.
+  safety page (apps/shared/LESSONS.md); it is not one of the four links and opens no web page.
 
 ### Card 5: Also free
 - Title: Also free: courses for students and teachers

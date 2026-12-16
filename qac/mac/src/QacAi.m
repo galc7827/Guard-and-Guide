@@ -121,7 +121,39 @@ enum { kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers 
   c3.frame = NSMakeRect(0, y, QW, wb + 28);
   y = NSMaxY(c3.frame) + 16;
 
-  // ---- 4. also free: for students and for teachers
+  // ---- 4. stay safe from AI scams: a few habits, and what to do if it happened
+  QCard *c5 = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
+  QMakeLineIcon(c5, @"bell", kQGreen, pad, 25, 24);
+  NSTextField *t5 = QText(c5, @"Stay safe from AI scams", QSignFont(22), QC(kQInk), pad + 36, 24, iw - 36);
+  NSTextField *x5 = QText(c5, @"Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits keep you safe.",
+    QF(16, NO), QC(kQText2), pad, NSMaxY(t5.frame) + 12, iw);
+  NSArray *habits = @[
+    @[@"Agree on a family safe word", @"If a call sounds like family asking for money, ask for the word. A copied voice will not know it."],
+    @[@"Hang up and call back", @"If a call, text or email says it is your bank, the government or a relative in trouble, call back on a number you already know."],
+    @[@"Never let a caller into your computer", @"Real companies do not call to fix your computer. Do not install anything or let anyone see or control your screen because someone asked."],
+    @[@"Warnings with a phone number are fake", @"A pop-up that says your computer is infected and gives a number to call is a scam. Close the browser, or restart the computer."],
+    @[@"No gift cards, crypto or wire transfers", @"Nobody real asks to be paid that way. Being rushed to pay is the surest sign of a scam."],
+    @[@"Go to websites yourself", @"AI writes messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app."]
+  ];
+  CGFloat hy = NSMaxY(x5.frame) + 6;
+  for (NSUInteger i = 0; i < habits.count; i++) {
+    if (i > 0) QMakeRule(c5, tx, hy, iw - 50);
+    CGFloat top = hy + 14;
+    QCard *num = QMakeCard(c5, top, 34, 0xE6F0EA, 0xFFFFFFFF);
+    num.frame = NSMakeRect(pad, top + 2, 34, 34);
+    num.radius = 17;
+    NSTextField *nl = QLine(num, [NSString stringWithFormat:@"%lu", (unsigned long)(i + 1)], QSignFont(18), QC(kQGreen), 0, 0, 34, NSTextAlignmentCenter);
+    nl.frame = NSMakeRect(0, floor((34 - nl.frame.size.height) / 2), 34, nl.frame.size.height);
+    NSTextField *hn = QText(c5, habits[i][0], QF(16, YES), QC(kQInk), tx, top, iw - 50);
+    NSTextField *hd = QText(c5, habits[i][1], QF(15, NO), QC(kQText3), tx, NSMaxY(hn.frame) + 2, iw - 50);
+    hy = MAX(NSMaxY(hd.frame), top + 36) + 14;
+  }
+  CGFloat wb5 = QWhatToDo(c5, @"If it happened:", @"Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.",
+    pad, hy + 6, iw);
+  c5.frame = NSMakeRect(0, y, QW, wb5 + 28);
+  y = NSMaxY(c5.frame) + 16;
+
+  // ---- 5. also free: for students and for teachers
   QCard *c4 = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
   NSTextField *t4 = QText(c4, @"Also free: courses for students and teachers", QSignFont(22), QC(kQInk), pad, 24, iw);
   NSTextField *x4 = QText(c4, @"A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.", QF(16, NO), QC(kQText2), pad, NSMaxY(t4.frame) + 10, iw);

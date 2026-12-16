@@ -756,7 +756,7 @@ test('Windows collector: extensions and browser settings from a fixture profile 
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const caseDir = path.join(data, dirs(data)[0]);
     const j = readJson(path.join(caseDir, dirs(caseDir)[0], 'before.json'));
-    assert.equal(j.collector.version, '1.5.0');
+    assert.equal(j.collector.version, fs.readFileSync(path.join(__dirname, '..', 'VERSION'), 'utf8').trim(), 'the kit\'s version');
     assert.deepEqual(j.software.appUpdates, { tool: 'winget', checked: true, reason: null, detail: null, list: [
       { name: 'Git', id: 'Git.Git', version: '2.55.0.3', available: '2.56.1.2' },
       { name: 'Microsoft Visual C++ v14 Redistributa\u2026', id: 'Microsoft.VCRedist.2015+.x64', version: '14.50.35719.0', available: '14.52.37029.0' },

@@ -1341,3 +1341,58 @@ test('update log: Windows Update\'s result numbers and "review update history" a
   assert.match(said, /Feature update \(the PC was not connected to the internet\)/, 'an offline code still becomes plain words');
   assert.match(said, /Try Windows Update again after a restart\./);
 });
+
+// ---- Protection against scams: Defender's extra protection, SmartScreen, and scam routes weighing more
+
+const defenderPc = (def, smart) => {
+  const s = clone(sample('windows10-pre.json'));
+  s.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDate: true, productState: 397568 }];
+  s.security.defender = Object.assign({ serviceEnabled: true, antivirusEnabled: true, realtime: true, signatureAgeDays: 0, runningMode: 'Normal' }, def);
+  s.security.smartScreen = smart === undefined ? 'Warn' : smart;
+  return s;
+};
+
+test('Defender\'s extra protection: tamper protection and blocking unwanted apps, only when Defender is the protection in use', () => {
+  assert.deepEqual([rowOf(defenderPc({ tamperProtected: true, puaProtection: 1 }), 'defender-extras')].map((r) => [r.status, r.value]), [['pass', 'On']]);
+  const off = rowOf(defenderPc({ tamperProtected: false, puaProtection: 0 }), 'defender-extras');
+  assert.deepEqual([off.status, off.value], ['warn', 'Off: tamper protection and blocking of unwanted apps']);
+  assert.equal(rowOf(defenderPc({ tamperProtected: true, puaProtection: 2 }), 'defender-extras').value, 'Off: blocking of unwanted apps', 'audit mode only watches');
+  assert.equal(rowOf(defenderPc({ tamperProtected: true }), 'defender-extras').status, 'pass', 'one known setting is enough');
+  assert.equal(rowOf(defenderPc({}), 'defender-extras'), undefined, 'nothing known, nothing said');
+  // Another virus protection that is on has its own settings.
+  const other = defenderPc({ tamperProtected: false, puaProtection: 0 });
+  other.security.antivirus.push({ name: 'Norton 360', enabled: true, upToDate: true });
+  assert.equal(rowOf(other, 'defender-extras'), undefined);
+  assert.equal(rowOf(sample('windows10-pre.json'), 'defender-extras'), undefined, 'McAfee is the one in use there');
+  // What to do: in the report and in the QAC apps.
+  const recs = Engine.analyze(defenderPc({ tamperProtected: false, puaProtection: 0 })).recs;
+  const r = recs.find((x) => x.id === 'defender-extras');
+  assert.equal(r.priority, 'soon');
+  assert.match(r.body, /^Microsoft Defender has tamper protection and blocking of unwanted apps turned off\./);
+  assert.ok(r.steps.some((t) => /Tamper Protection on/.test(t)) && r.steps.some((t) => /Potentially unwanted app blocking on/.test(t)));
+  const m = Engine.reportModel([{ at: '2026-12-16T10:00:00Z', scan: defenderPc({ tamperProtected: false, puaProtection: 0 }) }], []);
+  const a = m.attention.find((x) => x.id === 'defender-extras');
+  assert.equal(a.title, 'Some of Microsoft Defender\'s protection is off');
+  assert.match(a.action, /Tamper protection is under Virus & threat protection/);
+});
+
+test('SmartScreen: off is flagged, on or a policy that turns it on passes, unknown says nothing', () => {
+  const row = (v) => rowOf(defenderPc({ tamperProtected: true, puaProtection: 1 }, v), 'smartscreen');
+  for (const v of ['Off', 'off', '0']) assert.deepEqual([row(v).status, row(v).value], ['warn', 'Off'], v);
+  for (const v of ['Warn', 'RequireAdmin', 'Prompt', '1']) assert.equal(row(v).status, 'pass', v);
+  assert.equal(row(''), undefined);
+  assert.equal(row(null), undefined);
+  const r = Engine.analyze(defenderPc({ tamperProtected: true, puaProtection: 1 }, 'Off')).recs.find((x) => x.id === 'smartscreen');
+  assert.equal(r.priority, 'soon');
+  assert.match(r.steps[0], /Check apps and files on/);
+});
+
+test('scam routes weigh more: remote-control apps and websites allowed to show notifications', () => {
+  const base = [check('antivirus', 'pass'), check('firewall', 'pass'), check('backup', 'pass')];
+  const with1 = (id) => Engine.score(base.concat([check(id, 'warn')])).pct;
+  // Weight 3: a warning costs half of 3 out of 3+4+3+3.
+  assert.equal(with1('remote-tools'), Math.round((10 + 1.5) / 13 * 100));
+  assert.equal(with1('browser-notifications'), Math.round((10 + 1) / 12 * 100));
+  assert.equal(with1('defender-extras'), Math.round((10 + 1) / 12 * 100));
+  assert.equal(with1('smartscreen'), Math.round((10 + 1) / 12 * 100));
+});

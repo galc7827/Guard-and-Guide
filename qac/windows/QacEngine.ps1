@@ -1511,7 +1511,8 @@ $script:QacAREAS = [object[]]@(
 )
 $script:AREAS = $script:QacAREAS
 $script:QacWEIGHTS = @{ 'os-support' = 5.0; 'antivirus' = 4.0; 'disk-health' = 4.0; 'firewall' = 3.0; 'updates-auto' = 3.0; 'updates-recent' = 3.0; 'backup' = 3.0; 'browsers' = 3.0;
-  'gatekeeper' = 3.0; 'sip' = 3.0; 'web-redirect' = 3.0; 'updates-pending' = 2.0; 'uac' = 2.0; 'smb1' = 2.0; 'auto-login' = 2.0; 'disk-space' = 2.0; 'remote-tools' = 1.5 }
+  'gatekeeper' = 3.0; 'sip' = 3.0; 'web-redirect' = 3.0; 'updates-pending' = 2.0; 'uac' = 2.0; 'smb1' = 2.0; 'auto-login' = 2.0; 'disk-space' = 2.0;
+  'remote-tools' = 3.0; 'browser-notifications' = 2.0; 'defender-extras' = 2.0; 'smartscreen' = 2.0 }
 $script:WEIGHTS = $script:QacWEIGHTS
 # Optional extras: shown, with what to do, but never counted in the score either way.
 $script:QacUNSCORED = @{ encryption = $true }
@@ -1862,6 +1863,25 @@ function QacChecks($s, $ref) {
       $out[$out.Count - 1]['defender'] = $true
       $out[$out.Count - 1]['variant'] = 'defender'
     } else { QacAdd $out 'antivirus' 'security' 'Antivirus' $stt $val }
+    # Microsoft Defender's extra protection, when it is the virus protection in use (another one,
+    # when on, has its own settings): tamper protection, and blocking unwanted apps (as engine.js).
+    $third = $false
+    foreach ($a in (@($good) + @($stale))) { if (-not (Q-Test 'defender' $a['name'] 'i')) { $third = $true } }
+    if (-not $third -and ($defOn -or $good.Count -gt 0 -or $stale.Count -gt 0)) {
+      $offX = New-Object System.Collections.ArrayList
+      $known = $false
+      if ($def['tamperProtected'] -is [bool]) { $known = $true; if (-not $def['tamperProtected']) { [void]$offX.Add('tamper protection') } }
+      $pua = Q-Num $def['puaProtection']
+      if ($null -ne $pua) { $known = $true; if ($pua -ne 1) { [void]$offX.Add('blocking of unwanted apps') } }
+      if ($known) {
+        if ($offX.Count -gt 0) { QacAdd $out 'defender-extras' 'security' 'Extra protection in Microsoft Defender' 'warn' ('Off: ' + (Q-JoinList ($offX.ToArray()))) }
+        else { QacAdd $out 'defender-extras' 'security' 'Extra protection in Microsoft Defender' 'pass' 'On' }
+      }
+    }
+    # SmartScreen: warns before an unknown or unsafe download opens. Not set: Windows' default (on).
+    $ss = Q-Lc $sec['smartScreen']
+    if ($ss -eq '0' -or $ss -eq 'off') { QacAdd $out 'smartscreen' 'security' 'Warnings about unsafe downloads (SmartScreen)' 'warn' 'Off' }
+    elseif ($ss -ne '') { QacAdd $out 'smartscreen' 'security' 'Warnings about unsafe downloads (SmartScreen)' 'pass' 'On' }
   }
 
   $fw = Q-Obj $sec['firewall']

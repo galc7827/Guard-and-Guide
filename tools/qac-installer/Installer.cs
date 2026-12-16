@@ -21,8 +21,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("QAC Computer Updater setup")]
 [assembly: AssemblyDescription("QAC Computer Updater setup")]
 [assembly: AssemblyProduct("QAC Computer Updater")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 internal static class Installer
 {

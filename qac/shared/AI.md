@@ -65,7 +65,25 @@ A numbered list (the course's own chapter names, then one line in plain words):
 - Small text under it: Opens ised-isde.canada.ca in your web browser.
 - The paper "What to do" box, lead "Good to know:": Government of Canada websites end in canada.ca or gc.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.
 
-### Card 4: Also free
+### Card 4: Stay safe from AI scams
+Habits that stop the scams AI makes easier (voice copies, fake videos, convincing messages), from
+the FBI's warnings on AI voice cloning and "tech support" scams (IC3 PSA I-120324, Dec 2024;
+PSA230929, Sep 2023). Calm words: what to do, not how bad it is.
+- Line icon: bell; title: Stay safe from AI scams
+- Text: Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits keep you safe.
+- Six habits, numbered like the chapters (Windows: two columns; Mac: one), title then one line:
+1. Agree on a family safe word - If a call sounds like family asking for money, ask for the word. A copied voice will not know it.
+2. Hang up and call back - If a call, text or email says it is your bank, the government or a relative in trouble, call back on a number you already know.
+3. Never let a caller into your computer - Real companies do not call to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.
+4. Warnings with a phone number are fake - A pop-up that says your computer is infected and gives a number to call is a scam. Close the browser, or restart the computer.
+5. No gift cards, crypto or wire transfers - Nobody real asks to be paid that way. Being rushed to pay is the surest sign of a scam.
+6. Go to websites yourself - AI writes messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app.
+- The paper "What to do" box, lead "If it happened:": Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.
+  (1-888-495-8501 is the Canadian Anti-Fraud Centre's toll-free line, checked 2026-12-16 on
+  justice.gc.ca and the Centre's own pages. It is text, not a link: the page still opens only
+  the five links below.)
+
+### Card 5: Also free
 - Title: Also free: courses for students and teachers
 - Text: A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.
 - Buttons: **For students**, **For teachers** (both secondary)

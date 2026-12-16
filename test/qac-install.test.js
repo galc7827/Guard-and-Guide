@@ -16,6 +16,10 @@ const ROOT = path.join(__dirname, '..');
 const INSTALL = path.join(ROOT, 'qac', 'install');
 const BRAND = path.join(ROOT, 'qac', 'brand');
 const onWindows = process.platform === 'win32';
+// The kit's version (VERSION): both apps and their installers carry it.
+const KIT_VERSION = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
+const KV = KIT_VERSION.split('.').map(Number);
+const KV_RX = KIT_VERSION.replace(/\./g, '\\.');
 const psRaw = (cmd) => spawnSync('powershell.exe', ['-NoProfile', '-Command', cmd], { encoding: 'utf8', timeout: 60000 });
 const isAdmin = onWindows && psRaw('([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)').stdout.trim() === 'True';
 // An elevated installer ignores every QAC_* test override (on purpose), so these tests would touch
@@ -210,7 +214,8 @@ test('make-stick: the stick shows only what a person uses, hides the rest, remov
     assert.match(guide.toString(), /Start Check-Up \(Windows\)[\s\S]*Install QAC Computer Updater[\s\S]*Start Check-Up \(Mac\)[\s\S]*Install QAC Mac Updater[\s\S]*Check-Up Reports/);
     assert.match(guide.toString(), /\r\n/, 'Windows line endings, for old Notepad');
     assert.equal(top['.qac-stick'], true, 'the kind of stick is kept in a hidden file');
-    assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Me\r\n');
+    assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Me\r\nversion=' + KIT_VERSION + '\r\n');
+    assert.match(guide.toString(), new RegExp('Version ' + KV_RX + '\\r\\n$'), 'the guide says which version made the stick');
     // Without the Windows 11 files the folder stays in sight, so they can be put in it; running again is fine.
     rm(path.join(out, 'Windows 11', 'Win11'));
     const r2 = ps(['-File', MAKE_STICK, '-Out', out, '-AllowMissingApp']);
@@ -278,7 +283,7 @@ test('make-stick: a stick for another technician has the kit, an empty Check-Ups
     for (const h of ['app', 'collect', 'QAC helper.json', 'Windows 11', '.qac-stick']) assert.equal(top[h], true, h + ' is hidden');
     assert.equal(fs.readFileSync(path.join(out, 'Windows 11', 'Win11', 'sources', 'install.wim'), 'utf8'), 'stand-in wim');
     assert.equal(sha(read(path.join(out, 'Windows 11', 'README.txt'))), sha(read(path.join(ROOT, 'Windows 11', 'README.txt'))));
-    assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Technician\r\n');
+    assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Technician\r\nversion=' + KIT_VERSION + '\r\n');
     const guide = read(path.join(out, 'Read Me First.txt')).toString();
     assert.match(guide, /Start Check-Up \(Windows\)[\s\S]*Start Check-Up \(Mac\)[\s\S]*Check-Up Reports/);
     assert.doesNotMatch(guide, /Who to ask for help/, 'their name is already set');
@@ -332,7 +337,7 @@ test('make-stick: a stick for a person you help has their app, your helper, and 
     assert.equal(fs.readFileSync(path.join(out, 'Check-Ups', "Pat's laptop - X1", '2026-12-01 1000', 'before.json'), 'utf8'), '{"owner":"Pat Smith"}');
     assert.equal(sha(read(path.join(out, 'app', 'open-report.html'))), sha(read(path.join(ROOT, 'app', 'open-report.html'))));
     assert.equal(fs.readFileSync(path.join(out, 'Windows 11', 'Win11', 'setup.exe'), 'utf8'), 'stand-in setup');
-    assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Owner\r\nowner=pat smith\r\n');
+    assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Owner\r\nversion=' + KIT_VERSION + '\r\nowner=pat smith\r\n');
     const guide = read(path.join(out, 'Read Me First.txt')).toString();
     assert.match(guide, /ON YOUR WINDOWS PC[\s\S]*Install QAC Computer Updater[\s\S]*YOUR CHECK-UPS[\s\S]*Check-Up Reports/);
     assert.doesNotMatch(guide, /ON YOUR MAC|Start Check-Up/);
@@ -452,7 +457,7 @@ test('Windows: install lays out the files, data folder permissions, shortcut ide
     // Apps & features entry.
     const reg = JSON.parse(psCmd("Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "' | Select-Object DisplayName,DisplayVersion,Publisher,InstallLocation,UninstallString,NoModify,EstimatedSize | ConvertTo-Json -Compress").stdout);
     assert.equal(reg.DisplayName, 'QAC Computer Updater');
-    assert.equal(reg.DisplayVersion, '1.0.0');
+    assert.equal(reg.DisplayVersion, KIT_VERSION);
     assert.equal(reg.UninstallString, '"' + path.join(i, 'Uninstall QAC Computer Updater.exe') + '" --uninstall');
     assert.equal(reg.InstallLocation, i);
     assert.ok(reg.EstimatedSize > 0);
@@ -495,7 +500,7 @@ test('Windows: upgrading in place keeps settings, past checks and the Windows 11
     assert.equal(fs.readFileSync(path.join(sb.install, 'Windows 11', 'setup.exe'), 'utf8'), 'keep me');
     assert.ok(!fs.existsSync(path.join(sb.install, 'app', 'old-file.js')));
     assert.equal(sha(read(path.join(sb.install, 'collect', 'Assess-Windows.ps1'))), sha(read(path.join(ROOT, 'collect', 'Assess-Windows.ps1'))));
-    assert.equal(psCmd("(Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "').DisplayVersion").stdout.trim(), '1.0.0');
+    assert.equal(psCmd("(Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "').DisplayVersion").stdout.trim(), KIT_VERSION);
   } finally { sb.clean(); }
 });
 
@@ -914,9 +919,9 @@ test('Mac: after putting the new app in place the installer makes macOS read it 
   assert.ok(swap > 0 && refresh > swap, 'touch comes after the swap');
   assert.match(sh.slice(refresh), /^\/usr\/bin\/touch "\$APP" > \/dev\/null 2>&1\nif \[ "\$APPS" = "\/Applications" \]; then\n  LSR=\/System\/Library\/Frameworks\/CoreServices\.framework\/Frameworks\/LaunchServices\.framework\/Support\/lsregister\n  \[ -x "\$LSR" \] && "\$LSR" -f "\$APP" > \/dev\/null 2>&1\nfi\n/);
   // A new version number, so macOS never takes the new app for the old 1.0.0 that needed 10.13.
-  assert.match(sh, /^VERSION="1\.0\.3"$/m);
-  assert.match(read(path.join(ROOT, 'qac', 'mac', 'build-app.sh')).toString(), /^VERSION="1\.0\.3"$/m);
-  assert.match(read(path.join(ROOT, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist')).toString(), /<key>CFBundleVersion<\/key>\s*<string>1\.0\.3<\/string>/);
+  assert.match(sh, new RegExp('^VERSION="' + KV_RX + '"$', 'm'));
+  assert.match(read(path.join(ROOT, 'qac', 'mac', 'build-app.sh')).toString(), new RegExp('^VERSION="' + KV_RX + '"$', 'm'));
+  assert.match(read(path.join(ROOT, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist')).toString(), new RegExp('<key>CFBundleVersion</key>\\s*<string>' + KV_RX + '</string>'));
 });
 
 test('Mac: on a Mac older than 10.12 the installer stops and says why; 10.12 and newer install', { skip: bashOnly }, () => {
@@ -1058,22 +1063,24 @@ test('Mac: an older USB stick never replaces a newer installed app; the same ver
     assert.equal(bash(inst, [], m.env).status, 0);
     const info = path.join(m.app, 'Contents', 'Info.plist');
     const plist = (v) => '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>' + v + '</string>\n</dict>\n</plist>\n';
-    // Installed version, and whether this 1.0.3 installer must stop.
-    for (const [v, stops] of [['1.0.4', true], ['1.0.10', true], ['1.1', true], ['2', true], ['1.0.3', false], ['1.0.3.0', false], ['1.0.2', false], ['1.0.1', false], ['1.0', false], ['0.9.9', false], ['1.0.0', false], ['', false], ['1.0.4 beta', false]]) {
+    // Installed version, and whether this installer (KIT_VERSION) must stop.
+    const [a, b, c] = KV;
+    for (const [v, stops] of [[a + '.' + b + '.' + (c + 1), true], [a + '.' + b + '.' + (c + 10), true], [a + '.' + (b + 1), true], [String(a + 1), true],
+      [KIT_VERSION, false], [KIT_VERSION + '.0', false], [a + '.' + b, false], ['1.0.3', false], ['1.0', false], ['0.9.9', false], ['1.0.0', false], ['', false], [a + '.' + b + '.' + (c + 1) + ' beta', false]]) {
       fs.writeFileSync(info, plist(v));
       fs.writeFileSync(path.join(m.app, 'Contents', 'marker'), 'installed');
       fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":false,"reminderDay":15}');
       const r = bash(inst, [], m.env);
       if (stops) {
         assert.equal(r.status, 3, v + ': ' + r.stdout + r.stderr);
-        assert.ok(r.stderr.includes('This Mac already has a newer version of QAC Mac Updater (' + v + '). This USB stick has an older one (1.0.3), so nothing was changed.'), v + ': ' + r.stderr);
+        assert.ok(r.stderr.includes('This Mac already has a newer version of QAC Mac Updater (' + v + '). This USB stick has an older one (' + KIT_VERSION + '), so nothing was changed.'), v + ': ' + r.stderr);
         assert.doesNotMatch(r.stdout, /Installed/, v);
         assert.equal(fs.readFileSync(info, 'utf8'), plist(v), v + ': the newer app is left as it was');
         assert.ok(fs.existsSync(path.join(m.app, 'Contents', 'marker')), v + ': nothing replaced');
         assert.ok(fs.existsSync(m.plist), v + ': the reminder is left as it was');
       } else {
         assert.equal(r.status, 0, v + ': ' + r.stdout + r.stderr);
-        assert.match(r.stdout, /Installed 1\.0\.3/, v);
+        assert.match(r.stdout, new RegExp('Installed ' + KV_RX), v);
         assert.ok(!fs.existsSync(path.join(m.app, 'Contents', 'marker')), v + ': replaced');
         assert.ok(!fs.existsSync(m.plist), v + ': the settings were read again');
         fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderDay":1}');
@@ -1105,7 +1112,7 @@ test('Mac: the installer app launcher finds its script on the stick', { skip: ba
     const r = bash(path.join(appDir, 'Install QAC Mac Updater'), [], Object.assign({ TMPDIR: m.dir }, m.env));
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(fs.existsSync(m.app));
-    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), /Installed 1\.0\.3/);
+    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), new RegExp('Installed ' + KV_RX));
   } finally { rm(m.dir); }
 });
 
@@ -1123,13 +1130,14 @@ test('Windows: an older USB stick never replaces a newer installed version; the 
     assert.equal(runInstall(sb).status, 0);
     const marker = path.join(sb.install, 'collect', 'Assess-Windows.ps1');
     const setVersion = (v) => psCmd("Set-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "' -Name DisplayVersion -Value '" + v + "'");
-    setVersion('1.0.1');
+    const newer = KV[0] + '.' + KV[1] + '.' + (KV[2] + 1);
+    setVersion(newer);
     fs.writeFileSync(marker, 'newer');
     let r = runInstall(sb);
     assert.equal(r.status, 4, r.stdout + r.stderr);
-    assert.ok(r.stdout.includes('This computer already has a newer version of QAC Computer Updater (1.0.1). This USB stick has an older one (1.0.0), so nothing was changed.'), r.stdout);
+    assert.ok(r.stdout.includes('This computer already has a newer version of QAC Computer Updater (' + newer + '). This USB stick has an older one (' + KIT_VERSION + '), so nothing was changed.'), r.stdout);
     assert.equal(fs.readFileSync(marker, 'utf8'), 'newer', 'nothing was replaced');
-    assert.equal(psCmd("(Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "').DisplayVersion").stdout.trim(), '1.0.1');
+    assert.equal(psCmd("(Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "').DisplayVersion").stdout.trim(), newer);
     // The window says so and closes with nothing changed (-AutoStart closes it at once).
     r = ps(['-File', path.join(stick().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-AutoStart'], sb.env);
     assert.equal(r.status, 2, r.stdout + r.stderr);
@@ -1139,7 +1147,7 @@ test('Windows: an older USB stick never replaces a newer installed version; the 
     assert.match(r.stdout, /already has a newer version/);
     assert.equal(fs.readFileSync(marker, 'utf8'), 'newer');
     // The same version (or an older one, or one that cannot be read) installs as before.
-    for (const v of ['1.0.0', '0.9', 'an earlier version']) {
+    for (const v of [KIT_VERSION, '1.0.0', '0.9', 'an earlier version']) {
       setVersion(v);
       fs.writeFileSync(marker, 'old');
       r = runInstall(sb);

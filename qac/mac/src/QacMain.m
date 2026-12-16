@@ -20,7 +20,7 @@
 #include <unistd.h>
 
 static NSString *const kName = @"QAC Mac Updater";
-static NSString *const kVersion = @"1.0.3";
+static NSString *const kVersion = QAC_VERSION;
 
 @implementation QApp {
   NSTask *_lastTask;
@@ -135,7 +135,7 @@ static NSString *JSONString(NSString *t) {
   self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
   [rail addSubview:self.railBusy];
   // at the foot: the version, and above it who to ask
-  NSTextField *v = QLine(rail, @"Version 1.0.3", QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
+  NSTextField *v = QLine(rail, @"Version " QAC_VERSION, QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
   self.railVersion = v;
   [self placeHelpCard];

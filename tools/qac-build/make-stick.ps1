@@ -35,6 +35,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $kit = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+# The kit's version (VERSION), written in the guide and in the hidden .qac-stick file.
+$kitVersion = ([IO.File]::ReadAllText((Join-Path $kit 'VERSION'))).Trim()
+if ($kitVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'VERSION is not a version (MAJOR.MINOR.PATCH).' }
 function Get-Full([string]$P) {
     if (-not [IO.Path]::IsPathRooted($P)) { $P = Join-Path (Get-Location) $P }
     return [IO.Path]::GetFullPath($P)
@@ -255,6 +258,8 @@ if ($For -eq 'Owner') {
 $g.Add('')
 $g.Add('Some files on this stick are hidden because they are needed but you')
 $g.Add('never have to open them. Please leave them as they are.')
+$g.Add('')
+$g.Add("Version $kitVersion")
 $guide = Join-Path $Out 'Read Me First.txt'
 if (Test-Path -LiteralPath $guide) { [IO.File]::SetAttributes($guide, [IO.FileAttributes]::Normal) }
 [IO.File]::WriteAllText($guide, (($g -join "`r`n") + "`r`n"), (New-Object Text.ASCIIEncoding))
@@ -276,7 +281,7 @@ Set-Hidden $w11 ([bool]$hasW11)
 # kind next time and never gets anyone else's check-ups.
 $keepOwner = $madeOwner
 if ($Owner) { $keepOwner = & $norm $Owner }
-$m = "for=$For`r`n"
+$m = "for=$For`r`nversion=$kitVersion`r`n"
 if ($For -eq 'Owner' -and $keepOwner) { $m += "owner=$keepOwner`r`n" }
 if (Test-Path -LiteralPath $markerPath) { [IO.File]::SetAttributes($markerPath, [IO.FileAttributes]::Normal) }
 [IO.File]::WriteAllText($markerPath, $m, (New-Object Text.UTF8Encoding $false))

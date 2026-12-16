@@ -9,7 +9,10 @@ $script:QpwDict = $null
 $script:QpwL2 = [Math]::Log10(2)
 $script:QpwSize = @{ lower = 26; upper = 26; digit = 10; symbol = 33; other = 100 }
 $script:QpwRows = @('1234567890-=', '!@#$%^&*()_+', 'qwertyuiop[]\', 'asdfghjkl;''', 'zxcvbnm,./')
-$script:QpwLevelAt = @(10, 14.94, 17.5, 20.5)
+# Guess times are for about a trillion guesses a second (see app/password.js). Levels by guess
+# time: under a second, a day, a year, 100 years, then more.
+$script:QpwRateLog = 12
+$script:QpwLevelAt = @(12, 16.94, 19.5, 21.5)
 $script:QpwLabels = @('Very weak', 'Weak', 'Fair', 'Strong', 'Very strong')
 $script:QpwColors = @('red', 'orange', 'yellow', 'green', 'teal')
 $script:QpwFound = @{ common = 'a very common password'; word = 'a common word or name'; wordlike = 'a word or name'
@@ -200,9 +203,20 @@ function Get-QpwMatches([string]$Pw, [string]$Lower, [string]$Unleet, [int]$Card
             if ($subs * 2 -gt $len) { continue }
             $up = $UPc[$j] - $UPc[$i]
             if ($up -eq 0) { $cl = 0.0 } elseif (($LWc[$j] - $LWc[$i]) -eq 0 -or ($up -eq 1 -and $isUp[$i])) { $cl = $L2 } else { $cl = $L2 * (1 + [Math]::Min($up, 5)) }
-            $log = [Math]::Min($len * $l26, 3 + $len / 2) + $cl + $L2 * [Math]::Min($subs, 4)
+            $log = [Math]::Min($len * $l26, 3.2 + $len / 3) + $cl + $L2 * [Math]::Min($subs, 4)
             [void]$out.Add(@{ i = $i; j = $j; log = ([Math]::Floor($log * 1e6 + 0.5) / 1e6); kind = 'wordlike' })
         }
+    }
+    # The same space or symbol again between words (maple-rocket-whisper): once the first is
+    # known, the rest are guessed with it.
+    $seenSep = @{}
+    $sepLog = Get-QpwR6 $L2
+    for ($i = 0; $i -lt $n; $i++) {
+        $t = Get-QpwKind ([int]$Pw[$i])
+        if ($t -ne 'symbol' -and $t -ne 'other') { continue }
+        $key = [int]$Pw[$i]
+        if ($seenSep.ContainsKey($key)) { [void]$out.Add(@{ i = $i; j = $i + 1; log = $sepLog; kind = 'separator' }) }
+        $seenSep[$key] = $true
     }
     return , $out
 }
@@ -217,11 +231,9 @@ function Get-QpwCrack([double]$SecLog) {
     if ($s -lt 2629800) { return (& $about ($s / 86400) 'day') }
     if ($s -lt 31557600) { return (& $about ($s / 2629800) 'month') }
     $y = $s / 31557600
-    if ($y -lt 1000) { return (& $about $y 'year') }
-    if ($y -lt 1e6) { return 'Thousands of years' }
-    if ($y -lt 1e9) { return 'Millions of years' }
-    if ($y -lt 1e12) { return 'Billions of years' }
-    return 'Trillions of years'
+    if ($y -lt 100) { return (& $about $y 'year') }
+    # Beyond that a number means little: computers get faster every year.
+    return 'Over 100 years'
 }
 
 function Get-QpwCompare([double]$SecLog) {
@@ -231,8 +243,8 @@ function Get-QpwCompare([double]$SecLog) {
     if ($s -lt 86400) { return 'Guessing software would find it within a day.' }
     $y = $s / 31557600
     if ($y -lt 1) { return 'Guessing software would find it within a year.' }
-    if ($y -lt 1000) { return 'Guessing software would need years to find it.' }
-    return 'Out of reach of guessing software.'
+    if ($y -lt 100) { return 'Guessing software would need years to find it.' }
+    return 'Too long to guess with today''s computers.'
 }
 
 function Get-QacPasswordCheck([string]$Text) {
@@ -289,6 +301,7 @@ function Get-QacPasswordCheck([string]$Text) {
     # In a strong password, words are just what it is made of (a passphrase): not flagged.
     $parts = [System.Collections.ArrayList]::new()
     foreach ($m in $path) {
+        if ($m.kind -eq 'separator') { continue }
         if ($level -ge 3 -and ($m.kind -eq 'word' -or $m.kind -eq 'wordlike' -or ($m.kind -eq 'common' -and ($m.j - $m.i) * 2 -lt $n))) { continue }
         for ($k = $m.i; $k -lt $m.j; $k++) { $weak[$k] = $true }
         $kind = $m.kind
@@ -305,7 +318,7 @@ function Get-QacPasswordCheck([string]$Text) {
         if (-not $seen.Add($shown)) { continue }
         [void]$found.Add([ordered]@{ kind = $p.kind; shown = $shown; hidden = $text })
     }
-    $secLog = $log10 - 10
+    $secLog = $log10 - $script:QpwRateLog
     # Plain loops, not pipelines: no command is ever handed anything from the password.
     $kindCount = 0
     foreach ($t in @('lower', 'upper', 'digit', 'symbol', 'other')) { if ($classes[$t]) { $kindCount++ } }
@@ -348,7 +361,7 @@ function Get-QacPasswordPage {
     return [ordered]@{
         page = [ordered]@{
             title = 'How strong is your password?'
-            intro = 'Type a password to see how long a computer would take to guess it, and what would make it stronger.'
+            intro = 'Type a password to see how long criminals with powerful computers could take to guess it, and what would make it stronger.'
             privacy = 'Nothing you type here is saved or sent anywhere, and it is cleared when you leave this page. If you prefer, try a password similar to yours instead of the real one.'
             placeholder = 'Type a password'; show = 'Show'; hide = 'Hide'
             meterTitle = 'Strength'; crackTitle = 'Time to guess'; checksTitle = 'Checklist'
@@ -358,7 +371,7 @@ function Get-QacPasswordPage {
         lessons = @(
             [ordered]@{ id = 'long'; title = 'Length matters most'; text = 'Each extra character multiplies the guesses needed. Aim for at least 12. Swapping o for 0 adds very little.' }
             [ordered]@{ id = 'phrase'; title = 'Use a passphrase'; text = 'Four or more unrelated words, such as maple-rocket-whisper-canyon (not that one), are long, easy to remember and hard to guess.' }
-            [ordered]@{ id = 'unique'; title = 'A different password for each account'; text = 'When one website is breached, attackers try the leaked password on other sites. A unique password keeps the damage to one account.' }
+            [ordered]@{ id = 'unique'; title = 'A different password for each account'; text = 'Most passwords are stolen, not guessed: leaked by a website or typed into a fake sign-in page, then tried on other sites. A different password for each account keeps the damage to one.' }
             [ordered]@{ id = 'manager'; title = 'Use a password manager'; text = 'The one built into your phone or web browser can create and remember a strong password for every account.' }
             [ordered]@{ id = 'twostep'; title = 'Turn on two-step verification'; text = 'A code from your phone or an authenticator app stops someone signing in, even if they have your password.' }
             [ordered]@{ id = 'secret'; title = 'Never share it'; text = 'Banks and other companies never ask for your password by email, text or phone. Anyone who does is trying to steal it.' }

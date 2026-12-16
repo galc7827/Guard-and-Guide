@@ -27,7 +27,7 @@
 # Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only
 # (the check-up window and the update window need 10.10). No administrator password needed.
 
-CHECKUP_VERSION="1.8.0"
+CHECKUP_VERSION="1.9.0"
 
 PHASE=""
 DATA=""
@@ -846,7 +846,7 @@ if [ -z "$PHASE" ] && [ "$START" = "1" ]; then start_window_mode; fi
 # The Start Check-Up app (--gui) has no Terminal. If the check-up window cannot open (OS X 10.9,
 # or something on this Mac stops it), the same steps are offered in ordinary Mac dialogs
 # (AppleScript's own, which every macOS has), and each step runs as it does for the window.
-GD_ICON="$SCRIPT_DIR/../Mac/Start Check-Up.app/Contents/Resources/AppIcon.icns"
+GD_ICON="$SCRIPT_DIR/../Computer Check-Up/Start Check-Up (Mac).app/Contents/Resources/AppIcon.icns"
 # gd_q TEXT: TEXT as an AppleScript string (quoted; backslashes, quotes and line ends made safe).
 gd_q() { printf '"%s"' "$(printf '%s' "$1" | tr '\r\n' '  ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
 gd_icon() { if [ -f "$GD_ICON" ]; then printf 'with icon (POSIX file %s as alias)' "$(gd_q "$GD_ICON")"; else printf 'with icon note'; fi; }

@@ -12,8 +12,8 @@
     Run it BEFORE you work on the PC (phase "pre"), then optionally UPDATE (phase
     "update": opens the update window, Update-Windows.ps1, which updates and removes
     the programs you choose and installs Windows, Office and driver updates), then
-    AFTER (phase "post"). Easiest: double-click "Start Check-Up" in the Windows folder at the
-    top of the stick, which asks for administrator rights so every check can run.
+    AFTER (phase "post"). Easiest: double-click "Start Check-Up (Windows)" in the Computer
+    Check-Up folder on the stick, which asks for administrator rights so every check can run.
 
     Written for Windows PowerShell 2.0 and later (Windows 7 to 11).
 
@@ -41,7 +41,7 @@
     For tests only: a text file of winget output, read instead of running winget.
 
 .PARAMETER Start
-    Open the start window (StartWindow.ps1): "Start Check-Up.exe" (the stick's Windows folder) uses this. Where
+    Open the start window (StartWindow.ps1): "Start Check-Up (Windows).exe" (the stick's Computer Check-Up folder) uses this. Where
     the window cannot open (PowerShell 2), message boxes run a simple check-up instead.
 
 .PARAMETER Ui
@@ -89,7 +89,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '1.8.0'
+$CollectorVersion = '1.9.0'
 if ($ScanFile -and -not $Phase) { $Phase = 'pre' }
 $Interactive = -not $Phase
 $ScriptPath = $MyInvocation.MyCommand.Definition
@@ -549,7 +549,7 @@ $Nickname = "$Nickname" -replace '[\r\n]', ''
 if (-not $IsAdmin) {
     Write-Host ''
     Write-Host '  Not running as administrator: some checks (BitLocker, TPM, disk health,' -ForegroundColor Yellow
-    Write-Host '  restore points) will be skipped. Use "Start Check-Up" in the stick''s Windows folder for all checks.' -ForegroundColor Yellow
+    Write-Host '  restore points) will be skipped. Use "Start Check-Up (Windows)" in the stick''s Computer Check-Up folder for all checks.' -ForegroundColor Yellow
 }
 Write-Host ''
 $phaseWord = 'BEFORE'

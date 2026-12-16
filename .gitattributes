@@ -6,7 +6,7 @@
 # The Mac update window's files are checked as plain ASCII with LF line endings.
 kit/collect/mac-update/* text eol=lf
 # The Mac app: its launcher is a bash script and its Info.plist is read as is (LF); the icon is binary.
-kit/Mac/*.app/** text eol=lf
+kit/*/*.app/** text eol=lf
 *.icns binary
 *.applescript text eol=lf
 # The Windows launcher: the built program and its icon are binary.

@@ -25,7 +25,10 @@ const readAll = (f) => {
   try {
     const b = fs.readFileSync(path.join(ROOT, f));
     if (b.length > 64 << 20) return '';
-    return b.toString('latin1') + '\n' + b.toString('utf16le') + '\n' + b.subarray(1).toString('utf16le');
+    // Whole 2-byte units only: a last odd byte is no UTF-16 character, and Node 24.18 corrupts its
+    // own memory (and dies) decoding an odd-length view that starts at an odd byte.
+    const u16 = (x) => Buffer.from(x.subarray(0, x.length - (x.length % 2))).toString('utf16le');
+    return b.toString('latin1') + '\n' + u16(b) + '\n' + u16(b.subarray(1));
   } catch (e) { return ''; }
 };
 const privateWords = () => {

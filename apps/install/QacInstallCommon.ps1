@@ -13,7 +13,7 @@
 #   QAC_FAKE_BUILD      pretend the Windows build number (a Windows 10 PC is below 22000)
 #   QAC_FAKE_FREE_BYTES pretend the free space on the install drive
 
-$script:QacVersion = '1.8.0'
+$script:QacVersion = '1.9.0'
 $script:QacName = 'QAC Computer Updater'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacExeName = 'QAC Computer Updater.exe'
@@ -84,8 +84,8 @@ function Get-QacWindowsBuild {
 # Windows 10 builds are below 22000.
 function Test-QacWindows10 { return ((Get-QacWindowsBuild) -lt 22000) }
 
-# The folder that holds the files to install (the stick's Windows folder, as
-# tools\qac-build\build.ps1 makes it). This script lives in <source>\qac\install.
+# The folder that holds the files to install (the stick's QAC Updater folder,
+# as tools\qac-build\build.ps1 makes it). This script lives in <source>\qac\install.
 function Get-QacSourceRoot([string]$ScriptDir) {
     return [IO.Path]::GetFullPath((Join-Path $ScriptDir '..\..'))
 }
@@ -138,7 +138,7 @@ function Test-QacSource([string]$Source) {
     foreach ($c in 'Assess-Windows.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'WindowParts.ps1') {
         if (-not (Test-Path -LiteralPath (Join-Path $Source "collect\$c"))) { $missing += "collect\$c" }
     }
-    if ($missing.Count) { return 'Some of the installer''s files are missing (' + ($missing -join ', ') + '). Set up the USB stick again, then open the installer from its Windows folder.' }
+    if ($missing.Count) { return 'Some of the installer''s files are missing (' + ($missing -join ', ') + '). Set up the USB stick again, then open the installer from its QAC Updater folder.' }
     return $null
 }
 
@@ -319,7 +319,7 @@ function Copy-QacProgramFiles([string]$Source, [string]$Install) {
 
 # --- "Need a hand?" ------------------------------------------------------------------------------
 # Whoever set the app up can put "QAC helper.json" ({ "name": "...", "contact": "..." }) at the top
-# of the USB stick, or in its Windows folder. It is their own file: never in the
+# of the USB stick, or in its QAC Updater folder. It is their own file: never in the
 # repository, never made or copied by the build. The installer writes a clean copy (the two texts
 # only) into the install folder, where the app reads it and shows the "Need a hand?" card (the app's
 # Settings can change it too). A file that is a link, 4 KB or more, not JSON, or without a text name
@@ -805,7 +805,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     $problem = Test-QacSource $Source
     if ($problem) { throw $problem }
     if (-not $p.IsOverridden -and -not (Test-QacAdmin)) { throw 'The installer needs permission to change this computer. Open it again and choose Yes when Windows asks.' }
-    if (Test-QacInsideFolder $Source $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the Windows folder on the USB stick instead.' }
+    if (Test-QacInsideFolder $Source $p.Install) { throw 'This is the copy of the program that is already installed. Open the installer from the QAC Updater folder on the USB stick instead.' }
     $newer = Get-QacNewerInstalled
     if ($newer) { throw (Get-QacNewerText $newer) }
     $upgraded = [bool](Test-Path -LiteralPath $p.Exe)

@@ -25,7 +25,7 @@ KIT="$REPO/kit"
 DEST="${1:-$HERE/bin}"
 NAME="QAC Mac Updater"
 APP="$DEST/$NAME.app"
-VERSION="1.8.0"
+VERSION="1.9.0"
 
 mkdir -p "$DEST"
 rm -rf "$APP"
@@ -61,7 +61,7 @@ done
 
 # the icon
 ICON="$REPO/apps/brand/QAC.icns"
-[ -f "$ICON" ] || ICON="$KIT/Mac/Start Check-Up.app/Contents/Resources/AppIcon.icns"
+[ -f "$ICON" ] || ICON="$KIT/Computer Check-Up/Start Check-Up (Mac).app/Contents/Resources/AppIcon.icns"
 ICONKEY=""
 if [ -f "$ICON" ]; then
   cp "$ICON" "$R/AppIcon.icns"

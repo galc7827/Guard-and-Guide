@@ -16,12 +16,13 @@
 # A Technician or Owner stick must start empty (or be one made before for the same kind and
 # person), so nothing of yours or of other people goes with it. The kind is kept in a hidden
 # file, .qac-stick. Every kind: the kit's files as the repository tracks them in kit\ (Start
-# Check-Up in the Windows and Mac folders, the reports page, app\ and collect\ at the top), the
-# installers in the same Windows and Mac folders (build.ps1), the old layout's items removed
-# (Start Check-Up (Windows).exe, the QAC Computer Updater and QAC Mac Updater folders, tools,
-# samples...), a short "Read Me First.txt", and what nobody has to open hidden (hidden on Windows
-# is hidden on a Mac too: exFAT has one hidden flag and macOS uses it). It never changes an
-# existing Check-Ups folder, QAC helper.json or Windows 11 files, then checks every copy.
+# Check-Up for Windows and for Mac in the "Computer Check-Up" folder; the reports page, app\ and
+# collect\ at the top), the two installers in the "QAC Updater" folder (build.ps1), an older
+# stick's items removed (the Windows and Mac folders of 1.8.0, the QAC Computer Updater and QAC Mac
+# Updater folders and the start apps at the top from before, tools, samples...), a short
+# "Read Me First.txt", and what nobody has to open hidden (hidden on Windows is hidden on a Mac
+# too: exFAT has one hidden flag and macOS uses it). It never changes an existing Check-Ups
+# folder, QAC helper.json or Windows 11 files, then checks every copy.
 #   -AllowMissingApp   passed on to build.ps1
 # Pure ASCII.
 param(
@@ -100,7 +101,7 @@ if ($Owner) {
 # Only an empty folder, a new one, or a stick made before for the same kind (and person): never
 # someone's other folder, and never your own stick turned into one for somebody else.
 $system = @('System Volume Information', '$RECYCLE.BIN', '.Spotlight-V100', '.fseventsd', '.Trashes', '.TemporaryItems')
-$marks = @('Check-Ups', 'Check-Up Reports.html', 'Start Check-Up (Windows).exe', 'Start Check-Up (Mac).app', 'QAC Computer Updater', 'QAC Mac Updater',
+$marks = @('Check-Ups', 'Check-Up Reports.html', 'Computer Check-Up', 'QAC Updater', 'Start Check-Up (Windows).exe', 'Start Check-Up (Mac).app', 'QAC Computer Updater', 'QAC Mac Updater',
     'Start Check-Up (Windows).cmd', 'Start Check-Up (Mac).command')
 $markerPath = Join-Path $Out '.qac-stick'
 $madeOwner = ''
@@ -139,6 +140,16 @@ function Remove-Here([string]$Name) {
     $p = Join-Path $Out $Name
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force; Write-Host "Removed $Name" }
 }
+# A folder of the stick's own goes once nothing is left in it but what a Mac adds by itself
+# (.DS_Store and the ._ files it keeps on exFAT); with anything else in it, it stays and says so.
+function Remove-IfEmpty([string]$Name) {
+    $p = Join-Path $Out $Name
+    if (-not (Test-Path -LiteralPath $p -PathType Container)) { return }
+    $other = @(Get-ChildItem -LiteralPath $p -Force | Where-Object { $_.Name -ne '.DS_Store' -and -not $_.Name.StartsWith('._') })
+    if ($other.Count) { Write-Warning ("Kept the $Name folder: it has other things in it (" + (($other | ForEach-Object { $_.Name }) -join ', ') + ').'); return }
+    Remove-Item -LiteralPath $p -Recurse -Force
+    Write-Host "Removed $Name"
+}
 $pairs = New-Object Collections.Generic.List[object]       # copies checked byte for byte
 $sized = New-Object Collections.Generic.List[object]       # big copies (the Windows 11 files) checked by size
 function Copy-Checked([string]$Src, [string]$To) {
@@ -154,11 +165,12 @@ function Copy-Folder([string]$Src, [string]$To) {
 }
 
 # --- 0. A helper file in an older stick's installer folders ----------------------------------------
-# Before 1.8.0 the installers were in "QAC Computer Updater" and "QAC Mac Updater", and a
-# QAC helper.json could be kept there. Those folders go (step 3), so it moves to the top of the
-# stick first. A different one already at the top stops everything here, before any change.
+# The installers were in "QAC Computer Updater" and "QAC Mac Updater" before 1.8.0, and in the
+# "Windows" and "Mac" folders in 1.8.0; a QAC helper.json could be kept there. Those folders go
+# (step 3), so it moves to the top of the stick first. A different one already at the top stops
+# everything here, before any change.
 $topHelper = Join-Path $Out 'QAC helper.json'
-$oldHelpers = @(foreach ($n in 'QAC Computer Updater', 'QAC Mac Updater') {
+$oldHelpers = @(foreach ($n in 'QAC Computer Updater', 'QAC Mac Updater', 'Windows', 'Mac') {
     $h = Join-Path (Join-Path $Out $n) 'QAC helper.json'
     if (Test-Path -LiteralPath $h -PathType Leaf) { $h }
 })
@@ -175,17 +187,22 @@ if ($oldHelpers.Count) {
         Move-Item -LiteralPath $keep -Destination $topHelper
         Write-Host "Moved QAC helper.json to the top of the stick"
     }
+    # The other copies are the same as the one at the top now (checked above), so they go, and
+    # their old folders can then be removed.
+    foreach ($h in $oldHelpers) {
+        if (Test-Path -LiteralPath $h -PathType Leaf) { [IO.File]::SetAttributes($h, [IO.FileAttributes]::Normal); Remove-Item -LiteralPath $h -Force }
+    }
 }
 
 # --- 1. The kit's own files ------------------------------------------------------------------------
 # The repository's kit\ folder is laid out as the stick is. An owner gets only the reports page
 # (when their check-ups go with it); the others get the kit, with Start Check-Up for each kind of
-# computer they check.
+# computer they check, in the "Computer Check-Up" folder.
 if ($For -eq 'Owner') { $want = @(); if ($Owner) { $want = @('Check-Up Reports.html', 'app') } }
 else {
     $want = @('Check-Up Reports.html', 'app', 'collect')
-    if ($win) { $want += 'Windows/Start Check-Up.exe', 'Windows 11/README.txt' }
-    if ($mac) { $want += 'Mac/Start Check-Up.app' }
+    if ($win) { $want += 'Computer Check-Up/Start Check-Up (Windows).exe', 'Windows 11/README.txt' }
+    if ($mac) { $want += 'Computer Check-Up/Start Check-Up (Mac).app' }
 }
 $tracked = @()
 if ($want.Count) {
@@ -193,20 +210,26 @@ if ($want.Count) {
     if ($LASTEXITCODE -ne 0 -or $tracked.Count -lt 5) { throw 'Could not list the kit''s files (git ls-files).' }
 }
 # These folders are the kit's alone: replaced whole, so no old file stays behind.
-foreach ($t in 'app', 'collect', 'Mac\Start Check-Up.app') { $p = Join-Path $Out $t; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
+foreach ($t in 'app', 'collect', 'Computer Check-Up\Start Check-Up (Mac).app') { $p = Join-Path $Out $t; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
 foreach ($rel in $tracked) { $r = $rel -replace '/', '\'; Copy-Checked (Join-Path $kit $r) (Join-Path $Out $r.Substring(4)) }
 
-# --- 2. The QAC folders ----------------------------------------------------------------------------
+# --- 2. The QAC Updater folder ----------------------------------------------------------------------
 $build = Join-Path $PSScriptRoot 'build.ps1'
-if ($AllowMissingApp) { & $build -Out $Out -AllowMissingApp } else { & $build -Out $Out }
-if (-not $mac) { Remove-Here 'Mac' }
-if (-not $win) { Remove-Here 'Windows' }
+if ($AllowMissingApp) { & $build -Out $Out -Apps $Apps -AllowMissingApp } else { & $build -Out $Out -Apps $Apps }
 
 # --- 3. What an older stick had but nobody needs there ---------------------------------------------
 # Before 1.8.0 the start apps were at the top and the installers in their own folders.
 foreach ($n in 'tools', 'samples', 'README.md', 'Start Check-Up (Windows).cmd', 'Start Check-Up (Mac).command',
     'Start Check-Up (Windows).exe', 'Start Check-Up (Mac).app', 'QAC Computer Updater', 'QAC Mac Updater') { Remove-Here $n }
-if ($For -eq 'Owner') { foreach ($n in 'Windows\Start Check-Up.exe', 'Mac\Start Check-Up.app', 'collect') { Remove-Here $n } }
+# In 1.8.0 Start Check-Up and the installer were side by side in the "Windows" and "Mac" folders:
+# what it put there goes, then each folder once nothing else is in it.
+foreach ($n in 'Windows\Start Check-Up.exe', 'Windows\Install QAC Computer Updater.exe', 'Windows\collect', 'Windows\qac', 'Windows\qac.ico',
+    'Windows\QAC Computer Updater.exe', 'Mac\Start Check-Up.app', 'Mac\Install QAC Mac Updater.app', 'Mac\qac') { Remove-Here $n }
+foreach ($n in 'Windows', 'Mac') { Remove-IfEmpty $n }
+# Start Check-Up only for the kinds of computer this stick checks; none on an owner's stick.
+if (-not $win -or $For -eq 'Owner') { Remove-Here 'Computer Check-Up\Start Check-Up (Windows).exe' }
+if (-not $mac -or $For -eq 'Owner') { Remove-Here 'Computer Check-Up\Start Check-Up (Mac).app' }
+if ($For -eq 'Owner') { Remove-Here 'collect'; Remove-IfEmpty 'Computer Check-Up' }
 if (-not $win -and $For -ne 'Me') { Remove-Here 'Windows 11' }
 
 # --- 4. What each kind keeps of its own ------------------------------------------------------------
@@ -251,32 +274,29 @@ if ($Windows11) {
 }
 
 # --- 5. The short guide ----------------------------------------------------------------------------
-$hasWin = Test-Path -LiteralPath (Join-Path $Out 'Windows')
-$hasMac = Test-Path -LiteralPath (Join-Path $Out 'Mac')
+$hasWin = Test-Path -LiteralPath (Join-Path $Out 'QAC Updater\Install QAC Computer Updater.exe')
+$hasMac = Test-Path -LiteralPath (Join-Path $Out 'QAC Updater\Install QAC Mac Updater.app')
 $g = New-Object Collections.Generic.List[string]
 if ($For -eq 'Owner') {
-    $g.Add('QAC UPDATER'); $g.Add('===========')
+    $g.Add('QAC UPDATER'); $g.Add('==========='); $g.Add(''); $g.Add('Open the "QAC Updater" folder, then:')
     if ($hasWin) {
-        $g.Add(''); $g.Add('ON YOUR WINDOWS PC'); $g.Add('  Open the "Windows" folder, then double-click')
-        $g.Add('  "Install QAC Computer Updater". Click Yes when Windows asks.'); $g.Add('  Afterwards, open "QAC Computer Updater" from the Start menu.')
+        $g.Add(''); $g.Add('ON YOUR WINDOWS PC'); $g.Add('  Double-click "Install QAC Computer Updater". Click Yes when Windows asks.')
+        $g.Add('  Afterwards, open "QAC Computer Updater" from the Start menu.')
     }
     if ($hasMac) {
-        $g.Add(''); $g.Add('ON YOUR MAC'); $g.Add('  Open the "Mac" folder, then double-click')
-        $g.Add('  "Install QAC Mac Updater".'); $g.Add('  Afterwards, open "QAC Mac Updater" from Applications.')
+        $g.Add(''); $g.Add('ON YOUR MAC'); $g.Add('  Double-click "Install QAC Mac Updater".'); $g.Add('  Afterwards, open "QAC Mac Updater" from Applications.')
     }
     $g.Add(''); $g.Add('The app checks your computer, helps keep it up to date, and keeps'); $g.Add('your own check-up reports on your computer.')
     if ($Owner) { $g.Add(''); $g.Add('YOUR CHECK-UPS'); $g.Add('  Double-click "Check-Up Reports" to see the check-ups done on your'); $g.Add('  computers. They are kept in the "Check-Ups" folder.') }
 } else {
     $g.Add('COMPUTER CHECK-UP STICK'); $g.Add('=======================')
-    if ($hasWin) {
-        $g.Add(''); $g.Add('ON A WINDOWS PC: open the "Windows" folder'); $g.Add('  Check the PC:'); $g.Add('      Double-click "Start Check-Up".')
-        $g.Add('  Install the QAC Computer Updater for the owner:'); $g.Add('      Double-click "Install QAC Computer Updater".')
-    }
-    if ($hasMac) {
-        $g.Add(''); $g.Add('ON A MAC: open the "Mac" folder'); $g.Add('  Check the Mac:'); $g.Add('      Double-click "Start Check-Up".')
-        $g.Add('  Install the QAC Mac Updater for the owner:'); $g.Add('      Double-click "Install QAC Mac Updater".')
-    }
+    $g.Add(''); $g.Add('CHECK A COMPUTER: open the "Computer Check-Up" folder')
+    if ($hasWin) { $g.Add('  On a Windows PC, double-click "Start Check-Up (Windows)".') }
+    if ($hasMac) { $g.Add('  On a Mac, double-click "Start Check-Up (Mac)".') }
     $g.Add(''); $g.Add('PAST CHECK-UPS AND REPORTS'); $g.Add('  Double-click "Check-Up Reports". It opens in your web browser.'); $g.Add('  Saved check-ups are kept in the "Check-Ups" folder.')
+    $g.Add(''); $g.Add('INSTALL THE QAC UPDATER FOR THE OWNER: open the "QAC Updater" folder')
+    if ($hasWin) { $g.Add('  On a Windows PC, double-click "Install QAC Computer Updater".') }
+    if ($hasMac) { $g.Add('  On a Mac, double-click "Install QAC Mac Updater".') }
     if ($For -eq 'Technician' -and -not (Test-Path -LiteralPath $helper)) {
         $g.Add(''); $g.Add('YOUR NAME IN THE APPS'); $g.Add('  The apps you install have a "Need a hand?" box. After installing,')
         $g.Add('  put your name and phone or email in the app''s Settings, under'); $g.Add('  "Who to ask for help".')
@@ -293,10 +313,10 @@ if (Test-Path -LiteralPath $guide) { [IO.File]::SetAttributes($guide, [IO.FileAt
 
 # --- 6. Hide what nobody has to open ---------------------------------------------------------------
 foreach ($h in 'app', 'collect', 'QAC helper.json',
-    'Windows\collect', 'Windows\qac', 'Windows\qac.ico', 'Windows\QAC Computer Updater.exe',
-    'Mac\qac') { Set-Hidden (Join-Path $Out $h) $true }
-foreach ($s in 'Windows', 'Mac', 'Check-Up Reports.html', 'Read Me First.txt', 'Check-Ups',
-    'Windows\Start Check-Up.exe', 'Windows\Install QAC Computer Updater.exe', 'Mac\Start Check-Up.app', 'Mac\Install QAC Mac Updater.app') { Set-Hidden (Join-Path $Out $s) $false }
+    'QAC Updater\collect', 'QAC Updater\qac', 'QAC Updater\qac.ico', 'QAC Updater\QAC Computer Updater.exe') { Set-Hidden (Join-Path $Out $h) $true }
+foreach ($s in 'Computer Check-Up', 'QAC Updater', 'Check-Up Reports.html', 'Read Me First.txt', 'Check-Ups',
+    'Computer Check-Up\Start Check-Up (Windows).exe', 'Computer Check-Up\Start Check-Up (Mac).app',
+    'QAC Updater\Install QAC Computer Updater.exe', 'QAC Updater\Install QAC Mac Updater.app') { Set-Hidden (Join-Path $Out $s) $false }
 # The Windows 11 files (unzipped, here or one folder down, or the .iso) are found by the update
 # step and the installer; with none there, the folder stays in sight so they can be put in it.
 $w11 = Join-Path $Out 'Windows 11'

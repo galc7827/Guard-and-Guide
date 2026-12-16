@@ -20,7 +20,7 @@ window_app() {
   mkdir -p "$dir" || return 1
   osacompile -l "$lang" -o "$app" "$src" > "$dir/osacompile.log" 2>&1 || return 1
   [ -d "$app/Contents/MacOS" ] || return 1
-  icon="$SCRIPT_DIR/../Mac/Start Check-Up.app/Contents/Resources/AppIcon.icns"
+  icon="$SCRIPT_DIR/../Computer Check-Up/Start Check-Up (Mac).app/Contents/Resources/AppIcon.icns"
   if [ -f "$icon" ] && [ -d "$app/Contents/Resources" ] && cp "$icon" "$app/Contents/Resources/applet.icns" 2>/dev/null; then
     command -v codesign >/dev/null 2>&1 && codesign --force --sign - "$app" >> "$dir/osacompile.log" 2>&1
   fi

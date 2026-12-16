@@ -4,31 +4,36 @@ The check-up kit, made into an app installed on each person's own computer. One 
 everything: how the computer is doing, checking it, updating it, the report, and past checks.
 Built for people who are not technical: plain words, one obvious next step, nothing scary.
 
-Names, exactly: **QAC Computer Updater** (Windows), **QAC Mac Updater** (Mac). Version 1.0.0.
+Names, exactly: **QAC Computer Updater** (Windows), **QAC Mac Updater** (Mac). Version: the kit's, in `VERSION`.
 
 ## Decisions (made with the owner)
 
 - Installed from the USB stick during a visit (no downloads, so no unsigned-app warnings).
-- A monthly reminder to check the computer.
-- Nothing leaves the computer. No sending, no telemetry. "Save report" writes a file they can
-  send themselves.
+- A reminder to check the computer: every day, every week or every month (the default).
+- Nothing about the computer or its owner leaves it. No sending, no telemetry. Checking and
+  updating reach Microsoft, Apple, winget and Homebrew the way updating by hand does. "Save report"
+  writes a file they can send themselves.
 - Windows 11 upgrade on any PC, as the kit does it (labelled "not officially supported on this
   PC, but it will be installed" when unsupported, asks twice). The Windows 11 files are copied
   from the stick at install time, only on a Windows 10 PC, only when asked.
-- Windows 10 and 11 only (64-bit). Mac: same macOS range as the kit.
+- Windows 10 and 11 only (64-bit). Mac: macOS 10.12 Sierra or newer (the installer refuses older;
+  the check-up kit itself runs on 10.9 or newer).
 
 ## The one window
 
 Left: a narrow navigation rail with the app's name and icon: **Overview**, **Updates**,
-**History**, **Settings**. Right: the page.
+**History**, **Settings** (the app's main job: keeping the computer up to date), then a small
+section label **TRAINING** and its pages, each its own item: **Scam safety**, **Password
+strength**, **Learn about AI**. Right: the page.
 
 - **Overview** (start page): big status (score ring and grade, one-line plain headline, "Last
   checked 3 days ago"), what needs attention (each with what to do, plain), two buttons:
-  **Check my computer** and **Update now**. Below: the full report for the latest check.
-  First run (no check yet): a welcome and **Check my computer**.
+  **Update now** and **Check again**. Below: the full report for the latest check.
+  First run (no check yet): a welcome and **Check my computer** (Mac: **Check my Mac**).
 - **Checking** (while a check runs): progress steps and an overall bar, as the kit's check-up
-  window shows them. Usually a few minutes. Ends on Overview with the report updated; a person
-  looking at another page meanwhile stays there.
+  window shows them. Usually a few minutes. Ends on Overview with the report updated. On Windows a
+  person can look at other pages meanwhile and stays there; on the Mac the sidebar waits until the
+  check or update is done.
 - **Updates**: the kit's update screens (choose, confirm, work, done), unchanged in behaviour:
   programs Update/Remove/Keep/Ignore, Windows/macOS updates, Office, drivers, Windows 11,
   restore point, skip menu, "Close it for me", stages and time. When the updates finish, the app
@@ -38,12 +43,16 @@ Left: a narrow navigation rail with the app's name and icon: **Overview**, **Upd
   changed since the one before.
 - **Password strength**: a password checker that teaches (meter, lock, guess-time sign, checklist,
   what makes it guessable, next step, examples, good habits). Contract and privacy rules: `qac/shared/PASSWORD.md`.
+- **Scam safety**: short lessons on AI-era scams (copied voices, fake videos, perfect emails, scam
+  texts and calls, fake warnings), each with a drawn picture of the scam, its warning signs, one
+  question and one habit. Words: `qac/shared/lessons.json`; contract: `qac/shared/LESSONS.md`.
 - **Learn about AI**: the Government of Canada's free course "AI for All: Essentials for Canadians"
   (what it covers, a button that opens it in the browser), proof that it is the government's (a
   button to its own canada.ca page, and how to tell a government website), and the free courses for
   students and teachers. Words, links and rules: `qac/shared/AI.md`.
-- **Settings**: monthly reminder on/off (and day), "Save report" (HTML file to Documents through
-  a save dialog), About (version), how to uninstall.
+- **Settings**: the reminder on/off, how often (every day, every week on a chosen weekday, or every
+  month on a chosen day 1 to 28; always at 10:00) and the saved note saying when it shows, "Save report" (through a save dialog: a text file on Windows, a web page
+  (.html) on the Mac), About (version), how to uninstall.
 
 Look: the QAC look below (the street sign). Window about 1100x760, resizable. Motion: short, quiet animations (pages and cards fade in and rise, the score
 ring sweeps, ticks pop, a light celebration only when updates succeed), all off when the system
@@ -51,7 +60,7 @@ asks for reduced motion and in pictures and tests.
 
 ## The QAC look (both apps)
 
-QAC is the street (Queen Anne Circle), so the app looks like its street sign: a green plate with
+QAC looks like a street sign: a green plate with
 white letters, and the score as a white sign you can read from across the room. The approved
 mockups are the boards "Overview", "Updates", "Done", "Nothing was updated", "History",
 "Settings", "Mac" and "The QAC look" on the owner's private design canvas; this section is the
@@ -85,7 +94,9 @@ faded Q (white at 8%, 9 px round stroke in a 100 x 100 box drawn at 360 px, from
 clipped; path "M24 18 Q34 12 46 14 Q56 16 61 28 L73 58 Q76 68 67 73 L50 83 Q40 89 33 80 L16 40
 Q12 26 24 18 Z" and tail "M69 65 Q76 78 88 88"). Then the QAC badge (the sign typeface, 22 bold,
 white 2 px border, radius 7) beside "Computer Updater" (or "Mac Updater") and "Keeps this PC (or
-Mac) safer by keeping it up to date"; the pages; at the bottom the "Need a hand?" card (deep
+Mac) safer by keeping it up to date"; the pages (Overview, Updates, History, Settings; then the
+label "TRAINING", 12 px semibold #BFD4C8 like "NEED A HAND?", not clickable, and Scam safety,
+Password strength, Learn about AI); at the bottom the "Need a hand?" card (deep
 green, radius 12) when a helper is set, and the version.
 
 **Need a hand?** Who to ask for help: a name and a phone number or email, shown in the sidebar's
@@ -165,8 +176,11 @@ shape in `qac/shared/MODEL.md`.
 ### Data
 
 - Windows: `C:\ProgramData\QAC Computer Updater\` (installer sets the folder's permissions to
-  Administrators and SYSTEM full control, Users read only). Inside: `checks\<yyyy-MM-dd HHmmss>\scan.json`,
-  `update.json` (the kit's format: `{version:1, runs:[...]}`), `settings.json`.
+  Administrators and SYSTEM full control; Users may only list the folder and `checks\`, and read
+  `settings.json`, so the reminder can work without administrator rights). Inside: `checks\<yyyy-MM-dd HHmmss>\scan.json`,
+  `update.json` (the kit's format: `{version:1, runs:[...]}`), `settings.json`
+  (`{reminder: bool, reminderEvery: "day"|"week"|"month", reminderDay: 1-28, reminderWeekday: 1-7}`,
+  1 is Monday; a missing `reminderEvery` is "month", so older files keep working).
 - Mac: `~/Library/Application Support/QAC Mac Updater/` with the same layout.
 - Every path can be overridden for tests: `QAC_DATA_DIR` (both), `QAC_INSTALL_DIR`
   (Windows install folder), `QAC_APPS_DIR` (Mac, instead of /Applications),
@@ -186,13 +200,17 @@ shape in `qac/shared/MODEL.md`.
 
 ### Reminder
 
-- Windows: scheduled task `QAC Computer Updater reminder`, monthly on the chosen day at 10:00
-  (run if missed), for any signed-in user, not elevated: runs
-  `"...\QAC Computer Updater.exe" --reminder`. Mac: the LaunchAgent runs the app with
-  `--reminder` monthly (`StartCalendarInterval` Day, Hour 10).
-- `--reminder`: if the last check is under 25 days old, exit silently. Otherwise show a small,
-  friendly notice "Time for your monthly computer check-up" with **Check now** and **Not now**.
-  Check now opens the app (on Windows through the exe, which asks for admin).
+- Windows: scheduled task `QAC Computer Updater reminder` at 10:00 every day, every week on the
+  chosen weekday, or every month on the chosen day (run if missed), for any signed-in user, not
+  elevated: runs `"...\QAC Computer Updater.exe" --reminder`. Mac: the LaunchAgent runs the app
+  with `--reminder` (`StartCalendarInterval` Hour 10, with Weekday for weekly or Day for monthly).
+- `--reminder`: exit silently if the reminder is off in `settings.json`, or the computer was
+  checked recently: every day, a check that same day; every week, under 6 days ago; every month,
+  under 25 days ago. Otherwise show a small,
+  friendly notice "Time for your computer check-up" with **Check now** and **Not now**.
+  Check now opens the app (on Windows through the exe, which asks for admin; on the Mac it also
+  starts the check). Windows runs a missed reminder when the PC is next on; the Mac runs it on waking
+  from sleep, but skips it if the Mac was turned off at that time.
 
 ### Windows host details
 
@@ -226,8 +244,8 @@ shape in `qac/shared/MODEL.md`.
   bookmarks, sessions or Wi-Fi passwords.
 - Never install anything into this PC's real Program Files, ProgramData, Start menu or Task
   Scheduler, or the Mac's real /Applications or LaunchAgents, while testing: use the override
-  variables. Real installs only in the lab VM (`C:\Dev\VM-TestBench\bin\vmtb`, snapshot first,
-  never type a password).
+  variables. Real installs only in a test virtual machine (snapshot first, never type a
+  password).
 - Samples use "Pat Smith" / "Pat's laptop" / "Pat's MacBook Air", never a real name.
 
 ## Who owns which files (five sessions share this folder on branch `qac-apps`)
@@ -271,9 +289,9 @@ Ignore. Without `-EmbedIn` everything is as before.
   `tools/qac-launcher/build.ps1`, owned by qac-win-window).
 - The installers copy: Windows `QAC Computer Updater.exe`, `qac.ico`, `collect\`
   (Assess-Windows.ps1, WindowParts.ps1, Update-Windows.ps1, UpdateCore.ps1, UpdateWindow.ps1,
-  `update\`), `qac\shared\kb.json`, `qac\windows\` (without `bin`). Mac: the prebuilt
+  `update\`), `qac\shared\kb.json`, `qac\shared\lessons.json`, `qac\windows\` (without `bin`). Mac: the prebuilt
   `qac/mac/bin/QAC Mac Updater.app`, which already holds what it needs (`app/engine.js`,
-  `app/kb.js`, `collect/assess-mac.sh`, `collect/update-mac.sh`, `collect/mac-update/`) in
+  `app/kb.js`, `qac/shared/lessons.json`, `collect/assess-mac.sh`, `collect/update-mac.sh`, `collect/mac-update/`) in
   `Contents/Resources/`.
 - The windows start with: Windows `QAC Computer Updater.exe [--reminder]`; Mac
   `open -a "QAC Mac Updater" [--args --reminder]`.

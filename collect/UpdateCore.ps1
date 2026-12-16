@@ -147,7 +147,7 @@ function Test-Internet {
 
 # ------------------------------------------------------------------ winget --
 
-# Where winget is. As WTS PC Care finds it (winget_deploy.ps1, Resolve-WinGet): the App Installer
+# Where winget is. As PC Care finds it (winget_deploy.ps1, Resolve-WinGet): the App Installer
 # package's own folder (newest version), which works from any administrator account; then the
 # usual command. The update step runs as administrator, and winget's usual shortcut (in the
 # person's own AppData\Local\Microsoft\WindowsApps) and anything else on Path can be replaced by
@@ -201,14 +201,14 @@ function Find-Winget {
     return $null
 }
 
-# Whether winget answers (WTS PC Care: Test-WinGetResponds).
+# Whether winget answers (PC Care: Test-WinGetResponds).
 function Test-WingetWorks([string]$Exe) {
     if (-not $Exe) { return $false }
     $r = Invoke-Quiet $Exe '--version' 30
     return (-not $r.timedOut -and $r.code -eq 0)
 }
 
-# WTS PC Care's winget repair (update\repair_winget.ps1): registers App Installer for this
+# PC Care's winget repair (update\repair_winget.ps1): registers App Installer for this
 # account or, failing that, repairs it with Microsoft's WinGet module after checking that every
 # file of it is signed by Microsoft. Returns winget's path, or $null.
 function Repair-Winget {
@@ -292,7 +292,7 @@ function Get-WingetUpdates {
     # Read-WingetTable returns its list as one object: wrapping it in @() would make a list of
     # one list, and every row would then be read as all of them at once.
     $rows = Read-WingetTable $r.out
-    # A cut-short id is matched to the one full id it starts with, as WTS PC Care's
+    # A cut-short id is matched to the one full id it starts with, as PC Care's
     # winget_verify.ps1 does; with no single match the program is not updated by winget.
     $cut = [string][char]0x2026
     if (@($rows | Where-Object { "$($_.id)".EndsWith($cut) }).Count -gt 0) {
@@ -308,14 +308,14 @@ function Get-WingetUpdates {
     return @{ ok = (-not $failed -or $list.Count -gt 0); list = $list }
 }
 
-# A winget id as WTS PC Care accepts one (winget_deploy.ps1, Assert-PlanPackage), or $null.
+# A winget id as PC Care accepts one (winget_deploy.ps1, Assert-PlanPackage), or $null.
 function Get-SafeWingetId($Id) {
     $s = "$Id".Trim()
     if ($s -match '^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$') { return $s }
     return $null
 }
 
-# WTS PC Care's reading of winget's exit codes (winget_deploy.ps1): which mean nothing needed
+# PC Care's reading of winget's exit codes (winget_deploy.ps1): which mean nothing needed
 # doing, which are worth one more try after the other programs, and what each failure means.
 $WG_NO_CHANGE = @{
     '-1978335189' = 'Already up to date'                                    # 0x8A15002B
@@ -481,7 +481,7 @@ function Get-InstalledPrograms {
     return @($list | Sort-Object { $_.name })
 }
 
-# Runs a program with no window and returns @{ code; out; timedOut }. Like WTS PC Care, its
+# Runs a program with no window and returns @{ code; out; timedOut }. Like PC Care, its
 # output is read for at most 10 seconds after it ends: a helper it leaves running (an app an
 # installer starts, a copy of an uninstaller) can hold the output open for ever.
 function Invoke-Quiet([string]$Exe, [string]$Arguments, [int]$TimeoutSec) {
@@ -1275,7 +1275,7 @@ function Wait-ProgramClosed($Task, $E, [string]$Name = '') {
     } finally { $Task.canClose = $false; $Task.closeRequest = $false }
 }
 
-# Whether Windows Installer is busy, without touching its lock (WTS PC Care:
+# Whether Windows Installer is busy, without touching its lock (PC Care:
 # Test-WindowsInstallerBusy). $true, $false, or $null when it cannot tell.
 function Test-InstallerBusy {
     $h = $null
@@ -1290,7 +1290,7 @@ function Test-InstallerBusy {
     }
 }
 
-# What is installing, in WTS PC Care's words (Get-InstallerBlockerTable).
+# What is installing, in PC Care's words (Get-InstallerBlockerTable).
 function Get-InstallerBusyWith {
     $table = @(
         @('^officec2rclient$|^officeclicktorun$', 'Office updates'), @('^(dcu-cli|dellcommandupdate)$', 'Dell Command Update'),
@@ -1306,7 +1306,7 @@ function Get-InstallerBusyWith {
 }
 
 # Waits, at most $Seconds, while Windows Installer is busy with something else; then goes on
-# and lets the installer report what it finds (as WTS PC Care does).
+# and lets the installer report what it finds (as PC Care does).
 function Wait-InstallerIdle($Task, [int]$Seconds) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     $t0 = Get-Date
@@ -1351,7 +1351,7 @@ function Set-Skipped($Task) {
     Set-Task $Task 'skipped' $msg
 }
 
-# One more try after the other programs, for a failure that can clear (WTS PC Care retries
+# One more try after the other programs, for a failure that can clear (PC Care retries
 # these once). False when it has had its second try.
 function Request-Retry($Task, $Rec, $Code, [string]$Message) {
     if ($Task.retried) { return $false }
@@ -1433,7 +1433,7 @@ function Invoke-ProgramUpdate($Task, $P, $Rec) {
             return
         }
     }
-    # Check it took (as WTS PC Care's winget_verify.ps1 does): the same entry still showing the
+    # Check it took (as PC Care's winget_verify.ps1 does): the same entry still showing the
     # same version means it did not.
     $changed = $true
     if ($before -and $P.key) {
@@ -1714,7 +1714,7 @@ function ConvertTo-Signed($Code) {
     try { return [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]([int64]$Code -band 0xFFFFFFFFL)), 0) } catch { return [int]$Code }
 }
 
-# Runs one of WTS PC Care's scripts and passes on its progress lines (@@WTS_STEP@@{json}).
+# Runs one of PC Care's scripts and passes on its progress lines (@@WTS_STEP@@{json}).
 # Stops a process and every process it started.
 function Stop-ProcessTree([int]$Id) {
     try {
@@ -1727,7 +1727,7 @@ function Stop-ProcessTree([int]$Id) {
         [void]$k.WaitForExit(30000)
     } catch {}
 }
-# Runs one of WTS PC Care's scripts, at most 2 hours (the limit PC Care gives them).
+# Runs one of PC Care's scripts, at most 2 hours (the limit PC Care gives them).
 function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Arguments, [int]$LimitSec = 7200) {
     $U = $global:CheckupUpd
     $path = [IO.Path]::Combine($U.ScriptDir, 'update\' + $File)
@@ -1963,7 +1963,7 @@ function Invoke-PlanTask($T, $Facts) {
         switch ($T.kind) {
             'restore' { New-CheckupRestorePoint $T }
             'program' {
-                # As WTS PC Care does before it installs anything: refresh winget's catalog once.
+                # As PC Care does before it installs anything: refresh winget's catalog once.
                 if (-not $U.Refreshed -and -not $U.DryRun -and $U.Winget -and -not $U.AppUpdatesFile) {
                     $U.Refreshed = $true
                     Set-TaskProgress $T 'Refreshing winget''s catalog...' $null
@@ -1995,7 +1995,7 @@ function Invoke-PlanTask($T, $Facts) {
     if ($T.kind -eq 'restore') { $U.Run.steps += @{ key = 'restore-point'; state = $T.state; message = $T.detail } }
 }
 
-# The second try for programs whose failure can clear (WTS PC Care retries those once, after
+# The second try for programs whose failure can clear (PC Care retries those once, after
 # the others and once Windows Installer is free).
 function Invoke-Retries($List, $Facts) {
     if (-not $global:CheckupUpd.DryRun) { Start-Sleep -Seconds 15 }

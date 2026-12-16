@@ -8,7 +8,8 @@
 # The page only opens web pages, and only the five below, written as they are in AI.md: nothing is
 # built from data, sent or downloaded. The app runs as administrator, so a page is opened through
 # Explorer, which hands it to the person's own browser, running as them and not as administrator.
-# Open-QacAiLink is the only way this page opens anything.
+# Open-QacAiLink is the only way this page opens anything. (The one other button, "Take the scam
+# safety lessons", opens the Scam safety page of this same app: Show-Page, not a web link.)
 
 # The five web pages (qac\shared\AI.md, "Links (exact)"), by button.
 $script:QacAiLinks = [ordered]@{
@@ -30,12 +31,12 @@ $script:QacAiChapters = @(
 )
 # "Stay safe from AI scams": habits that stop voice, video and message fakes (qac/shared/AI.md).
 $script:QacAiScamHabits = @(
-    @{ title = 'Agree on a family safe word'; text = 'If a call sounds like family asking for money, ask for the word. A copied voice will not know it.' }
+    @{ title = 'Agree on a family secret word'; text = 'If a call sounds like family asking for money, ask for the word. A scammer using a copied voice should not know it.' }
     @{ title = 'Hang up and call back'; text = 'If a call, text or email says it is your bank, the government or a relative in trouble, call back on a number you already know.' }
-    @{ title = 'Never let a caller into your computer'; text = 'Real companies do not call to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.' }
+    @{ title = 'Never let a caller into your computer'; text = 'Hang up on anyone who calls out of the blue to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.' }
     @{ title = 'Warnings with a phone number are fake'; text = 'A pop-up that says your computer is infected and gives a number to call is a scam. Close the browser, or restart the computer.' }
-    @{ title = 'No gift cards, crypto or wire transfers'; text = 'Nobody real asks to be paid that way. Being rushed to pay is the surest sign of a scam.' }
-    @{ title = 'Go to websites yourself'; text = 'AI writes messages with no mistakes. Instead of clicking a link, type the address you know or use the company''s app.' }
+    @{ title = 'No gift cards, crypto or wire transfers to anyone who contacts you first'; text = 'Scammers ask to be paid this way because the money is hard to get back. Being rushed to pay is a big warning sign.' }
+    @{ title = 'Go to websites yourself'; text = 'AI can write messages with no mistakes. Instead of clicking a link, type the address you know or use the company''s app.' }
 )
 
 # How a page is opened: Explorer, from the Windows folder (as Windows gives it, not from an
@@ -123,7 +124,7 @@ function Show-QacAiPage($Panel) {
     $fr = New-QacAiButton ('Le cours en fran' + [char]0x00E7 + 'ais') $false 'french'
     $fr.Language = [Windows.Markup.XmlLanguage]::GetLanguage('fr-CA')
     [void]$sp.Children.Add((New-QacAiButtons @((New-QacAiButton 'Start the course' $true 'course'), $fr) '0,20,0,0'))
-    [void]$sp.Children.Add((New-QacAiSmall 'Opens canadians.ailiteracyforall.ca in your web browser.'))
+    [void]$sp.Children.Add((New-QacAiSmall 'Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.'))
     $card.Child = $sp
     [void]$Panel.Children.Add($card)
 
@@ -182,7 +183,7 @@ function Show-QacAiPage($Panel) {
     [void]$sp3.Children.Add($p3)
     [void]$sp3.Children.Add((New-QacAiButtons @((New-QacAiButton 'See the Government of Canada page' $false 'proof'))))
     [void]$sp3.Children.Add((New-QacAiSmall 'Opens ised-isde.canada.ca in your web browser.'))
-    $box = New-QacWhatToDo 'Government of Canada websites end in canada.ca or gc.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.' 'Good to know:'
+    $box = New-QacWhatToDo 'Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.' 'Good to know:'
     $box.Margin = '0,18,0,0'
     [void]$sp3.Children.Add($box)
     [void]$g3.Children.Add($sp3)
@@ -201,7 +202,7 @@ function Show-QacAiPage($Panel) {
     $hs5 = New-Object Windows.Controls.StackPanel
     [Windows.Controls.Grid]::SetColumn($hs5, 1)
     [void]$hs5.Children.Add((New-QacAiTitle 'Stay safe from AI scams' '0,9,0,0'))
-    $p5 = New-QacWrapText 'Criminals now use AI to copy a person''s voice, make fake videos and write convincing messages. These habits keep you safe.' 15.5 '#36413A'
+    $p5 = New-QacWrapText 'Criminals now use AI to copy a person''s voice, make fake videos and write convincing messages. These habits help keep you safe.' 15.5 '#36413A'
     $p5.Margin = '0,10,0,0'
     [void]$hs5.Children.Add($p5)
     [void]$g5.Children.Add($hs5)
@@ -241,6 +242,13 @@ function Show-QacAiPage($Panel) {
     $box5 = New-QacWhatToDo 'Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.' 'If it happened:'
     $box5.Margin = '0,4,0,0'
     [void]$sp5.Children.Add($box5)
+    # The scam safety lessons: a page of this app (not a web link).
+    $lb = New-QacLookButton 'Take the scam safety lessons' $false
+    $lb.HorizontalAlignment = 'Left'
+    $lb.Margin = '0,18,0,0'
+    [Windows.Automation.AutomationProperties]::SetAutomationId($lb, 'Ai-lessons')
+    $lb.Add_Click({ param($s, $e) Show-Page 'lessons' })
+    [void]$sp5.Children.Add($lb)
     $card5.Child = $sp5
     [void]$Panel.Children.Add($card5)
 
@@ -263,7 +271,7 @@ function Show-QacAiPage($Panel) {
     $li = New-QacIcon 'lock' 16 '#5E6A62'
     $li.Margin = '0,1,8,0'; $li.VerticalAlignment = 'Top'
     [void]$pg.Children.Add($li)
-    $pt = New-QacWrapText 'These buttons only open the course websites. Nothing from this computer is sent anywhere.' 13 '#5E6A62'
+    $pt = New-QacWrapText 'The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.' 13 '#5E6A62'
     [Windows.Controls.Grid]::SetColumn($pt, 1)
     [void]$pg.Children.Add($pt)
     [void]$Panel.Children.Add($pg)

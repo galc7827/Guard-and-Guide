@@ -1,4 +1,4 @@
-# QAC icon: the Queen Anne Circle street sign (qac\DESIGN.md "The app icon"): a sign-green plate
+# QAC icon: a street sign (qac\DESIGN.md "The app icon"): a sign-green plate
 # with a white inner border and "QAC" in the road-sign typeface (Bahnschrift Bold, which Windows
 # has). Writes qac.ico (16-256 px) and qac-256.png. Run it again to redraw:
 #   powershell -ExecutionPolicy Bypass -File qac\brand\make-icon.ps1

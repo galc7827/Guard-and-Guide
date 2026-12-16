@@ -46,6 +46,9 @@ enum { kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers 
   if (b.tag >= 0 && b.tag < (NSInteger)l.count) QOpenAiLink(l[b.tag]);
 }
 
+// Not a web link: the lessons are a page of this app.
+- (void)aiLessonsPressed:(id)s { [self show:@"lessons"]; }
+
 - (QButton *)aiButton:(NSString *)title style:(NSInteger)style link:(NSInteger)link in:(NSView *)v x:(CGFloat)x y:(CGFloat)y {
   QButton *b = QBtn(v, title, style, self, @selector(aiLinkPressed:), x, y);
   b.tag = link;
@@ -76,7 +79,7 @@ enum { kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers 
   CGFloat by = NSMaxY(x1.frame) + 20;
   QButton *start = [self aiButton:@"Start the course" style:0 link:kAiCourse in:c1 x:pad y:by];
   [self aiButton:@"Le cours en fran\u00e7ais" style:1 link:kAiFrench in:c1 x:NSMaxX(start.frame) + 12 y:by];
-  NSTextField *n1 = QText(c1, @"Opens canadians.ailiteracyforall.ca in your web browser.", QF(13, NO), QC(kQText4), pad, by + kQBtnH + 10, iw);
+  NSTextField *n1 = QText(c1, @"Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.", QF(13, NO), QC(kQText4), pad, by + kQBtnH + 10, iw);
   c1.frame = NSMakeRect(0, y, QW, NSMaxY(n1.frame) + 26);
   y = NSMaxY(c1.frame) + 16;
 
@@ -116,7 +119,7 @@ enum { kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers 
   CGFloat by3 = NSMaxY(x3.frame) + 20;
   [self aiButton:@"See the Government of Canada page" style:1 link:kAiProof in:c3 x:pad y:by3];
   NSTextField *n3 = QText(c3, @"Opens ised-isde.canada.ca in your web browser.", QF(13, NO), QC(kQText4), pad, by3 + kQBtnH + 10, iw);
-  CGFloat wb = QWhatToDo(c3, @"Good to know:", @"Government of Canada websites end in canada.ca or gc.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.",
+  CGFloat wb = QWhatToDo(c3, @"Good to know:", @"Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.",
     pad, NSMaxY(n3.frame) + 20, iw);
   c3.frame = NSMakeRect(0, y, QW, wb + 28);
   y = NSMaxY(c3.frame) + 16;
@@ -125,15 +128,15 @@ enum { kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers 
   QCard *c5 = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
   QMakeLineIcon(c5, @"bell", kQGreen, pad, 25, 24);
   NSTextField *t5 = QText(c5, @"Stay safe from AI scams", QSignFont(22), QC(kQInk), pad + 36, 24, iw - 36);
-  NSTextField *x5 = QText(c5, @"Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits keep you safe.",
+  NSTextField *x5 = QText(c5, @"Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits help keep you safe.",
     QF(16, NO), QC(kQText2), pad, NSMaxY(t5.frame) + 12, iw);
   NSArray *habits = @[
-    @[@"Agree on a family safe word", @"If a call sounds like family asking for money, ask for the word. A copied voice will not know it."],
+    @[@"Agree on a family secret word", @"If a call sounds like family asking for money, ask for the word. A scammer using a copied voice should not know it."],
     @[@"Hang up and call back", @"If a call, text or email says it is your bank, the government or a relative in trouble, call back on a number you already know."],
-    @[@"Never let a caller into your computer", @"Real companies do not call to fix your computer. Do not install anything or let anyone see or control your screen because someone asked."],
+    @[@"Never let a caller into your computer", @"Hang up on anyone who calls out of the blue to fix your computer. Do not install anything or let anyone see or control your screen because someone asked."],
     @[@"Warnings with a phone number are fake", @"A pop-up that says your computer is infected and gives a number to call is a scam. Close the browser, or restart the computer."],
-    @[@"No gift cards, crypto or wire transfers", @"Nobody real asks to be paid that way. Being rushed to pay is the surest sign of a scam."],
-    @[@"Go to websites yourself", @"AI writes messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app."]
+    @[@"No gift cards, crypto or wire transfers to anyone who contacts you first", @"Scammers ask to be paid this way because the money is hard to get back. Being rushed to pay is a big warning sign."],
+    @[@"Go to websites yourself", @"AI can write messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app."]
   ];
   CGFloat hy = NSMaxY(x5.frame) + 6;
   for (NSUInteger i = 0; i < habits.count; i++) {
@@ -150,7 +153,8 @@ enum { kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers 
   }
   CGFloat wb5 = QWhatToDo(c5, @"If it happened:", @"Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.",
     pad, hy + 6, iw);
-  c5.frame = NSMakeRect(0, y, QW, wb5 + 28);
+  QBtn(c5, @"Take the scam safety lessons", 1, self, @selector(aiLessonsPressed:), pad, wb5 + 18);
+  c5.frame = NSMakeRect(0, y, QW, wb5 + 18 + kQBtnH + 26);
   y = NSMaxY(c5.frame) + 16;
 
   // ---- 5. also free: for students and for teachers
@@ -165,7 +169,7 @@ enum { kAiCourse = 0, kAiFrench = 1, kAiProof = 2, kAiStudents = 3, kAiTeachers 
 
   // ---- at the bottom: what the buttons do, and do not do
   QMakeLineIcon(col, @"lock", kQText4, 0, y + 1, 16);
-  NSTextField *pv = QLine(col, @"These buttons only open the course websites. Nothing from this computer is sent anywhere.", QF(13, NO), QC(kQText4), 24, y, QW - 24, NSTextAlignmentLeft);
+  NSTextField *pv = QLine(col, @"The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.", QF(13, NO), QC(kQText4), 24, y, QW - 24, NSTextAlignmentLeft);
   [self endColumn:NSMaxY(pv.frame)];
 }
 

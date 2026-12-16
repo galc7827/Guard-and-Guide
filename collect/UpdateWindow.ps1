@@ -496,7 +496,7 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
 
     # ---- Windows and drivers
     # The restore point cannot be turned off: nothing changes until Windows has made one.
-    $S.sys.restore = Add-SystemCard 'E81C' '#475467' '#F2F4F7' 'Restore point first' 'Always made before anything changes, so it can all be undone. If it cannot be made, nothing is changed.' $true $false '' ''
+    $S.sys.restore = Add-SystemCard 'E81C' '#475467' '#F2F4F7' 'Restore point first' 'Always made before anything changes, so system changes can be undone if something goes wrong. If it cannot be made, nothing is changed.' $true $false '' ''
     $S.sys.restore.switch.Visibility = 'Collapsed'
     $always = New-Text 'Always' 12.5 '#027A48' 'SemiBold'
     $always.Margin = '0,8,0,0'; $always.VerticalAlignment = 'Top'
@@ -800,6 +800,7 @@ function Set-ProgramCheck([string]$State) {
 function Get-CheckFailedText {
     $S = $script:UW
     $why = 'winget (Microsoft''s app installer) did not answer. Close this window and choose UPDATE again.'
+    if ($S.embed) { $why = 'winget (Microsoft''s app installer) did not answer. To try again, close this app, open it again and choose Updates.' }
     if ($S.programCheck -eq 'offline') { $why = 'this PC isn''t connected to the internet.' }
     elseif (-not $S.hasWinget) { $why = 'winget (Microsoft''s app installer) is not working on this PC.' }
     return 'Couldn''t check for program updates: ' + $why
@@ -1510,7 +1511,7 @@ function Show-DoneScreen {
     if ($S.embed) {
         if ($win11) { $S.NextText.Text = 'When Windows 11 setup has finished and the PC has restarted, open this app again and press Check again. Press Continue to check it now.' }
         elseif ($hold) { $S.NextText.Text = $FirmwareHoldWords + ' Press Continue: this app checks your computer again and shows what changed.' }
-        elseif ($S.result.restart) { $S.NextText.Text = 'Restart the PC to finish installing the updates. After the restart, open this app again and press Check again to see what changed.' }
+        elseif ($S.result.restart) { $S.NextText.Text = 'Restart the PC to finish installing the updates. Press Later and this app checks your computer now; after the restart, open this app again and press Check again to see everything that changed.' }
         else { $S.NextText.Text = 'Press Continue. This app checks your computer again by itself and shows what changed.' }
     } elseif ($hold) {
         $S.NextText.Text = $FirmwareHoldWords + ' Then open Start Check-Up again and choose AFTER to check the PC and finish the report.'

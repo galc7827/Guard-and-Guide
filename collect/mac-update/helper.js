@@ -17,8 +17,7 @@
 //                         the check-ups' program updates (Homebrew's, then newer versions of
 //                         every other app from Homebrew's public cask index), one per line
 //
-// Ported from WTS Mac Care (repository WTS-Onsite-Toolkit, branch
-// claude/mac-updater-prototype-dbbf76, folder mac/wts_mac), noted at each place: version checks
+// Ported from Mac Care (the author's earlier Mac tool, in Python), noted at each place: version checks
 // (casks.py is_newer, apply.py pkg_action), the installed-version versus cask-index check that
 // works without Homebrew (casks.py compare_installed), softwareupdate parsing and sorting
 // (updates.py parse_softwareupdate, macos.py classify) and Microsoft AutoUpdate's list

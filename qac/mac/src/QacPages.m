@@ -196,13 +196,13 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
 - (NSString *)nextReminderWithYear:(BOOL)yr {
   NSDictionary *st = [self settingsDict];
   if (![st[@"reminder"] boolValue]) return @"";
-  return QNextReminder([st[@"reminderDay"] integerValue], yr);
+  return QNextReminder(st[@"reminderEvery"], [st[@"reminderDay"] integerValue], [st[@"reminderWeekday"] integerValue], [self lastCheckDate], yr);
 }
 
 // The line at the foot of the Overview: where things stay, and the next reminder.
 - (CGFloat)footer:(CGFloat)y {
   QMakeLineIcon(self.col, @"lock", kQText4, 0, y + 1, 16);
-  QLine(self.col, @"Everything stays on this Mac. Nothing is sent anywhere.", QF(13, NO), QC(kQText4), 24, y, 420, NSTextAlignmentLeft);
+  QLine(self.col, @"Your checks stay on this Mac. They are never sent anywhere.", QF(13, NO), QC(kQText4), 24, y, 420, NSTextAlignmentLeft);
   NSString *nr = [self nextReminderWithYear:YES];
   if (nr.length) {
     NSString *t = [@"Next reminder: " stringByAppendingString:nr];
@@ -672,8 +672,10 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
 }
 
 // ------------------------------------------------------------------ Settings
-- (void)remToggled:(id)s { self.dayPop.enabled = self.remSwitch.on; [self doSaveSettings]; }
+- (void)remToggled:(id)s { self.dayPop.enabled = self.everyPop.enabled = self.remSwitch.on; [self doSaveSettings]; }
 - (void)dayChosen:(id)s { [self doSaveSettings]; }
+// How often: saved at once, then the row is drawn again with the right day choice.
+- (void)everyChosen:(id)s { [self doSaveSettings]; [self rebuild]; }
 - (void)setSave:(id)s { [self saveReportNow]; }
 
 // Settings > "Who to ask for help": Save keeps both texts (cleaned as when they are read) as the
@@ -714,23 +716,45 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   CGFloat y = [self heading:@"Settings" sub:@"" y:0] + 20;
   NSDictionary *st = [self settingsDict];
   // the reminder: changes are saved as they are made
-  QCard *c = [self settingsCard:@"Monthly reminder" text:@"Once a month, a small notice asks if you'd like to check your Mac. It never starts anything by itself." y:y right:90];
+  QCard *c = [self settingsCard:@"Reminder" text:@"A small notice asks if you'd like to check your Mac, unless it was checked recently. It never starts anything by itself." y:y right:90];
   self.remSwitch = [[QSwitch alloc] initWithFrame:NSMakeRect(QW - 28 - 52, 26, 52, 30)];
   self.remSwitch.on = [st[@"reminder"] boolValue];
   self.remSwitch.target = self;
   self.remSwitch.action = @selector(remToggled:);
   [c addSubview:self.remSwitch];
   CGFloat cy = c.frame.size.height - 8;
-  QLine(c, @"Remind me on day", QF(15, NO), QC(kQInk), 28, cy + 10, 140, NSTextAlignmentLeft);
-  self.dayPop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(160, cy + 4, 72, 30) pullsDown:NO];
-  for (int i = 1; i <= 28; i++) [self.dayPop addItemWithTitle:[NSString stringWithFormat:@"%d", i]];
-  [self.dayPop selectItemAtIndex:[st[@"reminderDay"] intValue] - 1];
-  self.dayPop.enabled = self.remSwitch.on;
-  self.dayPop.font = QF(15, NO);
-  self.dayPop.target = self;
-  self.dayPop.action = @selector(dayChosen:);
-  [c addSubview:self.dayPop];
-  QLine(c, @"of each month, at 10:00 AM", QF(15, NO), QC(kQInk), 240, cy + 10, 220, NSTextAlignmentLeft);
+  // "Remind me [Every day | Every week | Every month] (on [Monday] | on day [1]) at 10:00 AM"
+  NSString *every = st[@"reminderEvery"];
+  self.remShown = every;
+  QLine(c, @"Remind me", QF(15, NO), QC(kQInk), 28, cy + 10, 84, NSTextAlignmentLeft);
+  self.everyPop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(110, cy + 4, 136, 30) pullsDown:NO];
+  [self.everyPop addItemsWithTitles:@[@"Every day", @"Every week", @"Every month"]];
+  [self.everyPop selectItemAtIndex:[every isEqualToString:@"day"] ? 0 : [every isEqualToString:@"week"] ? 1 : 2];
+  self.everyPop.enabled = self.remSwitch.on;
+  self.everyPop.font = QF(15, NO);
+  self.everyPop.target = self;
+  self.everyPop.action = @selector(everyChosen:);
+  [c addSubview:self.everyPop];
+  CGFloat x = 256;
+  self.dayPop = nil;
+  if (![every isEqualToString:@"day"]) {
+    BOOL wk = [every isEqualToString:@"week"];
+    NSString *on = wk ? @"on" : @"on day";
+    CGFloat ow = QLabelW(on, QF(15, NO)) + 6;
+    QLine(c, on, QF(15, NO), QC(kQInk), x, cy + 10, ow, NSTextAlignmentLeft);
+    x += ow + 2;
+    self.dayPop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x, cy + 4, wk ? 124 : 72, 30) pullsDown:NO];
+    if (wk) [self.dayPop addItemsWithTitles:@[@"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday", @"Sunday"]];
+    else for (int i = 1; i <= 28; i++) [self.dayPop addItemWithTitle:[NSString stringWithFormat:@"%d", i]];
+    [self.dayPop selectItemAtIndex:[st[wk ? @"reminderWeekday" : @"reminderDay"] intValue] - 1];
+    self.dayPop.enabled = self.remSwitch.on;
+    self.dayPop.font = QF(15, NO);
+    self.dayPop.target = self;
+    self.dayPop.action = @selector(dayChosen:);
+    [c addSubview:self.dayPop];
+    x += self.dayPop.frame.size.width + 10;
+  }
+  QLine(c, @"at 10:00 AM", QF(15, NO), QC(kQInk), x, cy + 10, 120, NSTextAlignmentLeft);
   self.settingsNote = QLine(c, self.saveNote ?: @"", QF(14, NO), QC(0x166534), 28, cy + 46, QW - 56, NSTextAlignmentLeft);
   c.frame = NSMakeRect(0, y, QW, cy + 46 + (self.saveNote.length ? 22 : 0) + 22);
   y = NSMaxY(c.frame) + 20;
@@ -767,17 +791,17 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
   NSTextField *h = QLine(c, @"Privacy", QSignFont(20), QC(kQInk), 28, 24, QW - 56, NSTextAlignmentLeft);
   QMakeLineIcon(c, @"lock", kQGreen, 28, NSMaxY(h.frame) + 12, 20);
-  NSTextField *t = QText(c, @"Everything stays on this Mac. The app never looks at your saved passwords, browsing history or files, and nothing is sent anywhere.", QF(15, NO), QC(kQText2), 60, NSMaxY(h.frame) + 10, QW - 88);
+  NSTextField *t = QText(c, @"Your checks stay on this Mac and are never sent anywhere. The app never reads your saved passwords, browsing history, cookies or personal files. From your web browsers, it notes only their add-ons, search engine and the websites allowed to send you notifications.", QF(15, NO), QC(kQText2), 60, NSMaxY(h.frame) + 10, QW - 88);
   NSTextField *d = QText(c, [@"Saved checks: " stringByAppendingString:self.dataDir], QF(13, NO), QC(kQText4), 28, NSMaxY(t.frame) + 10, QW - 56);
   c.frame = NSMakeRect(0, y, QW, NSMaxY(d.frame) + 24);
   y = NSMaxY(c.frame) + 20;
   // uninstall
   if (QExists([self.dataDir stringByAppendingPathComponent:@"uninstall-qac-mac.sh"])) {
-    c = [self settingsCard:@"Uninstall" text:@"Removes the app and its monthly reminder. You can choose to keep your past checks." y:y right:150];
+    c = [self settingsCard:@"Uninstall" text:@"Removes the app and its reminder. You can choose to keep your past checks." y:y right:150];
     QButton *u = QBtn(c, @"Uninstall...", 2, self, @selector(uninstallPressed:), 0, 0);
     [u setFrameOrigin:NSMakePoint(QW - 28 - u.frame.size.width, (c.frame.size.height - kQBtnH) / 2)];
   } else {
-    c = [self settingsCard:@"Uninstall" text:@"Quit the app, then open the Applications folder and drag QAC Mac Updater to the Trash. If you used the monthly reminder, turn it off above first. Your saved checks stay in the folder named under Privacy; drag that folder to the Trash too if you do not want them." y:y right:0];
+    c = [self settingsCard:@"Uninstall" text:@"Quit the app, then open the Applications folder and drag QAC Mac Updater to the Trash. If you used the reminder, turn it off above first. Your saved checks stay in the folder named under Privacy; drag that folder to the Trash too if you do not want them." y:y right:0];
   }
   y = NSMaxY(c.frame) + 20;
   QLine(col, @"QAC Mac Updater, version " QAC_VERSION, QF(13, NO), QC(kQText4), 4, y, 300, NSTextAlignmentLeft);

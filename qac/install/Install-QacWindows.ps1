@@ -227,8 +227,8 @@ function Show-Page([string]$Name) {
 (El 'WelcomeIntro').Text = 'QAC Computer Updater checks how this computer is doing and helps keep it up to date. Installing it will:'
 foreach ($b in @(
     'Put it on this computer and add it to the Start menu',
-    'Remind you once a month to check the computer',
-    'Keep everything on this computer. Nothing is sent anywhere.'
+    'Remind you once a month to check the computer (you can change how often in Settings)',
+    'Keep its checks on this computer. They are never sent anywhere.'
 )) { [void](El 'Bullets').Children.Add((New-Bullet $b)) }
 
 $showInstalled = $installedVersion
@@ -374,7 +374,7 @@ if ($Preview) {
     switch -Wildcard ($Preview) {
         'working' { Show-Page 'Working'; (El 'Bar').Value = 55; (El 'WorkStep').Text = 'Adding it to the Start menu'; (El 'BtnPrimary').Visibility = 'Collapsed'; (El 'BtnSecondary').Visibility = 'Collapsed' }
         'done' { Show-Done @{ upgraded = $false; warnings = @() } }
-        'done-warn' { Show-Done @{ upgraded = $true; warnings = @('The monthly reminder could not be set up. You can turn it on later in the app''s Settings.') } }
+        'done-warn' { Show-Done @{ upgraded = $true; warnings = @('The reminder could not be set up. You can turn it on later in the app''s Settings.') } }
         'error' { Show-Error 'QAC Computer Updater is open. Close it, then run the installer again.' }
     }
     if ($SavePng) {

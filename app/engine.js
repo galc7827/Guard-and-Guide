@@ -599,7 +599,7 @@
       else gen = n[0] === '1' ? parseInt(n.slice(0, 2), 10) : parseInt(n[0], 10);
       return gen >= 8;
     }
-    if (/core i[3579] cpu|core2|core 2|pentium (dual|d |4)|pentium cpu|celeron cpu|celeron m|athlon (ii|64)|phenom|opteron|sempron|turion|\bfx-|\ba\d{1,2}-\d{4}|\be\d-\d{4}/.test(c)) return false;
+    if (/core i[3579] cpu|core2|core 2|pentium (dual|d |4)|celeron m|athlon (ii|64)|phenom|opteron|sempron|turion|\bfx-|\ba\d{1,2}-\d{4}|\be\d-\d{4}/.test(c)) return false;
     m = c.match(/ryzen.*?\b(\d)\d{3}[a-z]*\b/);
     if (m) return parseInt(m[1], 10) >= 2;
     return null;
@@ -2134,7 +2134,7 @@
             id: 'mac-support-ending', priority: ts.state === 'ending' ? 'soon' : 'optional',
             title: 'Plan ahead: updates for this Mac end around ' + ts.text.replace(' (expected)', ''),
             body: up.targetName + ' is the newest system this ' + up.model.name + ' can run. Apple is expected to stop its security fixes around ' + ts.text.replace(' (expected)', '') + '. Nothing to do now, but budget for a replacement around then.',
-            tech: up.target === '26' ? 'Apple said Intel Macs on Tahoe get security updates for about three years after Tahoe; macOS 27 needs Apple silicon.' : ''
+            tech: up.target === '26' ? 'Apple has said Intel Macs on Tahoe will get security updates for at least three years. macOS 27 needs Apple silicon.' : ''
           });
         }
         if (!up.atNewest) {
@@ -2228,12 +2228,12 @@
       const titles = s.updates.pending.map((p) => p.title).filter(Boolean);
       add({ id: 'updates-install', priority: 'urgent', title: titles.length === 1 ? 'Install the waiting update' : 'Install the ' + plural(titles.length, 'waiting update'),
         body: 'Updates fix security holes. These were waiting: ' + joinList(titles, 5) + '.',
-        steps: [mac ? 'Apple menu > ' + (settings13 ? 'System Settings > General > Software Update' : cmpVer(macKey(s.os.version), '10.14') >= 0 ? 'System Preferences > Software Update' : 'App Store > Updates') + '.' : 'Settings > Windows Update > Install all.'] });
+        steps: [mac ? 'Apple menu > ' + (settings13 ? 'System Settings > General > Software Update' : cmpVer(macKey(s.os.version), '10.14') >= 0 ? 'System Preferences > Software Update' : 'App Store > Updates') + '.' : 'Settings > Windows Update > Download & install (or Install all). (Windows 10: Settings > Update & Security > Windows Update.)'] });
     }
     if (c['updates-auto'] && c['updates-auto'].status !== 'pass') {
       add({ id: 'updates-auto', priority: 'soon', title: 'Turn automatic updates back on',
         body: 'Automatic updates are ' + lc(c['updates-auto'].value) + '. With them on, security fixes install without anyone having to remember.',
-        steps: [mac ? 'Software Update preferences: tick "Automatically keep my Mac up to date" and "Install system data files and security updates".' : 'Settings > Windows Update: resume updates and leave them on.'] });
+        steps: [mac ? (settings13 ? 'System Settings > General > Software Update > click the (i) next to Automatic Updates and turn on all the options.' : 'Software Update preferences: tick "Automatically keep my Mac up to date" and "Install system data files and security updates".') : 'Settings > Windows Update: resume updates and leave them on (Windows 10: Settings > Update & Security > Windows Update). If Windows Update says some settings are managed, or will not start, ask someone who knows computers.'] });
     }
     if (c.reboot && c.reboot.status === 'warn') add({ id: 'reboot', priority: 'soon', title: 'Restart to finish installing updates', body: 'Some updates only take effect after a restart. Restarting once a week is a good habit.' });
 
@@ -2266,10 +2266,10 @@
     if (c.encryption && c.encryption.status === 'warn' && /off|suspend/i.test(c.encryption.value) || (c.encryption && c.encryption.status === 'info' && /^off$/i.test(c.encryption.value))) {
       add({ id: 'encryption', priority: /suspend/i.test(c.encryption.value) ? 'soon' : 'optional', title: 'Turn on disk encryption (' + (mac ? 'FileVault' : 'BitLocker / Device encryption') + ')',
         body: 'Encryption keeps your files private if the computer is lost or stolen. Write down the recovery key and keep it somewhere safe, or save it to your ' + (mac ? 'Apple' : 'Microsoft') + ' account: without it, files cannot be recovered if the password is forgotten.',
-        steps: [mac ? (settings13 ? 'System Settings > Privacy & Security > FileVault > Turn On.' : 'System Preferences > Security & Privacy > FileVault > Turn On FileVault.') : 'Settings > Privacy & security > Device encryption (or Control Panel > BitLocker Drive Encryption).'] });
+        steps: [mac ? (settings13 ? 'System Settings > Privacy & Security > FileVault > Turn On.' : 'System Preferences > Security & Privacy > FileVault > Turn On FileVault.') : 'Settings > Privacy & security > Device encryption (Windows 10: Settings > Update & Security > Device encryption), or Control Panel > BitLocker Drive Encryption.'] });
     }
     if (c['secure-boot'] && c['secure-boot'].status === 'warn') add({ id: 'secure-boot', priority: 'optional', title: 'Turn on Secure Boot', body: 'Secure Boot stops some of the nastiest malware from loading before Windows starts. It is a firmware (BIOS) setting.', tech: c['secure-boot'].value.indexOf('legacy') >= 0 ? 'Needs GPT disk (mbr2gpt) and UEFI mode first.' : '' });
-    if (c.uac && c.uac.status !== 'pass') add({ id: 'uac', priority: 'urgent', title: 'Turn User Account Control back on', body: 'It asks before programs make system changes, which blocks a lot of malware.' });
+    if (c.uac && c.uac.status !== 'pass') add({ id: 'uac', priority: 'urgent', title: 'Turn User Account Control back on', body: 'It asks before programs make system changes, which helps stop malware.' });
     if (c['defender-extras'] && c['defender-extras'].status === 'warn') {
       add({ id: 'defender-extras', priority: 'soon', title: 'Turn on Microsoft Defender\'s extra protection',
         body: 'Microsoft Defender has ' + lcFirst(c['defender-extras'].value.replace(/^Off: /, '')) + ' turned off. ' +
@@ -2278,7 +2278,7 @@
           'Windows Security, then App & browser control, then Reputation-based protection settings: Potentially unwanted app blocking on (Block apps and Block downloads).'] });
     }
     if (c.smartscreen && c.smartscreen.status === 'warn') add({ id: 'smartscreen', priority: 'soon', title: 'Turn SmartScreen back on',
-      body: 'SmartScreen warns before a downloaded program or file that is unknown or unsafe opens, which stops many fake installers and scam "support" tools.',
+      body: 'SmartScreen warns before a downloaded program or file that is unknown or unsafe opens, which helps stop fake installers and scam "support" tools.',
       steps: ['Windows Security, then App & browser control, then Reputation-based protection settings: Check apps and files on.'] });
     if (c.smb1 && c.smb1.status === 'fail') add({ id: 'smb1', priority: 'soon', title: 'Turn off SMBv1', body: 'This decades-old file-sharing protocol was used by the WannaCry ransomware. Nothing at home should need it.', steps: ['Windows Features: untick "SMB 1.0/CIFS File Sharing Support".'] });
     if (c.sip && c.sip.status !== 'pass') add({ id: 'sip', priority: 'urgent', title: 'Turn System Integrity Protection back on', body: 'It protects core macOS files from tampering. It is turned on from Recovery mode (csrutil enable).' });
@@ -2294,7 +2294,7 @@
           'If it already has the newest: start the Mac from Recovery (hold Command and R while it starts) and choose Reinstall macOS. This keeps files, apps and settings.'],
         tech: 'osascript -l JavaScript does not start' + (said ? ': ' + said : '') + (md ? ' (JavaScriptOSA loads WebInspector, which loads /System/Library/PrivateFrameworks/MobileDevice.framework).' : '.') });
     }
-    if (c.gatekeeper && c.gatekeeper.status === 'fail') add({ id: 'gatekeeper', priority: 'urgent', title: 'Turn Gatekeeper back on', body: 'Gatekeeper checks apps before they open. With it off, any downloaded app can run.', steps: ['In Terminal: sudo spctl --master-enable'] });
+    if (c.gatekeeper && c.gatekeeper.status === 'fail') add({ id: 'gatekeeper', priority: 'urgent', title: 'Turn Gatekeeper back on', body: 'Gatekeeper checks apps before they open. With it off, any downloaded app can run.', steps: [cmpVer(macKey(s.os.version) || '0', '15') >= 0 ? 'System Settings > Privacy & Security > Allow applications from: choose App Store, or App Store and known developers. If that does not fix it, ask someone who knows Macs.' : 'In Terminal: sudo spctl --master-enable'] });
 
     // ---- Accounts & remote access
     if (c['auto-login'] && c['auto-login'].status !== 'pass') {
@@ -2334,7 +2334,7 @@
     const tools = remoteTools(s);
     if (tools.length) {
       add({ id: 'remote-tools', priority: 'soon', title: 'Check the remote-control apps: ' + joinList(tools),
-        body: 'These apps let someone control the computer over the internet. They have honest uses, but scammers often install them during fake "tech support" calls. If you do not use them, uninstall them. Remember: Microsoft, Apple and your bank will never call to fix your computer.' });
+        body: 'These apps let someone control the computer over the internet. They have honest uses, but scammers often install them during fake "tech support" calls. If you do not use them, uninstall them. Remember: Microsoft, Apple and your bank will never call you out of the blue to fix your computer.' });
     }
 
     // ---- Apps & browsers
@@ -2417,7 +2417,7 @@
         title: one ? 'Update ' + au.list[0].name : 'Update ' + plural(au.list.length, 'program'),
         body: 'Newer versions are available for: ' + joinList(au.list.map((x) => x.name), 12) + '. Updates often fix security holes, so install them unless a program is no longer used (then remove it instead).',
         steps: au.mac ? macUpdateSteps(au.list)
-          : ['Open each program and use its own update option (often under Help or Settings), or', 'Right-click the Start button, choose Terminal, type winget upgrade --all and press Enter. It updates them all; some may ask for permission.'] });
+          : ['Open each program and use its own update option (often under Help or Settings), or', 'Right-click the Start button, choose Terminal (Windows 10: Windows PowerShell), type winget upgrade --all and press Enter. It updates them all; some may ask for permission.'] });
     }
     const addons = addonReview(s);
     if (addons.length) {
@@ -2496,7 +2496,7 @@
     if (c['disk-space'] && c['disk-space'].status !== 'pass' && c['disk-space'].status !== 'unknown') {
       add({ id: 'disk-space', priority: c['disk-space'].status === 'fail' ? 'urgent' : 'soon', title: 'Free up disk space (' + c['disk-space'].value.replace(/ free of.*\(/, ' free, ').replace(/\)$/, '') + ')',
         body: 'Nearly full drives make the computer slow and can stop updates from installing.',
-        steps: mac ? ['Empty the Trash and Downloads folder.', 'Move old photos/videos to an external drive.', cmpVer(osv, '10.12') >= 0 ? 'Apple menu > About This Mac > Storage > Manage for suggestions.' : 'Remove apps you no longer use.'] : ['Settings > System > Storage: turn on Storage Sense and run Cleanup recommendations.', 'Empty Downloads and the Recycle Bin.', 'Uninstall programs you no longer use.'] });
+        steps: mac ? ['Empty the Trash and Downloads folder.', 'Move old photos/videos to an external drive.', cmpVer(osv, '13') >= 0 ? 'Apple menu > System Settings > General > Storage for suggestions.' : cmpVer(osv, '10.12') >= 0 ? 'Apple menu > About This Mac > Storage > Manage for suggestions.' : 'Remove apps you no longer use.'] : ['Settings > System > Storage: turn on Storage Sense and run Cleanup recommendations (Windows 10: Settings > System > Storage > Storage Sense).', 'Empty Downloads and the Recycle Bin.', 'Uninstall programs you no longer use.'] });
     }
     const fixes = []; // { label, keep, rec }
     if (c['storage-type'] && c['storage-type'].status === 'warn') {

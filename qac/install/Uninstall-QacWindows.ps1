@@ -1,6 +1,6 @@
 # QAC Computer Updater (Windows): removes the app. Started by "Uninstall QAC Computer Updater.exe"
 # (Apps & features), as administrator, from a temporary copy so the install folder can go.
-# It removes the program, the Start menu shortcut, the Apps & features entry, the monthly
+# It removes the program, the Start menu shortcut, the Apps & features entry, the
 # reminder and the saved settings, and asks whether to keep the past checks.
 #
 #   -KeepChecks     keep the past checks (no question)

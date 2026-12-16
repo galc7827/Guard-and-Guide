@@ -1,4 +1,4 @@
-# Copied from WTS PC Care (galc7827/WTS-Onsite-Toolkit, app/powershell/repair_winget.ps1, commit 45518b6),
+# Copied from PC Care (the author's earlier tool, app/powershell/repair_winget.ps1),
 # used as it is by the Computer Check-Up Kit when winget is missing or does not answer.
 [CmdletBinding()]
 param()

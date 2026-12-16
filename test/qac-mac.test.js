@@ -77,11 +77,14 @@ test('qac/mac: the app is native (no web view), draws the kit\'s report model an
   // The data folder and its files, and the test settings, are the design's.
   for (const part of ['/checks/', 'scan.json', 'update.json', 'settings.json', 'Library/Application Support/QAC Mac Updater']) assert.ok(all.includes(part), part);
   for (const v of ['QAC_DATA_DIR', 'QAC_AGENTS_DIR', 'QAC_TEST_SAVE_TO', 'QAC_QUICK', 'QAC_UPDATE_DRY_RUN']) assert.ok(all.includes(v), v);
-  // The reminder: only with --reminder, and only when the last check is 25 days old or more.
+  // The reminder: only with --reminder, only when it is on, and only when the computer was not
+  // checked recently (that day, under 6 days or under 25 days, by how often it is set).
   assert.match(all, /@"--reminder"/);
   assert.match(all, /uninstall-qac-mac\.sh/, "Settings runs the installer's uninstaller");
   assert.match(all, /historydetail/, "History opens one check or update");
-  assert.match(all, /daysSinceCheck\] < 25/);
+  assert.match(all, /if \(!\[st\[@"reminder"\] boolValue\] \|\| QRecentCheck\(st\[@"reminderEvery"\], \[self lastCheckDate\], \[NSDate date\]\)\)/);
+  assert.match(all, /isDate:last inSameDayAsDate:at/, 'every day: checked that same day');
+  assert.match(all, /days < \(\[every isEqualToString:@"week"\] \? 6 : 25\)/, 'every week 6 days, every month 25');
   // The files the app and update-mac.sh talk through are the same ones on both sides.
   const upd = read(path.join(ROOT, 'collect', 'update-mac.sh'));
   for (const f of ['plan.json', 'stop', 'netcheck', 'progress.jsonl', 'choices.json', 'ready']) assert.ok(upd.includes(f), 'update-mac.sh uses ' + f);
@@ -138,7 +141,7 @@ test('qac/mac/bin: the prebuilt app is the one these sources and the kit\'s file
   const pairs = [['collect/assess-mac.sh', 'collect/assess-mac.sh'], ['collect/update-mac.sh', 'collect/update-mac.sh'], ['collect/rules.json', 'collect/rules.json'],
     ['collect/mac-update/helper.js', 'collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'collect/mac-update/jxa-check.js'],
     ['collect/mac-update/extensions.js', 'collect/mac-update/extensions.js'],
-    ['app/kb.js', 'app/kb.js'], ['app/engine.js', 'app/engine.js'], ['app/password.js', 'app/password.js'], ['qac/mac/qac-check.sh', 'qac/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'qac/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'qac/mac/reminder.sh']];
+    ['qac/shared/lessons.json', 'qac/shared/lessons.json'], ['app/kb.js', 'app/kb.js'], ['app/engine.js', 'app/engine.js'], ['app/password.js', 'app/password.js'], ['qac/mac/qac-check.sh', 'qac/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'qac/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'qac/mac/reminder.sh']];
   for (const [inside, kit] of pairs) assert.equal(sha(lf(path.join(res, inside))), sha(lf(path.join(ROOT, kit))), inside + ' in the app is not the kit\'s current file (rebuild the app)');
   // ...always with LF line ends, whatever checkout it was built from.
   for (const [inside] of pairs) assert.ok(!fs.readFileSync(path.join(res, inside)).includes(13), inside + ' in the app has CR line ends');
@@ -229,6 +232,12 @@ test('qac/mac: the QAC look (qac/DESIGN.md): green sidebar over the page, road-s
   }
   const pw = read(path.join(SRC, 'QacPassword.m'));
   assert.match(pw.slice(pw.indexOf('static void DrawCentered('), pw.indexOf('drawWithRect:')), /QSignLines\(ps, at\[NSFontAttributeName\]\);/, 'the sign\'s words keep their line height');
+  // 2-step verification (MFA): its own card from app/password.js, framed in sign green, before the examples.
+  assert.match(pw, /mfa: CheckupPassword\.mfa/);
+  const at = pw.indexOf('NSDictionary *mfa = ');
+  assert.ok(at > 0 && at < pw.indexOf('// ---- examples,'), 'the card comes before the examples');
+  assert.match(pw, /QMakeCard\(col, y, QW, 0xFFFFFF, 0x0E5C3A\)/);
+  for (const k of ['title', 'text', 'points', 'note']) assert.ok(pw.includes('mfa[@"' + k + '"]'), 'shows ' + k);
 });
 
 test('qac/mac: "Need a hand?" shows only a valid QAC helper.json from the data folder, as plain text', () => {
@@ -376,7 +385,7 @@ function bash(script, args, env) {
   return spawnSync(bashPath, [script].concat(args), { env: Object.assign({}, process.env, env || {}), encoding: 'utf8', timeout: 60000 });
 }
 
-test('reminder.sh: writes the monthly LaunchAgent (day 1 to 28 at 10:00), reports it and removes it; never loads it in tests', { skip }, () => {
+test('reminder.sh: writes the LaunchAgent (10:00 daily, weekly or on day 1 to 28), reports it and removes it; never loads it in tests', { skip }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-rem-'));
   try {
     const env = { QAC_AGENTS_DIR: posix(path.join(dir, 'LaunchAgents')) };
@@ -398,6 +407,19 @@ test('reminder.sh: writes the monthly LaunchAgent (day 1 to 28 at 10:00), report
     bash(sh, ['on', '/Applications/QAC Mac Updater.app', '0'], env);
     assert.match(read(plist), /<integer>1<\/integer>/);
     assert.equal(fs.readdirSync(path.join(dir, 'LaunchAgents')).length, 1);
+    // Weekly: launchd's Weekday (1 Monday to 7 Sunday), no Day. Daily: the hour alone.
+    bash(sh, ['on', '/Applications/QAC Mac Updater.app', '15', 'week', '7'], env);
+    assert.match(read(plist), /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Weekday<\/key>\s*<integer>7<\/integer>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
+    assert.doesNotMatch(read(plist), /<key>Day<\/key>/);
+    assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on week 7');
+    bash(sh, ['on', '/Applications/QAC Mac Updater.app', '15', 'week', '9'], env);
+    assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on week 7', 'a weekday outside 1 to 7 is brought in');
+    bash(sh, ['on', '/Applications/QAC Mac Updater.app', '15', 'day'], env);
+    assert.match(read(plist), /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
+    assert.doesNotMatch(read(plist), /<key>(Day|Weekday)<\/key>/);
+    assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on day');
+    bash(sh, ['on', '/Applications/QAC Mac Updater.app', '15', 'yearly'], env);
+    assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on 15', 'an unknown choice is monthly');
     assert.equal(bash(sh, ['off'], env).status, 0);
     assert.equal(fs.existsSync(plist), false);
     assert.equal(bash(sh, ['status'], env).stdout.trim(), 'off');
@@ -869,7 +891,7 @@ const AI_WORDS = [
   'Six chapters you can take online, in English or French. It is free for everyone in Canada.',
   'Start the course',
   'Le cours en fran\\u00e7ais',
-  'Opens canadians.ailiteracyforall.ca in your web browser.',
+  'Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.',
   'What the six chapters cover',
   'What is AI?', 'What AI is and why it matters.',
   'How AI Learns & Makes Decisions', 'How AI learns from examples, and where you already meet it.',
@@ -882,21 +904,21 @@ const AI_WORDS = [
   'See the Government of Canada page',
   'Opens ised-isde.canada.ca in your web browser.',
   'Good to know:',
-  'Government of Canada websites end in canada.ca or gc.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.',
+  'Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.',
   'Stay safe from AI scams',
-  "Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits keep you safe.",
-  "Agree on a family safe word", "If a call sounds like family asking for money, ask for the word. A copied voice will not know it.",
+  "Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits help keep you safe.",
+  "Agree on a family secret word", "If a call sounds like family asking for money, ask for the word. A scammer using a copied voice should not know it.",
   "Hang up and call back", "If a call, text or email says it is your bank, the government or a relative in trouble, call back on a number you already know.",
-  "Never let a caller into your computer", "Real companies do not call to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.",
+  "Never let a caller into your computer", "Hang up on anyone who calls out of the blue to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.",
   "Warnings with a phone number are fake", "A pop-up that says your computer is infected and gives a number to call is a scam. Close the browser, or restart the computer.",
-  "No gift cards, crypto or wire transfers", "Nobody real asks to be paid that way. Being rushed to pay is the surest sign of a scam.",
-  "Go to websites yourself", "AI writes messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app.",
+  "No gift cards, crypto or wire transfers to anyone who contacts you first", "Scammers ask to be paid this way because the money is hard to get back. Being rushed to pay is a big warning sign.",
+  "Go to websites yourself", "AI can write messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app.",
   'If it happened:',
   "Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.",
   'Also free: courses for students and teachers',
   'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.',
   'For students', 'For teachers',
-  'These buttons only open the course websites. Nothing from this computer is sent anywhere.',
+  'The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.',
 ];
 const aiLinksBlock = (src) => src.slice(src.indexOf('// ---- the links'), src.indexOf('// ---- end of the links'));
 
@@ -915,7 +937,7 @@ test('qac/mac: the Learn about AI page says the words of qac/shared/AI.md, in it
   assert.match(src, /@\[@\[@"Free", @"good"\], @\[@"Online", @"ready"\], @\[@"English and French", @"neutral"\]\]/, 'the pills and their kinds');
   assert.match(src, /QMakeLineIcon\(c3, @"shield"/, 'the shield on the proof card');
   assert.match(src, /QWhatToDo\(c3, @"Good to know:"/, 'the paper box on the proof card');
-  assert.match(src, /QMakeLineIcon\(col, @"lock"[^\n]*\n[^\n]*@"These buttons only open/, 'the privacy line with its lock');
+  assert.match(src, /QMakeLineIcon\(col, @"lock"[^\n]*\n[^\n]*@"The web buttons only open/, 'the privacy line with its lock');
   // the buttons: which is primary, and which link each one opens (its place in the list)
   const buttons = [...src.matchAll(/aiButton:@"([^"]+)" style:(\d) link:(kAi\w+)/g)].map((m) => [m[1], +m[2], m[3]]);
   assert.deepEqual(buttons, [['Start the course', 0, 'kAiCourse'], ['Le cours en fran\\u00e7ais', 1, 'kAiFrench'], ['See the Government of Canada page', 1, 'kAiProof'],
@@ -1071,7 +1093,7 @@ test('qac/mac: small screens, the Updates item, the report, Uninstall and clicke
   // a 1024-point screen: the page scrolls sideways instead of being cut off; the help card never covers the pages
   assert.match(main, /self\.scroll\.hasHorizontalScroller = YES;/);
   assert.match(main, /CGFloat dw = MAX\(floor\(cs\.width\), QW \+ 2 \* 20\);/);
-  assert.match(main, /self\.win\.contentMinSize = NSMakeSize\(MIN\(kQRailW \+ QW \+ 2 \* 20 \+ sbw, w\), MIN\(640, h\)\);/);
+  assert.match(main, /self\.win\.contentMinSize = NSMakeSize\(MIN\(kQRailW \+ QW \+ 2 \* 20 \+ sbw, w\), MIN\(700, h\)\);/);
   const card = between(main, '- (void)layoutHelpCard {', '- (void)navClicked:');
   assert.match(card, /BOOL room = top >= navBottom \+ 12;/);
   assert.match(card, /card\.hidden = !room \|\| busyText;/);
@@ -1094,10 +1116,12 @@ test('qac/mac: small screens, the Updates item, the report, Uninstall and clicke
   assert.match(at, /t\.selectable = YES;[\s\S]{0,200}t\.allowsEditingTextAttributes = YES;/);
 });
 
-test('qac/mac: "Learn about AI" is in the sidebar after "Password strength", with the light bulb of qac/shared/AI.md', () => {
+test('qac/mac: the sidebar is Overview, Updates, History, Settings, a "Training" label, then Scam safety, Password strength and Learn about AI (the light bulb of qac/shared/AI.md)', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
-  assert.match(main, /@\[@"passwords", @"Password strength"\], @\[@"ai", @"Learn about AI"\], @\[@"settings", @"Settings"\]\]/);
+  assert.match(main, /@\[@"overview", @"Overview"\], @\[@"updates", @"Updates"\], @\[@"history", @"History"\], @\[@"settings", @"Settings"\],\s*@\[@"-", @"Training"\], @\[@"lessons", @"Scam safety"\], @\[@"passwords", @"Password strength"\], @\[@"ai", @"Learn about AI"\]\];/);
+  // the label is plain text like "Need a hand?": 12 point semibold, the same pale green, in line with the icons, never a button
+  assert.match(main, /if \(\[it\[0\] isEqualToString:@"-"\]\) \{[\s\S]*?uppercaseString[\s\S]*?QF\(12, YES\), NSForegroundColorAttributeName: QC\(0xBFD4C8\)[\s\S]*?NSTextField \*tl = \[NSTextField labelWithAttributedString:cap\];\s*tl\.frame = NSMakeRect\(30, y \+ 18,[\s\S]*?y = NSMaxY\(tl\.frame\) \+ 6;\s*continue;/);
   assert.match(main, /else if \(\[p isEqualToString:@"ai"\]\) \[self buildAi\];/, 'the page is drawn by buildAi');
   assert.match(main, /goto overview\|history\|passwords\|ai\|settings/, 'the test control opens it with goto ai');
   assert.match(read(path.join(SRC, 'Qac.h')), /@interface QApp \(Ai\)\s*- \(void\)buildAi;\s*@end/);

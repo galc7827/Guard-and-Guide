@@ -1,22 +1,26 @@
 # QAC Computer Updater (Windows): the one window, in the QAC street-sign look (qac\DESIGN.md "The
 # QAC look"). "QAC Computer Updater.exe" starts this (as administrator, with no console window).
-# A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Learn about AI,
+# A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Scam safety, Learn about AI,
 # Settings, and "Need a hand?" when someone to ask is set) and the page on the right:
 #   Overview, the report and History: native WPF pages (QacPages.ps1) drawn from the report model.
 #   Checking: this window; runs collect\Assess-Windows.ps1 in a hidden PowerShell and shows each step.
 #   Updates: the kit's update window (collect\Update-Windows.ps1 -EmbedIn), inside this window.
 #   Password strength: how strong a password is and how to make great ones (nothing typed is kept).
+#   Scam safety: short lessons with drawn pictures of scams and red flags that appear one by one
+#       (qac\shared\LESSONS.md). Progress is kept in lessons-progress.json, on this computer only.
 #   Learn about AI: the Government of Canada's free AI course, how to check it is the government's,
 #       and buttons that open it in the person's own browser (qac\shared\AI.md).
-#   Settings: monthly reminder, Save report, who to ask for help (the "Need a hand?" card,
+#   Settings: reminder (every day, week or month), Save report, who to ask for help (the "Need a hand?" card,
 #       changeable here), About, how to uninstall.
 # Things move a little (pages come in, the score ring sweeps, ticks pop): see "motion" in
 # collect\WindowParts.ps1. Off when Windows' animations are off, and in pictures.
 # See qac\DESIGN.md. Nothing leaves the computer (Learn about AI only opens its five web pages).
 #
 # Development and tests:
-#   -Preview <png> -PreviewScreen overview|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|ai|settings|dialog
+#   -Preview <png> -PreviewScreen overview|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|ai|lessons|lesson|settings|dialog
 #       saves a picture of one page (with a sample of Pat's laptop as the data) and stops.
+#       lesson: one step of a lesson, QAC_PREVIEW_LESSON=<lessonId>:<stepIndex>[:pick<N>] (or <lessonId>:done for the
+#       finish screen); QAC_PREVIEW_DONE=ai,voice shows those lessons as done (nothing is saved).
 #       updates-choose|updates-confirm|updates-work|updates-done|updates-doneok|updates-norestore: the update
 #       screens in this window, with the sample programs in the folder QAC_PREVIEW_UPDATES
 #       (apps.json, winget.txt, kit), as a dry run.
@@ -53,6 +57,7 @@ if ($Preview -and -not ($env:QAC_PREVIEW_AT_MS -and $env:KIT_MOTION -eq '1')) { 
 . ([IO.Path]::Combine($PSScriptRoot, 'QacPages.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'QacPasswordPage.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'QacAiPage.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot, 'QacLessonsPage.ps1'))
 
 # The app's own place on the taskbar (WindowParts sets the check-up kit's).
 function Set-QacTaskbarId {
@@ -231,6 +236,8 @@ function Show-Page([string]$Name) {
     $S = $script:QS
     # Nothing typed on the Passwords page is kept once it is left.
     if ($S.page -eq 'passwords' -and $Name -ne 'passwords') { Clear-QacPasswordPage }
+    # A lesson's picture that moves (a voice wave) stops when the page is left.
+    if ($S.page -eq 'lessons' -and $Name -ne 'lessons') { Stop-QacLessonMotion }
     $S.page = $Name
     $S.historyDetail = $false
     $S.ReportScroll.Visibility = 'Collapsed'
@@ -239,6 +246,7 @@ function Show-Page([string]$Name) {
     $S.SettingsScreen.Visibility = 'Collapsed'
     $S.PasswordScreen.Visibility = 'Collapsed'
     $S.AiScreen.Visibility = 'Collapsed'
+    $S.LessonsScreen.Visibility = 'Collapsed'
     $navName = $Name
     switch ($Name) {
         'overview' { $S.ReportScroll.Visibility = 'Visible' }
@@ -247,6 +255,7 @@ function Show-Page([string]$Name) {
         'updates' { $S.UpdatesBorder.Visibility = 'Visible' }
         'passwords' { $S.PasswordScreen.Visibility = 'Visible' }
         'ai' { $S.AiScreen.Visibility = 'Visible' }
+        'lessons' { $S.LessonsScreen.Visibility = 'Visible' }
         'settings' { $S.SettingsScreen.Visibility = 'Visible' }
     }
     $S.navQuiet = $true
@@ -256,6 +265,7 @@ function Show-Page([string]$Name) {
         'history' { $S.NavHistory.IsChecked = $true }
         'passwords' { $S.NavPasswords.IsChecked = $true }
         'ai' { $S.NavAi.IsChecked = $true }
+        'lessons' { $S.NavLessons.IsChecked = $true }
         'settings' { $S.NavSettings.IsChecked = $true }
     }
     $S.navQuiet = $false
@@ -267,6 +277,7 @@ function Show-Page([string]$Name) {
     if ($Name -eq 'settings') { Update-SettingsPage }
     if ($Name -eq 'passwords') { Show-QacPasswordPage $S.PwPanel; $S.PasswordScreen.ScrollToTop() }
     if ($Name -eq 'ai') { Show-QacAiPage $S.AiPanel; $S.AiScreen.ScrollToTop() }
+    if ($Name -eq 'lessons') { Show-QacLessonsPage $S.LessonsPanel; $S.LessonsScreen.ScrollToTop() }
     Show-PageMotion $Name
 }
 
@@ -281,6 +292,7 @@ function Show-PageMotion([string]$Name) {
         'updates' { Invoke-KitFadeIn $S.UpdatesBorder 0 8 }
         'passwords' { Invoke-KitStagger $S.PwPanel }
         'ai' { Invoke-KitStagger $S.AiPanel }
+        'lessons' { Invoke-KitStagger $S.LessonsPanel }
         'settings' { Invoke-KitStagger $S.SettingsScreen.Content }
     }
 }
@@ -293,8 +305,9 @@ function Invoke-QacNav([string]$Name) {
     # A check that went wrong while another page was being looked at: Overview shows that, once.
     if ($Name -eq 'overview' -and $S.errorUnseen) { $S.errorUnseen = $false; Show-Page 'checking'; return }
     # The page already shown: Overview and History are drawn again (from one past check, History
-    # goes back to the list); the others stay as they are (nothing typed is lost).
-    if ($Name -eq $S.page -and $Name -ne 'overview' -and $Name -ne 'history') { return }
+    # goes back to the list), and so is Scam safety (from a lesson back to the list); the others stay
+    # as they are (nothing typed is lost).
+    if ($Name -eq $S.page -and $Name -ne 'overview' -and $Name -ne 'history' -and $Name -ne 'lessons') { return }
     Show-Page $Name
 }
 
@@ -702,7 +715,10 @@ function Update-SettingsPage {
     if ($S.dayTimer -and $S.dayTimer.IsEnabled) { Save-QacReminderChoice }
     $S.quiet = $true
     $S.ReminderBox.IsChecked = [bool]$S.settings.reminder
+    $S.EveryBox.SelectedIndex = $(switch ("$($S.settings.reminderEvery)") { 'day' { 0 } 'week' { 1 } default { 2 } })
     $S.DayBox.SelectedItem = [int]$S.settings.reminderDay
+    $S.WeekdayBox.SelectedIndex = [Math]::Min(6, [Math]::Max(0, [int]$S.settings.reminderWeekday - 1))
+    Update-QacReminderRow
     $S.DayRow.IsEnabled = [bool]$S.settings.reminder
     $S.DayRow.Opacity = $(if ($S.settings.reminder) { 1.0 } else { 0.5 })
     $S.quiet = $false
@@ -728,6 +744,23 @@ function Update-QacHelperCard {
         $S.HelperCard.Visibility = 'Collapsed'
     }
     return $helper
+}
+
+# In a window as short as the smallest one the sidebar's list is a little tighter, so it never runs
+# into the "Need a hand?" card or the version line.
+function Update-QacSidebarFit {
+    $S = $script:QS
+    if (-not $S -or -not $S.NavList -or -not $S.SidebarGrid) { return }
+    $tight = ($S.win.ActualHeight -gt 0 -and $S.win.ActualHeight -lt 690)
+    if ($S.sidebarTight -eq $tight) { return }
+    $S.sidebarTight = $tight
+    $S.SidebarGrid.Margin = $(if ($tight) { '16,14,16,10' } else { '16,24,16,22' })
+    $S.HelperCard.Margin = $(if ($tight) { '0,0,0,10' } else { '0,0,0,16' })
+    $S.NavList.Margin = $(if ($tight) { '0,14,0,0' } else { '0,28,0,0' })
+    $S.NavTraining.Margin = $(if ($tight) { '14,10,0,2' } else { '14,22,0,6' })
+    foreach ($c in @($S.NavList.Children)) {
+        if ($c -is [Windows.Controls.RadioButton]) { $c.MinHeight = $(if ($tight) { 36 } else { 44 }); $c.Margin = $(if ($tight) { '0,0,0,2' } else { '0,0,0,4' }) }
+    }
 }
 
 # Settings: the two boxes filled with who is set now; Remove only when someone is.
@@ -770,6 +803,21 @@ function Remove-QacHelperChoice {
     else { Set-QacHelperNote 'It could not be saved. Please try again.' '#B42318' }
 }
 
+# How often decides which day box shows: a day of the month, a day of the week, or none (every day).
+function Get-QacReminderEvery {
+    $i = $script:QS.EveryBox.SelectedIndex
+    if ($i -lt 0 -or $i -gt 2) { return 'month' }
+    return @('day', 'week', 'month')[$i]
+}
+function Update-QacReminderRow {
+    $S = $script:QS
+    $every = Get-QacReminderEvery
+    $S.DayBox.Visibility = $(if ($every -eq 'month') { 'Visible' } else { 'Collapsed' })
+    $S.WeekdayBox.Visibility = $(if ($every -eq 'week') { 'Visible' } else { 'Collapsed' })
+    $S.DayOnText.Visibility = $(if ($every -eq 'day') { 'Collapsed' } else { 'Visible' })
+    $S.DayOnText.Text = $(if ($every -eq 'week') { 'on' } else { 'on day' })
+}
+
 # A new reminder day is saved a moment after the last change: going through the days with the arrow
 # keys does not change Windows' scheduled task at every step (which can take a second or two).
 function Request-QacReminderSave {
@@ -787,20 +835,26 @@ function Save-QacReminderChoice {
     if ($S.dayTimer) { $S.dayTimer.Stop() }
     if ($S.quiet) { return }
     $on = ($S.ReminderBox.IsChecked -eq $true)
+    $every = Get-QacReminderEvery
     $day = 1
     if ($S.DayBox.SelectedItem) { $day = [int]$S.DayBox.SelectedItem }
+    $wd = [Math]::Min(7, [Math]::Max(1, $S.WeekdayBox.SelectedIndex + 1))
     $S.DayRow.IsEnabled = $on
     $S.DayRow.Opacity = $(if ($on) { 1.0 } else { 0.5 })
-    # The choice is saved first: the monthly notice reads settings.json and stays quiet when the
+    # The choice is saved first: the reminder notice reads settings.json and stays quiet when the
     # reminder is off, so the choice counts even if Windows will not change its scheduled task.
     $saved = $true
-    try { $S.settings = Write-QacSettings $S.paths @{ reminder = $on; reminderDay = $day } } catch { $saved = $false; $why = $_.Exception.Message }
+    try { $S.settings = Write-QacSettings $S.paths ([ordered]@{ reminder = $on; reminderEvery = $every; reminderDay = $day; reminderWeekday = $wd }) } catch { $saved = $false; $why = $_.Exception.Message }
     if (-not $saved) {
         $S.ReminderNote.Text = 'Your choice could not be saved. Try again, or restart the computer first. (' + ($why -replace '\s+', ' ').Trim() + ')'
         $S.ReminderNote.Foreground = Get-Brush '#B42318'
     } else {
-        $r = Set-QacReminder $S.paths $on $day
-        if ($on) { $S.ReminderNote.Text = 'Saved. You will be reminded on day ' + $day + ' of each month.' } else { $S.ReminderNote.Text = 'Saved. The reminder is off.' }
+        $r = Set-QacReminder $S.paths $on $day $every $wd
+        $wdName = @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')[$wd - 1]
+        if (-not $on) { $S.ReminderNote.Text = 'Saved. The reminder is off.' }
+        elseif ($every -eq 'day') { $S.ReminderNote.Text = 'Saved. Every day at 10:00 AM, you will be reminded if your computer has not been checked that day.' }
+        elseif ($every -eq 'week') { $S.ReminderNote.Text = 'Saved. Every ' + $wdName + ' at 10:00 AM, you will be reminded if your last check is 6 days old or more.' }
+        else { $S.ReminderNote.Text = 'Saved. On day ' + $day + ' of each month, you will be reminded if your last check is 25 days old or more.' }
         $S.ReminderNote.Foreground = Get-Brush '#166534'
         if (-not $r.ok) {
             $S.ReminderNote.Text = 'Saved, but Windows would not change the scheduled reminder. Close the app, open it again and choose Yes when Windows asks. (' + ($r.error -replace '\s+', ' ').Trim() + ')'
@@ -833,9 +887,9 @@ function Initialize-QacWindow {
             frame = $null; child = $null; dialogYes = $null; dialogMode = ''; autoOk = $false; autoClose = $false; previewHold = $false
             settings = (Read-QacSettings $paths) }
     $script:QS = $S
-    foreach ($n in @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavAi', 'NavSettings', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'HelperCard', 'HelperName', 'HelperContact', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
+    foreach ($n in @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'HelperCard', 'HelperName', 'HelperContact', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
-            'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'DayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder',
+            'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder',
             'HelperNameBox', 'HelperContactBox', 'BtnHelperSave', 'BtnHelperRemove', 'HelperNote',
             'Overlay', 'DlgTitle', 'DlgText', 'DlgNo', 'DlgYes', 'BtnBackReport', 'UpdatesLock')) {
         $S[$n] = $win.FindName($n)
@@ -846,9 +900,12 @@ function Initialize-QacWindow {
     # "Need a hand?": plain text only (never a link), and only when the helper file is valid.
     [void](Update-QacHelperCard)
     $win.Add_SourceInitialized({ Set-QacTitleBar $script:QS.win })
+    $win.Add_SizeChanged({ Update-QacSidebarFit })
     $S.AboutName.Text = $script:QacAppName + ', version ' + $script:QacVersion
     $S.AboutFolder.Text = 'Saved checks: ' + $paths.DataDir
     foreach ($d in 1..28) { [void]$S.DayBox.Items.Add($d) }
+    foreach ($e in 'Every day', 'Every week', 'Every month') { [void]$S.EveryBox.Items.Add($e) }
+    foreach ($w in 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday') { [void]$S.WeekdayBox.Items.Add($w) }
     $wa = [Windows.SystemParameters]::WorkArea
     $maxW = $wa.Width - 24; $maxH = $wa.Height - 24
     if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$') { $maxW = [double]$Matches[1]; $maxH = [double]$Matches[2] }
@@ -860,12 +917,14 @@ function Initialize-QacWindow {
     $S.NavUpdates.Add_Checked({ Invoke-QacNavChecked 'updates' })
     $S.NavHistory.Add_Checked({ Invoke-QacNavChecked 'history' })
     $S.NavPasswords.Add_Checked({ Invoke-QacNavChecked 'passwords' })
+    $S.NavLessons.Add_Checked({ Invoke-QacNavChecked 'lessons' })
     $S.NavAi.Add_Checked({ Invoke-QacNavChecked 'ai' })
     $S.NavSettings.Add_Checked({ Invoke-QacNavChecked 'settings' })
     $S.NavOverview.Add_Click({ Invoke-QacNavClick 'overview' })
     $S.NavUpdates.Add_Click({ Invoke-QacNavClick 'updates' })
     $S.NavHistory.Add_Click({ Invoke-QacNavClick 'history' })
     $S.NavPasswords.Add_Click({ Invoke-QacNavClick 'passwords' })
+    $S.NavLessons.Add_Click({ Invoke-QacNavClick 'lessons' })
     $S.NavAi.Add_Click({ Invoke-QacNavClick 'ai' })
     $S.NavSettings.Add_Click({ Invoke-QacNavClick 'settings' })
     $S.BtnStop.Add_Click({ Show-QacDialog 'Stop the check?' 'Nothing has been saved yet. You can check again later.' 'Stop the check' 'Keep going' { Stop-QacCheck } 'stop' })
@@ -877,6 +936,8 @@ function Initialize-QacWindow {
     $dayTimer.Add_Tick({ Save-QacReminderChoice })
     $S.dayTimer = $dayTimer
     $S.DayBox.Add_SelectionChanged({ Request-QacReminderSave })
+    $S.WeekdayBox.Add_SelectionChanged({ Request-QacReminderSave })
+    $S.EveryBox.Add_SelectionChanged({ if (-not $script:QS.quiet) { Update-QacReminderRow }; Request-QacReminderSave })
     $S.BtnSave.Add_Click({ Invoke-QacSaveLatest })
     $S.BtnHelperSave.Add_Click({ Save-QacHelperChoice })
     $S.BtnHelperRemove.Add_Click({ Remove-QacHelperChoice })
@@ -912,6 +973,7 @@ function Initialize-QacWindow {
     $win.Add_Closed({
         $S = $script:QS
         try { Clear-QacPasswordPage $true } catch {}
+        try { Stop-QacLessonMotion } catch {}
         # A reminder day picked just before closing is still saved.
         try { if ($S.dayTimer.IsEnabled) { Save-QacReminderChoice } } catch {}
         $S.exit = $true
@@ -926,7 +988,7 @@ function Set-QacPreview([string]$Screen) {
     $S.previewHold = $true
     # A picture taller than the screen: no scroll bars, so the page is as wide as it will be drawn.
     if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$' -and [double]$Matches[2] -gt ([Windows.SystemParameters]::WorkArea.Height - 24)) {
-        foreach ($sv in @($S.ReportScroll, $S.CheckScreen, $S.PasswordScreen, $S.AiScreen, $S.SettingsScreen)) { $sv.VerticalScrollBarVisibility = 'Hidden' }
+        foreach ($sv in @($S.ReportScroll, $S.CheckScreen, $S.PasswordScreen, $S.AiScreen, $S.LessonsScreen, $S.SettingsScreen)) { $sv.VerticalScrollBarVisibility = 'Hidden' }
     }
     # Pat's laptop: two sample checks and an update run, through the same model code as the real data.
     $S.data = @{ checks = @(Get-QacSampleChecks); updates = @(@{ startedAt = (Get-Date).AddDays(-30).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = (Get-Date).AddDays(-30).AddMinutes(20).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }) }
@@ -965,6 +1027,11 @@ function Set-QacPreview([string]$Screen) {
         'ai' { Show-Page 'ai'; Show-QacAiPage $S.AiPanel
             # (Further down the page: QAC_PREVIEW_SCROLL, pixels.)
             if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.AiScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
+        'lessons' { Show-Page 'lessons'; Show-QacLessonsPage $S.LessonsPanel
+            # (Further down the page: QAC_PREVIEW_SCROLL, pixels.)
+            if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.LessonsScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
+        'lesson' { Show-Page 'lessons'; Show-QacLessonPreview $S.LessonsPanel "$env:QAC_PREVIEW_LESSON"
+            if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.LessonsScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
         'dialog' { Show-Page 'overview'; Show-QacOverviewPage $S.ReportPanel $S.model; Show-QacDialog 'Stop the check?' 'Nothing has been saved yet. You can check again later.' 'Stop the check' 'Keep going' $null 'stop' }
         default { Show-Page 'overview'; Show-QacOverviewPage $S.ReportPanel $S.model }
     }

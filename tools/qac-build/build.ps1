@@ -74,6 +74,10 @@ else { throw 'qac\shared\kb.json is missing (tools\export-kb.js makes it).' }
 $pwj = K 'qac\shared\password.json'
 if (Test-Path -LiteralPath $pwj) { Copy-One $pwj (Join-Path $win 'qac\shared\password.json') }
 else { throw 'qac\shared\password.json is missing (tools\export-password.js makes it).' }
+# The Scam safety lessons' words (qac\shared\LESSONS.md; both apps read this one file).
+$lsj = K 'qac\shared\lessons.json'
+if (Test-Path -LiteralPath $lsj) { Copy-One $lsj (Join-Path $win 'qac\shared\lessons.json') }
+else { throw 'qac\shared\lessons.json is missing.' }
 Copy-Tree (K 'qac\windows') (Join-Path $win 'qac\windows') @('bin', 'lib', 'obj')
 foreach ($n in 'QacInstallCommon.ps1', 'Install-QacWindows.ps1', 'Uninstall-QacWindows.ps1') { Copy-One (K "qac\install\$n") (Join-Path $win "qac\install\$n") }
 

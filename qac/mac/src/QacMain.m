@@ -1,13 +1,13 @@
 // QAC Mac Updater: the window, the navigation rail and the runs of the check and the updates.
 //
-// One window: a rail on the left (Overview, Updates, History, Password strength, Learn about AI,
-// Settings) and the page beside it.
+// One window: a rail on the left (Overview, Updates, History, Settings, and under "Training" Scam
+// safety, Password strength, Learn about AI) and the page beside it.
 // Everything is drawn natively. A check (qac-check.sh) and the updates (qac-update.sh, which runs
 // the kit's update-mac.sh) have no window of their own: this window shows their progress, and
 // talks to them through files in a folder of the run (as the kit's update window does).
 //
 // Data: ~/Library/Application Support/QAC Mac Updater (checks/<stamp>/scan.json, update.json,
-// settings.json). Started with --reminder (by the monthly LaunchAgent) it shows a small notice
+// settings.json). Started with --reminder (by the reminder LaunchAgent) it shows a small notice
 // instead, and only when the last check is old. Test settings, from the environment or from
 // Contents/Resources/qac-env.txt (NAME=value lines): QAC_DATA_DIR, QAC_AGENTS_DIR, QAC_QUICK,
 // QAC_UPDATE_DRY_RUN, QAC_TEST_SAVE_TO (a file the report is saved to, no panel) and
@@ -117,8 +117,21 @@ static NSString *JSONString(NSString *t) {
   [rail addSubview:tag];
   CGFloat y = MAX(54 + bs.height, NSMaxY(tag.frame)) + 24;
   self.navButtons = [NSMutableDictionary dictionary];
-  NSArray *items = @[@[@"overview", @"Overview"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"passwords", @"Password strength"], @[@"ai", @"Learn about AI"], @[@"settings", @"Settings"]];
+  // The pages that keep the Mac up to date; under the small label "TRAINING", the lessons.
+  NSArray *items = @[@[@"overview", @"Overview"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"settings", @"Settings"],
+                     @[@"-", @"Training"], @[@"lessons", @"Scam safety"], @[@"passwords", @"Password strength"], @[@"ai", @"Learn about AI"]];
   for (NSArray *it in items) {
+    if ([it[0] isEqualToString:@"-"]) {
+      // a plain label, like "Need a hand?": it cannot be clicked or reached with the keyboard
+      NSMutableAttributedString *cap = [[NSMutableAttributedString alloc] initWithString:[it[1] uppercaseString]
+        attributes:@{NSFontAttributeName: QF(12, YES), NSForegroundColorAttributeName: QC(0xBFD4C8), NSKernAttributeName: @(0.7)}];
+      NSTextField *tl = [NSTextField labelWithAttributedString:cap];
+      tl.frame = NSMakeRect(30, y + 18, kQRailW - 60, 16);
+      [rail addSubview:tl];
+      self.railTraining = tl;
+      y = NSMaxY(tl.frame) + 6;
+      continue;
+    }
     QNav *b = [[QNav alloc] initWithFrame:NSMakeRect(16, y, kQRailW - 32, 44)];
     b.title = it[1];
     b.identifier = it[0];
@@ -254,7 +267,7 @@ static NSString *JSONString(NSString *t) {
   // screen allows: the page then scrolls sideways too, see layoutContent.)
   // (The narrowest window still has room for the column, its margins and the scroll bar.)
   CGFloat sbw = [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
-  self.win.contentMinSize = NSMakeSize(MIN(kQRailW + QW + 2 * 20 + sbw, w), MIN(640, h));
+  self.win.contentMinSize = NSMakeSize(MIN(kQRailW + QW + 2 * 20 + sbw, w), MIN(700, h));
   self.win.delegate = self;
   self.win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
   self.win.backgroundColor = QC(kQPaper);
@@ -397,6 +410,7 @@ static NSString *JSONString(NSString *t) {
   if ([page isEqualToString:@"updates"] && self.updActive && !self.updEnded && [self.curPage isEqualToString:@"updates"]) { [self updateRail]; return; }
   if ([page isEqualToString:@"updates"]) { [self goUpdates]; return; }
   if (self.updActive) [self cancelUpdates];
+  if ([page isEqualToString:@"lessons"]) [self lessonsOpenHome];   // the list, from the sidebar or from Learn about AI
   [self newModelPage];
   self.curPage = page;
   [self rebuild];
@@ -412,14 +426,17 @@ static NSString *JSONString(NSString *t) {
 // Draws the page now showing from its state.
 - (void)rebuild {
   CGFloat keep = 0;
-  BOOL same = [_lastBuilt isEqualToString:self.curPage];
-  if (same) keep = self.scroll.contentView.bounds.origin.y;
   NSString *p = self.curPage;
+  // (a lesson's next step is a new screen: it opens at the top, and comes in with a little motion)
+  NSString *key = [p isEqualToString:@"updates"] ? [@"updates/" stringByAppendingString:self.updScreen ?: @""]
+                : [p isEqualToString:@"lessons"] ? [self lessonsKey] : p;
+  BOOL same = [_lastBuilt isEqualToString:p] && ([_lastKey isEqualToString:key] || ![p isEqualToString:@"lessons"]);
+  if (same) keep = self.scroll.contentView.bounds.origin.y;
   // Whatever was typed on the Passwords page goes as soon as another page is drawn.
   if (![p isEqualToString:@"passwords"]) [self pwClear];
   // A page (or a new screen of Updates) that has just opened comes in with a little motion;
   // drawing the same one again, as its progress changes, does not.
-  NSString *key = [p isEqualToString:@"updates"] ? [@"updates/" stringByAppendingString:self.updScreen ?: @""] : p;
+  if (![p isEqualToString:@"lessons"]) [self lessonsStop];
   self.entering = ![_lastKey isEqualToString:key];
   for (NSView *v in [self.col.subviews copy]) [v removeFromSuperview];
   self.col.frame = NSMakeRect(self.col.frame.origin.x, kQTop, QW, 100);
@@ -430,6 +447,7 @@ static NSString *JSONString(NSString *t) {
   else if ([p isEqualToString:@"settings"]) [self buildSettings];
   else if ([p isEqualToString:@"passwords"]) [self buildPasswords];
   else if ([p isEqualToString:@"ai"]) [self buildAi];
+  else if ([p isEqualToString:@"lessons"]) [self buildLessons];
   else if ([p isEqualToString:@"checking"]) [self buildChecking];
   else if ([p isEqualToString:@"updates"]) [self buildUpdates];
   _lastBuilt = p;
@@ -666,18 +684,31 @@ static NSString *JSONString(NSString *t) {
 }
 
 // ------------------------------------------------------------------ settings and the report
+// From the Settings row: the day choice is read as what the row shows now (a day of the month or
+// of the week); the other day is kept as it was saved.
 - (void)doSaveSettings {
-  BOOL rem = self.remSwitch.on;
-  int day = (int)self.dayPop.indexOfSelectedItem + 1;
+  NSDictionary *st = [self settingsDict];
+  NSString *every = st[@"reminderEvery"];
+  if (self.everyPop) every = @[@"day", @"week", @"month"][MAX(0, MIN(2, self.everyPop.indexOfSelectedItem))];
+  int day = [st[@"reminderDay"] intValue], wd = [st[@"reminderWeekday"] intValue];
+  NSInteger i = self.dayPop ? self.dayPop.indexOfSelectedItem : -1;
+  if ([self.remShown isEqualToString:@"month"] && i >= 0 && i < 28) day = (int)i + 1;
+  if ([self.remShown isEqualToString:@"week"] && i >= 0 && i < 7) wd = (int)i + 1;
+  [self saveReminder:self.remSwitch.on every:every day:day weekday:wd];
+}
+
+- (void)saveReminder:(BOOL)rem every:(NSString *)every day:(int)day weekday:(int)wd {
+  if (![every isEqualToString:@"day"] && ![every isEqualToString:@"week"]) every = @"month";
   if (day < 1 || day > 28) day = 1;
+  if (wd < 1 || wd > 7) wd = 1;
   [[NSFileManager defaultManager] createDirectoryAtPath:self.dataDir withIntermediateDirectories:YES attributes:nil error:nil];
-  NSString *json = [QJSON(@{@"reminder": @(rem), @"reminderDay": @(day)}) stringByAppendingString:@"\n"];
+  NSString *json = [QJSON(@{@"reminder": @(rem), @"reminderEvery": every, @"reminderDay": @(day), @"reminderWeekday": @(wd)}) stringByAppendingString:@"\n"];
   NSString *msg;
   BOOL ok = QWriteFile([self.dataDir stringByAppendingPathComponent:@"settings.json"], json);
   if (ok) {
     NSTask *t = [[NSTask alloc] init];
     NSString *appPath = [[NSBundle mainBundle] bundlePath];
-    t.arguments = rem ? @[[self.resDir stringByAppendingPathComponent:@"qac/mac/reminder.sh"], @"on", appPath, [NSString stringWithFormat:@"%d", day]]
+    t.arguments = rem ? @[[self.resDir stringByAppendingPathComponent:@"qac/mac/reminder.sh"], @"on", appPath, [NSString stringWithFormat:@"%d", day], every, [NSString stringWithFormat:@"%d", wd]]
                       : @[[self.resDir stringByAppendingPathComponent:@"qac/mac/reminder.sh"], @"off"];
     NSMutableDictionary *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
     NSString *ag = [self envVal:@"QAC_AGENTS_DIR"];
@@ -687,8 +718,12 @@ static NSString *JSONString(NSString *t) {
     t.standardError = [NSFileHandle fileHandleWithNullDevice];
     if (QLaunch(t, @"/bin/bash")) { [t waitUntilExit]; ok = t.terminationStatus == 0; } else ok = NO;
   }
-  if (ok) msg = rem ? [NSString stringWithFormat:@"Saved. You will be reminded on day %d of each month.", day] : @"Saved. The reminder is off.";
-  else msg = @"The change could not be saved. Please try again.";
+  NSString *wdName = @[@"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday", @"Sunday"][wd - 1];
+  if (!ok) msg = @"The change could not be saved. Please try again.";
+  else if (!rem) msg = @"Saved. The reminder is off.";
+  else if ([every isEqualToString:@"day"]) msg = @"Saved. Every day at 10:00 AM, you will be reminded if your Mac has not been checked that day.";
+  else if ([every isEqualToString:@"week"]) msg = [NSString stringWithFormat:@"Saved. Every %@ at 10:00 AM, you will be reminded if your last check is 6 days old or more.", wdName];
+  else msg = [NSString stringWithFormat:@"Saved. On day %d of each month, you will be reminded if your last check is 25 days old or more.", day];
   self.saveNote = msg;
   QSetText(self.settingsNote, msg, ok ? QC(0x166534) : QC(0x9F1F14));
 }
@@ -701,7 +736,7 @@ static NSString *JSONString(NSString *t) {
   if (!QExists(script)) return;
   NSAlert *a = [[NSAlert alloc] init];
   a.messageText = @"Uninstall QAC Mac Updater?";
-  a.informativeText = @"This removes the app and its monthly reminder from this Mac.\n\nDo you want to keep your past computer checks, in case you install it again later?";
+  a.informativeText = @"This removes the app and its reminder from this Mac.\n\nDo you want to keep your past computer checks, in case you install it again later?";
   [a addButtonWithTitle:@"Keep my checks"];
   [a addButtonWithTitle:@"Remove everything"];
   [a addButtonWithTitle:@"Cancel"];
@@ -748,11 +783,11 @@ static NSString *JSONString(NSString *t) {
   }];
 }
 
-// ------------------------------------------------------------------ the monthly reminder
+// ------------------------------------------------------------------ the reminder
 - (BOOL)remindNotice {
   NSAlert *a = [[NSAlert alloc] init];
-  a.messageText = @"Time for your monthly computer check-up";
-  a.informativeText = @"A check takes a few minutes, and nothing on your Mac is changed.";
+  a.messageText = @"Time for your computer check-up";
+  a.informativeText = @"A check takes a few minutes. Checking does not change your programs, files or settings.";
   [a addButtonWithTitle:@"Check now"];
   [a addButtonWithTitle:@"Not now"];
   [NSApp activateIgnoringOtherApps:YES];
@@ -789,6 +824,7 @@ static NSString *JSONString(NSString *t) {
 //   filter suggested|updates|all    search TEXT    savereport    savesettings DAY on|off
 //   savehelper NAME|CONTACT  (types them into Settings' boxes and presses Save)    removehelper
 //   scroll Y    detail N (a History entry)    open N (a Full report row, again to close)
+//   lesson ID STEP (STEP from 0, or done: finish the lesson)  lessonpick N (from 0)  lessonnext  lessonback  lessontab
 //   state   write state.txt (with the window number a picture is taken of from outside)    quit
 - (void)runControl {
   NSString *cmdPath = [self.controlDir stringByAppendingPathComponent:@"cmd.txt"];
@@ -799,6 +835,7 @@ static NSString *JSONString(NSString *t) {
     if (!s.length) continue;
     [self logControl:[s hasPrefix:@"pw"] ? @"> pw (not logged)" : [@"> " stringByAppendingString:s]];
     if ([s hasPrefix:@"pw"]) { [self pwTest:s]; continue; }
+    if ([s hasPrefix:@"lesson"]) { [self lessonTest:s]; continue; }
     if ([s hasPrefix:@"goto "]) {
       NSString *n = [s substringFromIndex:5];
       if ([n isEqualToString:@"updates"]) [self show:@"updates"];   // as the sidebar's Updates
@@ -843,10 +880,13 @@ static NSString *JSONString(NSString *t) {
     else if ([s isEqualToString:@"savereport"]) [self saveReportNow];
     else if ([s hasPrefix:@"savesettings "]) {
       NSArray *p = [[s substringFromIndex:13] componentsSeparatedByString:@" "];
-      if (p.count == 2 && self.remSwitch) {
+      // "savesettings DAY on|off [day|week|month [WEEKDAY]]"
+      if (p.count >= 2 && self.remSwitch) {
+        NSDictionary *st = [self settingsDict];
         self.remSwitch.on = [p[1] isEqualToString:@"on"];
-        [self.dayPop selectItemAtIndex:MAX(1, MIN(28, [p[0] intValue])) - 1];
-        [self doSaveSettings];
+        [self saveReminder:self.remSwitch.on every:p.count >= 3 ? p[2] : st[@"reminderEvery"] day:[p[0] intValue]
+                   weekday:p.count >= 4 ? [p[3] intValue] : [st[@"reminderWeekday"] intValue]];
+        [self rebuild];
       }
     } else if ([s hasPrefix:@"savehelper "]) {
       NSArray *p = [[s substringFromIndex:11] componentsSeparatedByString:@"|"];
@@ -866,6 +906,7 @@ static NSString *JSONString(NSString *t) {
       for (NSDictionary *k in self.tasks) [o appendFormat:@"task %@ [%@] %@\n", k[@"title"], k[@"state"], k[@"detail"] ?: @""];
       for (NSDictionary *p in self.programs) [o appendFormat:@"program %@ action=%@\n", p[@"name"], p[@"action"]];
       if ([self.curPage isEqualToString:@"passwords"]) [o appendString:[self pwState]];
+      if ([self.curPage isEqualToString:@"lessons"]) [o appendString:[self lessonState]];
       [o appendFormat:@"helper=%@\n", self.helpCard ? [NSString stringWithFormat:@"%@ | %@", self.helpName.stringValue, self.helpContact.stringValue] : @"-"];
       if ([self.curPage isEqualToString:@"settings"])
         [o appendFormat:@"helpboxes=%@ | %@\nhelpremove=%d\nhelpnote=%@\n", self.helpNameBox.stringValue, self.helpContactBox.stringValue,
@@ -949,7 +990,10 @@ static NSString *JSONString(NSString *t) {
   self.query = @"";
   BOOL remind = [[[NSProcessInfo processInfo] arguments] containsObject:@"--reminder"];
   if (remind) {
-    if ([self daysSinceCheck] < 25) { [NSApp terminate:nil]; return; }
+    // Quiet when the reminder was turned off (in case the LaunchAgent could not be removed), or
+    // when the computer was checked recently (QRecentCheck).
+    NSDictionary *st = [self settingsDict];
+    if (![st[@"reminder"] boolValue] || QRecentCheck(st[@"reminderEvery"], [self lastCheckDate], [NSDate date])) { [NSApp terminate:nil]; return; }
     if (![self remindNotice]) { [NSApp terminate:nil]; return; }
   }
   [self makeMenus];

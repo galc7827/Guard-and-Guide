@@ -2,7 +2,7 @@
 // It asks for administrator permission (checking and updating need it), starts the app window
 // (qac\windows\QacApp.ps1, in PowerShell) with no console window, and shows plain messages:
 // when permission is refused (Try again / Close), when the app's files are missing, and the
-// monthly reminder notice (--reminder, which runs WITHOUT administrator rights and only opens
+// reminder notice (--reminder, which runs WITHOUT administrator rights and only opens
 // the app, through this same program, when the person presses Check now).
 // Built with the .NET Framework 4 compiler that Windows 10 and 11 include: run build.ps1.
 // Development and tests: QAC_NO_ELEVATE=1 does not ask for permission and passes its own
@@ -27,16 +27,17 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("QAC Computer Updater")]
 [assembly: AssemblyDescription("QAC Computer Updater")]
 [assembly: AssemblyProduct("QAC Computer Updater")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
-[assembly: AssemblyInformationalVersion("1.6.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyInformationalVersion("1.7.0")]
 
 internal static class QacLauncher
 {
     private const string Title = "QAC Computer Updater";
     private const string AppId = "QAC.ComputerUpdater";
     private const string MutexName = @"Local\QAC.ComputerUpdater.Window";
-    private const int ReminderDays = 25;
+    private const int ReminderDaysMonth = 25;   // Every month: quiet while the last check is under 25 days old
+    private const int ReminderDaysWeek = 6;     // Every week: under 6 days; every day: checked today
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
@@ -343,20 +344,31 @@ internal static class QacLauncher
         return best;
     }
 
-    private static bool ReminderOff(string data)
+    private static string ReadSettings(string data)
     {
         try
         {
             string f = Path.Combine(data, "settings.json");
-            if (!File.Exists(f)) { return false; }
-            return Regex.IsMatch(File.ReadAllText(f), "\"reminder\"\\s*:\\s*false");
+            return File.Exists(f) ? File.ReadAllText(f) : "";
         }
-        catch (Exception) { return false; }
+        catch (Exception) { return ""; }
+    }
+
+    private static bool ReminderOff(string settings)
+    {
+        return Regex.IsMatch(settings, "\"reminder\"\\s*:\\s*false");
+    }
+
+    // How often (settings.json "reminderEvery"): day, week or month (when missing or unknown).
+    private static string ReminderEvery(string settings)
+    {
+        Match m = Regex.Match(settings, "\"reminderEvery\"\\s*:\\s*\"(day|week|month)\"");
+        return m.Success ? m.Groups[1].Value : "month";
     }
 
     private static string ReminderText(int days)
     {
-        string body = "It takes about a minute, and nothing on your computer is changed.";
+        string body = "It takes a few minutes. Checking does not change your programs, files or settings.";
         if (days == int.MaxValue) { return body + "\n\nYour computer has not been checked yet."; }
         if (days <= 1) { return body + "\n\nYour last check was yesterday or today."; }
         return body + "\n\nYour last check was " + days + " days ago.";
@@ -366,13 +378,17 @@ internal static class QacLauncher
     private static int Reminder(string self, string root, string[] args)
     {
         string data = DataDir(root);
-        if (ReminderOff(data)) { return 0; }
+        string settings = ReadSettings(data);
+        if (ReminderOff(settings)) { return 0; }
+        string every = ReminderEvery(settings);
         DateTime? last = LastCheck(data);
         int days = int.MaxValue;
         if (last.HasValue) { days = (int)Math.Floor((DateTime.Now - last.Value).TotalDays); }
-        if (days < ReminderDays) { return 0; }
+        if (every == "day" && last.HasValue && last.Value.Date == DateTime.Today) { return 0; }
+        if (every == "week" && days < ReminderDaysWeek) { return 0; }
+        if (every == "month" && days < ReminderDaysMonth) { return 0; }
         if (Has(args, "--check-only")) { return 10; }
-        if (Ask("Time for your monthly computer check-up", ReminderText(days), "Check now", "Not now", true, null))
+        if (Ask("Time for your computer check-up", ReminderText(days), "Check now", "Not now", true, null))
         {
             ProcessStartInfo go = new ProcessStartInfo(self);
             go.UseShellExecute = true;
@@ -478,11 +494,11 @@ internal static class QacLauncher
         b.Cursor = Cursors.Hand;
         if (primary)
         {
-            b.BackColor = Color.FromArgb(37, 99, 235);
+            b.BackColor = Color.FromArgb(14, 92, 58);      // sign green #0E5C3A, as in the app
             b.ForeColor = Color.White;
             b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(29, 78, 216);
-            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(30, 64, 175);
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(10, 74, 46);   // deep green #0A4A2E
+            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(8, 60, 37);
         }
         else
         {
@@ -506,7 +522,7 @@ internal static class QacLauncher
     private static int Preview(string which, string png)
     {
         Form f;
-        if (which == "reminder") { f = MakeDialog("Time for your monthly computer check-up", ReminderText(31), "Check now", "Not now", true); }
+        if (which == "reminder") { f = MakeDialog("Time for your computer check-up", ReminderText(31), "Check now", "Not now", true); }
         else if (which == "permission") { f = MakeDialog("Permission needed", "QAC Computer Updater needs your permission to check and update this computer.\n\nWhen Windows asks, choose Yes. Nothing is changed until you press a button.", "Try again", "Close", false); }
         else { f = MakeDialog("Some of the app's files are missing, so it cannot start.", "Install QAC Computer Updater again, then open it from the Start menu.", "OK", null, false); }
         using (f)

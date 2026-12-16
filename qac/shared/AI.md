@@ -1,6 +1,6 @@
 # QAC apps: the "Learn about AI" page
 
-A page in both QAC apps ("Learn about AI" in the sidebar, after "Password strength") that tells
+A page in both QAC apps ("Learn about AI" in the sidebar, the last page under TRAINING) that tells
 the person about the Government of Canada's free AI course, shows how they can check that it
 really is from the Government of Canada, and opens the course in their web browser.
 
@@ -13,7 +13,7 @@ Sources (read 2026-12-15):
 
 ## Rules
 
-- The page only opens web pages, and only these six, written in the app as they are here.
+- The page only opens web pages, and only these five, written in the app as they are here.
   Nothing is built from data, nothing is sent, nothing is downloaded.
 - Windows: the app runs as administrator, so a link is opened through Explorer
   (`explorer.exe <url>`), which opens it in the person's own browser as themselves, not as
@@ -47,7 +47,7 @@ Under it: A free online course from the Government of Canada explains artificial
 - Pills: Free (good), Online (ready), English and French (neutral)
 - Text: Six chapters you can take online, in English or French. It is free for everyone in Canada.
 - Buttons: **Start the course** (primary), **Le cours en fran&ccedil;ais** (secondary)
-- Small text under the buttons: Opens canadians.ailiteracyforall.ca in your web browser.
+- Small text under the buttons: Opens canadians.ailiteracyforall.ca in your web browser. The French button opens the French version of the course.
 
 ### Card 2: What the six chapters cover
 A numbered list (the course's own chapter names, then one line in plain words):
@@ -63,25 +63,26 @@ A numbered list (the course's own chapter names, then one line in plain words):
 - Text: Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.
 - Button: **See the Government of Canada page** (secondary)
 - Small text under it: Opens ised-isde.canada.ca in your web browser.
-- The paper "What to do" box, lead "Good to know:": Government of Canada websites end in canada.ca or gc.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.
+- The paper "What to do" box, lead "Good to know:": Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.
 
 ### Card 4: Stay safe from AI scams
 Habits that stop the scams AI makes easier (voice copies, fake videos, convincing messages), from
-the FBI's warnings on AI voice cloning and "tech support" scams (IC3 PSA I-120324, Dec 2024;
-PSA230929, Sep 2023). Calm words: what to do, not how bad it is.
+the FBI's warnings on AI voice cloning and "tech support" scams (FBI IC3 alerts of 3 Dec 2024 and 29 Sep 2023). Calm words: what to do, not how bad it is.
 - Line icon: bell; title: Stay safe from AI scams
-- Text: Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits keep you safe.
+- Text: Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits help keep you safe.
 - Six habits, numbered like the chapters (Windows: two columns; Mac: one), title then one line:
-1. Agree on a family safe word - If a call sounds like family asking for money, ask for the word. A copied voice will not know it.
+1. Agree on a family secret word - If a call sounds like family asking for money, ask for the word. A scammer using a copied voice should not know it.
 2. Hang up and call back - If a call, text or email says it is your bank, the government or a relative in trouble, call back on a number you already know.
-3. Never let a caller into your computer - Real companies do not call to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.
+3. Never let a caller into your computer - Hang up on anyone who calls out of the blue to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.
 4. Warnings with a phone number are fake - A pop-up that says your computer is infected and gives a number to call is a scam. Close the browser, or restart the computer.
-5. No gift cards, crypto or wire transfers - Nobody real asks to be paid that way. Being rushed to pay is the surest sign of a scam.
-6. Go to websites yourself - AI writes messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app.
+5. No gift cards, crypto or wire transfers to anyone who contacts you first - Scammers ask to be paid this way because the money is hard to get back. Being rushed to pay is a big warning sign.
+6. Go to websites yourself - AI can write messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app.
 - The paper "What to do" box, lead "If it happened:": Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.
   (1-888-495-8501 is the Canadian Anti-Fraud Centre's toll-free line, checked 2026-12-16 on
   justice.gc.ca and the Centre's own pages. It is text, not a link: the page still opens only
   the five links below.)
+- Under the box, a secondary button: Take the scam safety lessons. It opens the app's own Scam
+  safety page (qac/shared/LESSONS.md); it is not one of the five links and opens no web page.
 
 ### Card 5: Also free
 - Title: Also free: courses for students and teachers
@@ -89,7 +90,7 @@ PSA230929, Sep 2023). Calm words: what to do, not how bad it is.
 - Buttons: **For students**, **For teachers** (both secondary)
 
 ### At the bottom
-Privacy line (small, faint, lock icon as on the Password strength page): These buttons only open the course websites. Nothing from this computer is sent anywhere.
+Privacy line (small, faint, lock icon as on the Password strength page): The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.
 
 ## Sidebar
 Label: **Learn about AI**; icon: a light bulb (line icon, 24-unit box):

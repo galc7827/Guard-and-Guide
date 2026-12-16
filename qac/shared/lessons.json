@@ -1,0 +1,798 @@
+{
+  "version": 1,
+  "title": "Scam safety",
+  "intro": "Short, practical lessons to help you stay a step ahead of the scams AI is making more convincing. About 3 minutes each.",
+  "startLine": "Start with lesson 1. You can stop any time and pick up where you left off.",
+  "allDoneLine": "You have finished every lesson. Come back any time for a refresher, and share the habits with family and friends.",
+  "habitsTitle": "Your safety habits",
+  "habitsNote": "One habit from each lesson. Together they help you stay calm, check first and keep your money and accounts safe.",
+  "privacyLine": "Your progress is kept only on this computer. Nothing is sent anywhere.",
+  "lessons": [
+    {
+      "id": "ai",
+      "title": "Stay a step ahead of AI scams",
+      "summary": "What criminals can now fake, and the simple habits that help you stay ahead.",
+      "minutes": 2,
+      "icon": "sparkle",
+      "habit": "Check another way before money or passwords, even when it looks real.",
+      "steps": [
+        {
+          "kind": "learn",
+          "title": "What AI lets criminals fake",
+          "text": "Criminals use AI tools too. With them they can:",
+          "points": [
+            "Copy a person's voice from a few seconds of video or voicemail.",
+            "Make a video of a real person saying things they never said.",
+            "Write emails and texts with perfect spelling, in any language.",
+            "Build fake shops, ads and websites in minutes."
+          ],
+          "scene": {
+            "frame": "phone",
+            "title": "+1 (613) 555-0187",
+            "subtitle": "Text message",
+            "items": [
+              {
+                "kind": "time",
+                "text": "Today 9:41 AM"
+              },
+              {
+                "kind": "in",
+                "text": "Hi Mom, I dropped my phone in the sink, so this is my new number."
+              },
+              {
+                "kind": "in",
+                "text": "Can you help me pay a bill today? I'll pay you back on Friday. Love you!"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "learn",
+          "title": "The good news",
+          "text": "AI changes how scams look, not what they want. They still want your money, your passwords or your computer, and they still try to rush you. A few simple habits go a long way:",
+          "points": [
+            "Slow down. Pressure and secrecy are the biggest warning signs.",
+            "Check another way: call back on a number you know, or open the app yourself.",
+            "Never pay anyone who contacted you with gift cards, crypto or cash handed to a courier.",
+            "Never read a code out to someone who contacted you, and never let a stranger into your computer."
+          ]
+        },
+        {
+          "kind": "quiz",
+          "question": "An email uses your name, shows your bank's logo and has perfect spelling. Is it safe to use its link?",
+          "choices": [
+            "Yes. It looks completely real.",
+            "Not by itself. I would check another way."
+          ],
+          "answer": 1,
+          "right": "Today anything can be made to look perfect. Open your bank's app or website yourself, or call the number on your card.",
+          "wrong": "Looking real is no longer proof: AI makes scam emails flawless. Open your bank's app or website yourself, or call the number on your card."
+        }
+      ]
+    },
+    {
+      "id": "voice",
+      "title": "Be ready for copied voices",
+      "summary": "Copied voices, the family emergency call, and a family secret word.",
+      "minutes": 3,
+      "icon": "phone",
+      "habit": "Agree on a family secret word, and call back on a number you already know.",
+      "steps": [
+        {
+          "kind": "learn",
+          "title": "A voice can be copied",
+          "text": "Free AI tools can copy a voice from a short clip, like a video posted online or a voicemail greeting. In one security company's test, 3 seconds of audio gave a close match.",
+          "points": [
+            "Caller ID can be faked to show a name or number you know.",
+            "The voice may cry or sound hurt, which makes it hard to think clearly.",
+            "Often a second person joins: a 'lawyer' or a 'police officer'."
+          ],
+          "scene": {
+            "frame": "call",
+            "title": "Alex",
+            "subtitle": "mobile",
+            "items": [
+              {
+                "kind": "wave"
+              },
+              {
+                "kind": "text",
+                "text": "\"Grandma? It's me. I'm in trouble...\""
+              }
+            ]
+          }
+        },
+        {
+          "kind": "spot",
+          "title": "Spot the signs",
+          "text": "Listen to what the call asks for, not to how real it sounds. A quick check beats any copy.",
+          "scene": {
+            "frame": "call",
+            "title": "Unknown number",
+            "subtitle": "Calling...",
+            "items": [
+              {
+                "kind": "wave"
+              },
+              {
+                "kind": "text",
+                "text": "\"I hit someone with the car and the police are holding me.\"",
+                "flag": 1
+              },
+              {
+                "kind": "text",
+                "text": "\"Please don't tell Mom and Dad. I'm so embarrassed.\"",
+                "flag": 2
+              },
+              {
+                "kind": "text",
+                "text": "\"My lawyer says bail is $8,000. He'll send someone to pick up the cash today.\"",
+                "flag": 3
+              }
+            ]
+          },
+          "flags": [
+            {
+              "title": "A sudden emergency",
+              "text": "Panic makes it hard to think. That is the point."
+            },
+            {
+              "title": "Keep it a secret",
+              "text": "Secrecy stops you from checking with the family."
+            },
+            {
+              "title": "Money today, in cash",
+              "text": "Bail in Canada is never paid with cash handed to a courier, gift cards or crypto."
+            }
+          ]
+        },
+        {
+          "kind": "learn",
+          "title": "Agree on a family secret word",
+          "text": "The FBI suggests families agree on a secret word or phrase. If a call asks for money, ask for it. A scammer using a copied voice should not know it.",
+          "points": [
+            "Pick something that is not on social media.",
+            "Share it in person, not by text or email.",
+            "Even with a secret word: hang up and call back on the number you already have."
+          ]
+        },
+        {
+          "kind": "quiz",
+          "question": "Your grandson calls, crying. He needs bail money and begs you not to tell anyone. It really sounds like him. What do you do?",
+          "choices": [
+            "Get the money. It is his voice.",
+            "Hang up and call him on his usual number.",
+            "Stay on the line and do what the lawyer says."
+          ],
+          "answer": 1,
+          "right": "Calling him back on his own number, or calling his parents, shows the truth in a minute. If he is fine, it was a scam.",
+          "wrong": "A voice can be copied and caller ID can be faked. Hang up, then call him on his own number or call his parents."
+        }
+      ]
+    },
+    {
+      "id": "video",
+      "title": "Check before you trust a video",
+      "summary": "Fake video calls, famous faces in investment ads, and online romance.",
+      "minutes": 3,
+      "icon": "video",
+      "habit": "Never send money because of a video, an ad or an online friend. Check another way first.",
+      "steps": [
+        {
+          "kind": "learn",
+          "title": "Even video can be faked",
+          "text": "In early 2024, an office worker in Hong Kong joined a video call with his company's chief financial officer and several colleagues. Every one of them was a fake made with AI. He made 15 payments, about 25 million US dollars, before he checked with head office.",
+          "scene": {
+            "frame": "window",
+            "title": "Video call",
+            "items": [
+              {
+                "kind": "face",
+                "text": "Chief financial officer"
+              },
+              {
+                "kind": "face",
+                "text": "Colleague"
+              },
+              {
+                "kind": "face",
+                "text": "Colleague"
+              },
+              {
+                "kind": "in",
+                "text": "Please make the payments today. Keep this confidential."
+              }
+            ]
+          }
+        },
+        {
+          "kind": "spot",
+          "title": "Famous faces selling investments",
+          "text": "In Canada, fake videos and fake news stories show politicians, celebrities and news anchors praising an investment or crypto platform.",
+          "scene": {
+            "frame": "window",
+            "title": "Sponsored post",
+            "items": [
+              {
+                "kind": "face",
+                "text": "Well-known news anchor",
+                "flag": 1
+              },
+              {
+                "kind": "subject",
+                "text": "\"I turned $250 into $9,000 in one month.\"",
+                "flag": 2
+              },
+              {
+                "kind": "text",
+                "text": "This AI trading platform is backed by the government. Only 100 places left today.",
+                "flag": 3
+              },
+              {
+                "kind": "button",
+                "text": "Sign up now"
+              }
+            ]
+          },
+          "flags": [
+            {
+              "title": "A famous face selling an investment",
+              "text": "Public figures almost never sell investments in ads. Assume the video is fake."
+            },
+            {
+              "title": "Big, fast, sure profits",
+              "text": "No honest investment can promise big, sure profits."
+            },
+            {
+              "title": "A big name and a rush",
+              "text": "'Backed by the government' and 'only today' are there to stop you checking."
+            }
+          ]
+        },
+        {
+          "kind": "learn",
+          "title": "Romance and friendship online",
+          "text": "Scammers use AI to make photos, profiles and even live video of a kind, attractive person. After weeks of friendly chat, there is an emergency or a great investment.",
+          "points": [
+            "Someone you have never met in person asks for money or crypto.",
+            "There is often a reason they cannot meet.",
+            "They want to move the chat to another app."
+          ]
+        },
+        {
+          "kind": "quiz",
+          "question": "A video ad shows a famous Canadian saying an AI trading platform made them rich. It asks for $250 to start. What do you do?",
+          "choices": [
+            "Try it with a small amount.",
+            "Skip it. It is almost certainly fake."
+          ],
+          "answer": 1,
+          "right": "These ads use fake videos. Before any investment, check that the company is registered with your provincial securities regulator.",
+          "wrong": "The video is very likely fake, and the first $250 leads to requests for more. Before any investment, check that the company is registered with your provincial securities regulator."
+        }
+      ]
+    },
+    {
+      "id": "email",
+      "title": "Spot a fake email",
+      "summary": "AI can write flawless emails. Here is how to still spot a fake.",
+      "minutes": 3,
+      "icon": "mail",
+      "habit": "Don't click links about money or accounts. Go to the website or app yourself.",
+      "steps": [
+        {
+          "kind": "spot",
+          "title": "Spot the signs",
+          "text": "This email has no spelling mistakes. It is still a scam.",
+          "scene": {
+            "frame": "window",
+            "title": "Mail",
+            "items": [
+              {
+                "kind": "from",
+                "text": "Canada Revenue Agency <refunds@cra-secure-portal.com>",
+                "flag": 1
+              },
+              {
+                "kind": "time",
+                "text": "Today 7:12 AM"
+              },
+              {
+                "kind": "subject",
+                "text": "Action required: your refund of $482.17 expires today",
+                "flag": 2
+              },
+              {
+                "kind": "text",
+                "text": "Dear Pat Smith, our records show that you are owed a tax refund. To receive it, confirm your banking details before midnight."
+              },
+              {
+                "kind": "button",
+                "text": "Claim your refund",
+                "flag": 3
+              }
+            ]
+          },
+          "flags": [
+            {
+              "title": "The address does not match",
+              "text": "The name says Canada Revenue Agency, but the address after the @ is a .com website, not the government's canada.ca or gc.ca. Anyone can type any name."
+            },
+            {
+              "title": "A deadline",
+              "text": "'Today' and 'expires' are there to rush you."
+            },
+            {
+              "title": "A button to pay, sign in or confirm details",
+              "text": "That is what the scam wants. Check by going to the website or app yourself, not through the email."
+            }
+          ]
+        },
+        {
+          "kind": "learn",
+          "title": "What AI cannot hide",
+          "text": "Spelling mistakes are no longer a clue. These still are:",
+          "points": [
+            "It wants something now: pay, sign in or confirm your details.",
+            "The sender's real address does not match the company's website.",
+            "The link goes somewhere else. Point at it without clicking to see where.",
+            "An attachment you did not expect, even an 'invoice' or a 'receipt'."
+          ]
+        },
+        {
+          "kind": "quiz",
+          "question": "An email says your Microsoft account will be closed today unless you sign in. What is safest?",
+          "mac": {
+            "question": "An email says your Apple Account will be closed today unless you sign in. What is safest?"
+          },
+          "choices": [
+            "Use the email's Sign in button to check.",
+            "Open the website or app myself."
+          ],
+          "answer": 1,
+          "right": "If something really needs your attention, you will see it when you go there yourself.",
+          "wrong": "The button can lead to a fake sign-in page that looks exactly like the real one. Go to the website or app yourself."
+        }
+      ]
+    },
+    {
+      "id": "texts",
+      "title": "Spot fake texts and QR codes",
+      "summary": "Common scam texts in Canada, and the fake QR code sticker.",
+      "minutes": 3,
+      "icon": "chat",
+      "habit": "Never pay or sign in from a text link or a QR sticker. Use the official app or website.",
+      "steps": [
+        {
+          "kind": "spot",
+          "title": "A tiny fee, a big problem",
+          "text": "This text looks harmless. The small fee is a trick to get your card number.",
+          "scene": {
+            "frame": "phone",
+            "title": "+1 (416) 555-0142",
+            "subtitle": "Text message",
+            "items": [
+              {
+                "kind": "time",
+                "text": "Today 10:24 AM"
+              },
+              {
+                "kind": "in",
+                "text": "Canada Post: your parcel is on hold because of an unpaid delivery fee of $1.99.",
+                "flag": 1
+              },
+              {
+                "kind": "in",
+                "text": "Pay within 24 hours or it will be returned: cp-redelivery-ca.com",
+                "flag": 2
+              }
+            ]
+          },
+          "flags": [
+            {
+              "title": "A fee for a parcel",
+              "text": "Canada Post warns that texts asking you to pay a parcel fee through a link are fake."
+            },
+            {
+              "title": "A deadline and an odd address",
+              "text": "The address is not Canada Post's website. It opens a page that asks for your card."
+            }
+          ]
+        },
+        {
+          "kind": "learn",
+          "title": "Common scam texts in Canada",
+          "text": "The stories change every month. The habit stays the same: don't tap the link and don't reply. Open the official app or website yourself, or call a number you know.",
+          "points": [
+            "A parcel on hold for a small fee.",
+            "A refund or benefit from the CRA.",
+            "An unpaid highway toll or parking ticket.",
+            "A bank alert asking you to confirm a payment.",
+            "A friendly 'wrong number' that turns into a chat, then an investment tip."
+          ]
+        },
+        {
+          "kind": "learn",
+          "title": "QR codes can be fake too",
+          "text": "In Ottawa, Mississauga, Montreal, Toronto, Vancouver and other cities, criminals have stuck fake QR codes on parking machines. The code opens a fake payment page that takes your card details.",
+          "points": [
+            "A sticker on top of the machine is a warning sign.",
+            "Pay at the machine itself, or in the parking app you already have.",
+            "Don't scan QR codes in unexpected emails, texts or letters."
+          ]
+        },
+        {
+          "kind": "quiz",
+          "question": "A sticker on a parking machine says 'Scan to pay quickly'. What is safest?",
+          "choices": [
+            "Scan it. It is faster.",
+            "Pay at the machine, or in the parking app I already have."
+          ],
+          "answer": 1,
+          "right": "Stickers are easy to fake. The machine and the app you already have are the safe ways to pay.",
+          "wrong": "Fake stickers like this have been found in many Canadian cities. Pay at the machine, or in the parking app you already have."
+        }
+      ]
+    },
+    {
+      "id": "calls",
+      "title": "Take charge of calls about money",
+      "summary": "Fake 'bank' and 'tax' calls, and the code trick. You decide who to call back.",
+      "minutes": 3,
+      "icon": "bank",
+      "habit": "Hang up on calls about money and call the number on your card. Never read a code out to a caller.",
+      "steps": [
+        {
+          "kind": "learn",
+          "title": "The caller sounds official",
+          "text": "They say they are from your bank's fraud team, the CRA, the police or a big tech company. Caller ID may even show the real number. Their stories:",
+          "points": [
+            "Your account is being hacked, so your money must move to a 'safe account'.",
+            "You owe taxes and will be arrested today unless you pay.",
+            "Staff at your branch are involved, so don't tell them."
+          ],
+          "scene": {
+            "frame": "call",
+            "title": "Your Bank",
+            "subtitle": "Fraud department",
+            "items": [
+              {
+                "kind": "wave"
+              },
+              {
+                "kind": "text",
+                "text": "\"We've stopped a suspicious payment on your card.\""
+              }
+            ]
+          }
+        },
+        {
+          "kind": "spot",
+          "title": "The code trick",
+          "text": "A code sent to your phone is a key to your account. The caller wants you to read it out.",
+          "scene": {
+            "frame": "call",
+            "title": "Your Bank",
+            "subtitle": "Fraud department",
+            "items": [
+              {
+                "kind": "wave"
+              },
+              {
+                "kind": "text",
+                "text": "\"To cancel the payment, read me the 6-digit code we just texted you.\"",
+                "flag": 1
+              },
+              {
+                "kind": "text",
+                "text": "\"Then we'll move your savings to a safe account while we investigate.\"",
+                "flag": 2
+              }
+            ]
+          },
+          "flags": [
+            {
+              "title": "Asking for a code",
+              "text": "Never read a code out to someone who called you. Your bank, the CRA and the police do not ask for it. Reading it out lets them into your account."
+            },
+            {
+              "title": "A 'safe account'",
+              "text": "There is no such thing. Your bank and the police will never ask you to move money to protect it."
+            }
+          ]
+        },
+        {
+          "kind": "quiz",
+          "question": "A caller says they are from the CRA. You owe back taxes, and the police will arrest you today unless you pay in Bitcoin. What do you do?",
+          "choices": [
+            "Pay, to avoid trouble.",
+            "Hang up. If worried, call the CRA at the number on its website."
+          ],
+          "answer": 1,
+          "right": "Threats of arrest and payment in Bitcoin or gift cards are sure signs of a scam. The CRA can always be reached at the number on its own website.",
+          "wrong": "Threats of arrest and payment in Bitcoin or gift cards are sure signs of a scam. Hang up, then call the CRA at the number on its own website if you are worried."
+        }
+      ]
+    },
+    {
+      "id": "popups",
+      "title": "Stay calm with fake warnings",
+      "summary": "Virus pop-ups, fake 'are you human' checks and fake downloads.",
+      "minutes": 3,
+      "icon": "warning",
+      "habit": "Close fake warnings, never paste what a website says, and get apps from the store or the maker's site.",
+      "steps": [
+        {
+          "kind": "spot",
+          "title": "A warning that wants a phone call",
+          "text": "Fake virus warnings fill the screen, may sound an alarm, and give a number to call. The 'technician' then asks to connect to your computer.",
+          "scene": {
+            "frame": "window",
+            "title": "Security alert",
+            "address": "microsoft-support-alert.help",
+            "items": [
+              {
+                "kind": "alert",
+                "text": "Windows Defender: your computer is infected",
+                "flag": 1,
+                "mac": {
+                  "text": "Apple Security: your Mac is infected"
+                }
+              },
+              {
+                "kind": "text",
+                "text": "Do not restart or turn off your computer. Your passwords and banking details are at risk.",
+                "mac": {
+                  "text": "Do not restart or turn off your Mac. Your passwords and banking details are at risk."
+                }
+              },
+              {
+                "kind": "subject",
+                "text": "Call Microsoft Support now: 1-888-555-0199",
+                "flag": 2,
+                "mac": {
+                  "text": "Call Apple Support now: 1-888-555-0199"
+                }
+              }
+            ],
+            "mac": {
+              "address": "apple-security-alert.help"
+            }
+          },
+          "flags": [
+            {
+              "title": "A warning inside a web page",
+              "text": "It is just a web page. Microsoft's real warnings never include a phone number to call.",
+              "mac": {
+                "text": "It is just a web page. Apple says not to call a phone number shown in a pop-up."
+              }
+            },
+            {
+              "title": "A number to call",
+              "text": "The person who answers is the scammer. They ask to connect to your computer, then for money."
+            }
+          ]
+        },
+        {
+          "kind": "learn",
+          "title": "What to do",
+          "text": "Closing the page is safe. It is only trying to scare you. The danger starts if you call the number, download something or follow its steps.",
+          "points": [
+            "Close the browser. If it will not close, restart the computer.",
+            "Never call the number.",
+            "Never let someone who called you, or whom you called from a pop-up, connect to your computer."
+          ]
+        },
+        {
+          "kind": "spot",
+          "title": "'Verify you are human', with a trick",
+          "text": "In 2025 Microsoft warned of a trick, hidden in fake checks like this one, that targets thousands of computers around the world every day. The steps run a command that can install software to steal your passwords or let criminals take control.",
+          "scene": {
+            "frame": "window",
+            "title": "Verify you are human",
+            "address": "secure-check-cdn.com",
+            "items": [
+              {
+                "kind": "subject",
+                "text": "Verification failed. Please complete these steps:"
+              },
+              {
+                "kind": "steps",
+                "text": "Press the Windows key + R|Press Ctrl + V|Press Enter",
+                "flag": 1,
+                "mac": {
+                  "text": "Press Command + Space, type Terminal|Press Command + V|Press Return"
+                }
+              },
+              {
+                "kind": "button",
+                "text": "I have done these steps"
+              }
+            ]
+          },
+          "flags": [
+            {
+              "title": "Steps that run a command",
+              "text": "The page has already copied a command. Pasting it runs that command on your computer. No honest website asks you to do this. Close the page."
+            }
+          ]
+        },
+        {
+          "kind": "learn",
+          "title": "Fake downloads and AI tools",
+          "text": "Ads for free AI video makers, 'AI assistants' and browser 'updates' are a common way to spread malware.",
+          "points": [
+            "Get apps only from the Microsoft Store, or from the maker's own website typed in yourself.",
+            "Update Windows through Settings, and apps from inside the app or the Microsoft Store. Never from a pop-up on a website.",
+            "Be careful with browser add-ons, even ones that say AI."
+          ],
+          "mac": {
+            "points": [
+              "Get apps only from the App Store, or from the maker's own website typed in yourself.",
+              "Update your Mac and its apps through Software Update, the App Store or the app itself. Never from a pop-up on a website.",
+              "Be careful with browser add-ons, even ones that say AI."
+            ]
+          }
+        },
+        {
+          "kind": "quiz",
+          "question": "A website says: 'To verify you are human, press Windows + R, then Ctrl + V, then Enter.' What do you do?",
+          "mac": {
+            "question": "A website says: 'To verify you are human, open Terminal, press Command + V, then Return.' What do you do?"
+          },
+          "choices": [
+            "Follow the steps.",
+            "Close the page."
+          ],
+          "answer": 1,
+          "right": "Honest websites do not ask you to paste anything into your computer. If you ever did, turn off the internet and ask someone you trust for help.",
+          "wrong": "Those steps run a command that can install software to steal your passwords or take control of your computer. Honest websites do not ask for this. Close the page."
+        }
+      ]
+    },
+    {
+      "id": "accounts",
+      "title": "Lock down your accounts",
+      "summary": "2-step verification, passkeys and a password for each account.",
+      "minutes": 2,
+      "icon": "key",
+      "habit": "Turn on 2-step verification for email and banking, and say yes to passkeys.",
+      "steps": [
+        {
+          "kind": "learn",
+          "title": "Why accounts get taken",
+          "text": "Many accounts are taken over because the password was stolen, not guessed: leaked by a website, typed into a fake sign-in page, or taken by malware.",
+          "points": [
+            "Use a different password for each account. The Password strength page shows how to make good ones.",
+            "A password manager can remember them for you.",
+            "Your email matters most: it can be used to reset your other passwords."
+          ]
+        },
+        {
+          "kind": "learn",
+          "title": "Turn on 2-step verification",
+          "text": "With 2-step verification, signing in also needs your phone: a code or an approval. A stolen password alone is then much harder to use.",
+          "points": [
+            "Start with your email and your bank.",
+            "If your phone asks 'Is this you signing in?' and it is not you, say No and change that password.",
+            "Never read a code out to someone who contacted you."
+          ],
+          "scene": {
+            "frame": "phone",
+            "title": "Sign-in request",
+            "subtitle": "Your email account",
+            "items": [
+              {
+                "kind": "subject",
+                "text": "Are you trying to sign in?"
+              },
+              {
+                "kind": "text",
+                "text": "Windows computer near Toronto, ON, just now",
+                "mac": {
+                  "text": "Mac near Toronto, ON, just now"
+                }
+              },
+              {
+                "kind": "button",
+                "text": "Yes, it's me"
+              },
+              {
+                "kind": "button",
+                "text": "No, it's not me"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "learn",
+          "title": "Passkeys: nothing to trick out of you",
+          "text": "A passkey replaces a password. Your phone or computer keeps it, and you approve each sign-in with your fingerprint, your face or your screen lock PIN. It only works on the real website, so a fake look-alike page cannot trick you out of it.",
+          "points": [
+            "When a website offers to set up a passkey on your own phone or computer, say yes.",
+            "Keep your phone and computer locked with a PIN or password."
+          ]
+        },
+        {
+          "kind": "quiz",
+          "question": "Your phone asks 'Approve this sign-in?' but you are not signing in anywhere. What do you do?",
+          "choices": [
+            "Approve it, to make it go away.",
+            "Deny it, then change that account's password."
+          ],
+          "answer": 1,
+          "right": "Someone probably has your password and is trying to get in. Denying stops them, and a new password keeps them out.",
+          "wrong": "Approving lets in someone who already has your password. Deny it, then change that account's password."
+        }
+      ]
+    },
+    {
+      "id": "happened",
+      "title": "Know what to do if it happens",
+      "summary": "What to do first, who to call, and the second scam to watch for.",
+      "minutes": 3,
+      "icon": "help",
+      "habit": "If it happens: stop, call your bank, report it, and talk to someone you trust.",
+      "steps": [
+        {
+          "kind": "learn",
+          "title": "It happens to careful people",
+          "text": "Scams are made by professionals to fool smart, careful people. In 2025, Canadians reported more than $704 million lost to fraud, and only about 5 to 10 percent of fraud is ever reported. Being tricked is nothing to be ashamed of. Acting quickly helps."
+        },
+        {
+          "kind": "act",
+          "title": "What to do, in order",
+          "text": "Keep the messages, receipts and phone numbers: they help your bank and the police.",
+          "actions": [
+            {
+              "title": "Stop",
+              "text": "Hang up, stop replying, and send no more money or codes."
+            },
+            {
+              "title": "Call your bank",
+              "text": "Use the number on your card. They may be able to stop a payment."
+            },
+            {
+              "title": "Report it",
+              "text": "To the Canadian Anti-Fraud Centre, by phone or online at reportcyberandfraud.canada.ca, and to your local police. Ask the police for a file number."
+            },
+            {
+              "title": "Lock your accounts",
+              "text": "From another device, change your passwords and turn on 2-step verification. If they have your ID, ask Equifax and TransUnion to add a fraud alert."
+            },
+            {
+              "title": "If they got into your computer",
+              "text": "Turn off the internet and ask someone you trust to help check it."
+            },
+            {
+              "title": "Tell someone",
+              "text": "Talking about it helps you, and it warns others."
+            }
+          ],
+          "phone": "1-888-495-8501",
+          "phoneLabel": "Canadian Anti-Fraud Centre, toll-free, Monday to Friday, 10 a.m. to 4:45 p.m. Eastern time"
+        },
+        {
+          "kind": "learn",
+          "title": "Watch for the second scam",
+          "text": "After a scam, criminals can call back as a lawyer, the police or a 'recovery' company that can get your money back, for a fee. It is the same scam again.",
+          "points": [
+            "Never pay a fee up front to get money back, especially to someone who contacted you.",
+            "The Anti-Fraud Centre and the police never ask you for money."
+          ]
+        },
+        {
+          "kind": "quiz",
+          "question": "A week later, a company calls. They can recover your lost money for a $500 fee. What do you do?",
+          "choices": [
+            "Pay the fee to get the money back.",
+            "Hang up. It is another scam."
+          ],
+          "answer": 1,
+          "right": "Recovery offers are a common second scam. Report the call to the Anti-Fraud Centre.",
+          "wrong": "Recovery offers are a common second scam: the fee is lost too. Hang up and report the call to the Anti-Fraud Centre."
+        }
+      ]
+    }
+  ]
+}

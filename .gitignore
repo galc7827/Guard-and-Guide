@@ -11,3 +11,7 @@ node_modules/
 
 # The owner's own contact for the apps' "Need a hand?" box: put on the USB stick, never in git.
 QAC helper.json
+
+# Built sticks (they hold the owner's contact) and local tool settings: never in git.
+/Copy to USB key/
+.claude/

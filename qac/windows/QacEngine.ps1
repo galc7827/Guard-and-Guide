@@ -575,7 +575,7 @@ function QacCpuWin11($cpu) {
     else { $gen = [int]$n.Substring(0, 1) }
     return ($gen -ge 8)
   }
-  if (Q-Test 'core i[3579] cpu|core2|core 2|pentium (dual|d |4)|pentium cpu|celeron cpu|celeron m|athlon (ii|64)|phenom|opteron|sempron|turion|\bfx-|\ba[0-9]{1,2}-[0-9]{4}|\be[0-9]-[0-9]{4}' $c '') { return $false }
+  if (Q-Test 'core i[3579] cpu|core2|core 2|pentium (dual|d |4)|celeron m|athlon (ii|64)|phenom|opteron|sempron|turion|\bfx-|\ba[0-9]{1,2}-[0-9]{4}|\be[0-9]-[0-9]{4}' $c '') { return $false }
   $m = [regex]::Match($c, 'ryzen.*?\b([0-9])[0-9]{3}[a-z]*\b')
   if ($m.Success) { return ([int]$m.Groups[1].Value -ge 2) }
   return $null

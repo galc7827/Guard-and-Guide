@@ -40,7 +40,7 @@ test('the Settings footer suits any technician: it names no street or neighbourh
   assert.ok(mac.includes('@"Made to help keep your Mac safe and up to date"'));
   for (const [n, s] of [['Windows', win], ['Mac', mac]]) {
     const shown = s.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\/.*$/gm, '');
-    assert.doesNotMatch(shown, /Queen Anne|neighbours/i, n + ' shows a street name');
+    assert.doesNotMatch(shown, /\b(Circle|Crescent|Street|Avenue|Road|Boulevard|Court)\b|neighbou?rs?\b/, n + ' shows a street name');
   }
 });
 

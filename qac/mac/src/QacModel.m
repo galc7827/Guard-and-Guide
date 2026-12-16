@@ -144,19 +144,45 @@ NSString *QCheckedAt(NSString *iso) {
   if (n == 1) return [@"yesterday at " stringByAppendingString:t];
   return [NSString stringWithFormat:@"on %@ at %@", QDayMonth(iso), t];
 }
-// The next monthly reminder (day 1 to 28 at 10:00), as "1 January" or with the year.
-NSString *QNextReminder(NSInteger day, BOOL withYear) {
+// Was the computer checked recently enough (last check LAST) that the reminder at AT stays quiet?
+// Every day: checked that same day. Every week: under 6 days before. Every month: under 25 days.
+BOOL QRecentCheck(NSString *every, NSDate *last, NSDate *at) {
+  if (!last) return NO;
+  if ([every isEqualToString:@"day"]) return [[NSCalendar currentCalendar] isDate:last inSameDayAsDate:at];
+  double days = [at timeIntervalSinceDate:last] / 86400.0;
+  return days < ([every isEqualToString:@"week"] ? 6 : 25);
+}
+
+// The next reminder that will really show (10:00 every day, on WEEKDAY 1 Monday to 7 Sunday, or on
+// DAY 1 to 28 of the month), as "1 January" or with the year. One too soon after LAST is skipped.
+NSString *QNextReminder(NSString *every, NSInteger day, NSInteger weekday, NSDate *last, BOOL withYear) {
   NSCalendar *cal = [NSCalendar currentCalendar];
   NSDate *now = [NSDate date];
-  NSDateComponents *c = [cal components:NSCalendarUnitYear | NSCalendarUnitMonth fromDate:now];
-  c.day = MAX(1, MIN(28, day));
-  c.hour = 10;
-  NSDate *d = [cal dateFromComponents:c];
-  if ([d compare:now] != NSOrderedDescending) {
-    NSDateComponents *one = [[NSDateComponents alloc] init];
-    one.month = 1;
-    d = [cal dateByAddingComponents:one toDate:d options:0];
+  NSDateComponents *step = [[NSDateComponents alloc] init];
+  NSDate *d;
+  if ([every isEqualToString:@"day"] || [every isEqualToString:@"week"]) {
+    NSDateComponents *c = [cal components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:now];
+    c.hour = 10;
+    d = [cal dateFromComponents:c];
+    step.day = 1;
+    if ([every isEqualToString:@"week"]) {
+      // NSCalendar counts 1 as Sunday to 7 as Saturday; here 1 is Monday to 7 Sunday.
+      NSInteger want = MAX(1, MIN(7, weekday)) % 7 + 1;
+      NSInteger have = [cal component:NSCalendarUnitWeekday fromDate:d];
+      NSDateComponents *ahead = [[NSDateComponents alloc] init];
+      ahead.day = (want - have + 7) % 7;
+      d = [cal dateByAddingComponents:ahead toDate:d options:0];
+      step.day = 7;
+    }
+  } else {
+    NSDateComponents *c = [cal components:NSCalendarUnitYear | NSCalendarUnitMonth fromDate:now];
+    c.day = MAX(1, MIN(28, day));
+    c.hour = 10;
+    d = [cal dateFromComponents:c];
+    step.month = 1;
   }
+  if ([d compare:now] != NSOrderedDescending) d = [cal dateByAddingComponents:step toDate:d options:0];
+  for (int i = 0; i < 3 && QRecentCheck(every, last, d); i++) d = [cal dateByAddingComponents:step toDate:d options:0];
   return Fmt(d, withYear ? @"d MMMM yyyy" : @"d MMMM");
 }
 
@@ -215,25 +241,35 @@ static NSString *IsoOf(NSDate *d) {
   return [f stringFromDate:d];
 }
 
-- (double)daysSinceCheck {
+- (NSDate *)lastCheckDate {
   NSArray *fl = [self checkFolders];
-  if (!fl.count) return 99999;
-  NSDate *d = StampDate([fl lastObject]);
+  return fl.count ? StampDate([fl lastObject]) : nil;
+}
+
+- (double)daysSinceCheck {
+  NSDate *d = [self lastCheckDate];
   if (!d) return 99999;
   return [[NSDate date] timeIntervalSinceDate:d] / 86400.0;
 }
 
+// settings.json: reminder (on or off), reminderEvery (day, week or month; month when missing),
+// reminderDay (1 to 28) and reminderWeekday (1 Monday to 7 Sunday).
 - (NSDictionary *)settingsDict {
   BOOL rem = YES;
-  int day = 1;
+  int day = 1, wd = 1;
+  NSString *every = @"month";
   id d = QParseJSON(QReadFile([self.dataDir stringByAppendingPathComponent:@"settings.json"]));
   if ([d isKindOfClass:[NSDictionary class]]) {
     id r = d[@"reminder"];
     if (r) rem = [r respondsToSelector:@selector(boolValue)] ? [r boolValue] : YES;
-    int v = [d[@"reminderDay"] intValue];
+    id rd = d[@"reminderDay"], rw = d[@"reminderWeekday"], re = d[@"reminderEvery"];
+    int v = [rd respondsToSelector:@selector(intValue)] ? [rd intValue] : 0;
     if (v >= 1 && v <= 28) day = v;
+    v = [rw respondsToSelector:@selector(intValue)] ? [rw intValue] : 0;
+    if (v >= 1 && v <= 7) wd = v;
+    if ([re isKindOfClass:[NSString class]] && ([re isEqualToString:@"day"] || [re isEqualToString:@"week"])) every = re;
   }
-  return @{@"reminder": @(rem), @"reminderDay": @(day)};
+  return @{@"reminder": @(rem), @"reminderEvery": every, @"reminderDay": @(day), @"reminderWeekday": @(wd)};
 }
 
 // The kit's engine and rules, loaded once into JavaScriptCore (no page, nothing visible).

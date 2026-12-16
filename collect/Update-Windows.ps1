@@ -11,7 +11,7 @@
     asking.
 
     Start Check-Up runs this when you choose UPDATE. The Windows, Office and driver steps are
-    WTS PC Care's own scripts (in the update folder).
+    PC Care's own scripts (in the update folder).
 
 .PARAMETER Visit
     The visit folder on the stick; update.json is saved there, and program icons are read from
@@ -130,7 +130,7 @@ $global:CheckupUpd.SignedIn = Get-SignedInSids
 if ($AppUpdatesFile) { $global:CheckupUpd.Winget = 'winget.exe' }
 else {
     $w = Find-Winget
-    # winget that is missing or does not answer can be repaired the way WTS PC Care does it,
+    # winget that is missing or does not answer can be repaired the way PC Care does it,
     # when you say so (it installs Microsoft's App Installer); the repair is recorded.
     if (-not (Test-WingetWorks $w)) {
         $w = $null

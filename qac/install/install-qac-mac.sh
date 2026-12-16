@@ -1,7 +1,7 @@
 #!/bin/bash
 # QAC Mac Updater: the installer. "Install QAC Mac Updater.app" runs this (no Terminal): it asks
 # in ordinary Mac dialogs, copies the prebuilt app from the stick into /Applications (as it is, so
-# its signature stays intact), makes the data folder and the monthly reminder (a LaunchAgent), and
+# its signature stays intact), makes the data folder and the reminder (a LaunchAgent), and
 # keeps the uninstaller in the data folder. A "QAC helper.json" on the stick (who set the app up and
 # how to reach them) is copied into the data folder for the app's "Need a hand?" box. Nothing is
 # built on this Mac. Running it again upgrades in place and keeps the settings and past checks.
@@ -17,7 +17,7 @@
 TITLE="QAC Mac Updater"
 APP_NAME="QAC Mac Updater.app"
 LABEL="com.qac.macupdater.reminder"
-VERSION="1.6.0"
+VERSION="1.7.0"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
@@ -161,8 +161,8 @@ else
 
 Installing it will:
 - Put it in your Applications folder
-- Remind you once a month to check this Mac
-- Keep everything on this Mac. Nothing is sent anywhere."
+- Remind you once a month to check this Mac (you can change how often in Settings)
+- Keep its checks on this Mac. They are never sent anywhere."
   GO="Install"
 fi
 CHOICE=$(ask "$MSG" "Cancel,$GO" "$GO" "note") || exit 2
@@ -270,15 +270,32 @@ cp "$SRC/qac/install/uninstall-qac-mac.sh" "$DATA/uninstall-qac-mac.sh"
 chmod 755 "$DATA/uninstall-qac-mac.sh"
 REMINDER=true
 DAY=1
+EVERY=month
+WDAY=1
 if [ -f "$DATA/settings.json" ]; then
   grep -q '"reminder" *: *false' "$DATA/settings.json" && REMINDER=false
   D=$(sed -n 's/.*"reminderDay" *: *\([0-9][0-9]*\).*/\1/p' "$DATA/settings.json" | head -n 1)
-  [ -n "$D" ] && DAY="$D"
+  case "$D" in [1-9]|[1-9][0-9]) DAY="$D" ;; esac
+  E=$(sed -n 's/.*"reminderEvery" *: *"\([a-z]*\)".*/\1/p' "$DATA/settings.json" | head -n 1)
+  case "$E" in day|week) EVERY="$E" ;; esac
+  W=$(sed -n 's/.*"reminderWeekday" *: *\([0-9][0-9]*\).*/\1/p' "$DATA/settings.json" | head -n 1)
+  case "$W" in [1-7]) WDAY="$W" ;; esac
 fi
 [ "$DAY" -lt 1 ] 2>/dev/null && DAY=1
 [ "$DAY" -gt 28 ] 2>/dev/null && DAY=28
+[ "$WDAY" -lt 1 ] 2>/dev/null && WDAY=1
+[ "$WDAY" -gt 7 ] 2>/dev/null && WDAY=7
+# launchd's StartCalendarInterval: the day of the month, the weekday (1 Monday to 7 Sunday), or
+# every day (the hour alone).
+WHEN="    <key>Day</key>
+    <integer>$DAY</integer>
+"
+[ "$EVERY" = "week" ] && WHEN="    <key>Weekday</key>
+    <integer>$WDAY</integer>
+"
+[ "$EVERY" = "day" ] && WHEN=""
 
-# The monthly reminder: a LaunchAgent that opens the app with --reminder at 10:00 on the chosen day.
+# The reminder: a LaunchAgent that opens the app with --reminder at 10:00 on the chosen days.
 UIDN=$(id -u)
 if [ -z "$QAC_AGENTS_DIR" ]; then
   /bin/launchctl bootout "gui/$UIDN" "$PLIST" > /dev/null 2>&1 || /bin/launchctl unload "$PLIST" > /dev/null 2>&1
@@ -304,9 +321,7 @@ if [ "$REMINDER" = "true" ]; then
   </array>
   <key>StartCalendarInterval</key>
   <dict>
-    <key>Day</key>
-    <integer>$DAY</integer>
-    <key>Hour</key>
+${WHEN}    <key>Hour</key>
     <integer>10</integer>
     <key>Minute</key>
     <integer>0</integer>
@@ -316,7 +331,7 @@ if [ "$REMINDER" = "true" ]; then
 PLISTEOF
   chmod 644 "$PLIST"
   if [ -z "$QAC_AGENTS_DIR" ]; then
-    /bin/launchctl bootstrap "gui/$UIDN" "$PLIST" > /dev/null 2>&1 || /bin/launchctl load "$PLIST" > /dev/null 2>&1 || WARN="The monthly reminder could not be switched on. You can turn it on later in the app's Settings."
+    /bin/launchctl bootstrap "gui/$UIDN" "$PLIST" > /dev/null 2>&1 || /bin/launchctl load "$PLIST" > /dev/null 2>&1 || WARN="The reminder could not be switched on. You can turn it on later in the app's Settings."
   fi
 else
   rm -f "$PLIST"

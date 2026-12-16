@@ -9,7 +9,8 @@
 # Apple Silicon in one program, signed ad hoc (codesign -s -). The kit's scripts it runs are put in
 # Contents/Resources: collect/ (assess-mac.sh, update-mac.sh, rules.json, mac-update/), app/
 # (kb.js, engine.js: the report is made by the kit's own engine, run by Apple's JavaScriptCore;
-# password.js: the Passwords page's checker, run the same way)
+# password.js: the Passwords page's checker, run the same way; qac/shared/lessons.json: the words
+# of the Scam safety lessons)
 # and qac/mac/ (qac-check.sh, qac-update.sh, reminder.sh).
 # Building into qac/mac/bin also writes bin/built.sha256 (the sources and the program), which a
 # test checks, so a changed source cannot be left with an old program.
@@ -21,7 +22,7 @@ KIT="$(cd "$HERE/../.." && pwd)"
 DEST="${1:-$HERE/bin}"
 NAME="QAC Mac Updater"
 APP="$DEST/$NAME.app"
-VERSION="1.6.0"
+VERSION="1.7.0"
 
 mkdir -p "$DEST"
 rm -rf "$APP"
@@ -39,12 +40,14 @@ rm -f "$DEST/build.log"
 
 # the kit's scripts and engine
 R="$APP/Contents/Resources"
-mkdir -p "$R/collect" "$R/app" "$R/qac/mac"
+mkdir -p "$R/collect" "$R/app" "$R/qac/mac" "$R/qac/shared"
 cp "$KIT/collect/assess-mac.sh" "$KIT/collect/update-mac.sh" "$KIT/collect/rules.json" "$R/collect/"
 cp -R "$KIT/collect/mac-update" "$R/collect/mac-update"
 # (the kit's own windows are not used: this app draws everything itself)
 rm -f "$R/collect/mac-update/start-window.applescript" "$R/collect/mac-update/start.html" "$R/collect/mac-update/window.js" "$R/collect/mac-update/window-app.sh" "$R/collect/mac-update/window.html"
 cp "$KIT/app/kb.js" "$KIT/app/engine.js" "$KIT/app/password.js" "$R/app/"
+# the Scam safety lessons' words: the page reads them from here (qac/shared/LESSONS.md)
+cp "$KIT/qac/shared/lessons.json" "$R/qac/shared/"
 cp "$HERE/qac-check.sh" "$HERE/qac-update.sh" "$HERE/reminder.sh" "$R/qac/mac/"
 chmod 755 "$R/collect/"*.sh "$R/qac/mac/"*.sh
 # text files go in with LF line ends, whatever checkout they were built from (rewritten in place,

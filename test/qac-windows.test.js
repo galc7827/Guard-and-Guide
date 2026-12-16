@@ -1,5 +1,5 @@
 'use strict';
-// QAC Computer Updater, the Windows window (qac/windows/, tools/qac-launcher/): the program that
+// QAC Computer Updater, the Windows window (apps/windows/, tools/qac-launcher/): the program that
 // opens it, the plain helpers (settings, page messages, links, the data the page is given), the
 // lock-down of the web page, the reminder, pictures of each page, and a real check saved by the app.
 // Windows-only parts skip on other systems.
@@ -12,7 +12,7 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const WIN = path.join(ROOT, 'qac', 'windows');
+const WIN = path.join(ROOT, 'apps', 'windows');
 const LAUNCHER = path.join(ROOT, 'tools', 'qac-launcher');
 const EXE = path.join(WIN, 'bin', 'QAC Computer Updater.exe');
 const onWindows = process.platform === 'win32';
@@ -32,10 +32,10 @@ test('the built program matches its source: after a change, run tools/qac-launch
   const files = lines.map((l) => l.slice(66));
   assert.equal(files[0], 'tools/qac-launcher/QacLauncher.cs');
   assert.equal(files[1], 'tools/qac-launcher/app.manifest');
-  assert.equal(files[3], 'qac/windows/bin/QAC Computer Updater.exe');
+  assert.equal(files[3], 'apps/windows/bin/QAC Computer Updater.exe');
   // The app's own icon once the installer work has made it; the kit's until then.
-  const own = fs.existsSync(path.join(ROOT, 'qac', 'brand', 'qac.ico'));
-  assert.equal(files[2], own ? 'qac/brand/qac.ico' : 'tools/launcher/app.ico', 'the icon changed: run tools/qac-launcher/build.ps1');
+  const own = fs.existsSync(path.join(ROOT, 'apps', 'brand', 'qac.ico'));
+  assert.equal(files[2], own ? 'apps/brand/qac.ico' : 'tools/launcher/app.ico', 'the icon changed: run tools/qac-launcher/build.ps1');
   for (const l of lines) {
     const file = l.slice(66);
     let b = fs.readFileSync(path.join(ROOT, file));
@@ -66,7 +66,7 @@ test('the program is a window program (no console ever), as the invoker, with th
 test('the build script puts the program where the installer looks for it, with no console flag', () => {
   const s = fs.readFileSync(path.join(LAUNCHER, 'build.ps1'), 'utf8');
   assert.match(s, /\/target:winexe/);
-  assert.match(s, /qac\\windows\\bin/);
+  assert.match(s, /apps\\windows\\bin/);
   assert.match(s, /QAC Computer Updater\.exe/);
 });
 
@@ -121,7 +121,7 @@ test('a line is drawn once: a detail that repeats (or is a shortened copy of) th
 });
 
 test('drive encryption that is off shows as an optional extra step, apart from what needs attention (page and saved report)', { skip, timeout: 120000 }, () => {
-  const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'collect', 'WindowParts.ps1')}'
+  const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'
     $c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}
     $p = New-Object Windows.Controls.StackPanel
     Add-QacAttention $p $m
@@ -463,7 +463,7 @@ test('the program reads Windows folders from Windows, uses a per-session mutex, 
   assert.match(cs, /@"Local\\QAC\.ComputerUpdater\.Window"/, 'a mutex another user cannot create first');
   assert.doesNotMatch(cs, /Global\\/);
   assert.match(cs, /QAC_NO_ELEVATE"\) == "1" && !UnderProgramFiles\(root\)/);
-  assert.match(cs, /EndsWith\(@"\\qac\\windows\\bin"/, 'the development fallback only for qac\\windows\\bin');
+  assert.match(cs, /EndsWith\(@"\\apps\\windows\\bin"/, 'the development fallback only for apps\\windows\\bin');
   assert.match(cs, /@"\.git"/);
 });
 
@@ -478,13 +478,13 @@ test('the program never runs a script from a folder it only guessed: a planted c
     fs.mkdirSync(dir, { recursive: true });
     const exe = path.join(dir, path.basename(EXE));
     fs.copyFileSync(EXE, exe);
-    // And the look-alike of the real layout: ...\qac\windows\bin with a planted checkout (no .git) above it.
+    // And the look-alike of the real layout: ...\apps\windows\bin with a planted checkout (no .git) above it.
     const dev = path.join(tmp, 'dev');
-    fs.mkdirSync(path.join(dev, 'qac', 'windows', 'bin'), { recursive: true });
+    fs.mkdirSync(path.join(dev, 'apps', 'windows', 'bin'), { recursive: true });
     fs.mkdirSync(path.join(dev, 'tools', 'qac-launcher'), { recursive: true });
     fs.writeFileSync(path.join(dev, 'tools', 'qac-launcher', 'QacLauncher.cs'), '');
-    fs.writeFileSync(path.join(dev, 'qac', 'windows', 'QacApp.ps1'), "Set-Content -LiteralPath '" + marker + "' -Value ran\r\n");
-    const exe2 = path.join(dev, 'qac', 'windows', 'bin', path.basename(EXE));
+    fs.writeFileSync(path.join(dev, 'apps', 'windows', 'QacApp.ps1'), "Set-Content -LiteralPath '" + marker + "' -Value ran\r\n");
+    const exe2 = path.join(dev, 'apps', 'windows', 'bin', path.basename(EXE));
     fs.copyFileSync(EXE, exe2);
     for (const e of [exe, exe2]) {
       const script = "$p = Start-Process -FilePath '" + e + "' -PassThru\n$t = ''; for ($i = 0; $i -lt 40 -and -not $t; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $t = $p.MainWindowTitle }\nWrite-Output $t\nStart-Sleep 2\nStop-Process -Id $p.Id -Force";
@@ -549,17 +549,19 @@ test('-UpdateDryRun (tests only, never an installed copy) runs the Updates page 
 test('the window starts only things from the install folder and keeps its data in the data folder', () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   const common = fs.readFileSync(path.join(WIN, 'QacCommon.ps1'), 'utf8');
-  assert.match(common, /AssessScript = \[IO\.Path\]::Combine\(\$root, 'collect\\Assess-Windows\.ps1'\)/);
-  assert.match(common, /UpdateScript = \[IO\.Path\]::Combine\(\$root, 'collect\\Update-Windows\.ps1'\)/);
+  assert.match(common, /AssessScript = \[IO\.Path\]::Combine\(\$kitDir, 'collect\\Assess-Windows\.ps1'\)/);
+  assert.match(common, /UpdateScript = \[IO\.Path\]::Combine\(\$kitDir, 'collect\\Update-Windows\.ps1'\)/);
+  // The scripts are the install folder's own; the repository's kit\ folder only outside Program Files.
+  assert.match(common, /\$kitDir = \$root\r?\n\s*if \(-not \[IO\.File\]::Exists\(\[IO\.Path\]::Combine\(\$root, 'collect\\Assess-Windows\.ps1'\)\) -and -not \(Test-QacUnderProgramFiles \$root\)\) \{\r?\n\s*\$kitDir = \[IO\.Path\]::Combine\(\$root, 'kit'\)/);
   assert.match(common, /Test-QacUnderProgramFiles/);
   assert.match(app, /-ScanFile/);
-  assert.match(app, /EmbedIn \$script:QS\.UpdatesHost -Owner \$script:QS\.win -Visit \$script:Paths\.DataDir -KitRoot \$script:Paths\.Root -OnFinished .* -OnBusy/);
+  assert.match(app, /EmbedIn \$script:QS\.UpdatesHost -Owner \$script:QS\.win -Visit \$script:Paths\.DataDir -KitRoot \$script:Paths\.Kit -OnFinished .* -OnBusy/);
   assert.match(app, /QAC\.ComputerUpdater|QacAppId/);
   assert.match(common, /QacAppId = 'QAC\.ComputerUpdater'/);
   assert.doesNotMatch(app, /Desktop/);
 });
 
-// ---------------------------------------------------------------- the QAC look (qac/DESIGN.md "The QAC look")
+// ---------------------------------------------------------------- the QAC look (docs/DESIGN.md "The QAC look")
 
 // Every text on a page (a text made of runs is read whole), and every button's automation id.
 const readPage = `
@@ -570,7 +572,7 @@ const readPage = `
       foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacPage $ch } }
     }
 `;
-const lookLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacEngine.ps1')}'` + readPage;
+const lookLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacEngine.ps1')}'` + readPage;
 
 test('the QAC look: green sidebar with the QAC badge and line icons, the sign typeface, every named part of the window there, and a green Windows 11 title bar', { skip, timeout: 120000 }, () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
@@ -634,7 +636,7 @@ test('"Need a hand?": shown only for a valid helper file in the install folder, 
   assert.match(common, /ReparsePoint/);
 });
 
-// ---------------------------------------------------------------- Settings > Who to ask for help (qac/DESIGN.md "Need a hand?")
+// ---------------------------------------------------------------- Settings > Who to ask for help (docs/DESIGN.md "Need a hand?")
 
 const HELPER_TEXT = 'Shown at the bottom of the sidebar under "Need a hand?", so people know who to call or email. Whoever looks after this computer can change it here.';
 const HELPER_NOTES = { saved: 'Saved. The sidebar now shows it.', removed: 'Removed. The sidebar no longer shows anyone to ask.',
@@ -705,7 +707,7 @@ test('Who to ask for help: a Settings card after "Save a report" with the exact 
   try {
     const f = path.join(tmp, 'QAC helper.json');
     const fns = ['Update-QacHelperCard', 'Update-QacHelperBoxes', 'Set-QacHelperNote', 'Save-QacHelperChoice', 'Remove-QacHelperChoice'];
-    const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
+    const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
       $ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(WIN, 'QacApp.ps1')}', [ref]$null, [ref]$null)
       $want = @(${fns.map((n) => "'" + n + "'").join(', ')})
       foreach ($fd in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $a.Name }, $true)) { . ([ScriptBlock]::Create($fd.Extent.Text)) }
@@ -941,7 +943,7 @@ test('the window: each past check is worked out once (the model cache), the wind
 // went to the hidden update window, and the check's clock stopped).
 test('the window: no function of the app has the name of one in the update scripts it loads (they would replace it)', { skip, timeout: 120000 }, () => {
   const appFiles = ['QacApp', 'QacPages', 'QacCommon', 'QacWindow.xaml', 'QacPassword', 'QacPasswordPage', 'QacAiPage', 'QacEngine'].map((n) => path.join(WIN, n + '.ps1'));
-  const updFiles = ['Update-Windows', 'UpdateWindow', 'UpdateCore'].map((n) => path.join(ROOT, 'collect', n + '.ps1'));
+  const updFiles = ['Update-Windows', 'UpdateWindow', 'UpdateCore'].map((n) => path.join(ROOT, 'kit', 'collect', n + '.ps1'));
   const names = (files) => `@(foreach ($p in @(${files.map((f) => "'" + f + "'").join(', ')})) {
       $ast = [Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null)
       $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name.ToLowerInvariant() } })`;
@@ -985,7 +987,7 @@ test('the window: a reminder day still waiting to be saved is saved when Setting
 // ---------------------------------------------------------------- Passwords page and motion
 
 // WPF, the shared window parts and the password checker, plus a way to read every text on a page.
-const pwLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacPassword.ps1')}'
+const pwLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacPassword.ps1')}'
     function Read-QacTexts($el, $list) {
       if ($el -is [Windows.Controls.TextBlock]) { [void]$list.Add([string]$el.Text) }
       foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacTexts $ch $list } }
@@ -1031,15 +1033,15 @@ test('reduced motion (Windows animations off): nothing moves and every page is b
   // Pictures (and so the tests' pictures) never move.
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   assert.match(app, /if \(\$Preview -and -not \(\$env:QAC_PREVIEW_AT_MS -and \$env:KIT_MOTION -eq '1'\)\) \{ \$script:KitMotion = \$false \}/);
-  const uw = fs.readFileSync(path.join(ROOT, 'collect', 'UpdateWindow.ps1'), 'utf8');
+  const uw = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1'), 'utf8');
   assert.match(uw, /if \(\$PreviewFile\) \{ \$script:KitMotion = \$false \}/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
 });
 
-// ---------------------------------------------------------------- Learn about AI (qac/shared/AI.md)
+// ---------------------------------------------------------------- Learn about AI (apps/shared/AI.md)
 
 const AI_PAGE = path.join(WIN, 'QacAiPage.ps1');
-const AI_SPEC = fs.readFileSync(path.join(ROOT, 'qac', 'shared', 'AI.md'), 'utf8').replace(/\r\n/g, '\n').replace(/&ccedil;/g, '\u00e7');
+const AI_SPEC = fs.readFileSync(path.join(ROOT, 'apps', 'shared', 'AI.md'), 'utf8').replace(/\r\n/g, '\n').replace(/&ccedil;/g, '\u00e7');
 // The spec's link table, in its order: the button's words and the web page it opens.
 const aiLinks = () => [...AI_SPEC.slice(AI_SPEC.indexOf('## Links (exact)'), AI_SPEC.indexOf('## The page')).matchAll(/^\| (.+?) \| (https:\/\/\S+) \|$/gm)].map((m) => [m[1], m[2]]);
 // Every text on the page, top to bottom (the buttons' words are checked with the links).
@@ -1070,7 +1072,7 @@ const AI_TEXTS = ['Learn about AI',
   'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.',
   'The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.']);
 
-test('Learn about AI: the words of qac/shared/AI.md, in its order and nothing else; each button opens its own page of the five', { skip, timeout: 120000 }, () => {
+test('Learn about AI: the words of apps/shared/AI.md, in its order and nothing else; each button opens its own page of the five', { skip, timeout: 120000 }, () => {
   // The words checked here are the spec's own.
   for (const t of AI_TEXTS) if (!/^(Good to know|If it happened): /.test(t) && !AI_CHAPTERS.some((c) => c.includes(t))) assert.ok(AI_SPEC.includes(t), 'AI.md says: ' + t);
   assert.ok(AI_SPEC.includes('Small caps label: FREE COURSE') && AI_SPEC.includes('lead "Good to know:": ' + AI_GOOD));
@@ -1205,7 +1207,7 @@ test('the update screens are in the QAC look: the app turns the theme on before 
   const parts = at("'collect\\WindowParts.ps1'"), theme = at("Set-KitTheme 'qac'"), pages = at("'QacPages.ps1'"), upd = at("'collect\\Update-Windows.ps1'");
   assert.ok(parts > 0 && theme > parts, 'the theme is turned on after WindowParts.ps1 is loaded');
   assert.ok(pages > 0 && upd > pages && upd > theme, 'the look and its parts are ready before the update screens load');
-  const uw = fs.readFileSync(path.join(ROOT, 'collect', 'UpdateWindow.ps1'), 'utf8');
+  const uw = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1'), 'utf8');
   assert.match(uw, /function Test-QacLook \{ return \(\$script:KitTheme -eq 'qac' -and/, 'only the qac theme reshapes the screens');
 });
 
@@ -1240,7 +1242,7 @@ test('the whole flow by real clicks (UI Automation): check, Overview, dry-run up
     QAC_NO_ELEVATE: '1'
   });
   try {
-    const inst = ps(['-File', path.join(ROOT, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'], { env, timeout: 200000 });
+    const inst = ps(['-File', path.join(ROOT, 'apps', 'install', 'Install-QacWindows.ps1'), '-Unattended'], { env, timeout: 200000 });
     assert.equal(inst.status, 0, inst.stdout + inst.stderr);
     const exe = path.join(env.QAC_INSTALL_DIR, 'QAC Computer Updater.exe');
     assert.ok(fs.existsSync(exe) && fs.existsSync(env.QAC_DATA_DIR), 'the installer made the program and the data folder');

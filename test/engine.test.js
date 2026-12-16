@@ -3,10 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const Engine = require('../app/engine.js');
-const Render = require('../app/render.js');
+const Engine = require('../kit/app/engine.js');
+const Render = require('../kit/app/render.js');
 
-const sample = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'samples', f), 'utf8'));
+const sample = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'docs', 'samples', f), 'utf8'));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const ids = (list) => list.map((x) => x.id);
 const texts = (m) => m.changes.map((c) => c.text).join('\n');

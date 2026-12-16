@@ -5,6 +5,20 @@ the stick: the check-up tools, QAC Computer Updater (Windows) and QAC Mac Update
 in `VERSION`; `node tools/set-version.js X.Y.Z` writes it everywhere (see "Versions and updates" in
 README.md).
 
+## 1.8.0 - 2026-12-16
+
+- **A tidier USB stick.** The top of the stick now shows five things: **Read Me First**, a
+  **Windows** folder (Start Check-Up and Install QAC Computer Updater), a **Mac** folder (the
+  same for a Mac), **Check-Ups** and **Check-Up Reports**. Running `make-stick.ps1` on an older
+  stick moves it to this layout: it removes `Start Check-Up (Windows).exe`, `Start Check-Up
+  (Mac).app` and the `QAC Computer Updater` and `QAC Mac Updater` folders, and keeps
+  `Check-Ups`, `QAC helper.json` and the Windows 11 files as they are.
+- **A tidier repository:** `kit/` is the check-up kit, laid out exactly as it goes on the stick;
+  `apps/` holds both QAC apps (`windows`, `mac`, `shared`, `install`, `brand`); `docs/` the
+  design and the sample check-ups. Installed apps keep their own layout, so updating them works as
+  before.
+- The installers' messages name the stick's Windows and Mac folders.
+
 ## 1.7.0 - 2026-12-16
 
 - **Scam safety lessons** in both apps: a new page with 9 short lessons (about 3 minutes each)

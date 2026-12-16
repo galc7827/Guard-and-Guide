@@ -6,7 +6,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const KB = require('../app/kb.js');
+const KB = require('../kit/app/kb.js');
 
 function rules() {
   return {
@@ -20,7 +20,7 @@ function rules() {
 const text = () => JSON.stringify(rules(), null, 1) + '\n';
 
 if (require.main === module) {
-  fs.writeFileSync(path.join(__dirname, '..', 'collect', 'rules.json'), text());
-  console.log('Wrote collect/rules.json');
+  fs.writeFileSync(path.join(__dirname, '..', 'kit', 'collect', 'rules.json'), text());
+  console.log('Wrote kit/collect/rules.json');
 }
 module.exports = { rules, text };

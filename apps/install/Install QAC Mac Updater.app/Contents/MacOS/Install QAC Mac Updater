@@ -1,0 +1,13 @@
+#!/bin/bash
+# QAC Mac Updater: the installer app on the stick. Double-click it to install or update QAC Mac
+# Updater on this Mac. No Terminal: it asks in ordinary Mac dialogs. The installer's files must
+# be next to it (the stick's Mac folder), or this is the repository's copy.
+APP=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)
+LOG="${TMPDIR:-/tmp}/qac-install.log"
+for d in "$(dirname "$APP")" "$(dirname "$(dirname "$APP")")"; do
+  if [ -f "$d/qac/install/install-qac-mac.sh" ]; then
+    exec /bin/bash "$d/qac/install/install-qac-mac.sh" > "$LOG" 2>&1 < /dev/null
+  fi
+done
+/usr/bin/osascript -e 'display dialog "The installer cannot find the rest of its files. Keep Install QAC Mac Updater in the Mac folder on the USB stick. If the folder was copied from the internet, drag the installer out of the folder and back in once, then open it again." with title "QAC Mac Updater" buttons {"OK"} default button "OK" with icon stop' > /dev/null 2>&1
+exit 1

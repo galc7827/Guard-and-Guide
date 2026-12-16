@@ -1,6 +1,6 @@
 'use strict';
-// The password checker (qac/shared/PASSWORD.md): what it says about passwords, that it keeps
-// nothing, and that the PowerShell copy (qac/windows/QacPassword.ps1, the Windows app) gives exactly
+// The password checker (apps/shared/PASSWORD.md): what it says about passwords, that it keeps
+// nothing, and that the PowerShell copy (apps/windows/QacPassword.ps1, the Windows app) gives exactly
 // what the JavaScript one (app/password.js, the Mac app) gives.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,10 +8,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const P = require('../app/password.js');
+const P = require('../kit/app/password.js');
 
 const ROOT = path.join(__dirname, '..');
-const PS_FILE = path.join(ROOT, 'qac', 'windows', 'QacPassword.ps1');
+const PS_FILE = path.join(ROOT, 'apps', 'windows', 'QacPassword.ps1');
 const PS = (() => {
   if (process.platform !== 'win32') return null;
   const r = spawnSync('powershell', ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.Major'], { encoding: 'utf8' });
@@ -167,8 +167,8 @@ test('2-step verification (MFA) is urged on its own card, not as one habit among
   }
 });
 
-test('app/password.js keeps nothing: no storage, no network, no logging, no timers', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'app', 'password.js'), 'utf8');
+test('kit/app/password.js keeps nothing: no storage, no network, no logging, no timers', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'kit', 'app', 'password.js'), 'utf8');
   assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|document\.cookie|XMLHttpRequest|fetch\(|WebSocket|console\.|setTimeout|setInterval|require\('(fs|http|https|net)'\)/);
   assert.doesNotMatch(src, /[^\x00-\x7f]/, 'pure ASCII');
   const ps = fs.readFileSync(PS_FILE, 'utf8');

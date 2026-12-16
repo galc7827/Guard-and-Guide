@@ -9,23 +9,23 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const UPDATE = path.join(ROOT, 'collect', 'Update-Windows.ps1');
+const UPDATE = path.join(ROOT, 'kit', 'collect', 'Update-Windows.ps1');
 const onWindows = process.platform === 'win32';
 
-test('collect/rules.json matches app/kb.js (run node tools/make-rules.js after changing the lists)', () => {
+test('kit/collect/rules.json matches kit/app/kb.js (run node tools/make-rules.js after changing the lists)', () => {
   const { text } = require('../tools/make-rules.js');
-  assert.equal(fs.readFileSync(path.join(ROOT, 'collect', 'rules.json'), 'utf8').replace(/\r\n/g, '\n'), text());
+  assert.equal(fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'rules.json'), 'utf8').replace(/\r\n/g, '\n'), text());
 });
 
 test('update scripts are plain ASCII (Windows PowerShell reads files without a BOM as ANSI)', () => {
   for (const f of ['Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1']) {
-    const b = fs.readFileSync(path.join(ROOT, 'collect', f));
+    const b = fs.readFileSync(path.join(ROOT, 'kit', 'collect', f));
     assert.ok(!b.some((x) => x > 127), f + ' has non-ASCII bytes');
   }
 });
 
 test('the PC Care scripts are only the five copied ones, each with its source noted', () => {
-  const dir = path.join(ROOT, 'collect', 'update');
+  const dir = path.join(ROOT, 'kit', 'collect', 'update');
   assert.deepEqual(fs.readdirSync(dir).sort(), ['lenovo_client_update.ps1', 'office_update.ps1', 'repair_winget.ps1', 'vendor_driver_update.ps1', 'windows_update.ps1']);
   for (const f of fs.readdirSync(dir)) {
     const t = fs.readFileSync(path.join(dir, f), 'utf8');
@@ -48,7 +48,7 @@ test('winget itself: each program keeps its own update, and a cut-short id gets 
   fs.writeFileSync(path.join(tmp, 'winget.cmd'), '@echo off\r\nif "%1"=="upgrade" type "%~dp0table.txt"\r\nif "%1"=="export" copy /y "%~dp0export.json" %3 >nul\r\n');
   const script = path.join(tmp, 'run.ps1');
   fs.writeFileSync(script, [
-    '. "' + path.join(ROOT, 'collect', 'UpdateCore.ps1') + '"',
+    '. "' + path.join(ROOT, 'kit', 'collect', 'UpdateCore.ps1') + '"',
     "Initialize-Upd @{ Quiet = $true; Winget = '" + path.join(tmp, 'winget.cmd') + "' }",
     '$u = Get-WingetUpdates',
     '$out = @([string]@($u.list).Count)',
@@ -206,7 +206,7 @@ test('update window: every screen builds and renders', { skip: !onWindows && 'Wi
   } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
 });
 
-const CORE = path.join(ROOT, 'collect', 'UpdateCore.ps1');
+const CORE = path.join(ROOT, 'kit', 'collect', 'UpdateCore.ps1');
 const psFile = (body, timeout) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-ps-'));
   const file = path.join(dir, 'run.ps1');
@@ -214,7 +214,7 @@ const psFile = (body, timeout) => {
   try { return spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', timeout: timeout || 120000 }); }
   finally { fs.rmSync(dir, { recursive: true, force: true }); }
 };
-const coreInit = (visit, scriptDir) => ". '" + CORE + "'\r\nInitialize-Upd @{ ScriptDir = '" + (scriptDir || path.join(ROOT, 'collect')) + "'; KitRoot = '" + visit + "'; Visit = '" + visit + "'; DryRun = $false; Quiet = $true; Windowed = $false; Winget = $null }\r\n$U = $global:CheckupUpd\r\n";
+const coreInit = (visit, scriptDir) => ". '" + CORE + "'\r\nInitialize-Upd @{ ScriptDir = '" + (scriptDir || path.join(ROOT, 'kit', 'collect')) + "'; KitRoot = '" + visit + "'; Visit = '" + visit + "'; DryRun = $false; Quiet = $true; Windowed = $false; Winget = $null }\r\n$U = $global:CheckupUpd\r\n";
 
 // ------------------------------------------------------------------ the restore point --
 
@@ -408,7 +408,7 @@ test('internet: checked with Windows\' test page, and connection error codes are
   const got = core(codes.map((c) => '(Get-ExitMeaning ([int]' + (c[0] === '-' ? c : "'" + c + "'") + ')).message'));
   assert.deepEqual(got, codes.map(() => LOST));
   // The Windows Update script says the same.
-  const wu = path.join(ROOT, 'collect', 'update', 'windows_update.ps1');
+  const wu = path.join(ROOT, 'kit', 'collect', 'update', 'windows_update.ps1');
   const said = core(["$ast = [Management.Automation.Language.Parser]::ParseFile('" + wu + "', [ref]$null, [ref]$null)",
     "$fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-WuaFailureReason' }, $true)",
     'Invoke-Expression $fn.Extent.Text',
@@ -421,7 +421,7 @@ test('internet: checked with Windows\' test page, and connection error codes are
 // progress, or whose percentage stops moving, is left after a while so the step finishes, and one
 // whose download keeps moving is not.
 test('Windows Settings offers: plain words, a held or frozen offer does not hold up the step, a moving download is waited for', win, () => {
-  const wu = path.join(ROOT, 'collect', 'update', 'windows_update.ps1').replace(/'/g, "''");
+  const wu = path.join(ROOT, 'kit', 'collect', 'update', 'windows_update.ps1').replace(/'/g, "''");
   const r = psFile([
     "$ast = [Management.Automation.Language.Parser]::ParseFile('" + wu + "', [ref]$null, [ref]$null)",
     "foreach ($n in 'Get-UpdateShortTitle', 'Get-SettingsReasonText', 'Get-SettingsProgressMessage', 'Get-SettingsOfferTitle', 'Get-SettingsUpdateState', 'Watch-SettingsOffers') {",
@@ -512,7 +512,7 @@ test('skip: the running program is stopped with what it started; waiting ones ar
 
 test('skip menu: the two choices for a program, one for a system step', win, () => {
   const got = core(['Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase',
-    ". '" + path.join(ROOT, 'collect', 'UpdateWindow.ps1') + "'",
+    ". '" + path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1') + "'",
     "foreach ($k in 'program', 'office') { @((New-SkipMenu @{ kind = $k }).Items | ForEach-Object { $_.Header + '=' + $_.Tag.how }) -join ', ' }"]);
   assert.deepEqual(got, ['Skip this one=skip, Skip and ignore from now on=ignore', 'Skip this one=skip']);
 });
@@ -585,7 +585,7 @@ test('an installer that leaves the version unchanged asks for attention with a n
 });
 
 test('Windows 11: the same answer as the report, and an unsupported PC is labelled', win, () => {
-  const E = require('../app/engine.js');
+  const E = require('../kit/app/engine.js');
   const cases = [['Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz', true, '2.0', 16, 500, false],
     ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, false], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', false, '', 8, 250, false],
     ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '1.2', 8, 250, false], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 2, 32, true],
@@ -605,10 +605,10 @@ test('Windows 11 setup opened: the window says it is still running, not "All don
   assert.match(plain, /^Windows 11 setup is open in its own window\. Follow it to the end/);
   assert.doesNotMatch(plain, /Server/);
   assert.match(server, /called Windows Server Setup: this is normal here, and it installs Windows 11/, 'the unsupported route names the window it opens');
-  const ui = fs.readFileSync(path.join(ROOT, 'collect', 'UpdateWindow.ps1'), 'utf8');
+  const ui = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1'), 'utf8');
   assert.match(ui, /\$state -eq 'done' -and \$t\.opened\) \{ \$state = 'opened' \}/, 'its row is not shown as finished');
   assert.match(ui, /WorkTitle\.Text = 'Windows 11 setup is still running'/);
-  const start = fs.readFileSync(path.join(ROOT, 'collect', 'UpdateCore.ps1'), 'utf8');
+  const start = fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'UpdateCore.ps1'), 'utf8');
   assert.match(start, /\$Task\.opened = \$true/, 'set only once setup.exe has really been started');
 });
 
@@ -626,13 +626,13 @@ test('no console window: a console program run as another account goes through a
 test('update window look: the kit keeps its own; the QAC theme reshapes it and it still parses', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
   const body = [
     "$ErrorActionPreference = 'Stop'",
-    ". '" + path.join(ROOT, 'collect', 'UpdateWindow.ps1') + "'",
+    ". '" + path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1') + "'",
     '$kit = Get-UpdateWindowXaml',
     '$same = ($kit -ceq $script:WindowXaml) -and -not (Test-QacLook) -and ((Get-KitColor \'#2563EB\') -eq \'#2563EB\')',
     // The theme alone is not the QAC look: its pages' parts must be there too.
     "Set-KitTheme 'qac'",
     '$noParts = -not (Test-QacLook)',
-    ". '" + path.join(ROOT, 'qac', 'windows', 'QacPages.ps1') + "'",
+    ". '" + path.join(ROOT, 'apps', 'windows', 'QacPages.ps1') + "'",
     '$q = Get-UpdateWindowXaml',
     '$w = [Windows.Markup.XamlReader]::Parse($q)',
     "$names = @('HeadBar', 'HeadTitle', 'FootBar', 'HeroCard', 'HeroActions', 'ProgressCard', 'ProgTitle', 'ProgNow', 'TaskList', 'BtnMain') | Where-Object { $null -eq $w.FindName($_) }",
@@ -667,7 +667,7 @@ if ($Look -eq 'qac') {
     $collect = Split-Path $Update
     . ([IO.Path]::Combine($collect, 'WindowParts.ps1'))
     Set-KitTheme 'qac'
-    . ([IO.Path]::Combine((Split-Path $collect), 'qac', 'windows', 'QacPages.ps1'))
+    . ([IO.Path]::Combine((Split-Path (Split-Path $collect)), 'apps', 'windows', 'QacPages.ps1'))
     $Prefix = 'qac-'
 }
 $app = New-Object Windows.Application
@@ -975,7 +975,7 @@ const fnsFrom = (file, names) => [
   "  Invoke-Expression ($ast.Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text }"];
 
 test('QAC done card: "installed" only for what changed; nothing to do says it was already up to date', win, () => {
-  const ui = path.join(ROOT, 'collect', 'UpdateWindow.ps1');
+  const ui = path.join(ROOT, 'kit', 'collect', 'UpdateWindow.ps1');
   const r = psFile(fnsFrom(ui, ['Get-Plural', 'Get-QacDoneLine']).concat([
     "function T($kind, $state, $noop, $action) { @{ kind = $kind; state = $state; noop = $noop; item = @{ action = $action } } }",
     "Get-QacDoneLine @((T 'restore' 'done' $false ''), (T 'office' 'done' $true ''), (T 'windows' 'done' $true ''))",
@@ -990,7 +990,7 @@ test('QAC done card: "installed" only for what changed; nothing to do says it wa
   assert.match(src, /\$S\.result\.restart -and -not \$win11 -and -not \$hold\) \{\r?\n\s+\$S\.BtnMain\.Content = 'Restart now'/, 'no "Restart now" while a firmware update may be running');
   assert.doesNotMatch(src, /This app then checks your computer again by itself/, 'nothing reopens the app after a restart, so it does not say so');
   // The kit's next screen does not say to restart while a firmware update may be running.
-  assert.match(fs.readFileSync(path.join(ROOT, 'collect', 'Update-Windows.ps1'), 'utf8'), /\$global:CheckupRestartNeeded = \(\[bool\]\$result\.restart -and -not \[bool\]\$result\.powerHold\)/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'kit', 'collect', 'Update-Windows.ps1'), 'utf8'), /\$global:CheckupRestartNeeded = \(\[bool\]\$result\.restart -and -not \[bool\]\$result\.powerHold\)/);
   // Opened again after a restart (or Windows 11 setup), the app checks only when asked.
   const reopen = src.split(/\r?\n/).filter((l) => /open this app again/.test(l));
   assert.ok(reopen.length >= 2, 'the restart and Windows 11 lines are found');
@@ -1001,7 +1001,7 @@ test('QAC done card: "installed" only for what changed; nothing to do says it wa
 });
 
 test('Office: open Office apps are named and asked to be closed; its words are plain and its last line is always a result', win, () => {
-  const office = path.join(ROOT, 'collect', 'update', 'office_update.ps1');
+  const office = path.join(ROOT, 'kit', 'collect', 'update', 'office_update.ps1');
   const r = psFile(fnsFrom(office, ['Get-OpenOfficeApps', 'Join-OfficeAppNames', 'Get-OfficeAppsOpenText']).concat([
     "$script:OfficeAppNames = [ordered]@{ WINWORD = 'Word'; EXCEL = 'Excel'; OUTLOOK = 'Outlook'; POWERPNT = 'PowerPoint' }",
     "function Get-Process { param([string[]]$Name, $ErrorAction) foreach ($n in 'OUTLOOK', 'WINWORD', 'notepad') { if ($Name -contains $n) { [pscustomobject]@{ ProcessName = $n } } } }",
@@ -1021,7 +1021,7 @@ test('Office: open Office apps are named and asked to be closed; its words are p
 });
 
 test('Windows Update: whatever stops it part-way, its last line is a plain result, said once', win, () => {
-  const wu = path.join(ROOT, 'collect', 'update', 'windows_update.ps1');
+  const wu = path.join(ROOT, 'kit', 'collect', 'update', 'windows_update.ps1');
   const r = psFile(fnsFrom(wu, ['Get-WuaFailureReason', 'Get-WuaStopText']).concat([
     "function E($msg, $hr) { @{ Exception = @{ Message = $msg; HResult = $(if ($hr) { $hr } else { -2146233087 }) } } }",
     "Get-WuaStopText (E 'Windows Update download failed (result code 4). Retry to process remaining updates.')",

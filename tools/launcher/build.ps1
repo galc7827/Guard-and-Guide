@@ -1,17 +1,17 @@
-# Computer Check-Up Kit, for development: builds "Start Check-Up (Windows).exe" at the top of
-# the kit from Launcher.cs, with the .NET Framework 4 compiler that Windows includes. It makes
+# Computer Check-Up Kit, for development: builds "kit\Windows\Start Check-Up.exe" (the stick's
+# Windows\Start Check-Up) from Launcher.cs, with the .NET Framework 4 compiler that Windows includes. It makes
 # app.ico from the Mac app's icon, and writes built.sha256, which the tests check, so a changed
 # source cannot be left with an old program.
 #   powershell -ExecutionPolicy Bypass -File tools\launcher\build.ps1
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $kit = Split-Path -Parent (Split-Path -Parent $here)
-$exe = Join-Path $kit 'Start Check-Up (Windows).exe'
+$exe = Join-Path $kit 'kit\Windows\Start Check-Up.exe'
 $ico = Join-Path $here 'app.ico'
 
 # The icon: the largest PNG in the Mac icon file, resized to the sizes Windows uses.
 Add-Type -AssemblyName System.Drawing
-$d = [IO.File]::ReadAllBytes((Join-Path $kit 'Start Check-Up (Mac).app\Contents\Resources\AppIcon.icns'))
+$d = [IO.File]::ReadAllBytes((Join-Path $kit 'kit\Mac\Start Check-Up.app\Contents\Resources\AppIcon.icns'))
 $best = $null
 $i = 8
 while ($i + 8 -le $d.Length) {
@@ -70,7 +70,7 @@ $lines = @(
     (Get-Sha (Join-Path $here 'Launcher.cs') $true) + '  tools/launcher/Launcher.cs'
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/launcher/app.manifest'
     (Get-Sha $ico $false) + '  tools/launcher/app.ico'
-    (Get-Sha $exe $false) + '  Start Check-Up (Windows).exe'
+    (Get-Sha $exe $false) + '  kit/Windows/Start Check-Up.exe'
 )
 [IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")
 Write-Host "Built $exe"

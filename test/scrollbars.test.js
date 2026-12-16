@@ -16,7 +16,7 @@ function lum(hex) {
 }
 const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
-const WPF = ['qac/windows/QacWindow.xaml.ps1', 'collect/StartWindow.ps1', 'collect/UpdateWindow.ps1'];
+const WPF = ['apps/windows/QacWindow.xaml.ps1', 'kit/collect/StartWindow.ps1', 'kit/collect/UpdateWindow.ps1'];
 
 test('Windows windows: the scroll bar is a grey track with a darker handle (3:1 or more), and the track can be clicked', () => {
   for (const f of WPF) {
@@ -46,14 +46,14 @@ test('Windows windows: every page and list scroll area shows its scroll bar when
   }
   // The only code that hides them is for pictures taller than the screen (-Preview), where
   // nothing scrolls.
-  const app = read('qac/windows/QacApp.ps1');
+  const app = read('apps/windows/QacApp.ps1');
   for (const l of app.split(/\r?\n/).filter((x) => /ScrollBarVisibility\s*=\s*'Hidden'/.test(x))) assert.match(l, /foreach \(\$sv in/, l);
   assert.equal((app.match(/ScrollBarVisibility\s*=\s*'Hidden'/g) || []).length, 1);
   assert.match(app, /function Set-QacPreview[\s\S]*?QAC_PREVIEW_SIZE[\s\S]*?VerticalScrollBarVisibility = 'Hidden'/);
 });
 
 test('QAC Mac Updater: the page keeps the classic scroll bar (never the kind that fades away), with room for it', () => {
-  const m = read('qac/mac/src/QacMain.m');
+  const m = read('apps/mac/src/QacMain.m');
   assert.match(m, /- \(void\)keepScrollBars \{[\s\S]*?scrollerStyle = NSScrollerStyleLegacy/);
   assert.match(m, /\[self keepScrollBars\];\s*\[\[NSNotificationCenter defaultCenter\] addObserver:self selector:@selector\(scrollerStyleChanged:\)\s*name:NSPreferredScrollerStyleDidChangeNotification/,
     'set when the window is made, and again whenever macOS changes its scroll bar style');
@@ -65,14 +65,14 @@ test('QAC Mac Updater: the page keeps the classic scroll bar (never the kind tha
   assert.match(m, /scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy\];\s*self\.win\.contentMinSize = NSMakeSize\(MIN\(kQRailW \+ QW \+ 2 \* 20 \+ sbw, w\)/);
   assert.match(m, /- \(void\)endColumn:\(CGFloat\)y \{\s*self\.col\.frame = [^\n]*\n\s*\[self placeColumn\];\s*\}/, 'one place sizes the page');
   // No other scroll view in the app that could fade its scroll bar.
-  for (const f of fs.readdirSync(path.join(ROOT, 'qac/mac/src')).filter((x) => x.endsWith('.m'))) {
-    const s = read('qac/mac/src/' + f);
+  for (const f of fs.readdirSync(path.join(ROOT, 'apps/mac/src')).filter((x) => x.endsWith('.m'))) {
+    const s = read('apps/mac/src/' + f);
     const n = (s.match(/\[NSScrollView alloc\]/g) || []).length;
     assert.equal(n, f === 'QacMain.m' ? 1 : 0, f + ' makes ' + n + ' scroll views');
   }
 });
 
-const WEB = ['collect/mac-update/start.html', 'collect/mac-update/window.html', 'Check-Up Reports.html'];
+const WEB = ['kit/collect/mac-update/start.html', 'kit/collect/mac-update/window.html', 'kit/Check-Up Reports.html'];
 
 function webRules(t) {
   const rule = (sel) => { const m = t.match(new RegExp('(^|\\n)\\s*' + sel.replace(/[-:]/g, (c) => '\\' + c) + '\\s*\\{([^}]*)\\}')); return m ? m[2] : null; };
@@ -95,12 +95,12 @@ test('web windows and the reports page: scroll bars are styled for every scroll 
 });
 
 test('report preview: its scroll bar is shown too, and the saved report is left exactly as made', () => {
-  const b = read('app/builder.js');
+  const b = read('kit/app/builder.js');
   const css = (b.match(/const PREVIEW_SCROLL_CSS = ([\s\S]*?);\r?\n/) || [])[1];
   assert.ok(css, 'the preview has its own scroll bar style');
   const tr = (css.match(/scrollbar-track\{background:(#[0-9A-Fa-f]{6})/) || [])[1];
   const th = (css.match(/scrollbar-thumb\{min-height:\d+px;background:(#[0-9A-Fa-f]{6})/) || [])[1];
   assert.ok(tr && th && contrast(th, tr) >= 3);
   assert.match(b, /lastHtml = html;[\s\S]*?frame\.srcdoc = html\.indexOf\('<\/head>'\) >= 0 \? html\.replace\('<\/head>', PREVIEW_SCROLL_CSS \+ '<\/head>'\)/);
-  assert.doesNotMatch(read('app/render.js'), /webkit-scrollbar/, 'the report itself (saved, printed, emailed) is unchanged');
+  assert.doesNotMatch(read('kit/app/render.js'), /webkit-scrollbar/, 'the report itself (saved, printed, emailed) is unchanged');
 });

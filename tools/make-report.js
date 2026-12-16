@@ -16,9 +16,9 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
-const KB = require('../app/kb.js');
-const Engine = require('../app/engine.js');
-const Render = require('../app/render.js');
+const KB = require('../kit/app/kb.js');
+const Engine = require('../kit/app/engine.js');
+const Render = require('../kit/app/render.js');
 
 function parseArgs(argv) {
   const o = { task: [], work: [] };
@@ -71,10 +71,10 @@ function main() {
     console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\n?/, '').replace(/^ \* ?/gm, ''));
     return;
   }
-  const dir = path.join(__dirname, '..', 'samples');
+  const dir = path.join(__dirname, '..', 'docs', 'samples');
   const today = new Date().toISOString().slice(0, 10);
   const sampleMeta = (key) => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'samples.js'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'kit', 'app', 'samples.js'), 'utf8');
     const sandbox = { window: {} };
     new Function('window', src)(sandbox.window);
     return sandbox.window.CHECKUP_SAMPLES[key].meta;

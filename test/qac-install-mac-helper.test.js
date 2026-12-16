@@ -11,14 +11,14 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const INSTALL = path.join(ROOT, 'qac', 'install');
+const INSTALL = path.join(ROOT, 'apps', 'install');
 const bashOk = (() => { try { return spawnSync('bash', ['-c', 'exit 0']).status === 0; } catch (e) { return false; } })();
 const skip = !bashOk && 'needs bash';
 const onWindows = process.platform === 'win32';
 
 function sandbox() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-mac-helper-'));
-  const src = path.join(dir, 'QAC Mac Updater');           // the stick's QAC Mac Updater folder
+  const src = path.join(dir, 'Mac');                       // the stick's Mac folder
   fs.mkdirSync(path.join(src, 'qac', 'install'), { recursive: true });
   for (const f of ['install-qac-mac.sh', 'uninstall-qac-mac.sh']) fs.copyFileSync(path.join(INSTALL, f), path.join(src, 'qac', 'install', f));
   const pre = path.join(src, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents');
@@ -56,7 +56,7 @@ test('Mac installer: a good helper file at the top of the stick is copied as it 
     if (!onWindows) assert.equal(fs.statSync(m.helper).mode & 0o777, 0o600);
     assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
 
-    // The one at the top of the stick comes first (as on Windows); one in the QAC Mac Updater folder
+    // The one at the top of the stick comes first (as on Windows); one in the Mac folder
     // is used only when the top one is missing or not valid.
     const near = '{"contact":"pat@example.com",\r\n  "name":"Zoë Example"}';
     fs.writeFileSync(m.inFolder, near);
@@ -88,7 +88,7 @@ test('Mac installer: a helper file saved with a byte order mark (as some Windows
   } finally { done(m); }
 });
 
-test('Mac installer: when the top helper file is not valid, a good one in the QAC Mac Updater folder is used; with none valid the old copy goes', { skip }, () => {
+test('Mac installer: when the top helper file is not valid, a good one in the Mac folder is used; with none valid the old copy goes', { skip }, () => {
   const m = sandbox();
   try {
     fs.mkdirSync(m.data, { recursive: true });

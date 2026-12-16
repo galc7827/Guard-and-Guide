@@ -1,6 +1,6 @@
 'use strict';
-// QAC Computer Updater, the Passwords page on Windows (qac/windows/QacPasswordPage.ps1; what it shows
-// and its privacy rules: qac/shared/PASSWORD.md). The page is built in WPF without a window, checked
+// QAC Computer Updater, the Passwords page on Windows (apps/windows/QacPasswordPage.ps1; what it shows
+// and its privacy rules: apps/shared/PASSWORD.md). The page is built in WPF without a window, checked
 // with the real checker (QacPassword.ps1) in its second runspace. Windows only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -9,7 +9,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const WIN = path.join(ROOT, 'qac', 'windows');
+const WIN = path.join(ROOT, 'apps', 'windows');
 const PAGE = path.join(WIN, 'QacPasswordPage.ps1');
 const skip = process.platform !== 'win32' && 'Windows only';
 
@@ -17,7 +17,7 @@ const skip = process.platform !== 'win32' && 'Windows only';
 test('both apps call the page "Password strength" in the sidebar', () => {
   const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
   assert.match(xaml, /x:Name="NavPasswords"[^>]*Content="Password strength"/);
-  const mac = fs.readFileSync(path.join(ROOT, 'qac', 'mac', 'src', 'QacMain.m'), 'utf8');
+  const mac = fs.readFileSync(path.join(ROOT, 'apps', 'mac', 'src', 'QacMain.m'), 'utf8');
   assert.match(mac, /@\[@"passwords", @"Password strength"\]/);
   assert.doesNotMatch(xaml + mac, /Content="Passwords"|@"Passwords"/);
 });
@@ -28,7 +28,7 @@ const run = (body, env) => {
     "$ErrorActionPreference = 'Stop'",
     'Add-Type -AssemblyName PresentationFramework',
     ". '" + path.join(WIN, 'QacCommon.ps1') + "'",
-    ". '" + path.join(ROOT, 'collect', 'WindowParts.ps1') + "'",
+    ". '" + path.join(ROOT, 'kit', 'collect', 'WindowParts.ps1') + "'",
     ". '" + path.join(WIN, 'QacPassword.ps1') + "'",
     ". '" + path.join(WIN, 'QacPages.ps1') + "'",
     ". '" + PAGE + "'",

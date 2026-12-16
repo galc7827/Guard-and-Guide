@@ -1,6 +1,6 @@
 'use strict';
 /*
- * QAC Mac Updater: the Scam safety lessons page (qac/shared/LESSONS.md). What can be proved off a
+ * QAC Mac Updater: the Scam safety lessons page (apps/shared/LESSONS.md). What can be proved off a
  * Mac is proved here from the sources: the page reads its words from lessons.json inside the app
  * (and holds none of them), handles every step kind, scene frame and scene item of the contract,
  * applies the "mac" words at every level, keeps its progress in lessons-progress.json, opens no web
@@ -13,12 +13,12 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const MAC = path.join(ROOT, 'qac', 'mac');
+const MAC = path.join(ROOT, 'apps', 'mac');
 const SRC = path.join(MAC, 'src');
 const read = (p) => fs.readFileSync(p, 'utf8');
 const lessonsSrc = read(path.join(SRC, 'QacLessons.m'));
-const spec = read(path.join(ROOT, 'qac', 'shared', 'LESSONS.md'));
-const book = JSON.parse(read(path.join(ROOT, 'qac', 'shared', 'lessons.json')));
+const spec = read(path.join(ROOT, 'apps', 'shared', 'LESSONS.md'));
+const book = JSON.parse(read(path.join(ROOT, 'apps', 'shared', 'lessons.json')));
 const code = (s) => s.split('\n').map((l) => l.replace(/^\s*\/\/.*$/, '')).join('\n');
 const lessonsCode = code(lessonsSrc);
 
@@ -33,7 +33,7 @@ function strings(v, out) {
 const section = (from, to) => spec.slice(spec.indexOf(from), spec.indexOf(to));
 const bullets = (text) => [...text.matchAll(/^- `([a-z]+)`/gm)].map((m) => m[1]);
 
-test('qac/mac lessons: the page reads lessons.json from the app and holds none of its words', () => {
+test('Mac lessons: the page reads lessons.json from the app and holds none of its words', () => {
   assert.match(lessonsSrc, /#define kLsWords @"qac\/shared\/lessons\.json"/);
   assert.match(lessonsSrc, /QParseJSON\(QReadFile\(\[self\.resDir stringByAppendingPathComponent:kLsWords\]\)\)/, 'read from the app\'s Resources');
   const words = [...strings(book, new Set())].filter((s) => s.length >= 12);
@@ -53,7 +53,7 @@ test('qac/mac lessons: the page reads lessons.json from the app and holds none o
   }
 });
 
-test('qac/mac lessons: the Scam safety item is in the sidebar with the shield and tick, and the icons of LESSONS.md are in the icon list', () => {
+test('Mac lessons: the Scam safety item is in the sidebar with the shield and tick, and the icons of LESSONS.md are in the icon list', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
   assert.match(main, /@\[@"settings", @"Settings"\],\s*@\[@"-", @"Training"\], @\[@"lessons", @"Scam safety"\], @\[@"passwords", @"Password strength"\]/);
@@ -71,7 +71,7 @@ test('qac/mac lessons: the Scam safety item is in the sidebar with the shield an
   assert.match(read(path.join(SRC, 'Qac.h')), /@interface QApp \(Lessons\)[\s\S]*- \(void\)buildLessons;/);
 });
 
-test('qac/mac lessons: every step kind, scene frame and scene item of LESSONS.md is handled', () => {
+test('Mac lessons: every step kind, scene frame and scene item of LESSONS.md is handled', () => {
   const kinds = bullets(section('Step kinds', '## Pictures'));
   assert.deepEqual(kinds, ['learn', 'spot', 'quiz', 'act']);
   for (const k of kinds) {
@@ -98,7 +98,7 @@ test('qac/mac lessons: every step kind, scene frame and scene item of LESSONS.md
   assert.doesNotMatch(lessonsCode, /NSLinkAttributeName/);
 });
 
-test('qac/mac lessons: each "mac" object, at any depth (steps, scenes, items, flags, actions), replaces the keys beside it', () => {
+test('Mac lessons: each "mac" object, at any depth (steps, scenes, items, flags, actions), replaces the keys beside it', () => {
   const fn = lessonsSrc.slice(lessonsSrc.indexOf('static id MacWords(id v) {'), lessonsSrc.indexOf('static NSString *IconName'));
   assert.match(fn, /isKindOfClass:\[NSArray class\]\][\s\S]*MacWords\(x\)/, 'every entry of a list');
   assert.match(fn, /for \(id k in v\) if \(!\[k isEqual:@"mac"\]\) o\[k\] = MacWords\(v\[k\]\);/, 'every value of an object, "mac" itself left out');
@@ -117,7 +117,7 @@ test('qac/mac lessons: each "mac" object, at any depth (steps, scenes, items, fl
   for (const w of ['step', 'scene', 'item', 'flag']) assert.ok(at.has(w), 'the words have a mac on a ' + w);
 });
 
-test('qac/mac lessons: progress is lessons-progress.json in the data folder, tolerant, whole, and only known ids', () => {
+test('Mac lessons: progress is lessons-progress.json in the data folder, tolerant, whole, and only known ids', () => {
   assert.match(lessonsSrc, /#define kLsProgress @"lessons-progress\.json"/);
   assert.match(lessonsSrc, /\[self\.dataDir stringByAppendingPathComponent:kLsProgress\]/);
   // read: a missing or broken file is nothing done; only ids of lessons.json, in its order, once
@@ -136,10 +136,10 @@ test('qac/mac lessons: progress is lessons-progress.json in the data folder, tol
   assert.match(lessonsSrc, /- \(void\)lsFinish \{[\s\S]*\[\[self lsDone\] addObject:l\[@"id"\]\]; \[self lsSave\];/);
 });
 
-test('qac/mac lessons: build-app.sh puts lessons.json into the app, and the app is given no web address to open', () => {
+test('Mac lessons: build-app.sh puts lessons.json into the app, and the app is given no web address to open', () => {
   const build = read(path.join(MAC, 'build-app.sh'));
   assert.match(build, /mkdir -p [^\n]*"\$R\/qac\/shared"/);
-  assert.match(build, /cp "\$KIT\/qac\/shared\/lessons\.json" "\$R\/qac\/shared\/"/);
+  assert.match(build, /cp "\$REPO\/apps\/shared\/lessons\.json" "\$R\/qac\/shared\/"/);
   assert.ok(fs.existsSync(path.join(MAC, 'bin', 'QAC Mac Updater.app', 'Contents', 'Resources', 'qac', 'shared', 'lessons.json')), 'the prebuilt app has it');
   // no links in the lessons: no address, nothing that opens a page, nothing sent
   assert.doesNotMatch(lessonsCode, /[a-z][a-z0-9+.-]*:\/\//i, 'no web address');
@@ -148,7 +148,7 @@ test('qac/mac lessons: build-app.sh puts lessons.json into the app, and the app 
   assert.doesNotMatch(lessonsCode, /NSTask|launchPath/);
 });
 
-test('qac/mac lessons: Learn about AI has the secondary "Take the scam safety lessons" button, which switches page inside the app', () => {
+test('Mac lessons: Learn about AI has the secondary "Take the scam safety lessons" button, which switches page inside the app', () => {
   const ai = read(path.join(SRC, 'QacAi.m'));
   assert.match(ai, /QBtn\(c5, @"Take the scam safety lessons", 1, self, @selector\(aiLessonsPressed:\), pad, wb5 \+ 18\);/);
   assert.match(ai, /- \(void\)aiLessonsPressed:\(id\)s \{ \[self show:@"lessons"\]; \}/);
@@ -159,7 +159,7 @@ test('qac/mac lessons: Learn about AI has the secondary "Take the scam safety le
   assert.match(ai, /static NSArray \*QAiLinks\(void\)/);
 });
 
-test('qac/mac lessons: the player\'s moves, motion and test commands', () => {
+test('Mac lessons: the player\'s moves, motion and test commands', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   // the pictures' items fade in 40 ms apart; markers and explanations one pair at a time, 450 ms apart; all at once without motion
   assert.match(lessonsSrc, /QEnter\(v, 0\.1 \+ 0\.04 \* i\)/);
@@ -191,8 +191,8 @@ test('qac/mac lessons: the player\'s moves, motion and test commands', () => {
   assert.doesNotMatch(lessonsCode, /NSLog/, 'nothing is logged');
 });
 
-test('qac/mac lessons: the source is plain ASCII with LF line ends and no tabs, and is in the record of the prebuilt app', () => {
+test('Mac lessons: the source is plain ASCII with LF line ends and no tabs, and is in the record of the prebuilt app', () => {
   assert.match(lessonsSrc, /^[\x0a\x20-\x7e]*$/);
   const rec = read(path.join(MAC, 'bin', 'built.sha256'));
-  assert.match(rec, /qac\/mac\/src\/QacLessons\.m/);
+  assert.match(rec, /apps\/mac\/src\/QacLessons\.m/);
 });

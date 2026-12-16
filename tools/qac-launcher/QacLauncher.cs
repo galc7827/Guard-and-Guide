@@ -1,6 +1,6 @@
 // QAC Computer Updater: "QAC Computer Updater.exe", the program that opens the app on Windows.
 // It asks for administrator permission (checking and updating need it), starts the app window
-// (qac\windows\QacApp.ps1, in PowerShell) with no console window, and shows plain messages:
+// (qac\windows\QacApp.ps1 when installed, in PowerShell) with no console window, and shows plain messages:
 // when permission is refused (Try again / Close), when the app's files are missing, and the
 // reminder notice (--reminder, which runs WITHOUT administrator rights and only opens
 // the app, through this same program, when the person presses Check now).
@@ -27,9 +27,9 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("QAC Computer Updater")]
 [assembly: AssemblyDescription("QAC Computer Updater")]
 [assembly: AssemblyProduct("QAC Computer Updater")]
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyFileVersion("1.7.0.0")]
-[assembly: AssemblyInformationalVersion("1.7.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyFileVersion("1.8.0.0")]
+[assembly: AssemblyInformationalVersion("1.8.0")]
 
 internal static class QacLauncher
 {
@@ -122,7 +122,7 @@ internal static class QacLauncher
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = PowerShellPath();
             StringBuilder a = new StringBuilder("-NoProfile -NoLogo -ExecutionPolicy Bypass -File ");
-            a.Append(Quote(Path.Combine(root, @"qac\windows\QacApp.ps1")));
+            a.Append(Quote(AppScript(self, root)));
             // Only a development run (not as administrator) passes arguments on.
             if (test && !admin) { foreach (string x in args) { a.Append(' ').Append(Quote(x)); } }
             psi.Arguments = a.ToString();
@@ -152,7 +152,7 @@ internal static class QacLauncher
     // ---------------------------------------------------------------- places --
 
     // The install folder: next to this program. The only other place is the kit's own development
-    // checkout, three levels up from qac\windows\bin, and only when this program sits in exactly
+    // checkout, three levels up from apps\windows\bin, and only when this program sits in exactly
     // that folder, outside Program Files, and the checkout is a real one (it holds .git and the
     // launcher's source). Anywhere else a missing script means "install again": a folder an
     // ordinary user can create (such as C:\qac) is never used to run an elevated script.
@@ -160,15 +160,23 @@ internal static class QacLauncher
     {
         string dir = Path.GetDirectoryName(self);
         if (File.Exists(Path.Combine(dir, @"qac\windows\QacApp.ps1"))) { return dir; }
-        if (!dir.TrimEnd('\\').EndsWith(@"\qac\windows\bin", StringComparison.OrdinalIgnoreCase) || UnderProgramFiles(dir)) { return null; }
+        if (!dir.TrimEnd('\\').EndsWith(@"\apps\windows\bin", StringComparison.OrdinalIgnoreCase) || UnderProgramFiles(dir)) { return null; }
         string repo = Path.GetFullPath(Path.Combine(dir, @"..\..\.."));
-        string[] needed = { @".git", @"tools\qac-launcher\QacLauncher.cs", @"qac\windows\QacApp.ps1" };
+        string[] needed = { @".git", @"tools\qac-launcher\QacLauncher.cs", @"apps\windows\QacApp.ps1" };
         foreach (string n in needed)
         {
             string p = Path.Combine(repo, n);
             if (!File.Exists(p) && !Directory.Exists(p)) { return null; }
         }
         return repo;
+    }
+
+    // The app's script: qac\windows in the install folder (FindRoot gave this program's own folder),
+    // apps\windows in the development checkout.
+    private static string AppScript(string self, string root)
+    {
+        bool installed = string.Equals(root.TrimEnd('\\'), Path.GetDirectoryName(self).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        return Path.Combine(root, installed ? @"qac\windows\QacApp.ps1" : @"apps\windows\QacApp.ps1");
     }
 
     private static bool UnderProgramFiles(string path)

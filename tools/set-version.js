@@ -12,7 +12,7 @@
  *
  * After a new version: add its notes at the top of CHANGELOG.md, rebuild the programs
  * (tools\launcher\build.ps1, tools\qac-installer\build.ps1, tools\qac-launcher\build.ps1 on
- * Windows; qac/mac/build-app.sh on the build Mac) and run the tests (test/version.test.js checks
+ * Windows; apps/mac/build-app.sh on the build Mac) and run the tests (test/version.test.js checks
  * all of this). Versions are MAJOR.MINOR.PATCH: see "Versions and updates" in README.md.
  * Pure ASCII; keeps each file's line endings.
  */
@@ -28,15 +28,15 @@ const SEMVER = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/;
 const four = (v) => v + '.0';
 const PLACES = [
   ['package.json', /^  "version": "([^"]*)",$/m],
-  ['collect/Assess-Windows.ps1', /^\$CollectorVersion = '([^']*)'$/m],
-  ['collect/assess-mac.sh', /^CHECKUP_VERSION="([^"]*)"$/m],
-  ['qac/windows/QacCommon.ps1', /^\$script:QacVersion = '([^']*)'$/m],
-  ['qac/install/QacInstallCommon.ps1', /^\$script:QacVersion = '([^']*)'$/m],
-  ['qac/install/install-qac-mac.sh', /^VERSION="([^"]*)"$/m],
-  ['qac/mac/build-app.sh', /^VERSION="([^"]*)"$/m],
-  ['qac/mac/src/Qac.h', /^#define QAC_VERSION @"([^"]*)"/m],
-  ['qac/install/Install QAC Mac Updater.app/Contents/Info.plist', /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/],
-  ['qac/install/Install QAC Mac Updater.app/Contents/Info.plist', /<key>CFBundleVersion<\/key>\s*<string>([^<]*)<\/string>/],
+  ['kit/collect/Assess-Windows.ps1', /^\$CollectorVersion = '([^']*)'$/m],
+  ['kit/collect/assess-mac.sh', /^CHECKUP_VERSION="([^"]*)"$/m],
+  ['apps/windows/QacCommon.ps1', /^\$script:QacVersion = '([^']*)'$/m],
+  ['apps/install/QacInstallCommon.ps1', /^\$script:QacVersion = '([^']*)'$/m],
+  ['apps/install/install-qac-mac.sh', /^VERSION="([^"]*)"$/m],
+  ['apps/mac/build-app.sh', /^VERSION="([^"]*)"$/m],
+  ['apps/mac/src/Qac.h', /^#define QAC_VERSION @"([^"]*)"/m],
+  ['apps/install/Install QAC Mac Updater.app/Contents/Info.plist', /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/],
+  ['apps/install/Install QAC Mac Updater.app/Contents/Info.plist', /<key>CFBundleVersion<\/key>\s*<string>([^<]*)<\/string>/],
   ['tools/launcher/Launcher.cs', /^\[assembly: AssemblyVersion\("([^"]*)"\)\]/m, four],
   ['tools/launcher/Launcher.cs', /^\[assembly: AssemblyFileVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-installer/Installer.cs', /^\[assembly: AssemblyVersion\("([^"]*)"\)\]/m, four],

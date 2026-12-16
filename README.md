@@ -81,7 +81,3 @@ To show your name in the app's **Need a hand?** box, put a `QAC helper.json` fil
 - **Mac:** run `apps/mac/build-app.sh` on a Mac with the Xcode command line tools.
 - **Tests:** `npm test` (Node.js 18 or newer).
 - **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`.
-
-## Also in this repository
-
-The Computer Check-Up Kit, a separate tool for checking computers during a visit: see [docs/CHECKUP-KIT.md](docs/CHECKUP-KIT.md).

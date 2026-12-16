@@ -11,6 +11,15 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const UPDATE = path.join(ROOT, 'kit', 'collect', 'Update-Windows.ps1');
 const onWindows = process.platform === 'win32';
+// The old product's folder names, not written out (this file is public): the SHA-256 of each one's
+// letters and digits, lowercase, with its length. A text names one when a run of its letters and
+// digits (lowercase, nothing else between) of that length has that hash.
+const OLD_NAMES = [[16, '0c2e85272d5ec45ef153c0bb19612e105e0322b715209d5fe68a7ddc96fa32b1'], [7, '54154cf39dc7794862fcd626333ae99be7b7346c09b3b0c72c8cc8850b0b203e'], [9, '4852857c3137daa632253d2302441a07f90067163b378b30c6f81d33a4f7b097']];
+const namesOldProduct = (t) => {
+  const s = t.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const sha = (x) => require('crypto').createHash('sha256').update(x).digest('hex');
+  return OLD_NAMES.some(([n, h]) => { for (let i = 0; i + n <= s.length; i++) if (sha(s.slice(i, i + n)) === h) return true; return false; });
+};
 
 test('kit/collect/rules.json matches kit/app/kb.js (run node tools/make-rules.js after changing the lists)', () => {
   const { text } = require('../tools/make-rules.js');
@@ -30,7 +39,7 @@ test('the PC Care scripts are only the five copied ones, each with its source no
   for (const f of fs.readdirSync(dir)) {
     const t = fs.readFileSync(path.join(dir, f), 'utf8');
     assert.match(t, /^﻿?# Copied from PC Care/);
-    assert.ok(!/WTS Onsite Toolkit|WTSOnsiteToolkit|WTSDell|WTSLenovo/.test(t), f + ' still names the old product folders');
+    assert.ok(!namesOldProduct(t), f + ' still names the old product folders');
   }
 });
 

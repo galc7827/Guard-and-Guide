@@ -89,7 +89,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '1.9.2'
+$CollectorVersion = '1.10.0'
 if ($ScanFile -and -not $Phase) { $Phase = 'pre' }
 $Interactive = -not $Phase
 $ScriptPath = $MyInvocation.MyCommand.Definition

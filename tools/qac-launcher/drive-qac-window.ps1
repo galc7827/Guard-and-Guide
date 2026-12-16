@@ -142,30 +142,20 @@ while (-not $script:AppPid -and ((Get-Date) - $t0).TotalSeconds -lt 40) {
     if ($kid) { $script:AppPid = [int]$kid.ProcessId }
 }
 if (-not $script:AppPid) { Fail 'the program did not start the app' }
-Wait-For { Find-Id 'NavOverview' } 'the window' 40 | Out-Null
+Wait-For { Find-Id 'NavHome' } 'the window' 40 | Out-Null
 Note "window is open (app process $script:AppPid)"
-Wait-For { Find-Name 'Welcome to QAC Computer Updater' 'Text' } 'the welcome page' 15 | Out-Null
-Save-Shot 'welcome'
+Wait-For { Find-Name 'Check and update this computer' 'Text' } 'the Home page' 15 | Out-Null
+Save-Shot 'home'
+if (Find-Id 'Btn-report') { Fail 'Home offers a last report before any check' }
 
-# ---------------------------------------------------------------- 1. check
-Press (Find-Id 'Btn-check') 'Check my computer'
+# ---------------------------------------------------------------- 1. Start: the check comes first
+Press (Find-Id 'Btn-start') 'Start'
 Check-Run 'Checking your computer'
-Wait-For { Find-Id 'Btn-update' } 'the Overview report' 30 | Out-Null
-$texts = Page-Texts
-Save-Shot 'overview'
-if (-not ($texts | Where-Object { $_ -match '^Your computer ' })) { Fail 'Overview has no headline' }
-if (-not ($texts | Where-Object { $_ -eq 'What needs your attention' -or $_ -eq 'Full report' })) { Fail 'Overview has no report sections' }
-if ($texts | Where-Object { $_ -match "Pat.s" }) { Fail "Overview shows the sample (made-up) data" }
-if (-not ($texts | Where-Object { $_ -match '^Last checked' })) { Fail 'Overview does not say when it was checked' }
-$gradeText = (Find-Name 'Grade *' 'Text').Current.Name
-if (-not $gradeText) { Fail 'Overview shows no grade under the score' }
-Note "grade: $gradeText"
-if (@(Get-ChildItem -LiteralPath (Join-Path $Data 'checks') -Directory).Count -ne 1) { Fail 'one check should be saved' }
-if (-not (Find-Id 'Btn-saveReport')) { Fail 'the report has no Save report button' }
+if (-not (Find-Name 'Step 1 of 2*' 'Text')) { Note '(the check finished before its words could be read)' }
 
-# ---------------------------------------------------------------- 2. update (dry run)
-Press (Find-Id 'Btn-update') 'Update now'
-Wait-For { $b = Find-Id 'BtnMain'; $b -and $b.Current.Name -eq 'Start' -and -not $b.Current.IsOffscreen } 'the Updates choose page' 120 | Out-Null
+# ---------------------------------------------------------------- 2. then straight on to the updates (dry run)
+Wait-For { $b = Find-Id 'BtnMain'; $b -and $b.Current.Name -eq 'Start' -and -not $b.Current.IsOffscreen } 'the Updates choose page, straight after the check' 120 | Out-Null
+if (@(Get-ChildItem -LiteralPath (Join-Path $Data 'checks') -Directory).Count -ne 1) { Fail 'one check should be saved before the updates open' }
 Save-Shot 'updates-choose'
 $rows = Wait-For { $w = Get-Win; $r = $w.FindAll($TS::Descendants, (New-Object Windows.Automation.PropertyCondition($AE::NameProperty, 'Update'))); if ($r.Count) { $r } } 'a program to update' 30
 $picked = $false
@@ -187,9 +177,22 @@ Press (Find-Id 'BtnMain') 'Continue'
 
 # ---------------------------------------------------------------- 3. checks again, what changed
 Check-Run 'Checking your computer again'
-Wait-For { Find-Name '* since your check on *' 'Text' } '"What changed" on Overview' 30 | Out-Null
+Wait-For { Find-Name '* since your check on *' 'Text' } '"What changed" on the report' 30 | Out-Null
+$texts = Page-Texts
 Save-Shot 'overview-changed'
+if (-not ($texts | Where-Object { $_ -match '^Your computer ' })) { Fail 'the report has no headline' }
+if (-not ($texts | Where-Object { $_ -eq 'What needs your attention' -or $_ -eq 'Full report' })) { Fail 'the report has no sections' }
+if ($texts | Where-Object { $_ -match "Pat.s" }) { Fail "the report shows the sample (made-up) data" }
+if (-not ($texts | Where-Object { $_ -match '^Last checked' })) { Fail 'the report does not say when it was checked' }
+$gradeText = (Find-Name 'Grade *' 'Text').Current.Name
+if (-not $gradeText) { Fail 'the report shows no grade under the score' }
+Note "grade: $gradeText"
+if (-not (Find-Id 'Btn-saveReport')) { Fail 'the report has no Save report button' }
 if (@(Get-ChildItem -LiteralPath (Join-Path $Data 'checks') -Directory).Count -ne 2) { Fail 'two checks should be saved now' }
+# Home again: the last report can be opened from it now.
+Press (Find-Id 'NavHome') 'Home'
+Wait-For { Find-Id 'Btn-report' } 'See the last report on Home' 15 | Out-Null
+Save-Shot 'home-after'
 
 # ---------------------------------------------------------------- 4. history, settings
 Press (Find-Id 'NavHistory') 'History'

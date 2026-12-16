@@ -582,7 +582,7 @@ test('the QAC look: green sidebar with the QAC badge and line icons, the sign ty
     $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
     $missing = @(${names.map((n) => "'" + n + "'").join(', ')} | Where-Object { -not $w.FindName($_) })
     $styles = @('Primary', 'Secondary', 'Plain', 'Nav', 'Toggle', 'Pick', 'Card', 'Ring') | Where-Object { -not $w.TryFindResource($_) }
-    $nav = @('NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavAi', 'NavSettings') | ForEach-Object { [string]$w.FindName($_).Tag }
+    $nav = @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavAi', 'NavSettings') | ForEach-Object { [string]$w.FindName($_).Tag }
     ConvertTo-Json -Compress -InputObject @{ missing = @($missing); styles = @($styles); sidebar = [string]$w.FindName('NavOverview').Parent.Parent.Background
       helper = [string]$w.FindName('HelperCard').Visibility; nameType = $w.FindName('HelperName').GetType().Name; contactType = $w.FindName('HelperContact').GetType().Name; nav = @($nav) }`);
   assert.deepEqual(out.missing, [], 'every part the app looks up is in the window');
@@ -739,6 +739,41 @@ test('Who to ask for help: a Settings card after "Save a report" with the exact 
     assert.ok(out.gone);
     assert.equal(out.failed.note, HELPER_NOTES.failed); assert.equal(out.failed.card, 'Collapsed');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('Home: one Start button for checking and then updating, the two steps joined with how they stood at the last check, and the three training pages', { skip, timeout: 120000 }, () => {
+  const out = withPages(lookLoad + `
+    $c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @()
+    $p = New-Object Windows.Controls.StackPanel
+    Show-QacHomePage $p $m
+    Read-QacPage $p
+    $with = @{ texts = @($script:texts); ids = @($script:ids) }
+    $script:texts.Clear(); $script:ids.Clear()
+    $q = New-Object Windows.Controls.StackPanel
+    Show-QacHomePage $q $null
+    Read-QacPage $q
+    $none = @{ texts = @($script:texts); ids = @($script:ids) }
+    # One part not checked, then one waiting as well.
+    $unk = @()
+    foreach ($st in @(@('unknown', 'pass'), @('unknown', 'warn'))) {
+      $mm = @{ score = 80; condition = 'good'; lastChecked = $m.lastChecked; computer = $m.computer; sections = @(@{ key = 'system'; items = @(@{ id = 'updates-pending'; status = $st[0] }) }, @{ key = 'software'; items = @(@{ id = 'app-updates'; status = $st[1] }) }) }
+      $script:texts.Clear(); $r = New-Object Windows.Controls.StackPanel; Show-QacHomePage $r $mm; Read-QacPage $r
+      $unk += @($script:texts | Where-Object { $_ -match '(at the last check|last time)$' })
+    }
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ with = $with; none = $none; unknown = $unk; pending = [string](Get-QacItem $m 'updates-pending').status }`);
+  const t = out.with.texts;
+  for (const want of ['Check and update this computer', 'Start', 'Check my computer', 'Update it', 'Training', 'Scam safety', 'Password strength', 'Learn about AI', 'Your checks stay on this computer. They are never sent anywhere.']) assert.ok(t.includes(want), want + ': ' + t.join(' | '));
+  assert.ok(t.some((x) => /^One button does both, in order: it checks the computer first, then opens the updates/.test(x)), 'it says the check comes first');
+  assert.ok(t.some((x) => /^Last checked (today|yesterday|\d+ days ago) . score \d+, (Good|Fair|Needs work)$/.test(x)), 'step 1: when, and the score');
+  assert.ok(['Updates were waiting at the last check', 'Some updates could not be checked last time', 'Nothing was waiting at the last check'].some((x) => t.includes(x)), 'step 2: how the updates stood');
+  if (out.pending === 'warn' || out.pending === 'fail') assert.ok(t.includes('Updates were waiting at the last check'));
+  assert.deepEqual(out.unknown, ['Some updates could not be checked last time', 'Updates were waiting at the last check'], 'never "nothing" when it could not be checked');
+  for (const id of ['Btn-start', 'Btn-report', 'Btn-check', 'Tile-lessons', 'Tile-passwords', 'Tile-ai']) assert.ok(out.with.ids.includes(id), id + ': ' + out.with.ids.join(' '));
+  assert.ok(t.indexOf('Check my computer') < t.indexOf('Update it'), 'checking is step 1, updating step 2');
+  // Never checked: no last report to open; the steps say so.
+  assert.ok(!out.none.ids.includes('Btn-report'), 'no "See the last report" before the first check');
+  assert.ok(out.none.texts.includes('Not checked yet') && out.none.texts.includes('Opens when the check is done'), out.none.texts.join(' | '));
+  assert.ok(out.none.ids.includes('Btn-start') && out.none.ids.includes('Btn-check'));
 });
 
 test('Overview: score sign and grade, who and when, at a glance, what changed, what needs attention and the full report, drawn from the real report model', { skip, timeout: 120000 }, () => {
@@ -920,6 +955,58 @@ test('the window: a finished check moves on to the report only from the check pa
   assert.deepEqual(out.again, ['history']);
   assert.deepEqual(out.lock, [false, 'Visible']);
   assert.deepEqual(out.unlock, [true, 'Collapsed']);
+});
+
+test('the window: checking always comes before updating (Start, Update now and Updates check first, unless checked in the last hour); a check started that way goes on to the updates; stopped, it goes back to Home', { skip, timeout: 120000 }, () => {
+  const out = helpers(appFns(['Start-QacCheckThenUpdate', 'Test-QacCheckedLately', 'Invoke-QacNav', 'Invoke-QacAction', 'Complete-QacCheck', 'Show-QacDialog', 'Close-QacDialog', 'Set-QacUpdatesLock']) + `
+    $script:shown = New-Object System.Collections.ArrayList
+    function Show-Page([string]$Name) { $script:QS.page = $Name; [void]$script:shown.Add($Name) }
+    function Start-QacCheck([bool]$Again) { $script:QS.checking = $true; [void]$script:shown.Add('check:' + $script:QS.thenUpdateNav) }
+    function Update-QacData { }
+    function Start-QacUpdates { [void]$script:shown.Add('start-updates') }
+    function New-Part { @{ Text = ''; Visibility = 'Collapsed'; Content = ''; IsEnabled = $true } }
+    function New-S([string]$Page, $LastAt) {
+      $dir = Join-Path $env:TEMP ('qacflow-' + [guid]::NewGuid()); [void](New-Item -ItemType Directory $dir); $file = Join-Path $dir 'scan.json'; Set-Content $file '{}'
+      $S = @{ page = $Page; checking = $false; thenUpdate = $false; thenUpdateNav = ''; updatesStarted = $false; updateBusy = $false; autoClose = $false; dialogMode = ''; navQuiet = $false; historyDetail = $false
+        child = @{ file = $file; done = @{ t = 'done' }; fatal = $null; stopped = $false; proc = $null; errTask = $null } }
+      foreach ($n in 'Overlay', 'UpdatesHost', 'UpdatesLock') { $S[$n] = New-Part }
+      $script:lastAt = $LastAt; $script:QS = $S; $script:shown.Clear(); return $S
+    }
+    function Get-QacLastCheckAt { return $script:lastAt }
+    $r = @{}
+    # Start on Home, last check 3 days ago: the check first, marked to go on to the updates.
+    $S = New-S 'home' (Get-Date).AddDays(-3); Invoke-QacAction 'start' ''; $r.start = @($script:shown); $r.startThen = @($S.thenUpdate, $S.thenUpdateNav)
+    # It ends on the check page: straight to the updates.
+    $S.page = 'checking'; $script:shown.Clear(); Complete-QacCheck; $r.after = @($script:shown); $r.afterThen = $S.thenUpdate
+    # Updates in the sidebar, never checked: the check first.
+    $S = New-S 'home' $null; Invoke-QacNav 'updates'; $r.nav = @($script:shown)
+    # Update now on the report, checked 20 minutes ago: straight to the updates.
+    $S = New-S 'overview' (Get-Date).AddMinutes(-20); Invoke-QacAction 'update' ''; $r.lately = @($script:shown)
+    # Checked 2 hours ago: the check first again.
+    $S = New-S 'overview' (Get-Date).AddHours(-2); Invoke-QacAction 'update' ''; $r.older = @($script:shown)
+    # A check already running: the Updates page (it waits for the check).
+    $S = New-S 'home' $null; $S.checking = $true; Invoke-QacAction 'start' ''; $r.running = @($script:shown)
+    # Stopped part way: back to Home, not on to the updates.
+    $S = New-S 'checking' $null; $S.thenUpdate = $true; $S.thenUpdateNav = 'home'; $S.checking = $true; $S.child.stopped = $true; Complete-QacCheck; $r.stopped = @($script:shown)
+    # Only check: the report, not the updates.
+    $S = New-S 'checking' $null; $S.checking = $true; Complete-QacCheck; $r.only = @($script:shown)
+    # A training tile opens its page; nothing else can be asked for that way.
+    $S = New-S 'home' $null; Invoke-QacAction 'page' 'lessons'; Invoke-QacAction 'page' 'settings'; $r.tiles = @($script:shown)
+    ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
+  assert.deepEqual(out.start, ['check:home']);
+  assert.deepEqual(out.startThen, [true, 'home']);
+  assert.deepEqual(out.after, ['updates'], 'after the check, straight on to the updates');
+  assert.equal(out.afterThen, false);
+  assert.deepEqual(out.nav, ['check:updates'], 'Updates checks first');
+  assert.deepEqual(out.lately, ['updates'], 'checked in the last hour: no second check');
+  assert.deepEqual(out.older, ['check:updates']);
+  assert.deepEqual(out.running, ['updates']);
+  assert.deepEqual(out.stopped, ['home']);
+  assert.deepEqual(out.only, ['overview']);
+  assert.deepEqual(out.tiles, ['lessons']);
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /\$script:QacOnDone = \{[\s\S]*?Start-QacCheck \$true\s*\}/, 'the updates end with another check');
+  assert.match(app, /page = 'home'/, 'the window opens on Home');
 });
 
 test('the window: each past check is worked out once (the model cache), the window shows before the report is made, a reminder day is saved once the choosing stops, and a saved report says so', () => {
@@ -1152,7 +1239,7 @@ test('Learn about AI: the opener starts only Explorer, only with one of the five
 test('Learn about AI: in the sidebar (last, under the Training label), with the light bulb of AI.md, and shown by the app', () => {
   const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
   const nav = [...xaml.matchAll(/<RadioButton x:Name="(Nav\w+)" Style="\{StaticResource Nav\}" GroupName="nav" Content="([^"]+)"(?: IsChecked="True")? Tag="([^"]+)"\/>/g)].map((m) => ({ name: m[1], label: m[2], icon: m[3] }));
-  assert.deepEqual(nav.map((n) => n.name), ['NavOverview', 'NavUpdates', 'NavHistory', 'NavSettings', 'NavLessons', 'NavPasswords', 'NavAi']);
+  assert.deepEqual(nav.map((n) => n.name), ['NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavSettings', 'NavLessons', 'NavPasswords', 'NavAi']);
   const ai = nav.find((n) => n.name === 'NavAi');
   assert.equal(ai.label, 'Learn about AI');
   assert.ok(AI_SPEC.includes('Label: **Learn about AI**'));
@@ -1168,7 +1255,7 @@ test('Learn about AI: in the sidebar (last, under the Training label), with the 
   assert.match(app, /-PreviewScreen [^\r\n]*\|ai\|/, 'a picture of it: -PreviewScreen ai');
 });
 
-test('the sidebar: Overview, Updates, History, Settings, then a TRAINING label (not a page), then Scam safety, Password strength and Learn about AI', { skip, timeout: 120000 }, () => {
+test('the sidebar: Home, Last report, Updates, History, Settings, then a TRAINING label (not a page), then Scam safety, Password strength and Learn about AI', { skip, timeout: 120000 }, () => {
   const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
   const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
     $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
@@ -1179,7 +1266,7 @@ test('the sidebar: Overview, Updates, History, Settings, then a TRAINING label (
       label = @{ type = $l.GetType().Name; text = $l.Text; size = $l.FontSize; weight = [string]$l.FontWeight; color = [string]$l.Foreground; margin = [string]$l.Margin; focusable = $l.Focusable; hit = $l.IsHitTestVisible; parent = ($l.Parent -eq $list) }
       help = @{ text = $help.Text; size = $help.FontSize; weight = [string]$help.FontWeight; color = [string]$help.Foreground }
       tab = @($list.Children | ForEach-Object { if ($_.Focusable -and $_.IsTabStop) { $_.Name } }); group = @($list.Children | Where-Object { $_ -is [Windows.Controls.RadioButton] } | ForEach-Object { $_.GroupName } | Select-Object -Unique) }`);
-  assert.deepEqual(out.order, ['NavOverview:Overview', 'NavUpdates:Updates', 'NavHistory:History', 'NavSettings:Settings', 'NavTraining:TextBlock', 'NavLessons:Scam safety', 'NavPasswords:Password strength', 'NavAi:Learn about AI'], 'the visual order (and so the Tab order)');
+  assert.deepEqual(out.order, ['NavHome:Home', 'NavOverview:Last report', 'NavUpdates:Updates', 'NavHistory:History', 'NavSettings:Settings', 'NavTraining:TextBlock', 'NavLessons:Scam safety', 'NavPasswords:Password strength', 'NavAi:Learn about AI'], 'the visual order (and so the Tab order)');
   assert.equal(out.label.type, 'TextBlock', 'a label, not a radio button');
   assert.equal(out.label.text, 'TRAINING');
   assert.equal(out.label.parent, true);
@@ -1211,7 +1298,7 @@ test('the update screens are in the QAC look: the app turns the theme on before 
   assert.match(uw, /function Test-QacLook \{ return \(\$script:KitTheme -eq 'qac' -and/, 'only the qac theme reshapes the screens');
 });
 
-const pageNames = ['overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed', 'passwords', 'passwords-empty', 'ai', 'dialog'];
+const pageNames = ['home', 'home-first', 'overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed', 'passwords', 'passwords-empty', 'ai', 'dialog'];
 test('each page of the window draws (pictures for a look; saved in the test folder, not the kit)', { skip, timeout: 280000 }, () => {
   const tmp = tmpDir('qac-pics-');
   try {
@@ -1230,7 +1317,7 @@ test('each page of the window draws (pictures for a look; saved in the test fold
 
 // ---------------------------------------------------------------- real clicks (opens the window on screen)
 
-test('the whole flow by real clicks (UI Automation): check, Overview, dry-run update, check again, History, Settings, close', { skip: skip || (process.env.QAC_UI_TESTS !== '1' && 'set QAC_UI_TESTS=1 (it opens a window on the screen)'), timeout: 590000 }, () => {
+test('the whole flow by real clicks (UI Automation): Home, Start (check, then the dry-run updates), check again, the report, History, Settings, close', { skip: skip || (process.env.QAC_UI_TESTS !== '1' && 'set QAC_UI_TESTS=1 (it opens a window on the screen)'), timeout: 590000 }, () => {
   const tmp = tmpDir('qac-ui-');
   const id = crypto.randomBytes(4).toString('hex');
   const env = Object.assign({}, process.env, {
@@ -1242,7 +1329,12 @@ test('the whole flow by real clicks (UI Automation): check, Overview, dry-run up
     QAC_NO_ELEVATE: '1'
   });
   try {
-    const inst = ps(['-File', path.join(ROOT, 'apps', 'install', 'Install-QacWindows.ps1'), '-Unattended'], { env, timeout: 200000 });
+    // The files as the installer exe unpacks them (it installs from there).
+    const win = path.join(tmp, 'unpacked');
+    const pay = ps(['-File', path.join(ROOT, 'tools', 'qac-build', 'windows-payload.ps1'), '-Out', win]);
+    assert.equal(pay.status, 0, pay.stdout + pay.stderr);
+    fs.copyFileSync(path.join(ROOT, 'apps', 'install', 'Install QAC Computer Updater.exe'), path.join(win, 'Install QAC Computer Updater.exe'));
+    const inst = ps(['-File', path.join(win, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'], { env, timeout: 200000 });
     assert.equal(inst.status, 0, inst.stdout + inst.stderr);
     const exe = path.join(env.QAC_INSTALL_DIR, 'QAC Computer Updater.exe');
     assert.ok(fs.existsSync(exe) && fs.existsSync(env.QAC_DATA_DIR), 'the installer made the program and the data folder');

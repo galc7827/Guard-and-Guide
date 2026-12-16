@@ -27,7 +27,7 @@
 # Works on OS X 10.9 Mavericks and later: bash 3.2 and built-in tools only
 # (the check-up window and the update window need 10.10). No administrator password needed.
 
-CHECKUP_VERSION="1.9.2"
+CHECKUP_VERSION="1.10.0"
 
 PHASE=""
 DATA=""

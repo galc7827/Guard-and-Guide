@@ -118,7 +118,7 @@ static NSString *JSONString(NSString *t) {
   CGFloat y = MAX(54 + bs.height, NSMaxY(tag.frame)) + 24;
   self.navButtons = [NSMutableDictionary dictionary];
   // The pages that keep the Mac up to date; under the small label "TRAINING", the lessons.
-  NSArray *items = @[@[@"overview", @"Overview"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"settings", @"Settings"],
+  NSArray *items = @[@[@"home", @"Home"], @[@"overview", @"Last report"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"settings", @"Settings"],
                      @[@"-", @"Training"], @[@"lessons", @"Scam safety"], @[@"passwords", @"Password strength"], @[@"ai", @"Learn about AI"]];
   for (NSArray *it in items) {
     if ([it[0] isEqualToString:@"-"]) {
@@ -208,7 +208,7 @@ static NSString *JSONString(NSString *t) {
 
 - (void)updateRail {
   BOOL busy = [self isBusy];
-  NSString *cur = [self.curPage isEqualToString:@"checking"] ? @"overview" : [self.curPage isEqualToString:@"historydetail"] ? @"history" : self.curPage;
+  NSString *cur = [self.curPage isEqualToString:@"checking"] ? (self.thenUpdates && self.thenNav.length ? self.thenNav : @"overview") : [self.curPage isEqualToString:@"historydetail"] ? @"history" : self.curPage;
   for (NSString *k in self.navButtons) {
     QNav *b = self.navButtons[k];
     b.selected = [k isEqualToString:cur];
@@ -408,7 +408,7 @@ static NSString *JSONString(NSString *t) {
   // Updates again while it is open: it stays as it is (the choices made are kept, no new search).
   // Once the run has ended, Updates again starts a fresh search (the end screens say to do that).
   if ([page isEqualToString:@"updates"] && self.updActive && !self.updEnded && [self.curPage isEqualToString:@"updates"]) { [self updateRail]; return; }
-  if ([page isEqualToString:@"updates"]) { [self goUpdates]; return; }
+  if ([page isEqualToString:@"updates"]) { [self checkThenUpdates:@"updates"]; return; }
   if (self.updActive) [self cancelUpdates];
   if ([page isEqualToString:@"lessons"]) [self lessonsOpenHome];   // the list, from the sidebar or from Learn about AI
   [self newModelPage];
@@ -441,7 +441,8 @@ static NSString *JSONString(NSString *t) {
   for (NSView *v in [self.col.subviews copy]) [v removeFromSuperview];
   self.col.frame = NSMakeRect(self.col.frame.origin.x, kQTop, QW, 100);
   [self hideBar];
-  if ([p isEqualToString:@"overview"]) [self buildOverview];
+  if ([p isEqualToString:@"home"]) [self buildHome];
+  else if ([p isEqualToString:@"overview"]) [self buildOverview];
   else if ([p isEqualToString:@"history"]) [self buildHistory];
   else if ([p isEqualToString:@"historydetail"]) [self buildHistoryDetail];
   else if ([p isEqualToString:@"settings"]) [self buildSettings];
@@ -506,6 +507,7 @@ static NSString *JSONString(NSString *t) {
   if (self.updActive) [self cancelUpdates];
   self.checkAgain = again;
   self.thenUpdates = thenUpd;
+  self.thenNav = nil;
   [self newRunDir];
   self.groupStates = [NSMutableArray arrayWithObjects:@"pending", @"pending", @"pending", @"pending", @"pending", @"pending", nil];
   self.groupDetails = [NSMutableArray arrayWithObjects:@"", @"", @"", @"", @"", @"", nil];
@@ -531,11 +533,27 @@ static NSString *JSONString(NSString *t) {
   [self rebuild];
 }
 
+// Checking always comes before updating: Start, Update now and the sidebar's Updates check the Mac
+// first, then open the updates (a check in the last hour is enough). The updates end with a check.
+- (void)checkThenUpdates:(NSString *)nav {
+  if ([self isBusy]) return;
+  if ([self checkedLately]) { [self goUpdates]; return; }
+  [self startCheck:NO thenUpdates:YES];
+  self.thenNav = nav;
+  [self updateRail];
+}
+- (BOOL)checkedLately {
+  NSDate *at = [self lastCheckDate];
+  if (!at) return NO;
+  double m = [[NSDate date] timeIntervalSinceDate:at] / 60;
+  return m >= -5 && m < 60;
+}
+
 - (void)finishCheckAfter {
   self.gotoAt = 0;
   [self setClosable:YES];
   [self loadModel];
-  if (self.thenUpdates) { self.thenUpdates = NO; self.curPage = @"overview"; [self goUpdates]; return; }
+  if (self.thenUpdates) { self.thenUpdates = NO; self.thenNav = nil; self.curPage = @"overview"; [self goUpdates]; return; }
   self.curPage = @"overview";
   [self rebuild];
 }
@@ -604,10 +622,12 @@ static NSString *JSONString(NSString *t) {
     [self checkLine:m];
     if ([t isEqualToString:@"end"]) {
       self.checkRunning = NO;
-      if ([m[@"stopped"] boolValue]) { [self setClosable:YES]; [self loadModel]; self.curPage = @"overview"; [self rebuild]; return; }
+      // Stopped: back where it was started from (Home, when it was to go on to the updates).
+      if ([m[@"stopped"] boolValue]) { BOOL then = self.thenUpdates; self.thenUpdates = NO; [self setClosable:YES]; [self loadModel]; self.curPage = then ? @"home" : @"overview"; [self rebuild]; return; }
       if (!QStr(m[@"error"]).length && self.checkEnded) {
         self.gotoAt = [[NSDate date] timeIntervalSince1970] + 1.2;   // "All done" for a moment
       } else {
+        self.thenUpdates = NO;
         [self setClosable:YES];
         self.checkFailed = YES;
         [self rebuild];
@@ -816,7 +836,7 @@ static NSString *JSONString(NSString *t) {
 }
 
 // One command a line in controlDir/cmd.txt (only when QAC_TEST_CONTROL is set):
-//   goto overview|history|passwords|ai|settings|updates|check|checkagain   open a page, start a check
+//   goto home|overview|history|passwords|ai|settings|updates|start|check|checkagain   open a page, start a check (start: Home's Start)
 //   pw TEXT | pwshow | pwhide | pwexample N | pwclear   the Passwords page (never logged)
 //   main | second                  press the bar's buttons      yes   answer a question "Start" / "OK"
 //   answer N   press the Nth button of the question on show    winsize W H   the window's content size
@@ -839,6 +859,7 @@ static NSString *JSONString(NSString *t) {
     if ([s hasPrefix:@"goto "]) {
       NSString *n = [s substringFromIndex:5];
       if ([n isEqualToString:@"updates"]) [self show:@"updates"];   // as the sidebar's Updates
+      else if ([n isEqualToString:@"start"]) [self checkThenUpdates:@"home"];   // as Home's Start
       else if ([n isEqualToString:@"check"]) [self startCheck:NO thenUpdates:NO];
       else if ([n isEqualToString:@"checkagain"]) [self startCheck:YES thenUpdates:NO];
       else [self show:n];
@@ -985,7 +1006,7 @@ static NSString *JSONString(NSString *t) {
   self.controlDir = ctl;
   NSString *mo = [self envVal:@"QAC_MOTION"];
   QSetMotion([mo isEqualToString:@"on"] || [mo hasPrefix:@"slow"] || (!ctl.length && ![mo isEqualToString:@"off"]), [mo hasPrefix:@"slow"] ? MAX(2, [[mo substringFromIndex:4] doubleValue]) : 1);
-  self.curPage = @"overview";
+  self.curPage = @"home";
   self.filter = @"suggested";
   self.query = @"";
   BOOL remind = [[[NSProcessInfo processInfo] arguments] containsObject:@"--reminder"];
@@ -1000,7 +1021,7 @@ static NSString *JSONString(NSString *t) {
   [self makeWindow];
   [self loadModel];
   if (remind) [self startCheck:NO thenUpdates:NO];
-  else { self.curPage = @"overview"; [self rebuild]; }
+  else { self.curPage = @"home"; [self rebuild]; }
   self.timer = [NSTimer timerWithTimeInterval:0.2 target:self selector:@selector(tick) userInfo:nil repeats:YES];
   [[NSRunLoop currentRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
 }

@@ -59,6 +59,8 @@ function Get-QacModelOne($Scan, [string]$At) {
         if ($n -gt 0) { $updates += (New-QacItem 'warn' 'Windows updates are waiting' ($(if ($n -eq 1) { '1 update is' } else { "$n updates are" }) + ' waiting. Updates fix security problems and bugs.') 'Press Update now.') }
         else { $updates += (New-QacItem 'pass' 'Windows is up to date' 'No updates are waiting.') }
     } else { $updates += (New-QacItem 'info' 'Windows updates were not checked' 'The check could not reach Windows Update.') }
+    # The real model's id for it (Home reads it).
+    foreach ($u in $updates) { $u.id = 'updates-pending' }
     $sections = @(
         @{ key = 'computer'; title = 'This computer'; items = @($thisPc) }
         @{ key = 'security'; title = 'Security'; items = @($security) }

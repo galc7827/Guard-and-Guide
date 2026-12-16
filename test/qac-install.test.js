@@ -765,9 +765,9 @@ test('Mac: after putting the new app in place the installer makes macOS read it 
   assert.ok(swap > 0 && refresh > swap, 'touch comes after the swap');
   assert.match(sh.slice(refresh), /^\/usr\/bin\/touch "\$APP" > \/dev\/null 2>&1\nif \[ "\$APPS" = "\/Applications" \]; then\n  LSR=\/System\/Library\/Frameworks\/CoreServices\.framework\/Frameworks\/LaunchServices\.framework\/Support\/lsregister\n  \[ -x "\$LSR" \] && "\$LSR" -f "\$APP" > \/dev\/null 2>&1\nfi\n/);
   // A new version number, so macOS never takes the new app for the old 1.0.0 that needed 10.13.
-  assert.match(sh, /^VERSION="1\.0\.2"$/m);
-  assert.match(read(path.join(ROOT, 'qac', 'mac', 'build-app.sh')).toString(), /^VERSION="1\.0\.2"$/m);
-  assert.match(read(path.join(ROOT, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist')).toString(), /<key>CFBundleVersion<\/key>\s*<string>1\.0\.2<\/string>/);
+  assert.match(sh, /^VERSION="1\.0\.3"$/m);
+  assert.match(read(path.join(ROOT, 'qac', 'mac', 'build-app.sh')).toString(), /^VERSION="1\.0\.3"$/m);
+  assert.match(read(path.join(ROOT, 'qac', 'mac', 'bin', 'QAC Mac Updater.app', 'Contents', 'Info.plist')).toString(), /<key>CFBundleVersion<\/key>\s*<string>1\.0\.3<\/string>/);
 });
 
 test('Mac: on a Mac older than 10.12 the installer stops and says why; 10.12 and newer install', { skip: bashOnly }, () => {
@@ -909,22 +909,22 @@ test('Mac: an older USB stick never replaces a newer installed app; the same ver
     assert.equal(bash(inst, [], m.env).status, 0);
     const info = path.join(m.app, 'Contents', 'Info.plist');
     const plist = (v) => '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>' + v + '</string>\n</dict>\n</plist>\n';
-    // Installed version, and whether this 1.0.2 installer must stop.
-    for (const [v, stops] of [['1.0.3', true], ['1.0.10', true], ['1.1', true], ['2', true], ['1.0.2', false], ['1.0.2.0', false], ['1.0.1', false], ['1.0', false], ['0.9.9', false], ['1.0.0', false], ['', false], ['1.0.3 beta', false]]) {
+    // Installed version, and whether this 1.0.3 installer must stop.
+    for (const [v, stops] of [['1.0.4', true], ['1.0.10', true], ['1.1', true], ['2', true], ['1.0.3', false], ['1.0.3.0', false], ['1.0.2', false], ['1.0.1', false], ['1.0', false], ['0.9.9', false], ['1.0.0', false], ['', false], ['1.0.4 beta', false]]) {
       fs.writeFileSync(info, plist(v));
       fs.writeFileSync(path.join(m.app, 'Contents', 'marker'), 'installed');
       fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":false,"reminderDay":15}');
       const r = bash(inst, [], m.env);
       if (stops) {
         assert.equal(r.status, 3, v + ': ' + r.stdout + r.stderr);
-        assert.ok(r.stderr.includes('This Mac already has a newer version of QAC Mac Updater (' + v + '). This USB stick has an older one (1.0.2), so nothing was changed.'), v + ': ' + r.stderr);
+        assert.ok(r.stderr.includes('This Mac already has a newer version of QAC Mac Updater (' + v + '). This USB stick has an older one (1.0.3), so nothing was changed.'), v + ': ' + r.stderr);
         assert.doesNotMatch(r.stdout, /Installed/, v);
         assert.equal(fs.readFileSync(info, 'utf8'), plist(v), v + ': the newer app is left as it was');
         assert.ok(fs.existsSync(path.join(m.app, 'Contents', 'marker')), v + ': nothing replaced');
         assert.ok(fs.existsSync(m.plist), v + ': the reminder is left as it was');
       } else {
         assert.equal(r.status, 0, v + ': ' + r.stdout + r.stderr);
-        assert.match(r.stdout, /Installed 1\.0\.2/, v);
+        assert.match(r.stdout, /Installed 1\.0\.3/, v);
         assert.ok(!fs.existsSync(path.join(m.app, 'Contents', 'marker')), v + ': replaced');
         assert.ok(!fs.existsSync(m.plist), v + ': the settings were read again');
         fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), '{"reminder":true,"reminderDay":1}');
@@ -956,7 +956,7 @@ test('Mac: the installer app launcher finds its script on the stick', { skip: ba
     const r = bash(path.join(appDir, 'Install QAC Mac Updater'), [], Object.assign({ TMPDIR: m.dir }, m.env));
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(fs.existsSync(m.app));
-    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), /Installed 1\.0\.2/);
+    assert.match(fs.readFileSync(path.join(m.dir, 'qac-install.log'), 'utf8'), /Installed 1\.0\.3/);
   } finally { rm(m.dir); }
 });
 

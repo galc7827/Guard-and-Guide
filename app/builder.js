@@ -207,12 +207,19 @@
     return Engine.reportInput(state.model, workData(), { previous: state.previous });
   }
 
+  // The preview's scroll bar always shows (a browser on a Mac would fade it away until it is
+  // scrolled): a grey track with a darker handle. Only in the preview; the saved report is as made.
+  const PREVIEW_SCROLL_CSS = '<style>::-webkit-scrollbar{width:14px;height:14px}' +
+    '::-webkit-scrollbar-track{background:#E4E7EC;border-radius:7px;border:3px solid transparent;background-clip:content-box}' +
+    '::-webkit-scrollbar-thumb{min-height:28px;background:#707A8A;border-radius:7px;border:3px solid transparent;background-clip:content-box}' +
+    '::-webkit-scrollbar-thumb:hover{background-color:#535C6B}::-webkit-scrollbar-corner{background:transparent}</style>';
+
   function showHtml(html, keepScroll) {
     lastHtml = html;
     const frame = $('frame');
     const y = keepScroll && frame.contentWindow && frame.contentWindow.scrollY;
     frame.onload = () => { if (y) frame.contentWindow.scrollTo(0, y); };
-    frame.srcdoc = html;
+    frame.srcdoc = html.indexOf('</head>') >= 0 ? html.replace('</head>', PREVIEW_SCROLL_CSS + '</head>') : PREVIEW_SCROLL_CSS + html;
     $('preview').classList.add('ready');
   }
 

@@ -230,11 +230,11 @@ function Show-Page([string]$Name) {
 }
 
 (El 'HeadSub').Text = 'Version ' + $script:QacVersion
-(El 'WelcomeIntro').Text = 'QAC Computer Updater checks how this computer is doing and helps keep it up to date. Installing it will:'
+(El 'WelcomeIntro').Text = 'QAC Computer Updater checks this computer for problems and helps keep it up to date.'
 foreach ($b in @(
-    'Put it on this computer and add it to the Start menu',
-    'Remind you once a month to check the computer (you can change how often in Settings)',
-    'Keep its checks on this computer. They are never sent anywhere.'
+    'You will find it in the Start menu.',
+    'Once a month, it reminds you to run a check. You can change how often in Settings.',
+    'Your check results stay on this computer. They are never sent anywhere.'
 )) { [void](El 'Bullets').Children.Add((New-Bullet $b)) }
 
 $showInstalled = $installedVersion

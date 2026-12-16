@@ -17,8 +17,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Computer Check-Up")]
 [assembly: AssemblyDescription("Computer Check-Up")]
 [assembly: AssemblyProduct("Computer Check-Up Kit")]
-[assembly: AssemblyVersion("1.9.1.0")]
-[assembly: AssemblyFileVersion("1.9.1.0")]
+[assembly: AssemblyVersion("1.9.2.0")]
+[assembly: AssemblyFileVersion("1.9.2.0")]
 
 internal static class Launcher
 {

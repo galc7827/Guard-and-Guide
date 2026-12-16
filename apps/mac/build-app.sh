@@ -25,7 +25,7 @@ KIT="$REPO/kit"
 DEST="${1:-$HERE/bin}"
 NAME="QAC Mac Updater"
 APP="$DEST/$NAME.app"
-VERSION="1.9.1"
+VERSION="1.9.2"
 
 mkdir -p "$DEST"
 rm -rf "$APP"

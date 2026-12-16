@@ -5,6 +5,11 @@ the stick: the check-up tools, QAC Computer Updater (Windows) and QAC Mac Update
 in `VERSION`; `node tools/set-version.js X.Y.Z` writes it everywhere (see "Versions and updates" in
 README.md).
 
+## 1.9.2 - 2026-12-16
+
+- Plainer words on the installers' first page (Windows and Mac): what the app does, where to
+  find it, the monthly reminder, and that check results stay on the computer.
+
 ## 1.9.1 - 2026-12-16
 
 - **Each installer works on its own.** "Install QAC Computer Updater.exe" now carries every file it

@@ -146,7 +146,7 @@ test('drive encryption that is off shows as an optional extra step, apart from w
 });
 
 test('the saved report is plain printable text with the score, what needs attention and the full report', { skip, timeout: 120000 }, () => {
-  const out = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $t = ConvertTo-QacReportText $m; ConvertTo-Json -Compress -InputObject @{ t = $t; n = (ConvertTo-QacFileName 'a/b:c*Check-up' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
+  const out = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $t = ConvertTo-QacReportText $m; ConvertTo-Json -Compress -InputObject @{ t = $t; n = (ConvertTo-QacFileName 'a/b:c*Report' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
   assert.match(out.t, /Pat's laptop/);
   assert.match(out.t, /\b\d{2,3}\b/);
   assert.match(out.t, /WHAT NEEDS YOUR ATTENTION/i);

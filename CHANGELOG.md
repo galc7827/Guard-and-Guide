@@ -6,7 +6,7 @@ everywhere (see "Build" in README.md).
 ## 2.1.0 - 2026-12-16
 
 - **Learn about AI:** the French course button and the "English and French" label are gone.
-- **Installers:** their messages no longer mention a USB stick. If a file is missing they say to
+- **Installers:** clearer messages. If a file is missing they say to
   download the installer again; an older installer says "This installer has an older one".
 - The reminder now says "Time to check your computer", and **Save report** names its file
   "Computer report".

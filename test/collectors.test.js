@@ -51,8 +51,6 @@ const HISTORY = [
   { date: 'Wed Jun 15 21:05:00 UTC 2022', displayName: 'MacKeeper', processName: 'installer' },
   { date: 'Thu Jun 16 09:00:00 UTC 2022', displayName: 'Pat\'s "Odd"\tTool \\ v2', displayVersion: '1.0', processName: 'installer' }
 ]);
-// Runs a data file the way the report page loads it. (Copied out so objects compare equal outside the sandbox.)
-const loadJs = (file, name) => { const ctx = { window: {} }; vm.runInNewContext(fs.readFileSync(file, 'utf8'), ctx); return JSON.parse(JSON.stringify(ctx.window[name])); };
 const dirs = (p) => fs.readdirSync(p).filter((d) => fs.statSync(path.join(p, d)).isDirectory());
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const DATA_URI_RE = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;

@@ -3,6 +3,16 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.1.0 - 2026-12-16
+
+- **Learn about AI:** the French course button and the "English and French" label are gone.
+- **Installers:** their messages no longer mention a USB stick. If a file is missing they say to
+  download the installer again; an older installer says "This installer has an older one".
+- The reminder now says "Time to check your computer", and **Save report** names its file
+  "Computer report".
+- The check and update scripts hold only what the apps use, in `apps/core`. Past checks load as
+  before.
+
 ## 2.0.0 - 2026-12-16
 
 - **New names:** QAC Computer Updater is now **QAC Computer Guardian**, and QAC Mac Updater is now

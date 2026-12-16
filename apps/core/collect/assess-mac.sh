@@ -18,7 +18,7 @@
 # Works on macOS 10.12 and later: bash 3.2 and built-in tools only. No administrator
 # password needed.
 
-QAC_CORE_VERSION="2.0.0"
+QAC_CORE_VERSION="2.1.0"
 
 QUICK=0
 SCAN_FILE=""

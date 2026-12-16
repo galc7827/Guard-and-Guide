@@ -787,7 +787,7 @@ static NSString *JSONString(NSString *t) {
   NSDateFormatter *f = [[NSDateFormatter alloc] init];
   f.dateFormat = @"yyyy-MM-dd";
   NSSavePanel *panel = [NSSavePanel savePanel];
-  panel.nameFieldStringValue = [NSString stringWithFormat:@"Computer check-up %@.html", [f stringFromDate:[NSDate date]]];
+  panel.nameFieldStringValue = [NSString stringWithFormat:@"Computer report %@.html", [f stringFromDate:[NSDate date]]];
   panel.directoryURL = [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"] isDirectory:YES];
   panel.allowedFileTypes = @[@"html"];
   panel.canCreateDirectories = YES;
@@ -806,7 +806,7 @@ static NSString *JSONString(NSString *t) {
 // ------------------------------------------------------------------ the reminder
 - (BOOL)remindNotice {
   NSAlert *a = [[NSAlert alloc] init];
-  a.messageText = @"Time for your computer check-up";
+  a.messageText = @"Time to check your computer";
   a.informativeText = @"A check takes a few minutes. Checking does not change your programs, files or settings.";
   [a addButtonWithTitle:@"Check now"];
   [a addButtonWithTitle:@"Not now"];

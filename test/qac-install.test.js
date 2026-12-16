@@ -1,7 +1,7 @@
 'use strict';
 // QAC installers (apps/install, apps/brand, tools/qac-installer, tools/qac-build): the icon, the
 // Windows installer exe and its scripts (install, upgrade, uninstall into test folders), the Mac
-// installer app and scripts (run with bash and a stand-in prebuilt app), and the stick folders.
+// installer app and scripts (run with bash and a stand-in prebuilt app), and the folder the build makes.
 // Nothing here touches the real Program Files, ProgramData, Start menu, Apps & features, Task
 // Scheduler, /Applications or LaunchAgents: every test moves them with the QAC_* variables.
 const test = require('node:test');
@@ -106,16 +106,16 @@ test('the installer exe asks for permission, shows no console, and starts the in
   assert.ok(exe.includes(Buffer.from('--uninstall', 'utf16le')));
 });
 
-// ---- Windows: stick folders, install, upgrade, uninstall in test folders ---------------------------------
+// ---- Windows: the built folder, install, upgrade, uninstall in test folders ---------------------------------
 
 const BUILD = path.join(ROOT, 'tools', 'qac-build', 'build.ps1');
 const PAYLOAD = path.join(ROOT, 'tools', 'qac-build', 'windows-payload.ps1');
-let stickCache = null;
-// A built stick (out), with the files the Windows installer exe unpacks in a folder on it (win), so
+let builtCache = null;
+// The build's folder (out), with the files the Windows installer exe unpacks in a folder in it (win), so
 // the helper file and the Windows 11 files are one folder up from them, as they are from the exe.
-function stick() {
-  if (stickCache) return stickCache;
-  const out = tmpdir('qac-stick');
+function built() {
+  if (builtCache) return builtCache;
+  const out = tmpdir('qac-built');
   const r = ps(['-File', BUILD, '-Out', out, '-AllowMissingApp']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const win = path.join(out, 'unpacked');
@@ -123,13 +123,13 @@ function stick() {
   assert.equal(p.status, 0, p.stdout + p.stderr);
   // The exe puts a copy of itself there too: the installer installs it as the uninstaller.
   fs.copyFileSync(path.join(INSTALL, 'Install QAC Computer Guardian.exe'), path.join(win, 'Install QAC Computer Guardian.exe'));
-  stickCache = { out, win, mac: path.join(out, 'QAC Guardian'), log: r.stdout };
-  return stickCache;
+  builtCache = { out, win, mac: path.join(out, 'QAC Guardian'), log: r.stdout };
+  return builtCache;
 }
-test.after(() => { if (stickCache) rm(stickCache.out); });
+test.after(() => { if (builtCache) rm(builtCache.out); });
 
-test('the build puts the two installers in the stick\'s QAC Guardian folder, each one whole, with nothing beside them', { skip: !onWindows && 'Windows only' }, () => {
-  const s = stick();
+test('the build puts the two installers in its QAC Guardian folder, each one whole, with nothing beside them', { skip: !onWindows && 'Windows only' }, () => {
+  const s = built();
   assert.match(s.log, /every copy matches its source/);
   const has = (base, rels) => { for (const r of rels) assert.ok(fs.existsSync(path.join(base, r)), 'missing ' + r); };
   assert.deepEqual(fs.readdirSync(s.mac).sort(), ['Install QAC Computer Guardian.exe', 'Install QAC Mac Guardian.app']);
@@ -167,8 +167,8 @@ test('the Windows installer exe carries every file it installs', () => {
 });
 
 test('the build leaves files it does not make (such as a note) alone and replaces old ones', { skip: winOnly }, () => {
-  const s = stick();
-  const out = tmpdir('qac-stick2');
+  const s = built();
+  const out = tmpdir('qac-built2');
   try {
     const q = path.join(out, 'QAC Guardian');
     fs.mkdirSync(path.join(q, 'app'), { recursive: true });
@@ -178,7 +178,7 @@ test('the build leaves files it does not make (such as a note) alone and replace
     fs.mkdirSync(path.join(q, 'qac', 'shared'), { recursive: true });
     fs.mkdirSync(path.join(q, 'collect'), { recursive: true });
     for (const f of ['qac/shared/kb.json', 'collect/Assess-Windows.ps1', 'qac.ico', 'QAC Computer Guardian.exe']) fs.writeFileSync(path.join(q, f), 'old');
-    // The owner's "Need a hand?" file, at the top of the stick and in the app's folder: theirs, left alone.
+    // A "Need a hand?" file, at the top of the folder and in the installers' folder: left alone.
     fs.writeFileSync(path.join(out, 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
     fs.writeFileSync(path.join(q, 'QAC helper.json'), '{"name":"Sam","contact":"sam@example.com"}');
     const r = ps(['-File', BUILD, '-Out', out, '-AllowMissingApp']);
@@ -216,7 +216,7 @@ function sandbox() {
   };
   return { dir, env, id, clean, install: path.join(dir, 'Program Files', 'QAC Computer Guardian'), data: path.join(dir, 'ProgramData', 'QAC Computer Guardian') };
 }
-const runInstall = (sb, extra, env) => ps(['-File', path.join(stick().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'].concat(extra || []), Object.assign({}, sb.env, env));
+const runInstall = (sb, extra, env) => ps(['-File', path.join(built().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'].concat(extra || []), Object.assign({}, sb.env, env));
 
 test('Windows: install lays out the files, data folder permissions, shortcut identity, uninstall entry', { skip: winOnly, timeout: 240000 }, () => {
   const sb = sandbox();
@@ -338,7 +338,7 @@ test('Windows: the installer says plainly when its files are missing or the app 
 
 test('Windows: on Windows 10 the Windows 11 files are copied only when asked and when there is room', { skip: winOnly, timeout: 240000 }, () => {
   const sb = sandbox();
-  const s = stick();
+  const s = built();
   const w11 = path.join(s.out, 'Windows 11');
   try {
     fs.mkdirSync(path.join(w11, 'sources'), { recursive: true });
@@ -422,9 +422,9 @@ test('Windows: the uninstaller exe removes everything and can keep the past chec
 
 const COMMON = "'" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'";
 
-test('Windows: "Need a hand?": the helper file at the top of the stick is installed as a clean copy and goes with the uninstall', { skip: winOnly, timeout: 240000 }, () => {
+test('Windows: "Need a hand?": the helper file in the folder above the installer is installed as a clean copy and goes with the uninstall', { skip: winOnly, timeout: 240000 }, () => {
   const sb = sandbox();
-  const s = stick();
+  const s = built();
   const top = path.join(s.out, 'QAC helper.json');
   const dest = path.join(sb.install, 'QAC helper.json');
   try {
@@ -439,7 +439,7 @@ test('Windows: "Need a hand?": the helper file at the top of the stick is instal
   } finally { rm(top); sb.clean(); }
 });
 
-test('Windows: "Need a hand?": a bad, huge or linked helper file is skipped quietly, and an older copy is then removed; with none on the stick the installed one stays', { skip: winOnly, timeout: 120000 }, () => {
+test('Windows: "Need a hand?": a bad, huge or linked helper file is skipped quietly, and an older copy is then removed; with none found the installed one stays', { skip: winOnly, timeout: 120000 }, () => {
   const dir = tmpdir('qac-helper');
   try {
     const src = path.join(dir, 'QAC Guardian');
@@ -447,7 +447,7 @@ test('Windows: "Need a hand?": a bad, huge or linked helper file is skipped quie
     fs.mkdirSync(src); fs.mkdirSync(inst);
     const cases = [
       ['{"name":"Alex Example","contact":"alex@example.com"}', { name: 'Alex Example', contact: 'alex@example.com' }],
-      [null, 'kept'],                                                 // none on the stick: the installed copy (perhaps set in Settings) stays
+      [null, 'kept'],                                                 // none found: the installed copy (perhaps set in Settings) stays
       ['not json', null], ['[1,2]', null], ['"text"', null],
       ['{"name":5,"contact":"x"}', null], ['{"name":"Alex"}', null], ['{"name":"","contact":"x"}', null], ['{"name":" \\u0007 ","contact":"x"}', null],
       ['{"name":"x","contact":"y","pad":"' + 'z'.repeat(4096) + '"}', null],   // 4 KB or more
@@ -564,7 +564,7 @@ test('Windows: the installer exe unpacks its files only into a new locked-down f
   assert.doesNotMatch(t, /File\.Copy\(self, Path\.Combine\(unpacked/, 'its own copy is written fresh, without read-only or downloaded marks');
   assert.match(t, /if \(!to\.StartsWith\(top, StringComparison\.OrdinalIgnoreCase\)\) \{ throw/, 'no file lands outside the folder');
   assert.match(t, /finally\s*\{\s*if \(unpacked != null\) \{ RemoveQuietly\(unpacked\); \}/, 'the folder is removed afterwards');
-  assert.match(t, /a2\.Append\(" -Stick "\)\.Append\(Quote\(dir\)\)/, 'the helper file and Windows 11 files are looked for where the exe was started from');
+  assert.match(t, /a2\.Append\(" -From "\)\.Append\(Quote\(dir\)\)/, 'the helper file and Windows 11 files are looked for where the exe was started from');
 });
 
 test('Windows: the installer exe copied on its own (renamed, nothing beside it) installs, uses a helper file beside it, and removes what it unpacked', { skip: winOnly, timeout: 240000 }, () => {
@@ -577,13 +577,13 @@ test('Windows: the installer exe copied on its own (renamed, nothing beside it) 
     fs.writeFileSync(path.join(lone, 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
     // C:\Windows\Temp cannot be listed by an ordinary user: the folder is read from the running
     // install script's command line, then checked by its exact path.
-    const script = "$p = Start-Process -FilePath '" + exe.replace(/'/g, "''") + "' -ArgumentList '-Unattended' -PassThru; $seen = ''; $stick = $false\n" +
-      "while (-not $p.HasExited) { foreach ($c in @(Get-CimInstance Win32_Process -Filter \"ParentProcessId = $($p.Id)\" -ErrorAction SilentlyContinue)) { if (-not $seen -and $c.CommandLine -match '-File \"?(.:\\\\Windows\\\\Temp\\\\qac-install-[0-9a-f]{32})\\\\qac\\\\install\\\\Install-QacWindows\\.ps1') { $seen = $Matches[1]; $stick = $c.CommandLine.Contains('-Stick') } }; Start-Sleep -Milliseconds 100 }\n" +
-      "$p.WaitForExit(); Start-Sleep -Milliseconds 500; 'exit=' + $p.ExitCode; 'seen=' + $seen; 'stick=' + $stick; 'left=' + [bool]($seen -and (Test-Path -LiteralPath $seen))";
+    const script = "$p = Start-Process -FilePath '" + exe.replace(/'/g, "''") + "' -ArgumentList '-Unattended' -PassThru; $seen = ''; $from = $false\n" +
+      "while (-not $p.HasExited) { foreach ($c in @(Get-CimInstance Win32_Process -Filter \"ParentProcessId = $($p.Id)\" -ErrorAction SilentlyContinue)) { if (-not $seen -and $c.CommandLine -match '-File \"?(.:\\\\Windows\\\\Temp\\\\qac-install-[0-9a-f]{32})\\\\qac\\\\install\\\\Install-QacWindows\\.ps1') { $seen = $Matches[1]; $from = $c.CommandLine.Contains('-From') } }; Start-Sleep -Milliseconds 100 }\n" +
+      "$p.WaitForExit(); Start-Sleep -Milliseconds 500; 'exit=' + $p.ExitCode; 'seen=' + $seen; 'from=' + $from; 'left=' + [bool]($seen -and (Test-Path -LiteralPath $seen))";
     const r = psCmd(script, sb.env);
     assert.match(r.stdout, /exit=0/, r.stdout + r.stderr);
     assert.match(r.stdout, /seen=.:\\Windows\\Temp\\qac-install-[0-9a-f]{32}/i, 'it ran from a folder it unpacked');
-    assert.match(r.stdout, /stick=True/);
+    assert.match(r.stdout, /from=True/);
     assert.match(r.stdout, /left=False/, 'the unpacked folder is gone');
     for (const f of ['QAC Computer Guardian.exe', 'Uninstall QAC Computer Guardian.exe', 'qac/windows/QacApp.ps1', 'collect/Assess-Windows.ps1', 'qac/shared/kb.json']) assert.ok(fs.existsSync(path.join(sb.install, f)), f);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(sb.install, 'QAC helper.json'), 'utf8')), { name: 'Alex Example', contact: 'alex@example.com' });
@@ -813,7 +813,7 @@ test('Mac: after putting the new app in place the installer makes macOS read it 
 });
 
 test('Mac: on a Mac older than 10.12 the installer stops and says why; 10.12 and newer install', { skip: bashOnly }, () => {
-  for (const [osv, ok, hint] of [['10.11.6', false, true], ['10.9', false, true], ['10.8.5', false, false], ['10.12.6', true], ['10.15.7', true], ['26.1', true]]) {
+  for (const [osv, ok] of [['10.11.6', false], ['10.9', false], ['10.8.5', false], ['10.12.6', true], ['10.15.7', true], ['26.1', true]]) {
     const m = macSandbox();
     try {
       const r = bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], Object.assign({ QAC_MACOS_VERSION: osv }, m.env));
@@ -823,7 +823,6 @@ test('Mac: on a Mac older than 10.12 the installer stops and says why; 10.12 and
       } else {
         assert.equal(r.status, 1, osv);
         assert.ok(r.stderr.includes('QAC Mac Guardian needs macOS Sierra (10.12) or newer. This Mac has ' + osv + ', so it cannot be installed here.'), osv + ': ' + r.stderr);
-        assert.equal(r.stderr.includes('Start Check-Up'), hint, osv + ': the check-up hint only where Start Check-Up opens (10.9 and newer)');
         assert.ok(!fs.existsSync(m.env.QAC_APPS_DIR) && !fs.existsSync(m.env.QAC_AGENTS_DIR) && !fs.existsSync(m.env.QAC_DATA_DIR), osv + ': nothing was put on the Mac');
       }
     } finally {
@@ -965,7 +964,7 @@ test('Mac: an uninstall copy variable is believed only for the real temporary co
   } finally { rm(m.dir); }
 });
 
-test('Mac: an older USB stick never replaces a newer installed app; the same version installs again', { skip: bashOnly }, () => {
+test('Mac: an older installer never replaces a newer installed app; the same version installs again', { skip: bashOnly }, () => {
   const m = macSandbox();
   try {
     const inst = path.join(m.src, 'qac', 'install', 'install-qac-mac.sh');
@@ -982,7 +981,7 @@ test('Mac: an older USB stick never replaces a newer installed app; the same ver
       const r = bash(inst, [], m.env);
       if (stops) {
         assert.equal(r.status, 3, v + ': ' + r.stdout + r.stderr);
-        assert.ok(r.stderr.includes('This Mac already has a newer version of QAC Mac Guardian (' + v + '). This USB stick has an older one (' + APP_VERSION + '), so nothing was changed.'), v + ': ' + r.stderr);
+        assert.ok(r.stderr.includes('This Mac already has a newer version of QAC Mac Guardian (' + v + '). This installer has an older one (' + APP_VERSION + '), so nothing was changed.'), v + ': ' + r.stderr);
         assert.doesNotMatch(r.stdout, /Installed/, v);
         assert.equal(fs.readFileSync(info, 'utf8'), plist(v), v + ': the newer app is left as it was');
         assert.ok(fs.existsSync(path.join(m.app, 'Contents', 'marker')), v + ': nothing replaced');
@@ -1011,17 +1010,17 @@ test('Mac: a missing prebuilt app says so and installs nothing', { skip: bashOnl
   } finally { rm(m.dir); }
 });
 
-test('Mac: the installer app copied on its own works: its files are inside it; a helper file at the top of the stick is found', { skip: bashOnly }, () => {
+test('Mac: the installer app copied on its own works: its files are inside it; a helper file in the folder above it is found', { skip: bashOnly }, () => {
   const m = macSandbox();
   try {
     // As build.ps1 makes it: the scripts and the prebuilt app in the installer app's Contents/Resources/qac.
-    const inst = path.join(m.dir, 'Stick', 'QAC Guardian', 'Install QAC Mac Guardian.app');
+    const inst = path.join(m.dir, 'Downloads', 'QAC Guardian', 'Install QAC Mac Guardian.app');
     const res = path.join(inst, 'Contents', 'Resources');
     fs.mkdirSync(path.join(inst, 'Contents', 'MacOS'), { recursive: true });
     fs.copyFileSync(path.join(INSTALL, 'Install QAC Mac Guardian.app', 'Contents', 'MacOS', 'Install QAC Mac Guardian'), path.join(inst, 'Contents', 'MacOS', 'Install QAC Mac Guardian'));
     fs.cpSync(path.join(m.src, 'qac'), path.join(res, 'qac'), { recursive: true });
     rm(m.src);                                                     // nothing beside the app
-    fs.writeFileSync(path.join(m.dir, 'Stick', 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
+    fs.writeFileSync(path.join(m.dir, 'Downloads', 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
     const r = bash(path.join(inst, 'Contents', 'MacOS', 'Install QAC Mac Guardian'), [], Object.assign({ TMPDIR: m.dir }, m.env));
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(fs.existsSync(m.app));
@@ -1030,10 +1029,10 @@ test('Mac: the installer app copied on its own works: its files are inside it; a
   } finally { rm(m.dir); }
 });
 
-test('Mac: the installer app launcher finds its script beside it (an older stick)', { skip: bashOnly }, () => {
+test('Mac: the installer app launcher finds its script beside it (an installer made before 1.9.1)', { skip: bashOnly }, () => {
   const m = macSandbox();
   try {
-    // The app beside qac/, as sticks made before 1.9.1 have it.
+    // The app beside qac/, as installers made before 1.9.1 have it.
     const appDir = path.join(m.src, 'Install QAC Mac Guardian.app', 'Contents', 'MacOS');
     fs.mkdirSync(appDir, { recursive: true });
     fs.copyFileSync(path.join(INSTALL, 'Install QAC Mac Guardian.app', 'Contents', 'MacOS', 'Install QAC Mac Guardian'), path.join(appDir, 'Install QAC Mac Guardian'));
@@ -1052,7 +1051,7 @@ test('Windows: versions are compared part by part', { skip: !onWindows && 'Windo
   assert.deepEqual(r.stdout.split(/\r?\n/).filter(Boolean), cases.map((c) => c[2]), r.stderr);
 });
 
-test('Windows: an older USB stick never replaces a newer installed version; the same version installs again', { skip: winOnly, timeout: 240000 }, () => {
+test('Windows: an older installer never replaces a newer installed version; the same version installs again', { skip: winOnly, timeout: 240000 }, () => {
   const sb = sandbox();
   try {
     assert.equal(runInstall(sb).status, 0);
@@ -1063,15 +1062,15 @@ test('Windows: an older USB stick never replaces a newer installed version; the 
     fs.writeFileSync(marker, 'newer');
     let r = runInstall(sb);
     assert.equal(r.status, 4, r.stdout + r.stderr);
-    assert.ok(r.stdout.includes('This computer already has a newer version of QAC Computer Guardian (' + newer + '). This USB stick has an older one (' + APP_VERSION + '), so nothing was changed.'), r.stdout);
+    assert.ok(r.stdout.includes('This computer already has a newer version of QAC Computer Guardian (' + newer + '). This installer has an older one (' + APP_VERSION + '), so nothing was changed.'), r.stdout);
     assert.equal(fs.readFileSync(marker, 'utf8'), 'newer', 'nothing was replaced');
     assert.equal(psCmd("(Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "').DisplayVersion").stdout.trim(), newer);
     // The window says so and closes with nothing changed (-AutoStart closes it at once).
-    r = ps(['-File', path.join(stick().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-AutoStart'], sb.env);
+    r = ps(['-File', path.join(built().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-AutoStart'], sb.env);
     assert.equal(r.status, 2, r.stdout + r.stderr);
     assert.equal(fs.readFileSync(marker, 'utf8'), 'newer', 'nothing was replaced by the window');
     // And the install steps themselves refuse too.
-    r = psCmd(". '" + path.join(stick().win, 'qac', 'install', 'QacInstallCommon.ps1') + "'; try { [void](Invoke-QacInstall '" + stick().win + "' $false $null); 'installed' } catch { $_.Exception.Message }", sb.env);
+    r = psCmd(". '" + path.join(built().win, 'qac', 'install', 'QacInstallCommon.ps1') + "'; try { [void](Invoke-QacInstall '" + built().win + "' $false $null); 'installed' } catch { $_.Exception.Message }", sb.env);
     assert.match(r.stdout, /already has a newer version/);
     assert.equal(fs.readFileSync(marker, 'utf8'), 'newer');
     // The same version (or an older one, or one that cannot be read) installs as before.
@@ -1082,7 +1081,7 @@ test('Windows: an older USB stick never replaces a newer installed version; the 
       assert.equal(r.status, 0, v + ': ' + r.stdout + r.stderr);
       assert.equal(sha(read(marker)), sha(read(path.join(ROOT, 'apps', 'core', 'collect', 'Assess-Windows.ps1'))), v + ': replaced');
     }
-    r = psCmd(". '" + path.join(stick().win, 'qac', 'install', 'QacInstallCommon.ps1') + "'; $x = Invoke-QacInstall '" + stick().win + "' $false $null; [string]$x.upgraded + ' ' + [string]$x.reinstalled", sb.env);
+    r = psCmd(". '" + path.join(built().win, 'qac', 'install', 'QacInstallCommon.ps1') + "'; $x = Invoke-QacInstall '" + built().win + "' $false $null; [string]$x.upgraded + ' ' + [string]$x.reinstalled", sb.env);
     assert.equal(r.stdout.trim(), 'True True', r.stdout + r.stderr);
   } finally { sb.clean(); }
 });
@@ -1090,7 +1089,7 @@ test('Windows: an older USB stick never replaces a newer installed version; the 
 test('Windows: the installer window itself installs (Install pressed by -AutoStart) into test folders', { skip: winOnly, timeout: 240000 }, () => {
   const sb = sandbox();
   try {
-    const r = ps(['-File', path.join(stick().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-AutoStart'], sb.env);
+    const r = ps(['-File', path.join(built().win, 'qac', 'install', 'Install-QacWindows.ps1'), '-AutoStart'], sb.env);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(fs.existsSync(path.join(sb.install, 'QAC Computer Guardian.exe')));
     assert.ok(fs.existsSync(path.join(sb.dir, 'Programs', 'QAC Computer Guardian.lnk')));

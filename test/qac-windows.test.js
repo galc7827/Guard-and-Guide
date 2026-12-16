@@ -159,7 +159,7 @@ test('the saved report is plain printable text with the score, what needs attent
   assert.match(pr.t, /PROGRAMS TO LOOK AT/);
   assert.match(pr.t, /Old Toolbar 2\.1/);
   assert.match(out.n, /^[^\\/:*?"<>|]+\.txt$/);
-  assert.equal(out.h, 'Computer check-up.txt');
+  assert.equal(out.h, 'Computer report.txt');
 });
 
 test('settings: kept in settings.json, bad values fall back, the day stays 1 to 28 and the weekday 1 to 7, how often is day, week or month', { skip }, () => {

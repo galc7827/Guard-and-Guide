@@ -339,7 +339,7 @@ static NSString *IsoOf(NSDate *d) {
   NSDictionary *cmp = [m[@"computer"] isKindOfClass:[NSDictionary class]] ? m[@"computer"] : @{};
   NSString *cond = QStr(m[@"condition"]);
   NSString *tint = [cond isEqualToString:@"good"] ? @"#067647" : [cond isEqualToString:@"fair"] ? @"#B54708" : @"#B42318";
-  [h appendString:@"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Computer check-up</title><style>"
+  [h appendString:@"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Computer report</title><style>"
     "body{font:15px/1.5 -apple-system,Helvetica,Arial,sans-serif;color:#101828;max-width:760px;margin:32px auto;padding:0 20px}"
     "h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px}.sub{color:#667085}"
     ".card{border:1px solid #EAECF0;border-radius:12px;padding:14px 18px;margin:10px 0}"

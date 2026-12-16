@@ -1,27 +1,22 @@
-// Computer Check-Up Kit: the update step's helper on a Mac (no window, changes nothing).
-// Runs under macOS JXA (osascript -l JavaScript helper.js [-o FILE] MODE ARGS) and under node
-// (tests). With -o the result is written to FILE as UTF-8 instead of printed.
+// QAC Mac Guardian: the update step's helper on a Mac (no window, changes nothing).
+// Runs under macOS JXA (osascript -l JavaScript helper.js [-o FILE] MODE ARGS), in the app's own
+// JavaScriptCore (--run-js) and under node (tests). With -o the result is written to FILE as
+// UTF-8 instead of printed.
 //
-//   choices ROOT INPUTS BEFORE RULES OUTDATED CASKS SULIST MAULIST INDEX
-//                         The choices for the update window, as JSON, from the BEFORE scan,
-//                         rules.json and what Homebrew, Microsoft AutoUpdate, Apple's
-//                         softwareupdate and Homebrew's public cask index said. Every app the BEFORE check-up found that is still there and
-//                         is not Apple's own, flagged by the same rules as the report (rules.json
-//                         comes from app/kb.js; the logic is app/engine.js appReview).
+//   choices ROOT INPUTS SCAN RULES OUTDATED CASKS SULIST MAULIST INDEX [UPDATEJSON...]
+//                         The choices for the update page, as JSON, from the last check
+//                         (SCAN), rules.json and what Homebrew, Microsoft AutoUpdate, Apple's
+//                         softwareupdate and Homebrew's public cask index said. Every app the
+//                         check found that is still there and is not Apple's own, flagged by
+//                         the same rules as the report (rules.json comes from app/kb.js; the
+//                         logic is app/engine.js appReview).
 //   suggested CHOICES     {facts, programs} with only the suggested programs (--list-only)
 //   tasks CHOICES PLAN    the plan, checked against the choices, one task per line
 //   merge UPDATEJSON RUN  update.json with the run added (fails if UPDATEJSON is unreadable)
-//   log UPDATEJSON        update.json on one line, safe inside a script, or null if unreadable
-//   state UPDATEJSON      how its latest run went: {"state":"done|problems|stopped","bad":N,"at":...}
+//   log UPDATEJSON        update.json on one line, or null if it cannot be read
 //   appupdates APPS INDEX OSVERSION [OUTDATED]
-//                         the check-ups' program updates (Homebrew's, then newer versions of
+//                         the check's program updates (Homebrew's, then newer versions of
 //                         every other app from Homebrew's public cask index), one per line
-//
-// Ported from Mac Care (the author's earlier Mac tool, in Python), noted at each place: version checks
-// (casks.py is_newer, apply.py pkg_action), the installed-version versus cask-index check that
-// works without Homebrew (casks.py compare_installed), softwareupdate parsing and sorting
-// (updates.py parse_softwareupdate, macos.py classify) and Microsoft AutoUpdate's list
-// (apply.py office_updates).
 //
 // Everything read is untrusted: names are cleaned, app paths are only ever built inside the
 // Applications folders and checked again by update-mac.sh before anything is removed, and
@@ -31,15 +26,6 @@ var IS_NODE = (typeof process !== 'undefined') && !!process.versions && !!proces
 // Macs where JavaScript for Automation cannot start. It gives QacHost, the file functions below.
 var IS_HOST = !IS_NODE && typeof QacHost === 'object' && QacHost !== null;
 var readText, exists, plistVersion, writeText;
-// The QAC Mac Guardian app sets CHECKUP_QAC: the same steps, in its own plain words.
-function qacMode() {
-  try {
-    if (IS_NODE) return !!process.env.CHECKUP_QAC;
-    if (IS_HOST) return !!QacHost.env('CHECKUP_QAC');
-    ObjC.import('Foundation');
-    return !!ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('CHECKUP_QAC'));
-  } catch (e) { return false; }
-}
 if (IS_NODE) {
   var fs = require('fs');
   readText = function (p, max) {
@@ -85,8 +71,8 @@ if (IS_NODE) {
     } catch (e) { return null; }
   };
   exists = function (p) { try { return !!$.NSFileManager.defaultManager.fileExistsAtPath($(p)); } catch (e) { return false; } };
-  // An app's version from its Info.plist: a regular file of at most 4 MB, as Mac Care's
-  // casks.py installed_version reads it (links are not followed).
+  // An app's version from its Info.plist: a regular file of at most 4 MB (links are not
+  // followed).
   plistVersion = function (p) {
     try {
       var at = attrs(p);
@@ -146,9 +132,8 @@ function cmpVer(a, b) {
   }
   return 0;
 }
-// Mac Care casks.py _numbers / is_newer and apply.py pkg_action: the numbers of a version (the
-// part before a comma, as in Homebrew's "1.2,345"); a newer version is compared on only as many
-// parts as the installed app reports, so 159.0 is not "newer" than an app that says 159.
+// The numbers of a version (the part before a comma, as in Homebrew's "1.2,345"); a newer
+// version is compared on only as many parts as the installed app reports, so 159.0 is not "newer" than an app that says 159.
 function verNums(v) { return (String(v || '').split(',')[0].match(/\d+/g) || []).map(Number); }
 function tupleCmp(a, b) {
   var n = Math.min(a.length, b.length), i;
@@ -167,7 +152,7 @@ function anyMatch(list, re) {
 function find(list, fn) { for (var i = 0; i < list.length; i++) if (fn(list[i])) return list[i]; return undefined; }
 var ICON_RX = /^data:image\/png;base64,[A-Za-z0-9+\/]+={0,2}$/;
 function safeIcon(v) { return typeof v === 'string' && v.length < 40000 && ICON_RX.test(v) ? v : null; }
-// Apple's own apps, and this kit's own QAC Mac Guardian (it is updated from the USB stick, and its
+// Apple's own apps, and QAC Mac Guardian itself (it updates through its own installer, and its
 // signature is not a known developer's): never listed, flagged or removed.
 function isSystemApp(a) { return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || isQacApp(a); }
 // (QAC Mac Updater: its name before 2.0.0.)
@@ -181,7 +166,7 @@ function sentence(t) {
 
 // ----------------------------------------------------------- the review
 // app/engine.js appReview, item for item: { app, name, kind: pup|remote|old|flag|unknown,
-// verdict: remove|ask|update, why }. app is the before.json entry, or null when the match
+// verdict: remove|ask|update, why }. app is the scan.json entry, or null when the match
 // came from a launch item or a browser plug-in.
 function review(before, rules) {
   var sw = obj(before.software);
@@ -231,7 +216,7 @@ function review(before, rules) {
 }
 
 // ------------------------------------------------------------- app paths
-// Where an app from before.json lives, as the BEFORE check-up found it: /Applications/X.app,
+// Where an app from scan.json lives, as the check found it: /Applications/X.app,
 // /Applications/Folder/X.app or /Users/<user>/Applications/X.app. null for anything else.
 function validName(n) { return typeof n === 'string' && n.length > 0 && n.length <= 255 && n !== '.' && n !== '..' && !/[\/\u0000-\u001f\u007f\u2028\u2029]/.test(n); }
 function appPath(a, user) {
@@ -239,7 +224,7 @@ function appPath(a, user) {
   if (!validName(name)) return null;
   if (loc === '') return '/Applications/' + name + '.app';
   if (loc === 'user') return validName(user) ? '/Users/' + user + '/Applications/' + name + '.app' : null;
-  // A folder inside Applications (the check-up looks one folder deep). In tests the folder
+  // A folder inside Applications (the check looks one folder deep). In tests the folder
   // starts with the test root; only the part from /Applications on is kept.
   m = /\/Applications\/([^\/]+)$/.exec(loc);
   if (m && validName(m[1]) && !/\.app$/i.test(m[1])) return '/Applications/' + m[1] + '/' + name + '.app';
@@ -323,10 +308,9 @@ function caskForMac(c, osVersion) {
   return null;
 }
 
-// Mac Care casks.py compare_installed, for every app instead of a fixed list: which apps
+// For every app instead of a fixed list: which apps
 // Homebrew's public cask index (formulae.brew.sh/api/cask.json) has a newer version of. Used by
-// the update step (choices) and the BEFORE and AFTER check-ups (appupdates), so both say the
-// same. apps: [{ file: 'Firefox.app', version, bundleId, ... }]. Returns one entry per app with
+// the update step (choices) and the check (appupdates), so both say the same. apps: [{ file: 'Firefox.app', version, bundleId, ... }]. Returns one entry per app with
 // exactly one matching cask that is newer: { app, token, version, floor, blocked }, where blocked
 // means the newest version needs a newer macOS than osVersion. When several casks put an app of
 // that name in /Applications, ones without "@" (not a beta or old line) are preferred, then the
@@ -365,7 +349,7 @@ function indexMatches(apps, index, osVersion) {
   return out;
 }
 
-// appupdates APPS INDEX OSVERSION [OUTDATED]: the BEFORE and AFTER check-ups' program updates.
+// appupdates APPS INDEX OSVERSION [OUTDATED]: the check's program updates.
 // APPS is the app scan ([{name, file, version, bundleId, signer}]), INDEX Homebrew's public cask
 // index, OUTDATED what `brew outdated --json=v2` said ("-" when missing). Prints "OK", whether
 // Homebrew's answer and the index could be read (1 or 0), then one line per program:
@@ -430,8 +414,7 @@ function appUpdates(argv) {
 
 // ------------------------------------------------------- Microsoft AutoUpdate
 // Microsoft AutoUpdate's ids for the apps it updates, and the app names they belong to. The
-// Office ids are Mac Care's (apply.py OFFICE_IDS); the others come from Microsoft's msupdate
-// documentation. MSau04 is AutoUpdate itself, which updates first when it is listed.
+// ids come from Microsoft's msupdate documentation. MSau04 is AutoUpdate itself, which updates first when it is listed.
 var MAU_APPS = {
   MSWD2019: ['Microsoft Word'], MSWD15: ['Microsoft Word'],
   XCEL2019: ['Microsoft Excel'], XCEL15: ['Microsoft Excel'],
@@ -442,7 +425,7 @@ var MAU_APPS = {
   EDGE01: ['Microsoft Edge'], ONDR18: ['OneDrive'], WDAV00: ['Microsoft Defender', 'Microsoft Defender ATP'],
   MSRD10: ['Windows App', 'Microsoft Remote Desktop'], IMCP01: ['Company Portal']
 };
-// Mac Care apply.py office_updates: what `msupdate --list` offers. { ids: [{id, version}], self }
+// What `msupdate --list` offers. { ids: [{id, version}], self }
 // or null when it gave no answer (it waits for its helper and may time out).
 function parseMau(text) {
   if (typeof text !== 'string' || !text) return null;
@@ -462,7 +445,7 @@ function parseMau(text) {
 
 // ------------------------------------------------------------- macOS updates
 // softwareupdate --list, old and new layouts: "* Label: X" then "Title: Y, Version: 1.2, Size:
-// ..., Action: restart" (Mac Care updates.py parse_softwareupdate) or "   * X" then
+// ..., Action: restart" or "   * X" then
 // "\tY (1.2), 1882214K [recommended] [restart]" (before macOS 10.15).
 function parseSoftwareUpdate(text) {
   if (typeof text !== 'string' || !text) return null;
@@ -486,8 +469,8 @@ function titleOf(t) {
 }
 // The major version: 26 for macOS 26.x, 10.15 for macOS 10.15.x.
 function osKey(v) { var p = String(v || '').split('.'); return p[0] === '10' ? (p[1] ? '10.' + p[1] : '') : (/^\d+$/.test(p[0]) ? p[0] : ''); }
-// Mac Care macos.py classify: a new major version of macOS is optional and never part of the
-// visit (an unreadable version on a macOS update counts as major, never a guess); otherwise
+// A new major version of macOS is optional and never part of the
+// update step (an unreadable version on a macOS update counts as major, never a guess); otherwise
 // note whether it restarts the Mac.
 function classifyUpdate(u, os) {
   var system = /^(macOS|OS X|Mac OS X)\b/i.test(u.label || '') || /^(macOS|OS X|Mac OS X)\b/i.test(u.title || '');
@@ -503,7 +486,7 @@ function osInfo(ver) {
   return { version: clean(ver, 40), major: major, minor: minor, where: where };
 }
 
-// How an app that this window cannot update gets its updates.
+// How an app that this page cannot update gets its updates.
 function selfHow(row) {
   if (row.store) return 'Updates from the App Store.';
   if (/^com\.adobe\./i.test(row.bundleId || '') || /^Adobe /i.test(row.name)) return "Adobe's own updater keeps it current: open it, or use Creative Cloud.";
@@ -512,8 +495,8 @@ function selfHow(row) {
 }
 
 // ------------------------------------------------------------- ignored
-// FILES: the update.json files of this computer's visits, oldest first (the arguments after
-// INDEX). A program is ignored when the latest thing done about it was "ignore".
+// FILES: the update.json files of earlier runs, oldest first (the arguments
+// after INDEX). A program is ignored when the latest thing done about it was "ignore".
 function ignoredPrograms(files) {
   var out = {};
   files.forEach(function (file) {
@@ -532,31 +515,9 @@ function ignoredPrograms(files) {
   return out;
 }
 
-// How the latest run in update.json went, for the start window.
-function runState(argv) {
-  var d = parseJson(readText(opt(argv[0]), 33554432));
-  var runs = arr(obj(d).runs).filter(function (r) { return isObj(r) && r.dryRun !== true; });
-  if (!runs.length) return 'null\n';
-  var run = runs[runs.length - 1], ok = 0, bad = 0, skipped = 0, ignored = 0;
-  arr(run.programs).forEach(function (p) {
-    if (!isObj(p)) return;
-    if (p.action === 'ignore') ignored++;
-    else if (p.result === 'failed') bad++;
-    else if (p.result === 'done' || p.result === 'not-needed') ok++;
-    else if (p.result === 'skipped') skipped++;
-  });
-  arr(run.steps).forEach(function (s) {
-    if (!isObj(s)) return;
-    if (s.state === 'failed' || s.state === 'attention') bad++;
-    else if (s.state === 'done' || s.state === 'started') ok++;
-  });
-  var state = bad ? 'problems' : ok ? 'done' : skipped ? 'stopped' : ignored ? 'done' : 'stopped';
-  return safeJson({ state: state, bad: bad, at: clean(run.finishedAt || run.startedAt, 40) }) + '\n';
-}
-
 // ------------------------------------------------------------- the choices
-// choices ROOT INPUTS BEFORE RULES OUTDATED CASKS SULIST MAULIST INDEX [UPDATEJSON...]: files are given as
-// arguments ("-" when missing); INPUTS holds the rest (user, os, nickname, dryRun and what each
+// choices ROOT INPUTS SCAN RULES OUTDATED CASKS SULIST MAULIST INDEX [UPDATEJSON...]: files are given as
+// arguments ("-" when missing); INPUTS holds the rest (user, os, dryRun and what each
 // check answered).
 function choices(argv) {
   function file(n, max) { return opt(argv[n]) ? readText(opt(argv[n]), max) : null; }
@@ -573,14 +534,13 @@ function choices(argv) {
   var user = clean(inp.user, 255);
   if (!/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(user)) user = '';
   var os = osInfo(inp.os);
-  var nickname = clean(inp.nickname, 120);
   var dryRun = inp.dryRun === true;
   // none (not on this Mac), ok, timeout, failed, or root (no one signed in to run it as).
   var brewState = oneOf(inp.brew, ['none', 'ok', 'timeout', 'failed', 'root'], 'none');
   var mauState = oneOf(inp.mau_state, ['none', 'ok', 'timeout', 'failed', 'root'], 'none');
   // ok, offline (no connection), failed, or skipped (not asked).
   var indexState = oneOf(inp.index_state, ['ok', 'offline', 'failed', 'skipped'], 'skipped');
-  if (before.platform !== 'macos' || !isObj(before.software)) throw new Error('before.json is not a Mac check-up');
+  if (before.platform !== 'macos' || !isObj(before.software)) throw new Error('scan.json is not a Mac check');
   var sw = obj(before.software), dev = obj(before.device);
   var apps = arr(sw.apps).filter(function (a) { return isObj(a) && a.name; });
   var rows = [], byName = {}, i;
@@ -608,8 +568,8 @@ function choices(argv) {
     if (row.verdict !== 'remove') row.action = 'update';
   }
 
-  // Every app from BEFORE that is not Apple's own and is still there, with the version it has
-  // now (it may have changed since the BEFORE check-up).
+  // Every app from the check that is not Apple's own and is still there, with the version it
+  // has now (it may have changed since the check).
   apps.forEach(function (a) {
     if (isSystemApp(a)) return;
     var p = appPath(a, user);
@@ -657,7 +617,7 @@ function choices(argv) {
         var token = x.name, avail = clean(String(x.current_version || '').split(',')[0], 60), inst = clean(arr(x.installed_versions).join(', '), 60);
         var row = pair[0] === 'cask' ? rowForCask(token) : null;
         // `brew outdated --greedy` also lists apps that update themselves, from the version
-        // Homebrew installed; the app may already be newer (Mac Care apply.py pkg_action).
+        // Homebrew installed; the app may already be newer.
         if (row && row.version && !newerThanInstalled(avail, row.version)) return;
         if (!row) {
           row = newRow({
@@ -675,7 +635,7 @@ function choices(argv) {
   }
 
   // Microsoft AutoUpdate: the Microsoft apps it lists. Office from the App Store is updated by
-  // the App Store instead (Mac Care office.py).
+  // the App Store instead.
   var mau = mauState === 'ok' ? parseMau(mauText) : null;
   if (mau) {
     mau.ids.forEach(function (u) {
@@ -684,8 +644,8 @@ function choices(argv) {
     });
   }
 
-  // Without Homebrew: the version each app has against Homebrew's public cask index (Mac Care
-  // casks.py compare_installed, for every app instead of a fixed list). Only says that a newer
+  // Without Homebrew: the version each app has against Homebrew's public cask index (for every app instead of a
+  // fixed list). Only says that a newer
   // version exists; such apps update themselves or from their maker.
   var indexChecked = indexState === 'ok' && isArr(index);
   if (indexChecked) {
@@ -726,7 +686,7 @@ function choices(argv) {
       r.updater = null;
       r.suggested = false;
       r.action = 'keep';
-      r.how = qacMode() ? 'Homebrew has a newer version, but its app was not found, so it cannot be checked that it is closed. Update it from the program itself.' : 'Homebrew has a newer version, but its app was not found, so this step cannot check that it is closed. Quit it, then run brew upgrade --cask ' + token + ' in Terminal.';
+      r.how = 'Homebrew has a newer version, but its app was not found, so it cannot be checked that it is closed. Update it from the program itself.';
     }
   });
   rows.forEach(function (r) {
@@ -745,7 +705,7 @@ function choices(argv) {
   rows.sort(function (a, b) { return rank(a) - rank(b) || (lc(a.name) < lc(b.name) ? -1 : lc(a.name) > lc(b.name) ? 1 : 0); });
   for (i = 0; i < rows.length; i++) rows[i].key = 'p' + i;
 
-  // macOS updates: asked now, or else what the BEFORE check-up found.
+  // macOS updates: asked now, or else what the check found.
   var pending = parseSoftwareUpdate(suText), source = 'now';
   if (pending === null) {
     var bu = obj(before.updates);
@@ -757,7 +717,7 @@ function choices(argv) {
     } else source = null;
   }
   var storeApps = apps.filter(function (a) { return a.signer === 'App Store' && !isSystemApp(a); }).length;
-  var label = nickname || clean(obj(before.visit).nickname, 120) || clean(dev.computerName, 120) || 'this Mac';
+  var label = clean(dev.computerName, 120) || 'this Mac';
 
   return {
     version: 1,
@@ -850,7 +810,7 @@ function tasks(argv) {
         if (!safePath(path, user)) why = 'Not removed: only apps in the Applications folders can be removed here.';
         else {
           row = find(rows, function (r) { return r.canRemove && r.source === 'app' && r.path === path; });
-          if (!row) why = qacMode() ? 'Not removed: it is not one of the apps your last check found.' : 'Not removed: it is not one of the apps the BEFORE check-up found.';
+          if (!row) why = 'Not removed: it is not one of the apps your last check found.';
         }
       } else why = 'Not removed: unknown kind of program.';
     } else if (action === 'ignore') {
@@ -892,7 +852,7 @@ function merge(argv) {
   return safeJson(doc, 1) + '\n';
 }
 
-// update.json for the report page's script: one line, or null when it is not a readable log.
+// update.json on one line, or null when it is not a readable log.
 function updateLog(argv) {
   var d = parseJson(readText(opt(argv[0]), 33554432));
   return (isObj(d) && isArr(d.runs) ? safeJson(d) : 'null') + '\n';
@@ -909,7 +869,6 @@ function main(argv) {
   else if (mode === 'tasks') text = tasks(a);
   else if (mode === 'merge') text = merge(a);
   else if (mode === 'log') text = updateLog(a);
-  else if (mode === 'state') text = runState(a);
   else if (mode === 'appupdates') text = appUpdates(a);
   else throw new Error('unknown mode');
   if (!out) return text;

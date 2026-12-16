@@ -840,7 +840,7 @@ test('build-app.sh: on a Mac it makes a universal native app for macOS 10.12 or 
 });
 
 // ---------------------------------------------------------------------------------- wording
-test('apps/mac: nothing the app says, and none of the Mac scripts, use the old tool\'s words (owner, stick, USB, BEFORE/AFTER, technician, visit, nickname)', { skip }, () => {
+test('apps/mac: nothing the app says, and none of the Mac scripts, use only the app\'s own words', { skip }, () => {
   const bad = { test: (s) => /\b(owner|stick|usb|technician|start check-up|kit)\b/i.test(s) || /\b(BEFORE|AFTER)\b/.test(s) };
   // 1. The app's own text: every string in the sources.
   for (const f of fs.readdirSync(path.join(MAC, 'src')).filter((n) => n.endsWith('.m'))) {

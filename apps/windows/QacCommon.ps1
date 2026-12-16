@@ -2,7 +2,7 @@
 # be tested. No window code here. Pure ASCII. Dot-sourced by QacApp.ps1.
 
 $script:QacAppName = 'QAC Computer Guardian'
-$script:QacVersion = '2.0.0'
+$script:QacVersion = '2.1.0'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'QAC Computer Guardian reminder'
 
@@ -366,7 +366,7 @@ function ConvertTo-QacFileName([string]$Name, [string]$Ext = '.txt') {
     $n = ($Name -replace '[\x00-\x1f\\/:*?"<>|]', ' ').Trim(' ', '.')
     $n = ($n -replace '\s+', ' ')
     if ($n.EndsWith($Ext, [StringComparison]::OrdinalIgnoreCase)) { $n = $n.Substring(0, $n.Length - $Ext.Length).Trim(' ', '.') }
-    if (-not $n) { $n = 'Computer check-up' }
+    if (-not $n) { $n = 'Computer report' }
     if ($n.Length -gt 100) { $n = $n.Substring(0, 100).Trim() }
     return $n + $Ext
 }

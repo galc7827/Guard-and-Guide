@@ -751,6 +751,126 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
 - (BOOL)acceptsFirstResponder { return NO; }
 @end
 
+// ------------------------------------------------------------------ choices and tabs
+@implementation QChoices {
+  NSInteger _hover;
+  NSTrackingArea *_track;
+}
+- (instancetype)initWithFrame:(NSRect)f {
+  self = [super initWithFrame:f];
+  _hover = -1;
+  self.trackingMode = NSSegmentSwitchTrackingSelectOne;
+  return self;
+}
+- (BOOL)wantsUpdateLayer { return NO; }
+- (NSFont *)nameFont { return _qstyle == 1 ? QF(14, YES) : QF(13, YES); }
+- (CGFloat)chipW:(NSInteger)k {
+  NSString *c = k < (NSInteger)_counts.count ? [_counts[k] description] : @"";
+  return c.length ? ceil(QLabelW(c, QF(12, YES))) + 14 : 0;
+}
+- (CGFloat)segW:(NSInteger)k {
+  NSString *n = k < (NSInteger)_names.count ? _names[k] : @"";
+  CGFloat t = ceil([n sizeWithAttributes:@{NSFontAttributeName: [self nameFont]}].width);
+  if (_qstyle == 1) { CGFloat c = [self chipW:k]; return 24 + t + (c > 0 ? 7 + c : 0); }
+  return MAX(76, t + 24);   // the same width in every row, so the choices line up
+}
+- (void)fit {
+  CGFloat w = 0;
+  if (_qstyle == 0) { CGFloat m = 0; for (NSInteger k = 0; k < self.segmentCount; k++) m = MAX(m, [self segW:k]); for (NSInteger k = 0; k < self.segmentCount; k++) [self setWidth:m forSegment:k]; w = 6 + m * self.segmentCount; }
+  else { for (NSInteger k = 0; k < self.segmentCount; k++) { CGFloat s = [self segW:k]; [self setWidth:s forSegment:k]; w += s + (k ? 6 : 0); } }
+  NSRect f = self.frame;
+  if (_qstyle == 0) f.origin.x = NSMaxX(f) - w;   // choices keep their right edge
+  f.size.width = w;
+  self.frame = f;
+  [self setNeedsDisplay:YES];
+}
+- (NSRect)segRect:(NSInteger)k {
+  NSRect b = self.bounds;
+  CGFloat x = _qstyle == 0 ? 3 : 0;
+  for (NSInteger j = 0; j < k; j++) x += [self widthForSegment:j] + (_qstyle == 1 ? 6 : 0);
+  return _qstyle == 0 ? NSMakeRect(x, 3, [self widthForSegment:k], b.size.height - 6) : NSMakeRect(x, 0, [self widthForSegment:k], b.size.height);
+}
+- (NSInteger)segAt:(NSPoint)p {
+  for (NSInteger k = 0; k < self.segmentCount; k++) if (NSPointInRect(p, NSInsetRect([self segRect:k], _qstyle == 1 ? -3 : 0, -3))) return k;
+  return -1;
+}
+- (void)drawText:(NSString *)s font:(NSFont *)f color:(NSColor *)c x:(CGFloat)x midY:(CGFloat)my {
+  NSDictionary *a = @{NSFontAttributeName: f, NSForegroundColorAttributeName: c};
+  NSSize z = [s sizeWithAttributes:a];
+  [s drawAtPoint:NSMakePoint(round(x), round(my - z.height / 2)) withAttributes:a];
+}
+- (void)drawRect:(NSRect)dirty {
+  CGFloat alpha = self.isEnabled ? 1 : 0.5;
+  if (_qstyle == 0) {
+    [[QC(kQRule) colorWithAlphaComponent:alpha] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:8 yRadius:8] fill];
+  }
+  for (NSInteger k = 0; k < self.segmentCount; k++) {
+    NSRect r = [self segRect:k];
+    BOOL on = self.selectedSegment == k, hov = _hover == k && self.isEnabled;
+    NSString *n = k < (NSInteger)_names.count ? _names[k] : ([self labelForSegment:k] ?: @"");
+    NSColor *tc;
+    if (_qstyle == 0) {
+      if (on) {
+        [NSGraphicsContext saveGraphicsState];
+        NSShadow *sh = [[NSShadow alloc] init];
+        sh.shadowColor = [NSColor colorWithWhite:0 alpha:0.16];
+        sh.shadowBlurRadius = 4;
+        sh.shadowOffset = NSMakeSize(0, -1);
+        [sh set];
+        [[NSColor whiteColor] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:r xRadius:6 yRadius:6] fill];
+        [NSGraphicsContext restoreGraphicsState];
+        tc = k < (NSInteger)_tints.count ? _tints[k] : QC(kQInk);
+      } else tc = QC(hov ? kQText2 : kQText4);
+      NSSize z = [n sizeWithAttributes:@{NSFontAttributeName: [self nameFont]}];
+      [self drawText:n font:[self nameFont] color:[tc colorWithAlphaComponent:alpha] x:NSMidX(r) - z.width / 2 midY:NSMidY(r)];
+    } else {
+      if (on || hov) {
+        [(on ? QC(0xE6F0EA) : QC(kQRule)) setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:r xRadius:8 yRadius:8] fill];
+      }
+      tc = on ? QC(kQDeep) : QC(kQText3);
+      CGFloat x = r.origin.x + 12;
+      [self drawText:n font:[self nameFont] color:[tc colorWithAlphaComponent:alpha] x:x midY:NSMidY(r)];
+      CGFloat cw = [self chipW:k];
+      if (cw > 0) {
+        x += ceil([n sizeWithAttributes:@{NSFontAttributeName: [self nameFont]}].width) + 7;
+        NSRect cr = NSMakeRect(x, round(NSMidY(r) - 9), cw, 18);
+        [(on ? [NSColor whiteColor] : QC(kQRule)) setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:cr xRadius:9 yRadius:9] fill];
+        NSString *c = [_counts[k] description];
+        NSSize z = [c sizeWithAttributes:@{NSFontAttributeName: QF(12, YES)}];
+        [self drawText:c font:QF(12, YES) color:QC(on ? kQDeep : kQText3) x:NSMidX(cr) - z.width / 2 midY:NSMidY(cr)];
+      }
+    }
+  }
+}
+- (void)mouseDown:(NSEvent *)e {
+  if (!self.isEnabled) return;
+  NSInteger k = [self segAt:[self convertPoint:e.locationInWindow fromView:nil]];
+  if (k < 0 || k == self.selectedSegment) return;
+  self.selectedSegment = k;
+  [self setNeedsDisplay:YES];
+  [self sendAction:self.action to:self.target];
+}
+- (void)updateTrackingAreas {
+  if (_track) [self removeTrackingArea:_track];
+  _track = [[NSTrackingArea alloc] initWithRect:self.bounds options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow owner:self userInfo:nil];
+  [self addTrackingArea:_track];
+  [super updateTrackingAreas];
+}
+- (void)mouseMoved:(NSEvent *)e {
+  NSInteger k = [self segAt:[self convertPoint:e.locationInWindow fromView:nil]];
+  if (k != _hover) { _hover = k; [self setNeedsDisplay:YES]; }
+}
+- (void)mouseExited:(NSEvent *)e { if (_hover != -1) { _hover = -1; [self setNeedsDisplay:YES]; } }
+- (void)resetCursorRects { [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]]; }
+- (void)setSelectedSegment:(NSInteger)k { [super setSelectedSegment:k]; [self setNeedsDisplay:YES]; }
+- (NSRect)focusRingMaskBounds { return self.bounds; }
+- (void)drawFocusRingMask { [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:8 yRadius:8] fill]; }
+@end
+
 // ------------------------------------------------------------------ the sidebar
 static NSString *NavIcon(NSString *page) {
   NSDictionary *m = @{@"home": @"home", @"overview": @"report", @"updates": @"refresh", @"history": @"clock", @"lessons": @"shieldCheck", @"passwords": @"lock", @"ai": @"bulb", @"settings": @"sliders"};

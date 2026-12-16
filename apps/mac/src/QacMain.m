@@ -877,6 +877,9 @@ static NSString *JSONString(NSString *t) {
     else if ([s hasPrefix:@"action "]) {
       NSArray *p = [[s substringFromIndex:7] componentsSeparatedByString:@"|"];
       if (p.count == 2) [self testSetAction:p[0] action:p[1]];
+    } else if ([s hasPrefix:@"click "]) {   // a real click on choice K of the Nth app row shown, or on tab K ("click tab K")
+      NSArray *p = [[s substringFromIndex:6] componentsSeparatedByString:@" "];
+      if (p.count == 2) [self testClickChoice:p[0] at:[p[1] integerValue]];
     } else if ([s hasPrefix:@"sys "]) {
       NSArray *p = [[s substringFromIndex:4] componentsSeparatedByString:@" "];
       if (p.count == 2 && self.sysOn) { self.sysOn[p[0]] = @([p[1] isEqualToString:@"on"]); [self rebuild]; }
@@ -926,6 +929,7 @@ static NSString *JSONString(NSString *t) {
         self.barText.stringValue, self.b1.hidden ? @"-" : self.b1.title, self.b2.hidden ? @"-" : self.b2.title];
       for (NSDictionary *k in self.tasks) [o appendFormat:@"task %@ [%@] %@\n", k[@"title"], k[@"state"], k[@"detail"] ?: @""];
       for (NSDictionary *p in self.programs) [o appendFormat:@"program %@ action=%@\n", p[@"name"], p[@"action"]];
+      if (self.updActive) [o appendFormat:@"filter=%@\n", self.filter ?: @""];
       if ([self.curPage isEqualToString:@"passwords"]) [o appendString:[self pwState]];
       if ([self.curPage isEqualToString:@"lessons"]) [o appendString:[self lessonState]];
       [o appendFormat:@"helper=%@\n", self.helpCard ? [NSString stringWithFormat:@"%@ | %@", self.helpName.stringValue, self.helpContact.stringValue] : @"-"];

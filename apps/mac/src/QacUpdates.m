@@ -264,23 +264,24 @@ static NSArray *CheckText(NSString *s) {
   y = [self section:@"Apps" note:nil y:y];
   NSInteger nSug = 0, nUpd = 0;
   for (NSDictionary *r in self.programs) { if (Truthy(r[@"suggested"])) nSug++; if (HasUpdate(r)) nUpd++; }
-  self.tabs = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(0, y, 400, 30)];
-  self.tabs.segmentCount = 3;
+  QChoices *tabs = [[QChoices alloc] initWithFrame:NSMakeRect(0, y - 1, 400, 32)];
+  tabs.qstyle = 1;
+  tabs.segmentCount = 3;
   NSArray *tabNames = @[@"suggested", @"updates", @"all"];
-  NSArray *tabLabels = @[[NSString stringWithFormat:@"Suggested %ld", (long)nSug], [NSString stringWithFormat:@"Updates %ld", (long)nUpd], [NSString stringWithFormat:@"All apps %lu", (unsigned long)self.programs.count]];
+  tabs.names = @[@"Suggested", @"Updates", @"All apps"];
+  tabs.counts = @[[NSString stringWithFormat:@"%ld", (long)nSug], [NSString stringWithFormat:@"%ld", (long)nUpd], [NSString stringWithFormat:@"%lu", (unsigned long)self.programs.count]];
   for (NSInteger i = 0; i < 3; i++) {
-    [self.tabs setLabel:tabLabels[i] forSegment:i];
-    [self.tabs setWidth:i == 2 ? 140 : 124 forSegment:i];
-    if ([tabNames[i] isEqualToString:self.filter]) self.tabs.selectedSegment = i;
+    [tabs setLabel:[NSString stringWithFormat:@"%@ %@", tabs.names[i], tabs.counts[i]] forSegment:i];
+    if ([tabNames[i] isEqualToString:self.filter]) tabs.selectedSegment = i;
   }
-  self.tabs.segmentStyle = NSSegmentStyleRounded;
-  if (@available(macOS 10.14, *)) self.tabs.selectedSegmentBezelColor = QC(kQGreen);
-  self.tabs.font = QF(14, NO);
+  [tabs fit];
+  self.tabs = tabs;
   self.tabs.target = self;
   self.tabs.action = @selector(tabChanged:);
   [self.col addSubview:self.tabs];
   self.search = [[NSSearchField alloc] initWithFrame:NSMakeRect(QW - 260, y + 1, 260, 28)];
   self.search.placeholderString = @"Search apps";
+  self.search.centersPlaceholder = NO;   // at the left, as on newer macOS (macOS 10.13 and older centre it)
   self.search.font = QF(14, NO);
   self.search.stringValue = self.query ?: @"";
   self.search.delegate = self;
@@ -360,7 +361,7 @@ static NSArray *CheckText(NSString *s) {
     NSMutableDictionary *r = self.programs[i];
     if (![self rowShown:r]) continue;
     NSArray *opts = OptionsFor(r);
-    CGFloat segW = opts.count ? opts.count * 72 + 4 : 80, textW = QW - 76 - segW - 44;
+    CGFloat segW = opts.count ? opts.count * 76 + 6 : 80, textW = QW - 76 - segW - 44;
     NSString *meta = MetaText(r);
     if (Truthy(r[@"ignored"])) meta = meta.length ? [meta stringByAppendingString:@" \u00B7 ignored before"] : @"Ignored before";
     // The whole line is shown, on two lines or more when it needs them: a reason cut off in the
@@ -371,7 +372,8 @@ static NSArray *CheckText(NSString *s) {
     shown++;
     self.rowSegs[@(i)] = c;
     NSString *path = Str(r[@"path"]);
-    NSImage *icon = path.length && QExists(path) ? [[NSWorkspace sharedWorkspace] iconForFile:path] : [[NSWorkspace sharedWorkspace] iconForFileType:@"public.unix-executable"];
+    // Without its file, an app's plain icon (not the black one of a command-line program).
+    NSImage *icon = path.length && QExists(path) ? [[NSWorkspace sharedWorkspace] iconForFile:path] : [[NSWorkspace sharedWorkspace] iconForFileType:@"com.apple.application-bundle"];
     NSImageView *iv = [[NSImageView alloc] initWithFrame:NSMakeRect(20, floor((h - 40) / 2), 40, 40)];
     iv.image = icon;
     [c addSubview:iv];
@@ -385,17 +387,19 @@ static NSArray *CheckText(NSString *s) {
     NSTextField *mt = QText(c, meta, QF(14, NO), QC(kQText4), 76, 40, textW);
     mt.toolTip = meta;
     if (opts.count) {
-      NSSegmentedControl *seg = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(QW - segW - 20, floor((h - 30) / 2) - 1, segW, 30)];
+      QChoices *seg = [[QChoices alloc] initWithFrame:NSMakeRect(QW - segW - 20, floor((h - 32) / 2), segW, 32)];
       seg.segmentCount = opts.count;
-      seg.segmentStyle = NSSegmentStyleRounded;
-      if (@available(macOS 10.14, *)) seg.selectedSegmentBezelColor = QC(kQGreen);
-      seg.trackingMode = NSSegmentSwitchTrackingSelectOne;
-      seg.font = QF(13, NO);
+      NSMutableArray *names = [NSMutableArray array], *tints = [NSMutableArray array];
+      NSDictionary *tint = @{@"update": QC(kQDeep), @"remove": QC(0x9F1F14), @"keep": QC(kQInk), @"ignore": QC(kQText3)};
       for (NSInteger k = 0; k < (NSInteger)opts.count; k++) {
+        [names addObject:opts[k][1]];
+        [tints addObject:tint[opts[k][0]] ?: QC(kQInk)];
         [seg setLabel:opts[k][1] forSegment:k];
-        [seg setWidth:72 forSegment:k];
         if ([opts[k][0] isEqualToString:Str(r[@"action"])]) seg.selectedSegment = k;
       }
+      seg.names = names;
+      seg.tints = tints;
+      [seg fit];
       seg.tag = i;
       seg.target = self;
       seg.action = @selector(rowAction:);
@@ -567,6 +571,23 @@ static NSArray *CheckText(NSString *s) {
 - (void)testConfirmYes {
   NSWindow *s = self.win.attachedSheet;
   if (s) { [self.win endSheet:s returnCode:NSAlertFirstButtonReturn]; [s orderOut:nil]; }
+}
+
+// Test control: a mouse click at the middle of choice K, through the control's own mouseDown.
+- (void)testClickChoice:(NSString *)which at:(NSInteger)k {
+  QChoices *c = nil;
+  if ([which isEqualToString:@"tab"]) c = (QChoices *)self.tabs;
+  else {
+    NSArray *keys = [[self.rowSegs allKeys] sortedArrayUsingSelector:@selector(compare:)];
+    NSInteger n = [which integerValue];
+    if (n >= 0 && n < (NSInteger)keys.count) for (NSView *v in [self.rowSegs[keys[n]] subviews]) if ([v isKindOfClass:[QChoices class]]) c = (QChoices *)v;
+  }
+  if (![c isKindOfClass:[QChoices class]] || k < 0 || k >= c.segmentCount) return;
+  CGFloat x = 0;
+  for (NSInteger j = 0; j < k; j++) x += [c widthForSegment:j] + (c.qstyle == 1 ? 6 : 0);
+  NSPoint p = [c convertPoint:NSMakePoint((c.qstyle == 0 ? 3 : 0) + x + [c widthForSegment:k] / 2, NSMidY(c.bounds)) toView:nil];
+  NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:p modifierFlags:0 timestamp:0 windowNumber:self.win.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+  [c mouseDown:e];
 }
 
 - (BOOL)testSetAction:(NSString *)name action:(NSString *)act {

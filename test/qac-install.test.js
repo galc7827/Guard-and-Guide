@@ -67,7 +67,6 @@ test('Windows install scripts are plain ASCII (Windows PowerShell reads files wi
     ...fs.readdirSync(INSTALL).filter((f) => f.endsWith('.ps1')).map((f) => path.join(INSTALL, f)),
     path.join(ROOT, 'tools', 'qac-installer', 'build.ps1'), path.join(ROOT, 'tools', 'qac-build', 'build.ps1'), path.join(BRAND, 'make-icon.ps1'),
     path.join(ROOT, 'tools', 'qac-installer', 'Installer.cs'), path.join(ROOT, 'tools', 'qac-build', 'make-stick.ps1'),
-    path.join(ROOT, 'tools', 'qac-build', 'Read Me First.txt'),
   ];
   assert.ok(files.length >= 7);
   for (const f of files) assert.ok(!read(f).some((x) => x > 127), path.basename(f) + ' has non-ASCII bytes');
@@ -210,6 +209,8 @@ test('make-stick: the stick shows only what a person uses, hides the rest, remov
     assert.ok(!guide.some((x) => x > 127));
     assert.match(guide.toString(), /Start Check-Up \(Windows\)[\s\S]*Install QAC Computer Updater[\s\S]*Start Check-Up \(Mac\)[\s\S]*Install QAC Mac Updater[\s\S]*Check-Up Reports/);
     assert.match(guide.toString(), /\r\n/, 'Windows line endings, for old Notepad');
+    assert.equal(top['.qac-stick'], true, 'the kind of stick is kept in a hidden file');
+    assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Me\r\n');
     // Without the Windows 11 files the folder stays in sight, so they can be put in it; running again is fine.
     rm(path.join(out, 'Windows 11', 'Win11'));
     const r2 = ps(['-File', MAKE_STICK, '-Out', out, '-AllowMissingApp']);
@@ -229,6 +230,154 @@ test('make-stick: refuses a folder that is not a check-up stick and changes noth
     assert.match(r.stdout + r.stderr, /does not look like a check-up stick/);
     assert.deepEqual(fs.readdirSync(out).sort(), ['README.md', 'tools']);
     assert.equal(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), 'mine');
+  } finally { rm(out); }
+});
+
+// Your own stick, as a source for the others: check-ups of three people, your helper file and the
+// Windows 11 files. Owner names are matched by every name saved with a computer.
+function ownStick() {
+  const src = tmpdir('qac-own-stick');
+  const kase = (folder, ownerTxt, visits) => {
+    const c = path.join(src, 'Check-Ups', folder);
+    fs.mkdirSync(c, { recursive: true });
+    if (ownerTxt !== null) fs.writeFileSync(path.join(c, 'owner.txt'), 'owner=' + ownerTxt + '\nnickname=\n');
+    visits.forEach((o, i) => {
+      const v = path.join(c, '2026-12-0' + (i + 1) + ' 1000');
+      fs.mkdirSync(v);
+      fs.writeFileSync(path.join(v, 'summary.json'), JSON.stringify({ id: folder + '/2026-12-0' + (i + 1) + ' 1000', owner: o, name: folder }) + '\n');
+      fs.writeFileSync(path.join(v, 'before.json'), '{"owner":' + JSON.stringify(o) + '}');
+    });
+  };
+  kase("Pat's laptop - X1", 'Pat Smith', ['Pat Smith', null]);
+  kase("Pat's iMac - Y2", null, ['  pat   SMITH ']);
+  kase("Sam's PC - Z3", 'Sam Lee', ['Sam Lee']);
+  kase('Sold on - W4', 'Pat Smith', ['Sam Lee', 'Pat Smith']);
+  kase('No name - V5', null, [null]);
+  fs.writeFileSync(path.join(src, 'Check-Ups', 'index.js'), 'window.CHECKUP_INDEX = [];\n');
+  fs.writeFileSync(path.join(src, 'QAC helper.json'), '{ "name": "Alex Example", "contact": "alex@example.com" }');
+  fs.mkdirSync(path.join(src, 'Windows 11', 'Win11', 'sources'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'Windows 11', 'Win11', 'setup.exe'), 'stand-in setup');
+  fs.writeFileSync(path.join(src, 'Windows 11', 'Win11', 'sources', 'install.wim'), 'stand-in wim');
+  fs.writeFileSync(path.join(src, 'Windows 11', 'README.txt'), 'note');
+  return src;
+}
+const stickRun = (args) => ps(['-File', MAKE_STICK].concat(args, ['-AllowMissingApp']));
+
+test('make-stick: a stick for another technician has the kit, an empty Check-Ups, their own helper and nothing of yours', { skip: !onWindows && 'Windows only', timeout: 240000 }, () => {
+  const src = ownStick();
+  const out = tmpdir('qac-tech-stick');
+  const out2 = tmpdir('qac-tech-mac');
+  try {
+    const r = stickRun(['-Out', out, '-For', 'Technician', '-From', src, '-Windows11', '-HelperName', 'Sam Lee', '-HelperContact', 'sam@example.com']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const top = hiddenMap(out);
+    assert.deepEqual(shownIn(top), ['Check-Up Reports.html', 'Check-Ups', 'QAC Computer Updater', 'QAC Mac Updater', 'Read Me First.txt',
+      'Start Check-Up (Mac).app', 'Start Check-Up (Windows).exe']);
+    assert.deepEqual(fs.readdirSync(path.join(out, 'Check-Ups')), [], 'none of your check-ups');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'QAC helper.json'), 'utf8')), { name: 'Sam Lee', contact: 'sam@example.com' }, 'their name in the apps, not yours');
+    for (const h of ['app', 'collect', 'QAC helper.json', 'Windows 11', '.qac-stick']) assert.equal(top[h], true, h + ' is hidden');
+    assert.equal(fs.readFileSync(path.join(out, 'Windows 11', 'Win11', 'sources', 'install.wim'), 'utf8'), 'stand-in wim');
+    assert.equal(sha(read(path.join(out, 'Windows 11', 'README.txt'))), sha(read(path.join(ROOT, 'Windows 11', 'README.txt'))));
+    assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Technician\r\n');
+    const guide = read(path.join(out, 'Read Me First.txt')).toString();
+    assert.match(guide, /Start Check-Up \(Windows\)[\s\S]*Start Check-Up \(Mac\)[\s\S]*Check-Up Reports/);
+    assert.doesNotMatch(guide, /Who to ask for help/, 'their name is already set');
+    // Their own check-ups stay when the stick is updated later.
+    fs.mkdirSync(path.join(out, 'Check-Ups', 'Their PC - Q9'));
+    fs.writeFileSync(path.join(out, 'Check-Ups', 'Their PC - Q9', 'owner.txt'), 'owner=Kim\n');
+    const r2 = stickRun(['-Out', out, '-For', 'Technician']);
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.equal(fs.readFileSync(path.join(out, 'Check-Ups', 'Their PC - Q9', 'owner.txt'), 'utf8'), 'owner=Kim\n');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'QAC helper.json'), 'utf8')).name, 'Sam Lee');
+    // A Mac-only technician: only the Mac things; no name given, so the guide says where to set it.
+    const r3 = stickRun(['-Out', out2, '-For', 'Technician', '-Apps', 'Mac']);
+    assert.equal(r3.status, 0, r3.stdout + r3.stderr);
+    const top3 = hiddenMap(out2);
+    assert.deepEqual(shownIn(top3), ['Check-Up Reports.html', 'Check-Ups', 'QAC Mac Updater', 'Read Me First.txt', 'Start Check-Up (Mac).app']);
+    for (const gone of ['QAC helper.json', 'Windows 11', 'QAC Computer Updater', 'Start Check-Up (Windows).exe']) assert.ok(!(gone in top3), gone);
+    const g3 = read(path.join(out2, 'Read Me First.txt')).toString();
+    assert.doesNotMatch(g3, /WINDOWS/);
+    assert.match(g3, /Who to ask for help/);
+    // Your own stick is never turned into one for somebody else, and a technician's never into an owner's.
+    const r4 = stickRun(['-Out', src, '-For', 'Technician']);
+    assert.notEqual(r4.status, 0);
+    assert.match(r4.stdout + r4.stderr, /is not empty\. Use an empty stick/);
+    assert.ok(!fs.existsSync(path.join(src, 'Start Check-Up (Windows).exe')) && !fs.existsSync(path.join(src, '.qac-stick')), 'nothing changed');
+    const r5 = stickRun(['-Out', out, '-For', 'Owner']);
+    assert.notEqual(r5.status, 0);
+    assert.match(r5.stdout + r5.stderr, /was made for -For Technician/);
+  } finally { rm(src); rm(out); rm(out2); }
+});
+
+test('make-stick: a stick for a person you help has their app, your helper, and only their own check-ups', { skip: !onWindows && 'Windows only', timeout: 240000 }, () => {
+  const src = ownStick();
+  const out = tmpdir('qac-owner-stick');
+  const out2 = tmpdir('qac-owner-typo');
+  try {
+    const r = stickRun(['-Out', out, '-For', 'Owner', '-From', src, '-Owner', 'Pat Smith', '-Apps', 'Windows', '-Windows11']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const top = hiddenMap(out);
+    assert.deepEqual(shownIn(top), ['Check-Up Reports.html', 'Check-Ups', 'QAC Computer Updater', 'Read Me First.txt']);
+    for (const h of ['app', 'QAC helper.json', 'Windows 11', '.qac-stick']) assert.equal(top[h], true, h + ' is hidden');
+    for (const gone of ['collect', 'Start Check-Up (Windows).exe', 'Start Check-Up (Mac).app', 'QAC Mac Updater']) assert.ok(!(gone in top), gone + ' is not on an owner\'s stick');
+    assert.deepEqual(shownIn(hiddenMap(path.join(out, 'QAC Computer Updater'))), ['Install QAC Computer Updater.exe']);
+    assert.equal(fs.readFileSync(path.join(out, 'QAC helper.json'), 'utf8'), '{ "name": "Alex Example", "contact": "alex@example.com" }', 'their app shows you');
+    // Only Pat's computers: not Sam's, not one sold on (two owners), not one with no name.
+    assert.deepEqual(fs.readdirSync(path.join(out, 'Check-Ups')).sort(), ["Pat's iMac - Y2", "Pat's laptop - X1", 'index.js']);
+    const index = fs.readFileSync(path.join(out, 'Check-Ups', 'index.js'), 'utf8');
+    assert.match(index, /^window\.CHECKUP_INDEX = \[/);
+    const list = JSON.parse(index.replace(/^window\.CHECKUP_INDEX = /, '').replace(/;\s*$/, ''));
+    assert.deepEqual(list.map((x) => x.name).sort(), ["Pat's iMac - Y2", "Pat's laptop - X1", "Pat's laptop - X1"]);
+    assert.doesNotMatch(index, /Sam|Sold on|No name/);
+    assert.equal(fs.readFileSync(path.join(out, 'Check-Ups', "Pat's laptop - X1", '2026-12-01 1000', 'before.json'), 'utf8'), '{"owner":"Pat Smith"}');
+    assert.equal(sha(read(path.join(out, 'app', 'open-report.html'))), sha(read(path.join(ROOT, 'app', 'open-report.html'))));
+    assert.equal(fs.readFileSync(path.join(out, 'Windows 11', 'Win11', 'setup.exe'), 'utf8'), 'stand-in setup');
+    assert.equal(fs.readFileSync(path.join(out, '.qac-stick'), 'utf8'), 'for=Owner\r\nowner=pat smith\r\n');
+    const guide = read(path.join(out, 'Read Me First.txt')).toString();
+    assert.match(guide, /ON YOUR WINDOWS PC[\s\S]*Install QAC Computer Updater[\s\S]*YOUR CHECK-UPS[\s\S]*Check-Up Reports/);
+    assert.doesNotMatch(guide, /ON YOUR MAC|Start Check-Up/);
+    assert.ok(!read(path.join(out, 'Read Me First.txt')).some((x) => x > 127));
+    // The installer finds its files, the helper and the Windows 11 files on this stick.
+    const chk = psCmd(". '" + path.join(INSTALL, 'QacInstallCommon.ps1') + "'; $s = '" + path.join(out, 'QAC Computer Updater').replace(/'/g, "''") + "'; " +
+      "'missing=' + [string](Test-QacSource $s); 'helper=' + (Read-QacHelper $s).name; 'win11=' + [bool](Find-QacWindows11 $s)");
+    assert.match(chk.stdout, /missing=\r?\n/);
+    assert.match(chk.stdout, /helper=Alex Example/);
+    assert.match(chk.stdout, /win11=True/);
+    // Never another person's check-ups on it, and a name that matches nobody changes nothing.
+    const r2 = stickRun(['-Out', out, '-For', 'Owner', '-From', src, '-Owner', 'Sam Lee']);
+    assert.notEqual(r2.status, 0);
+    assert.match(r2.stdout + r2.stderr, /made for another person's check-ups/);
+    assert.ok(!fs.existsSync(path.join(out, 'Check-Ups', "Sam's PC - Z3")));
+    const r3 = stickRun(['-Out', out2, '-For', 'Owner', '-From', src, '-Owner', 'Pat Smyth']);
+    assert.notEqual(r3.status, 0);
+    assert.match((r3.stdout + r3.stderr).replace(/\s+/g, ' '), /No saved check-ups on .* name "Pat Smyth" as the owner\. Owners there: pat smith, sam lee/);
+    assert.deepEqual(fs.readdirSync(out2), [], 'nothing written');
+    // Without -Owner: just the app (both kinds here), no reports page and no check-ups.
+    const r4 = stickRun(['-Out', out2, '-For', 'Owner', '-From', src]);
+    assert.equal(r4.status, 0, r4.stdout + r4.stderr);
+    assert.deepEqual(shownIn(hiddenMap(out2)), ['QAC Computer Updater', 'QAC Mac Updater', 'Read Me First.txt']);
+    assert.ok(!fs.existsSync(path.join(out2, 'Check-Ups')) && !fs.existsSync(path.join(out2, 'app')) && !fs.existsSync(path.join(out2, 'Windows 11')));
+    assert.doesNotMatch(read(path.join(out2, 'Read Me First.txt')).toString(), /YOUR CHECK-UPS/);
+  } finally { rm(src); rm(out); rm(out2); }
+});
+
+test('make-stick: options that do not fit the kind of stick are refused before anything is written', { skip: !onWindows && 'Windows only' }, () => {
+  const out = tmpdir('qac-stick-args');
+  try {
+    for (const [args, msg] of [
+      [['-Owner', 'Pat Smith'], /-Owner is for -For Owner/],
+      [['-Apps', 'Mac'], /-Apps is for -For Technician or Owner/],
+      [['-For', 'Owner', '-HelperName', 'Sam', '-HelperContact', 'x'], /are for -For Technician/],
+      [['-For', 'Technician', '-HelperName', 'Sam'], /Give both -HelperName and -HelperContact/],
+      [['-For', 'Technician', '-Windows11'], /Say where your things are with -From/],
+      [['-For', 'Owner', '-Apps', 'Mac', '-Windows11', '-From', out], /for a stick with the Windows app/],
+      [['-Windows11', '-From', ROOT], /for -For Technician or Owner/],
+    ]) {
+      const r = ps(['-File', MAKE_STICK, '-Out', out].concat(args));
+      assert.notEqual(r.status, 0, args.join(' '));
+      assert.match(r.stdout + r.stderr, msg, args.join(' '));
+    }
+    assert.deepEqual(fs.readdirSync(out), []);
   } finally { rm(out); }
 });
 

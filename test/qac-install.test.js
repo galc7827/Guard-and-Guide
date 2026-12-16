@@ -224,13 +224,16 @@ test('make-stick: the stick shows only what a person uses, hides the rest, remov
     // The layout before 1.8.0: the start apps at the top, the installers in their own folders.
     fs.writeFileSync(path.join(out, 'Start Check-Up (Windows).exe'), 'old');
     fs.mkdirSync(path.join(out, 'Start Check-Up (Mac).app', 'Contents'), { recursive: true });
-    fs.mkdirSync(path.join(out, 'QAC Computer Guardian', 'qac'), { recursive: true });
-    fs.writeFileSync(path.join(out, 'QAC Computer Guardian', 'Install QAC Computer Guardian.exe'), 'old');
-    fs.mkdirSync(path.join(out, 'QAC Mac Guardian', 'qac'), { recursive: true });
+    fs.mkdirSync(path.join(out, 'QAC Computer Updater', 'qac'), { recursive: true });
+    fs.writeFileSync(path.join(out, 'QAC Computer Updater', 'Install QAC Computer Updater.exe'), 'old');
+    fs.mkdirSync(path.join(out, 'QAC Mac Updater', 'qac'), { recursive: true });
+    // The layout before 2.0.0: the installers, with their old names, in "QAC Updater".
+    fs.mkdirSync(path.join(out, 'QAC Updater', 'Install QAC Mac Updater.app', 'Contents'), { recursive: true });
+    fs.writeFileSync(path.join(out, 'QAC Updater', 'Install QAC Computer Updater.exe'), 'old');
     // The 1.8.0 layout: Start Check-Up and the installer side by side in "Windows" and "Mac".
     // What 1.8.0 put there goes, and so does each folder, unless something else is in it.
     fs.mkdirSync(path.join(out, 'Windows', 'qac', 'shared'), { recursive: true });
-    for (const f of ['Start Check-Up.exe', 'Install QAC Computer Guardian.exe', '.DS_Store', '._qac']) fs.writeFileSync(path.join(out, 'Windows', f), 'old');
+    for (const f of ['Start Check-Up.exe', 'Install QAC Computer Updater.exe', '.DS_Store', '._qac']) fs.writeFileSync(path.join(out, 'Windows', f), 'old');
     fs.mkdirSync(path.join(out, 'Mac', 'Start Check-Up.app', 'Contents'), { recursive: true });
     fs.mkdirSync(path.join(out, 'Mac', 'qac', 'install'), { recursive: true });
     fs.writeFileSync(path.join(out, 'Mac', 'my notes.txt'), 'mine');
@@ -243,7 +246,7 @@ test('make-stick: the stick shows only what a person uses, hides the rest, remov
     const top = hiddenMap(out);
     assert.deepEqual(shownIn(top), ['Check-Up Reports.html', 'Check-Ups', 'Computer Check-Up', 'Mac', 'QAC Guardian', 'Read Me First.txt']);
     for (const h of ['app', 'collect', 'Windows 11', 'QAC helper.json']) assert.equal(top[h], true, h + ' is hidden');
-    for (const gone of ['tools', 'README.md', 'Start Check-Up (Windows).cmd', 'Start Check-Up (Windows).exe', 'Start Check-Up (Mac).app', 'QAC Computer Guardian', 'QAC Mac Guardian', 'Windows']) assert.ok(!(gone in top), gone + ' is removed');
+    for (const gone of ['tools', 'README.md', 'Start Check-Up (Windows).cmd', 'Start Check-Up (Windows).exe', 'Start Check-Up (Mac).app', 'QAC Computer Updater', 'QAC Mac Updater', 'QAC Updater', 'Windows']) assert.ok(!(gone in top), gone + ' is removed');
     assert.deepEqual(fs.readdirSync(path.join(out, 'Mac')), ['my notes.txt'], 'a folder with something else in it stays, with only that');
     assert.match(r.stdout + r.stderr, /Kept the Mac folder: it has other things in it \(my notes\.txt\)/);
     // The check-up apps in one folder, the QAC installers in another.
@@ -296,24 +299,24 @@ test('make-stick: a helper file in an older stick\'s installer folder moves to t
   const helper = '{"name":"Pat Smith","contact":"555-0100"}';
   try {
     fs.mkdirSync(path.join(out, 'Check-Ups'));
-    fs.mkdirSync(path.join(out, 'QAC Mac Guardian'));
-    fs.writeFileSync(path.join(out, 'QAC Mac Guardian', 'QAC helper.json'), helper);
+    fs.mkdirSync(path.join(out, 'QAC Mac Updater'));
+    fs.writeFileSync(path.join(out, 'QAC Mac Updater', 'QAC helper.json'), helper);
     fs.mkdirSync(path.join(out, 'Windows'));                                // 1.8.0
     fs.writeFileSync(path.join(out, 'Windows', 'QAC helper.json'), helper);
     const r = ps(['-File', MAKE_STICK, '-Out', out, '-AllowMissingApp']);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(fs.readFileSync(path.join(out, 'QAC helper.json'), 'utf8'), helper);
-    assert.ok(!fs.existsSync(path.join(out, 'QAC Mac Guardian')) && !fs.existsSync(path.join(out, 'Windows')), 'the old folders are gone');
+    assert.ok(!fs.existsSync(path.join(out, 'QAC Mac Updater')) && !fs.existsSync(path.join(out, 'Windows')), 'the old folders are gone');
     // A different one at the top: refused, and nothing on the stick changed.
     fs.mkdirSync(path.join(out2, 'Check-Ups'));
-    fs.mkdirSync(path.join(out2, 'QAC Computer Guardian'));
-    fs.writeFileSync(path.join(out2, 'QAC Computer Guardian', 'QAC helper.json'), helper);
+    fs.mkdirSync(path.join(out2, 'QAC Computer Updater'));
+    fs.writeFileSync(path.join(out2, 'QAC Computer Updater', 'QAC helper.json'), helper);
     fs.writeFileSync(path.join(out2, 'QAC helper.json'), '{"name":"Sam Lee","contact":"555-0199"}');
     const r2 = ps(['-File', MAKE_STICK, '-Out', out2, '-AllowMissingApp']);
     assert.notEqual(r2.status, 0);
     assert.match(r2.stdout + r2.stderr, /is not the same as/);
-    assert.deepEqual(fs.readdirSync(out2).sort(), ['Check-Ups', 'QAC Computer Guardian', 'QAC helper.json']);
-    assert.equal(fs.readFileSync(path.join(out2, 'QAC Computer Guardian', 'QAC helper.json'), 'utf8'), helper);
+    assert.deepEqual(fs.readdirSync(out2).sort(), ['Check-Ups', 'QAC Computer Updater', 'QAC helper.json']);
+    assert.equal(fs.readFileSync(path.join(out2, 'QAC Computer Updater', 'QAC helper.json'), 'utf8'), helper);
   } finally { rm(out); rm(out2); }
 });
 

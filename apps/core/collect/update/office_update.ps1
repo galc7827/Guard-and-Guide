@@ -1,5 +1,4 @@
-# Copied from PC Care (the author's earlier tool, app/powershell/office_update.ps1),
-# with its folder and product names changed for the Computer Check-Up Kit.
+# QAC Computer Guardian: Microsoft Office (Click-to-Run) update, run by the update step.
 [CmdletBinding()]
 param()
 
@@ -26,14 +25,14 @@ function Write-StepProgress {
         [bool]$RestartRequired = $false
     )
     $payload = [ordered]@{
-        marker = 'WTS_STEP_PROGRESS'
+        marker = 'QAC_CORE_STEP_PROGRESS'
         key = 'office_update'
         state = $State
         message = $Message
         progress = if ($null -eq $Progress) { $null } else { [math]::Round([double]$Progress, 2) }
         restart_required = [bool]$RestartRequired
     }
-    Write-Output ('@@WTS_STEP@@' + ($payload | ConvertTo-Json -Compress))
+    Write-Output ('@@QAC_CORE_STEP@@' + ($payload | ConvertTo-Json -Compress))
 }
 
 # A short, fixed name for the installed Click-to-Run Office, only for messages.
@@ -103,35 +102,6 @@ function Test-OfficeUpdateStarted {
     $target = [string]$updates.UpdateToVersion
     $hasTarget = $target.Length -le 32 -and $target -match '\A[0-9]+(?:\.[0-9]+){3}\z' -and $target -ne $BeforeVersion
     return ($hasTarget -or -not [string]::IsNullOrWhiteSpace([string]$clickToRun.ExecutingScenario))
-}
-
-# The technician can say the Office check is finished (the "It's done" button writes this
-# flag). Only the app's own data folders are read, never a path from input.
-function Get-OfficeDoneFlags {
-    $flags = @()
-    foreach ($root in @($env:ProgramData, $env:LOCALAPPDATA)) {
-        if ([string]::IsNullOrWhiteSpace($root)) { continue }
-        $folder = Join-Path $root 'Computer Check-Up Kit'
-        # Only a real folder owned by SYSTEM, Administrators or this account is trusted.
-        try {
-            $item = Get-Item -LiteralPath $folder -Force -ErrorAction Stop
-            if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
-            $owner = (Get-Acl -LiteralPath $folder).GetOwner([Security.Principal.SecurityIdentifier]).Value
-            $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-            if ($owner -notin @('S-1-5-18', 'S-1-5-32-544', $me)) { continue }
-        } catch { continue }
-        $flags += (Join-Path $folder 'office-done.flag')
-    }
-    return $flags
-}
-
-function Clear-OfficeDoneFlag {
-    foreach ($flag in (Get-OfficeDoneFlags)) { Remove-Item -LiteralPath $flag -Force -ErrorAction SilentlyContinue }
-}
-
-function Test-OfficeDoneFlag {
-    foreach ($flag in (Get-OfficeDoneFlags)) { if (Test-Path -LiteralPath $flag -PathType Leaf) { return $true } }
-    return $false
 }
 
 # Office apps that are open hold up its update: with forceappshutdown=false (nobody's work is
@@ -261,15 +231,6 @@ while (([DateTime]::UtcNow - $monitorStarted).TotalSeconds -lt $monitorLimitSeco
     if (-not $updateStarted -and $null -ne $detectionSeenAt -and ([DateTime]::UtcNow - $detectionSeenAt).TotalSeconds -ge 120 -and $beforeVersion -ne 'unknown') {
         $restartRequired = Get-RestartRequired
         Write-StepProgress -State 'done' -Progress 1 -RestartRequired $restartRequired -Message "$officeName $beforeVersion is already up to date; Click-to-Run checked and found no newer version."
-        exit 0
-    }
-    # The technician saw Office finish its own check. Honoured only while no update has started.
-    $doneByTechnician = $false
-    try { $doneByTechnician = Test-OfficeDoneFlag } catch {}
-    if ($doneByTechnician -and -not $updateStarted) {
-        try { Clear-OfficeDoneFlag } catch {}
-        $restartRequired = Get-RestartRequired
-        Write-StepProgress -State 'done' -Progress 1 -RestartRequired $restartRequired -Message "$officeName ${afterVersion}: marked finished by the technician; Office had started no update."
         exit 0
     }
     $activity = 'Office is still working on its update.'

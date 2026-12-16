@@ -1,13 +1,12 @@
-# Computer Check-Up Kit: small WPF helpers shared by the start window (StartWindow.ps1) and
-# the update window (UpdateWindow.ps1): themes, brushes, text, Segoe MDL2 glyphs and status circles.
+# QAC Computer Guardian: small WPF helpers for the update screens (UpdateWindow.ps1): themes, brushes, text, Segoe MDL2 glyphs and status circles.
 # Dot-sourced after PresentationFramework is loaded.
 
-# Themes. The kit's own windows keep their look (no theme). The QAC Computer Guardian app turns
-# on its own (Set-KitTheme 'qac') before it builds the update screens inside its window: then every
+# Themes. With no theme the screens keep their plain look. The QAC Computer Guardian app turns
+# on its own (Set-QacTheme 'qac') before it builds the update screens inside its window: then every
 # colour given to Get-Brush, and every colour and heading font in a window's XAML passed through
-# ConvertTo-KitThemed, is swapped for the QAC street-sign look (docs\DESIGN.md). Kept when this file
+# ConvertTo-QacThemed, is swapped for the QAC street-sign look (docs\DESIGN.md). Kept when this file
 # is loaded again (UpdateWindow.ps1 loads it once more).
-$script:KitThemes = @{
+$script:QacThemes = @{
     qac = @{
         font = 'Bahnschrift, Segoe UI Variable Display, Segoe UI'
         colors = @{
@@ -27,32 +26,32 @@ $script:KitThemes = @{
         }
     }
 }
-if ($null -eq $script:KitTheme) { $script:KitTheme = '' }
-function Set-KitTheme([string]$Name) {
-    if ($Name -and -not $script:KitThemes.ContainsKey($Name)) { $Name = '' }
-    $script:KitTheme = $Name
+if ($null -eq $script:QacTheme) { $script:QacTheme = '' }
+function Set-QacTheme([string]$Name) {
+    if ($Name -and -not $script:QacThemes.ContainsKey($Name)) { $Name = '' }
+    $script:QacTheme = $Name
     $script:BrushCache = @{}
 }
 
 # A colour as the theme has it (the same colour with no theme, or one the theme leaves alone).
-function Get-KitColor([string]$Hex) {
-    if (-not $script:KitTheme) { return $Hex }
-    $map = $script:KitThemes[$script:KitTheme].colors
+function Get-QacThemeColor([string]$Hex) {
+    if (-not $script:QacTheme) { return $Hex }
+    $map = $script:QacThemes[$script:QacTheme].colors
     if ($map.ContainsKey($Hex)) { return $map[$Hex] }
     return $Hex
 }
 
 # A window's XAML in the theme: its colours, and its heading font.
-function ConvertTo-KitThemed([string]$Xaml) {
-    if (-not $script:KitTheme) { return $Xaml }
-    $out = [regex]::Replace($Xaml, '#[0-9A-Fa-f]{8}(?![0-9A-Fa-f])|#[0-9A-Fa-f]{6}(?![0-9A-Fa-f])', { param($m) Get-KitColor $m.Value })
-    return $out.Replace('FontFamily="Segoe UI Variable Display, Segoe UI"', ('FontFamily="' + $script:KitThemes[$script:KitTheme].font + '"'))
+function ConvertTo-QacThemed([string]$Xaml) {
+    if (-not $script:QacTheme) { return $Xaml }
+    $out = [regex]::Replace($Xaml, '#[0-9A-Fa-f]{8}(?![0-9A-Fa-f])|#[0-9A-Fa-f]{6}(?![0-9A-Fa-f])', { param($m) Get-QacThemeColor $m.Value })
+    return $out.Replace('FontFamily="Segoe UI Variable Display, Segoe UI"', ('FontFamily="' + $script:QacThemes[$script:QacTheme].font + '"'))
 }
 
 $script:BrushCache = @{}
 function Get-Brush([string]$Hex) {
     if (-not $script:BrushCache.ContainsKey($Hex)) {
-        $b = (New-Object Windows.Media.BrushConverter).ConvertFromString((Get-KitColor $Hex))
+        $b = (New-Object Windows.Media.BrushConverter).ConvertFromString((Get-QacThemeColor $Hex))
         $b.Freeze()
         $script:BrushCache[$Hex] = $b
     }
@@ -133,63 +132,23 @@ function New-StatusIcon([string]$State, [double]$Size = 22) {
     return $g
 }
 
-# The kit's own place on the taskbar. Without it Windows shows these windows as PowerShell, with
-# PowerShell's icon. Set when this file is loaded, before any window is made.
-$script:KitAppId = 'ComputerCheckUpKit.CheckUp'
-function Set-KitTaskbarId {
-    try {
-        if (-not ('CheckupKit.Taskbar' -as [type])) {
-            Add-Type -Namespace CheckupKit -Name Taskbar -ErrorAction Stop -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id); [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int GetCurrentProcessExplicitAppUserModelID(out string id);'
-        }
-        [void][CheckupKit.Taskbar]::SetCurrentProcessExplicitAppUserModelID($script:KitAppId)
-    } catch {}
-}
-Set-KitTaskbarId
-
-# The kit's icon for the title bar and taskbar: the launcher's icon file in the repository
-# (tools\launcher, beside kit\), read whole so it is not held open. Without the file, a blue tile with a white check-up line is drawn.
-function New-KitIcon {
-    try {
-        $ico = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..\..\tools\launcher\app.ico'))
-        if ([IO.File]::Exists($ico)) {
-            $ms = New-Object IO.MemoryStream(, [IO.File]::ReadAllBytes($ico))
-            $decoder = [Windows.Media.Imaging.BitmapDecoder]::Create($ms, 'None', 'OnLoad')
-            return $decoder.Frames[0]
-        }
-    } catch {}
-    $dv = New-Object Windows.Media.DrawingVisual
-    $dc = $dv.RenderOpen()
-    $top = [Windows.Media.Color]::FromRgb(0x3B, 0x82, 0xF6)
-    $bottom = [Windows.Media.Color]::FromRgb(0x1D, 0x4E, 0xD8)
-    $fill = New-Object Windows.Media.LinearGradientBrush($top, $bottom, 45)
-    $dc.DrawRoundedRectangle($fill, $null, (New-Object Windows.Rect(2, 2, 60, 60)), 14, 14)
-    $pen = New-Object Windows.Media.Pen([Windows.Media.Brushes]::White, 5)
-    $pen.StartLineCap = 'Round'; $pen.EndLineCap = 'Round'; $pen.LineJoin = 'Round'
-    $dc.DrawGeometry($null, $pen, [Windows.Media.Geometry]::Parse('M 13 33 L 23 33 L 28 22 L 35 44 L 40 33 L 51 33'))
-    $dc.Close()
-    $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap(64, 64, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
-    $bmp.Render($dv)
-    $bmp.Freeze()
-    return $bmp
-}
-
 # ------------------------------------------------------------------- motion --
 # Short, quiet animations that make the windows feel alive: things fade in and rise into place,
 # status circles pop, bars ease, the "all done" check draws itself. Each one is quick (well under
 # half a second) and never holds anything up. They are off when Windows' "Show animations in
-# Windows" is off (reduce motion), for pictures (-Preview) and in tests (KIT_NO_MOTION=1): then
+# Windows" is off (reduce motion), for pictures (-Preview) and in tests (QAC_NO_MOTION=1): then
 # everything is simply shown as it ends. Every animation ends with the element exactly as it would
 # be without one (FillBehavior Stop on the element's own final values).
-if ($null -eq $script:KitMotion) {
-    $script:KitMotion = $true
-    try { $script:KitMotion = [bool][Windows.SystemParameters]::ClientAreaAnimation } catch {}
-    # KIT_MOTION=1 shows the motion on a PC that has it turned off (development only).
-    if ($env:KIT_NO_MOTION -eq '1') { $script:KitMotion = $false }
-    elseif ($env:KIT_MOTION -eq '1') { $script:KitMotion = $true }
+if ($null -eq $script:QacMotion) {
+    $script:QacMotion = $true
+    try { $script:QacMotion = [bool][Windows.SystemParameters]::ClientAreaAnimation } catch {}
+    # QAC_MOTION=1 shows the motion on a PC that has it turned off (development only).
+    if ($env:QAC_NO_MOTION -eq '1') { $script:QacMotion = $false }
+    elseif ($env:QAC_MOTION -eq '1') { $script:QacMotion = $true }
 }
-function Test-KitMotion { return [bool]$script:KitMotion }
+function Test-QacMotion { return [bool]$script:QacMotion }
 
-function New-KitEase([string]$Kind = 'out') {
+function New-QacEase([string]$Kind = 'out') {
     if ($Kind -eq 'back') { $e = New-Object Windows.Media.Animation.BackEase; $e.Amplitude = 0.45 }
     else { $e = New-Object Windows.Media.Animation.CubicEase }
     $e.EasingMode = [Windows.Media.Animation.EasingMode]::EaseOut
@@ -197,17 +156,17 @@ function New-KitEase([string]$Kind = 'out') {
 }
 
 # From (held while it waits) to To, after Delay ms, over Ms ms; then the element's own value again.
-function New-KitKeys([double]$From, [double]$To, [int]$Delay, [int]$Ms, [string]$Ease = 'out') {
+function New-QacKeys([double]$From, [double]$To, [int]$Delay, [int]$Ms, [string]$Ease = 'out') {
     $a = New-Object Windows.Media.Animation.DoubleAnimationUsingKeyFrames
     [void]$a.KeyFrames.Add((New-Object Windows.Media.Animation.DiscreteDoubleKeyFrame($From, [Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::Zero))))
     if ($Delay -gt 0) { [void]$a.KeyFrames.Add((New-Object Windows.Media.Animation.DiscreteDoubleKeyFrame($From, [Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds($Delay))))) }
-    [void]$a.KeyFrames.Add((New-Object Windows.Media.Animation.EasingDoubleKeyFrame($To, [Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds($Delay + $Ms)), (New-KitEase $Ease))))
+    [void]$a.KeyFrames.Add((New-Object Windows.Media.Animation.EasingDoubleKeyFrame($To, [Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds($Delay + $Ms)), (New-QacEase $Ease))))
     $a.FillBehavior = [Windows.Media.Animation.FillBehavior]::Stop
     return $a
 }
 
 # The element's own move or scale transform, made when it has none (else $null: left alone).
-function Get-KitTransform($El, [string]$Kind) {
+function Get-QacTransform($El, [string]$Kind) {
     $rt = $El.RenderTransform
     if ($Kind -eq 'move' -and $rt -is [Windows.Media.TranslateTransform] -and -not $rt.IsFrozen) { return $rt }
     if ($Kind -eq 'scale' -and $rt -is [Windows.Media.ScaleTransform] -and -not $rt.IsFrozen) { return $rt }
@@ -220,24 +179,24 @@ function Get-KitTransform($El, [string]$Kind) {
 
 # Motion starts when its element is first shown (its Loaded event, which comes just before it is
 # drawn), so what is built before the window opens still moves when the window appears.
-$script:KitWait = New-Object 'System.Collections.Generic.Dictionary[object,object]'
-function Start-KitAnimation($El, $Target, $Prop, $Anim) {
+$script:QacWait = New-Object 'System.Collections.Generic.Dictionary[object,object]'
+function Start-QacAnimation($El, $Target, $Prop, $Anim) {
     if ($El.IsLoaded) { $Target.BeginAnimation($Prop, $Anim); return }
-    Add-KitWaiting $El @{ target = $Target; prop = $Prop; anim = $Anim }
+    Add-QacWaiting $El @{ target = $Target; prop = $Prop; anim = $Anim }
 }
 
-function Add-KitWaiting($El, $Item) {
-    if (-not $script:KitWait.ContainsKey($El)) {
-        $script:KitWait[$El] = New-Object System.Collections.ArrayList
-        $El.Add_Loaded({ param($s, $e) Start-KitWaiting $s })
+function Add-QacWaiting($El, $Item) {
+    if (-not $script:QacWait.ContainsKey($El)) {
+        $script:QacWait[$El] = New-Object System.Collections.ArrayList
+        $El.Add_Loaded({ param($s, $e) Start-QacWaiting $s })
     }
-    [void]$script:KitWait[$El].Add($Item)
+    [void]$script:QacWait[$El].Add($Item)
 }
 
-function Start-KitWaiting($El) {
-    if (-not $script:KitWait.ContainsKey($El)) { return }
-    $list = $script:KitWait[$El]
-    [void]$script:KitWait.Remove($El)
+function Start-QacWaiting($El) {
+    if (-not $script:QacWait.ContainsKey($El)) { return }
+    $list = $script:QacWait[$El]
+    [void]$script:QacWait.Remove($El)
     foreach ($x in $list) {
         if ($x.timer) { $x.timer.Tag.start = [DateTime]::UtcNow.AddMilliseconds($x.timer.Tag.delay); $x.timer.Start() }
         else { $x.target.BeginAnimation($x.prop, $x.anim) }
@@ -245,43 +204,43 @@ function Start-KitWaiting($El) {
 }
 
 # Fades an element in and lifts it into place from Rise pixels below, after Delay ms.
-function Invoke-KitFadeIn($El, [int]$Delay = 0, [double]$Rise = 12, [int]$Ms = 300) {
-    if (-not $script:KitMotion -or $null -eq $El) { return }
-    Start-KitAnimation $El $El ([Windows.UIElement]::OpacityProperty) (New-KitKeys 0 1 $Delay $Ms)
+function Invoke-QacFadeIn($El, [int]$Delay = 0, [double]$Rise = 12, [int]$Ms = 300) {
+    if (-not $script:QacMotion -or $null -eq $El) { return }
+    Start-QacAnimation $El $El ([Windows.UIElement]::OpacityProperty) (New-QacKeys 0 1 $Delay $Ms)
     if ($Rise -ne 0) {
-        $t = Get-KitTransform $El 'move'
-        if ($t) { Start-KitAnimation $El $t ([Windows.Media.TranslateTransform]::YProperty) (New-KitKeys $Rise 0 $Delay ($Ms + 60)) }
+        $t = Get-QacTransform $El 'move'
+        if ($t) { Start-QacAnimation $El $t ([Windows.Media.TranslateTransform]::YProperty) (New-QacKeys $Rise 0 $Delay ($Ms + 60)) }
     }
 }
 
 # A small "pop": grows from smaller with a little overshoot (status circles, ticks, badges).
-function Invoke-KitPop($El, [int]$Delay = 0, [int]$Ms = 380, [double]$From = 0.4) {
-    if (-not $script:KitMotion -or $null -eq $El) { return }
-    Start-KitAnimation $El $El ([Windows.UIElement]::OpacityProperty) (New-KitKeys 0 1 $Delay 120)
-    $t = Get-KitTransform $El 'scale'
+function Invoke-QacPop($El, [int]$Delay = 0, [int]$Ms = 380, [double]$From = 0.4) {
+    if (-not $script:QacMotion -or $null -eq $El) { return }
+    Start-QacAnimation $El $El ([Windows.UIElement]::OpacityProperty) (New-QacKeys 0 1 $Delay 120)
+    $t = Get-QacTransform $El 'scale'
     if ($t) {
-        Start-KitAnimation $El $t ([Windows.Media.ScaleTransform]::ScaleXProperty) (New-KitKeys $From 1 $Delay $Ms 'back')
-        Start-KitAnimation $El $t ([Windows.Media.ScaleTransform]::ScaleYProperty) (New-KitKeys $From 1 $Delay $Ms 'back')
+        Start-QacAnimation $El $t ([Windows.Media.ScaleTransform]::ScaleXProperty) (New-QacKeys $From 1 $Delay $Ms 'back')
+        Start-QacAnimation $El $t ([Windows.Media.ScaleTransform]::ScaleYProperty) (New-QacKeys $From 1 $Delay $Ms 'back')
     }
 }
 
 # A panel's children come in one after another (Step ms apart); after the first Max, the rest
 # come in together.
-function Invoke-KitStagger($Panel, [int]$Step = 35, [int]$Max = 10, [int]$Start = 0) {
-    if (-not $script:KitMotion -or $null -eq $Panel) { return }
+function Invoke-QacStagger($Panel, [int]$Step = 35, [int]$Max = 10, [int]$Start = 0) {
+    if (-not $script:QacMotion -or $null -eq $Panel) { return }
     $i = 0
     foreach ($c in @($Panel.Children)) {
         if ($c.Visibility -ne 'Visible') { continue }
-        if ($i -lt $Max) { Invoke-KitFadeIn $c ($Start + $i * $Step) }
-        else { Invoke-KitFadeIn $c ($Start + $Max * $Step) 0 }
+        if ($i -lt $Max) { Invoke-QacFadeIn $c ($Start + $i * $Step) }
+        else { Invoke-QacFadeIn $c ($Start + $Max * $Step) 0 }
         $i++
     }
 }
 
 # Calls OnFrame with progress 0..1 (eased) for Ms ms after Delay ms, ending exactly at 1. Without
 # motion it is called once, with 1. StartOn: an element; the time starts when it is first shown.
-function Start-KitTween([int]$Ms, [scriptblock]$OnFrame, $State, [int]$Delay = 0, $StartOn = $null) {
-    if (-not $script:KitMotion) { & $OnFrame 1.0 $State; return }
+function Start-QacTween([int]$Ms, [scriptblock]$OnFrame, $State, [int]$Delay = 0, $StartOn = $null) {
+    if (-not $script:QacMotion) { & $OnFrame 1.0 $State; return }
     & $OnFrame 0.0 $State
     $t = New-Object Windows.Threading.DispatcherTimer([Windows.Threading.DispatcherPriority]::Render)
     $t.Interval = [TimeSpan]::FromMilliseconds(15)
@@ -295,13 +254,13 @@ function Start-KitTween([int]$Ms, [scriptblock]$OnFrame, $State, [int]$Delay = 0
         $q = 1 - [Math]::Pow(1 - $p, 3)
         try { & $g.frame $q $g.state } catch { $s.Stop() }
     })
-    if ($StartOn -and -not $StartOn.IsLoaded) { Add-KitWaiting $StartOn @{ timer = $t }; return }
+    if ($StartOn -and -not $StartOn.IsLoaded) { Add-QacWaiting $StartOn @{ timer = $t }; return }
     $t.Start()
 }
 
 # Moves a bar's fill to a new width: eased with motion, at once without (or when Now).
-function Set-KitWidth($El, [double]$Width, [bool]$Now = $false) {
-    if (-not $script:KitMotion -or $Now) {
+function Set-QacWidth($El, [double]$Width, [bool]$Now = $false) {
+    if (-not $script:QacMotion -or $Now) {
         $El.BeginAnimation([Windows.FrameworkElement]::WidthProperty, $null)
         $El.Width = $Width
         return
@@ -311,25 +270,25 @@ function Set-KitWidth($El, [double]$Width, [bool]$Now = $false) {
     $El.Width = $Width
     if ([Math]::Abs($from - $Width) -lt 0.5) { return }
     $a = New-Object Windows.Media.Animation.DoubleAnimation($from, $Width, (New-Object Windows.Duration([TimeSpan]::FromMilliseconds(380))))
-    $a.EasingFunction = New-KitEase
+    $a.EasingFunction = New-QacEase
     $a.FillBehavior = [Windows.Media.Animation.FillBehavior]::Stop
     $El.BeginAnimation([Windows.FrameworkElement]::WidthProperty, $a)
 }
 
 # A soft ring that grows and fades behind a running icon, over and over (nothing without motion).
-function New-KitPulse([double]$Size, [string]$Color = '#2563EB') {
-    if (-not $script:KitMotion) { return $null }
+function New-QacPulse([double]$Size, [string]$Color = '#2563EB') {
+    if (-not $script:QacMotion) { return $null }
     $e = New-Object Windows.Shapes.Ellipse
     $e.Width = $Size; $e.Height = $Size
     $e.Fill = Get-Brush $Color
     $e.IsHitTestVisible = $false
     $e.Opacity = 0
     $e.HorizontalAlignment = 'Center'; $e.VerticalAlignment = 'Center'
-    $t = Get-KitTransform $e 'scale'
+    $t = Get-QacTransform $e 'scale'
     $d = New-Object Windows.Duration([TimeSpan]::FromMilliseconds(1700))
     foreach ($p in @([Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty)) {
         $a = New-Object Windows.Media.Animation.DoubleAnimation(1.0, 1.5, $d)
-        $a.EasingFunction = New-KitEase
+        $a.EasingFunction = New-QacEase
         $a.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
         $t.BeginAnimation($p, $a)
     }
@@ -340,7 +299,7 @@ function New-KitPulse([double]$Size, [string]$Color = '#2563EB') {
 }
 
 # The big "all done" mark: a green circle that pops, and a white check that draws itself in.
-function New-KitDoneMark([double]$Size = 54) {
+function New-QacDoneMark([double]$Size = 54) {
     $g = New-Object Windows.Controls.Grid
     $g.Width = $Size + 2; $g.Height = $Size + 2
     $e = New-Object Windows.Shapes.Ellipse
@@ -358,23 +317,23 @@ function New-KitDoneMark([double]$Size = 54) {
     $p.IsHitTestVisible = $false
     [void]$g.Children.Add($p)
     [Windows.Automation.AutomationProperties]::SetName($g, 'Done')
-    if ($script:KitMotion) {
+    if ($script:QacMotion) {
         $len = 0.0
         for ($i = 1; $i -lt 3; $i++) { $len += [Math]::Sqrt([Math]::Pow($pts[$i][0] - $pts[$i - 1][0], 2) + [Math]::Pow($pts[$i][1] - $pts[$i - 1][1], 2)) }
         $units = $len / $p.StrokeThickness + 1
         $dash = New-Object Windows.Media.DoubleCollection
         $dash.Add($units); $dash.Add($units)
         $p.StrokeDashArray = $dash
-        $p.BeginAnimation([Windows.Shapes.Shape]::StrokeDashOffsetProperty, (New-KitKeys $units 0 200 340))
-        Invoke-KitPop $e 0 420 0.5
+        $p.BeginAnimation([Windows.Shapes.Shape]::StrokeDashOffsetProperty, (New-QacKeys $units 0 200 340))
+        Invoke-QacPop $e 0 420 0.5
     }
     return $g
 }
 
 # A short, light burst of confetti from the middle of a small element (once; nothing stays). Only
 # for a real success, and nothing at all without motion.
-function Add-KitCelebration($Target) {
-    if (-not $script:KitMotion -or $null -eq $Target) { return }
+function Add-QacCelebration($Target) {
+    if (-not $script:QacMotion -or $null -eq $Target) { return }
     $cv = New-Object Windows.Controls.Canvas
     $cv.IsHitTestVisible = $false
     $cv.ClipToBounds = $false
@@ -401,9 +360,9 @@ function Add-KitCelebration($Target) {
         $piece.RenderTransform = $tg
         $piece.RenderTransformOrigin = New-Object Windows.Point(0.5, 0.5)
         $delay = 120 + $rnd.Next(0, 80)
-        $mv.BeginAnimation([Windows.Media.TranslateTransform]::XProperty, (New-KitKeys 0 ([Math]::Cos($angle) * $dist) $delay 820))
-        $mv.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, (New-KitKeys 0 ([Math]::Sin($angle) * $dist + 16) $delay 900))
-        $rot.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty, (New-KitKeys 0 ($rnd.Next(180, 540)) $delay 900))
+        $mv.BeginAnimation([Windows.Media.TranslateTransform]::XProperty, (New-QacKeys 0 ([Math]::Cos($angle) * $dist) $delay 820))
+        $mv.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, (New-QacKeys 0 ([Math]::Sin($angle) * $dist + 16) $delay 900))
+        $rot.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty, (New-QacKeys 0 ($rnd.Next(180, 540)) $delay 900))
         $fade = New-Object Windows.Media.Animation.DoubleAnimationUsingKeyFrames
         [void]$fade.KeyFrames.Add((New-Object Windows.Media.Animation.DiscreteDoubleKeyFrame(0, [Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::Zero))))
         [void]$fade.KeyFrames.Add((New-Object Windows.Media.Animation.DiscreteDoubleKeyFrame(1, [Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds($delay)))))
@@ -423,14 +382,14 @@ function Add-KitCelebration($Target) {
 }
 
 # A light press on any button: it dips a little and comes back. Once per program.
-function Register-KitPressFeedback {
-    if ([AppDomain]::CurrentDomain.GetData('KitPressFeedback')) { return }
-    [AppDomain]::CurrentDomain.SetData('KitPressFeedback', $true)
+function Register-QacPressFeedback {
+    if ([AppDomain]::CurrentDomain.GetData('QacPressFeedback')) { return }
+    [AppDomain]::CurrentDomain.SetData('QacPressFeedback', $true)
     $h = [Windows.Input.MouseButtonEventHandler]{
         param($s, $e)
-        if (-not $script:KitMotion) { return }
+        if (-not $script:QacMotion) { return }
         try {
-            $t = Get-KitTransform $s 'scale'
+            $t = Get-QacTransform $s 'scale'
             if (-not $t) { return }
             foreach ($p in @([Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty)) {
                 $a = New-Object Windows.Media.Animation.DoubleAnimation(1.0, 0.965, (New-Object Windows.Duration([TimeSpan]::FromMilliseconds(90))))

@@ -1105,23 +1105,23 @@ test('reduced motion (Windows animations off): nothing moves and every page is b
     }
     Test-QacStill $p; Test-QacStill $q
     $texts = New-Object System.Collections.ArrayList; Read-QacTexts $p $texts
-    ConvertTo-Json -Compress -InputObject @{ motion = (Test-KitMotion); moving = $script:moving; faded = $script:faded; moved = $script:moved; waiting = $script:KitWait.Count
+    ConvertTo-Json -Compress -InputObject @{ motion = (Test-QacMotion); moving = $script:moving; faded = $script:faded; moved = $script:moved; waiting = $script:QacWait.Count
       score = [string]$m.score; ringShowsScore = $texts.Contains([string]$m.score); ringAtZero = $texts.Contains('0'); lock = $script:QacPw.lock.Tag.move.Y }`;
-  const still = withPages(body, { KIT_NO_MOTION: '1', KIT_MOTION: '' });
+  const still = withPages(body, { QAC_NO_MOTION: '1', QAC_MOTION: '' });
   assert.equal(still.motion, false);
   assert.deepEqual([still.moving, still.faded, still.moved, still.waiting], [0, 0, 0, 0], 'no animation, nothing faded or moved, nothing waiting to move');
   assert.equal(still.ringShowsScore, true, 'the ring shows the score at once');
   assert.equal(still.lock, -7, 'the lock is drawn open (Very weak)');
-  const moving = withPages(body, { KIT_NO_MOTION: '', KIT_MOTION: '1' });
+  const moving = withPages(body, { QAC_NO_MOTION: '', QAC_MOTION: '1' });
   assert.equal(moving.motion, true);
   assert.ok(moving.waiting > 5, 'with motion, the cards and icons wait to move in when shown');
   assert.ok(moving.moved > 0, 'with motion, elements get their move and pop transforms');
   assert.equal(moving.ringAtZero, true, 'with motion, the ring starts at 0 and counts up when shown');
   // Pictures (and so the tests' pictures) never move.
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
-  assert.match(app, /if \(\$Preview -and -not \(\$env:QAC_PREVIEW_AT_MS -and \$env:KIT_MOTION -eq '1'\)\) \{ \$script:KitMotion = \$false \}/);
+  assert.match(app, /if \(\$Preview -and -not \(\$env:QAC_PREVIEW_AT_MS -and \$env:QAC_MOTION -eq '1'\)\) \{ \$script:QacMotion = \$false \}/);
   const uw = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1'), 'utf8');
-  assert.match(uw, /if \(\$PreviewFile\) \{ \$script:KitMotion = \$false \}/);
+  assert.match(uw, /if \(\$PreviewFile\) \{ \$script:QacMotion = \$false \}/);
   assert.match(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1'), 'utf8'), /\[Windows\.SystemParameters\]::ClientAreaAnimation/);
 });
 
@@ -1291,11 +1291,11 @@ test('the sidebar: Home, Last report, Updates, History, Settings, then a TRAININ
 test('the update screens are in the QAC look: the app turns the theme on before it shows them', () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   const at = (x) => app.indexOf(x);
-  const parts = at("'collect\\WindowParts.ps1'"), theme = at("Set-KitTheme 'qac'"), pages = at("'QacPages.ps1'"), upd = at("'collect\\Update-Windows.ps1'");
+  const parts = at("'collect\\WindowParts.ps1'"), theme = at("Set-QacTheme 'qac'"), pages = at("'QacPages.ps1'"), upd = at("'collect\\Update-Windows.ps1'");
   assert.ok(parts > 0 && theme > parts, 'the theme is turned on after WindowParts.ps1 is loaded');
   assert.ok(pages > 0 && upd > pages && upd > theme, 'the look and its parts are ready before the update screens load');
   const uw = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1'), 'utf8');
-  assert.match(uw, /function Test-QacLook \{ return \(\$script:KitTheme -eq 'qac' -and/, 'only the qac theme reshapes the screens');
+  assert.match(uw, /function Test-QacLook \{ return \(\$script:QacTheme -eq 'qac' -and/, 'only the qac theme reshapes the screens');
 });
 
 const pageNames = ['home', 'home-first', 'overview', 'overview-first', 'history', 'history-detail', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed', 'passwords', 'passwords-empty', 'ai', 'dialog'];

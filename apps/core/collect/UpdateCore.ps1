@@ -1,17 +1,17 @@
-# Computer Check-Up Kit: the work behind the update step on Windows. Dot-sourced by
-# Update-Windows.ps1 and, while the update window is open, by its background worker.
-# All settings are in $global:CheckupUpd (see Initialize-Upd); progress goes to task hashtables
-# that the window reads, or to the console when there is no window.
+# QAC Computer Guardian: the work behind the update step on Windows. Dot-sourced by
+# Update-Windows.ps1 and, while the update screens are open, by their background worker.
+# All settings are in $global:QacCoreUpd (see Initialize-Upd); progress goes to task hashtables
+# that the screens read, or to the console when there is no window.
 
 $VendorTool = @{ Dell = 'Dell Command | Update'; HP = 'HP Image Assistant'; Lenovo = 'Lenovo Client Update' }
 
 function Initialize-Upd([hashtable]$Settings) {
-    $global:CheckupUpd = $Settings
-    if (-not $global:CheckupUpd.Utf8) { $global:CheckupUpd.Utf8 = New-Object System.Text.UTF8Encoding($false) }
+    $global:QacCoreUpd = $Settings
+    if (-not $global:QacCoreUpd.Utf8) { $global:QacCoreUpd.Utf8 = New-Object System.Text.UTF8Encoding($false) }
 }
 
 function Say([string]$Text, [string]$Color = 'Gray') {
-    if (-not $global:CheckupUpd.Quiet -and -not $global:CheckupUpd.Windowed) { Write-Host $Text -ForegroundColor $Color }
+    if (-not $global:QacCoreUpd.Quiet -and -not $global:QacCoreUpd.Windowed) { Write-Host $Text -ForegroundColor $Color }
 }
 
 function Format-CleanText($Value) {
@@ -25,12 +25,12 @@ function Format-CleanText($Value) {
 # on screen nothing offers to restart the PC ($U.PowerHold).
 $FirmwareHoldPattern = '(?i)Firmware update status is uncertain'
 $FirmwareHoldWords = 'A firmware update may still be finishing. Leave this PC on and plugged in for at least an hour before you restart it or turn it off.'
-# A step that found nothing to do (the same rule as the report's, app/engine.js updNoop).
+# A step that found nothing to do (the same rule as the app's engine, updNoop).
 $NoopPattern = '(?i)^bypassed\b|already (up to date|there|on the newest)|no (office )?change was needed|found no updates|nothing to (do|install|download)|had started no update'
 
 # The scripts' words, for the people who use QAC Computer Guardian: no error codes, package ids or
-# technician's wording ("verify before handoff", "SoftPaqs"), and a next step they can take.
-# Only what the window shows is changed: update.json keeps the scripts' own words for the report.
+# specialist wording ("verify before handoff", "SoftPaqs"), and a next step they can take.
+# Only what the window shows is changed: update.json keeps the scripts' own words for the history.
 function Get-PlainStepText([string]$Text) {
     $s = "$Text".Trim()
     if (-not $s) { return '' }
@@ -56,7 +56,7 @@ function Get-PlainStepText([string]$Text) {
     # Upper-case reason names (Lenovo's INSTALLER_FAILURE); short words such as (BIOS) stay.
     $s = $s -creplace '\s*\((?=[A-Z_]*_|[A-Z]{6})[A-Z_]{3,40}\)', ''
     $s = $s -creplace ',\s*(?=[A-Z_]*_|[A-Z]{6})[A-Z_]{3,40}\)', ')'
-    # The technician's words, said as a step people can take.
+    # Specialist words, said as a step people can take.
     $s = $s -replace '\s*;?\s*(?:Restart if needed; )?verify before handoff', ''
     $s = $s -replace '\s*;?\s*see the technical log', ''
     $s = $s -replace '\brequests a full shutdown, not a restart\.\s*Inspect the vendor result before any power action\.?', 'needs a full shutdown instead of a restart. When the updates are done, shut the PC down from the Start menu, then turn it on again.'
@@ -71,7 +71,7 @@ function Get-PlainStepText([string]$Text) {
     $s = $s -replace ';\s*(?:review manually|review vendor results|verify in the vendor tool)\.?', ('. ' + $again)
     $s = $s -replace 'Check the network and Windows Update service, then retry\.?', 'Check the internet connection, restart the PC, then run the updates again.'
     $s = $s -replace ',? then retry\b', ', then run the updates again'
-    $s = $s -replace '\bremain for technician review', 'are still waiting'
+    $s = $s -replace '\bremain for later review', 'are still waiting'
     $s = $s -replace '\bother recommendations remain for review', 'others may wait for a later run'
     # Case is kept, so a sentence still starts with a capital.
     $s = $s -creplace '\bRun setup again to retry\b', 'Run the updates again'
@@ -117,7 +117,7 @@ $NetCodes = '(?i)0x8024402C|0x80072EE7|0x80072EFD|0x80072EFE|0x80072EE2|0x80072F
 # Starts a check of the internet (Windows' own test page), without waiting for it.
 function Start-NetCheck {
     $url = 'http://www.msftconnecttest.com/connecttest.txt'
-    if ($env:CHECKUP_NET_URL) { $url = $env:CHECKUP_NET_URL }
+    if ($env:QAC_NET_URL) { $url = $env:QAC_NET_URL }
     $c = @{ task = $null; client = $null; until = (Get-Date).AddSeconds(5) }
     try {
         $c.client = New-Object Net.WebClient
@@ -147,7 +147,7 @@ function Test-Internet {
 
 # ------------------------------------------------------------------ winget --
 
-# Where winget is. As PC Care finds it (winget_deploy.ps1, Resolve-WinGet): the App Installer
+# Where winget is: the App Installer
 # package's own folder (newest version), which works from any administrator account; then the
 # usual command. The update step runs as administrator, and winget's usual shortcut (in the
 # person's own AppData\Local\Microsoft\WindowsApps) and anything else on Path can be replaced by
@@ -201,27 +201,11 @@ function Find-Winget {
     return $null
 }
 
-# Whether winget answers (PC Care: Test-WinGetResponds).
+# Whether winget answers.
 function Test-WingetWorks([string]$Exe) {
     if (-not $Exe) { return $false }
     $r = Invoke-Quiet $Exe '--version' 30
     return (-not $r.timedOut -and $r.code -eq 0)
-}
-
-# PC Care's winget repair (update\repair_winget.ps1): registers App Installer for this
-# account or, failing that, repairs it with Microsoft's WinGet module after checking that every
-# file of it is signed by Microsoft. Returns winget's path, or $null.
-function Repair-Winget {
-    $U = $global:CheckupUpd
-    $script = [IO.Path]::Combine($U.ScriptDir, 'update\repair_winget.ps1')
-    if (-not [IO.File]::Exists($script)) { return $null }
-    Say '  winget is not working on this PC. Repairing it (this can take a few minutes)...'
-    $ps = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
-    [void](Invoke-Quiet $ps ('-NoProfile -ExecutionPolicy Bypass -File "' + $script + '"') 600)
-    $w = Find-Winget
-    if (Test-WingetWorks $w) { Say '  winget is working again.' 'Green'; return $w }
-    Say '  winget could not be repaired. Programs can still be removed; updating them needs winget.' 'Yellow'
-    return $null
 }
 
 # The rows of winget's table(s), read from the right (names have spaces; ids and versions do
@@ -260,8 +244,8 @@ function Read-WingetTable([string]$Text) {
 
 # Full winget ids of the installed programs winget knows ("winget export" never cuts them short).
 function Get-WingetFullIds {
-    $U = $global:CheckupUpd
-    $f = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'checkup-winget-' + [guid]::NewGuid().ToString('N') + '.json')
+    $U = $global:QacCoreUpd
+    $f = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'qac-winget-' + [guid]::NewGuid().ToString('N') + '.json')
     try {
         [void](Invoke-Quiet $U.Winget ('export -o "' + $f + '" --source winget --accept-source-agreements --disable-interactivity') 180)
         if (-not [IO.File]::Exists($f)) { return @() }
@@ -277,7 +261,7 @@ function Get-WingetFullIds {
 }
 
 function Get-WingetUpdates {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     if ($U.AppUpdatesFile) {
         $rows = Read-WingetTable ([IO.File]::ReadAllText($U.AppUpdatesFile))
         return @{ ok = $true; list = @($rows) }
@@ -292,8 +276,8 @@ function Get-WingetUpdates {
     # Read-WingetTable returns its list as one object: wrapping it in @() would make a list of
     # one list, and every row would then be read as all of them at once.
     $rows = Read-WingetTable $r.out
-    # A cut-short id is matched to the one full id it starts with, as PC Care's
-    # winget_verify.ps1 does; with no single match the program is not updated by winget.
+    # A cut-short id is matched to the one full id it starts with;
+    # with no single match the program is not updated by winget.
     $cut = [string][char]0x2026
     if (@($rows | Where-Object { "$($_.id)".EndsWith($cut) }).Count -gt 0) {
         $full = @(Get-WingetFullIds)
@@ -308,14 +292,14 @@ function Get-WingetUpdates {
     return @{ ok = (-not $failed -or $list.Count -gt 0); list = $list }
 }
 
-# A winget id as PC Care accepts one (winget_deploy.ps1, Assert-PlanPackage), or $null.
+# A winget id in the form that is accepted, or $null.
 function Get-SafeWingetId($Id) {
     $s = "$Id".Trim()
     if ($s -match '^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$') { return $s }
     return $null
 }
 
-# PC Care's reading of winget's exit codes (winget_deploy.ps1): which mean nothing needed
+# How winget's exit codes are read: which mean nothing needed
 # doing, which are worth one more try after the other programs, and what each failure means.
 $WG_NO_CHANGE = @{
     '-1978335189' = 'Already up to date'                                    # 0x8A15002B
@@ -401,7 +385,7 @@ function Get-UninstallRoots {
             }
         }
     } catch {}
-    $me = $global:CheckupUpd.MySid
+    $me = $global:QacCoreUpd.MySid
     if ($me -and -not $seen.ContainsKey($me)) { $roots += @{ path = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'; scope = 'user'; sid = $me } }
     return $roots
 }
@@ -444,7 +428,7 @@ function Test-SystemPart([string]$Uninstall, [string]$KeyName) {
 }
 
 function Get-InstalledPrograms {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $list = @()
     if ($U.AppsFile) {
         # PowerShell 5.1 passes a parsed JSON array on as one object; a variable unrolls it.
@@ -481,7 +465,7 @@ function Get-InstalledPrograms {
     return @($list | Sort-Object { $_.name })
 }
 
-# Runs a program with no window and returns @{ code; out; timedOut }. Like PC Care, its
+# Runs a program with no window and returns @{ code; out; timedOut }. Its
 # output is read for at most 10 seconds after it ends: a helper it leaves running (an app an
 # installer starts, a copy of an uninstaller) can hold the output open for ever.
 function Invoke-Quiet([string]$Exe, [string]$Arguments, [int]$TimeoutSec) {
@@ -521,27 +505,7 @@ function Invoke-Quiet([string]$Exe, [string]$Arguments, [int]$TimeoutSec) {
 
 # ----------------------------------------------------------- program review --
 
-# Program icons recorded by the BEFORE check-up (PNG data URIs), by lower-case name.
-function Get-SavedIcons {
-    $out = @{}
-    $U = $global:CheckupUpd
-    if (-not $U.Visit) { return $out }
-    $file = [IO.Path]::Combine($U.Visit, 'before.json')
-    if (-not [IO.File]::Exists($file)) { return $out }
-    try {
-        Add-Type -AssemblyName System.Web.Extensions
-        $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-        $ser.MaxJsonLength = [int]::MaxValue
-        $doc = $ser.DeserializeObject([IO.File]::ReadAllText($file, $U.Utf8))
-        foreach ($a in @($doc['software']['apps'])) {
-            $icon = "$($a['icon'])"
-            if ($icon -match '^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$' -and $icon.Length -lt 40000) { $out[("$($a['name'])").ToLower()] = $icon }
-        }
-    } catch {}
-    return $out
-}
-
-# "1.10.2" against "1.9": numbers compared part by part, like the report's engine.
+# "1.10.2" against "1.9": numbers compared part by part, like the app's engine.
 function Compare-Version([string]$A, [string]$B) {
     $pa = @([regex]::Matches($A, '\d+') | ForEach-Object { [long]$_.Value })
     $pb = @([regex]::Matches($B, '\d+') | ForEach-Object { [long]$_.Value })
@@ -555,13 +519,13 @@ function Compare-Version([string]$A, [string]$B) {
     return 0
 }
 
-# The programs the report would question, by the same rules (collect/rules.json comes from
-# app/kb.js): lower-case name -> @{ kind = pup|remote|old|flag|unknown; verdict = remove|ask|update; why }.
+# The programs the app's check would question, by the same rules (collect/rules.json comes from
+# the knowledge base, kb.js): lower-case name -> @{ kind = pup|remote|old|flag|unknown; verdict = remove|ask|update; why }.
 function Get-ProgramReview($Apps) {
     $out = @{}
-    $file = [IO.Path]::Combine($global:CheckupUpd.ScriptDir, 'rules.json')
+    $file = [IO.Path]::Combine($global:QacCoreUpd.ScriptDir, 'rules.json')
     if (-not [IO.File]::Exists($file)) { return $out }
-    $rules = [IO.File]::ReadAllText($file, $global:CheckupUpd.Utf8) | ConvertFrom-Json
+    $rules = [IO.File]::ReadAllText($file, $global:QacCoreUpd.Utf8) | ConvertFrom-Json
     $push = {
         param($app, $kind, $verdict, $why)
         $k = $app.name.ToLower()
@@ -602,7 +566,7 @@ function ConvertTo-Sentence([string]$Text) {
 # ------------------------------------------------------------- this computer
 
 function Get-Windows11Source {
-    $dir = [IO.Path]::Combine($global:CheckupUpd.KitRoot, 'Windows 11')
+    $dir = [IO.Path]::Combine($global:QacCoreUpd.AppRoot, 'Windows 11')
     if (-not [IO.Directory]::Exists($dir)) { return $null }
     # The ISO's files, unzipped into the folder (or one folder down), are used first.
     $cands = @($dir) + @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
@@ -616,13 +580,13 @@ function Get-Windows11Source {
     return $null
 }
 
-if (-not ('CheckupKit.Cpu' -as [type])) {
+if (-not ('QacCore.Cpu' -as [type])) {
     try {
-        Add-Type -Namespace CheckupKit -Name Cpu -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);'
+        Add-Type -Namespace QacCore -Name Cpu -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);'
     } catch {}
 }
 
-# The report's own Windows 11 rules (app/engine.js, cpuWin11 and win11Eligibility).
+# The app's own Windows 11 rules (engine.js, cpuWin11 and win11Eligibility).
 function Test-CpuWin11([string]$Cpu) {
     $c = ($Cpu.ToLower() -replace '\(r\)|\(tm\)', '' -replace '\s+', ' ')
     if (-not $c.Trim()) { return $null }
@@ -682,7 +646,7 @@ function Get-Win11Eligibility([string]$Cpu, $TpmPresent, [string]$TpmVersion, $R
 function Get-Win11Readiness {
     $cpu = ''; $tpmPresent = $null; $tpmVersion = ''; $ram = $null; $disk = $null; $legacy = $false; $ind = @()
     try { $cpu = ("$((@(Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop))[0].Name)" -replace '\s+', ' ').Trim() } catch {}
-    if ($global:CheckupUpd.PretendCpu) { $cpu = $global:CheckupUpd.PretendCpu }
+    if ($global:QacCoreUpd.PretendCpu) { $cpu = $global:QacCoreUpd.PretendCpu }
     try {
         $t = @(Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftTpm' -ClassName Win32_Tpm -ErrorAction Stop)
         if ($t.Count -gt 0) { $tpmPresent = $true; $tpmVersion = ("$($t[0].SpecVersion)".Split(',')[0]).Trim() } else { $tpmPresent = $false }
@@ -704,7 +668,7 @@ function Get-Facts {
     $os = [Environment]::OSVersion.Version
     $f.build = $os.Build
     $f.windows10 = ($os.Major -eq 10 -and $os.Build -lt 22000)
-    if ($global:CheckupUpd.PretendWindows10) { $f.windows10 = $true }
+    if ($global:QacCoreUpd.PretendWindows10) { $f.windows10 = $true }
     $f.is64 = [Environment]::Is64BitOperatingSystem
     $f.osName = 'Windows'
     try {
@@ -715,7 +679,7 @@ function Get-Facts {
     } catch {}
     # Windows 11 24H2 and later need SSE4.2 and POPCNT; every processor with AVX has both.
     $f.sse42 = $true
-    try { $f.sse42 = [CheckupKit.Cpu]::IsProcessorFeaturePresent(38) -or [CheckupKit.Cpu]::IsProcessorFeaturePresent(39) -or [CheckupKit.Cpu]::IsProcessorFeaturePresent(40) } catch {}
+    try { $f.sse42 = [QacCore.Cpu]::IsProcessorFeaturePresent(38) -or [QacCore.Cpu]::IsProcessorFeaturePresent(39) -or [QacCore.Cpu]::IsProcessorFeaturePresent(40) } catch {}
     $f.freeGB = $null
     try { $f.freeGB = [Math]::Round((New-Object IO.DriveInfo($env:SystemDrive)).AvailableFreeSpace / 1GB, 1) } catch {}
     $f.office = $false
@@ -731,7 +695,7 @@ function Get-Facts {
     try {
         $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
         $m = "$($cs.Manufacturer)"
-        if ($global:CheckupUpd.PretendMaker) { $m = $global:CheckupUpd.PretendMaker }
+        if ($global:QacCoreUpd.PretendMaker) { $m = $global:QacCoreUpd.PretendMaker }
         if ($m -match 'dell') { $f.vendor = 'Dell' } elseif ($m -match '^hp|hewlett') { $f.vendor = 'HP' } elseif ($m -match 'lenovo') { $f.vendor = 'Lenovo' }
         $model = "$($cs.Model)"
         if ($f.vendor -eq 'Lenovo') { try { $model = "$((Get-CimInstance -ClassName Win32_ComputerSystemProduct -ErrorAction Stop).Version)" } catch {} }
@@ -755,8 +719,7 @@ function Get-Facts {
         elseif (-not $f.sse42) { $f.win11Block = 'This processor is too old for Windows 11 (it lacks SSE4.2 and POPCNT).' }
         elseif ($null -ne $f.freeGB -and $f.freeGB -lt 30) { $f.win11Block = ('Setup needs about 30 GB free on drive C:. There is {0} GB.' -f $f.freeGB) }
         elseif (-not $f.win11) {
-            if ($global:CheckupUpd.Personal) { $f.win11Block = 'The Windows 11 files are not installed with this app, so the upgrade cannot be offered here.' }
-            else { $f.win11Block = 'Put the Windows 11 files (the ISO, or its files unzipped) in the "Windows 11" folder on the stick.' }
+            $f.win11Block = 'The Windows 11 files are not installed with this app, so the upgrade cannot be offered here.'
         }
     }
     # Only a PC Microsoft supports gets plain setup; any other has its check skipped, and is told so.
@@ -772,32 +735,23 @@ function Get-Facts {
 
 # ---------------------------------------------------------------- the plan --
 
-# Programs ignored in an earlier visit of this computer (update.json of the visit folders in the
-# same case folder, oldest first; choosing update or remove later ends it). By name and winget id.
+# Programs ignored in an earlier run (the runs in update.json in the data folder, oldest first;
+# choosing update or remove later ends it). By name and winget id.
 function Get-IgnoredPrograms {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $out = @{}
-    if (-not $U.Visit) { return $out }
-    $case = [IO.Path]::GetDirectoryName("$($U.Visit)".TrimEnd('\', '/'))
-    if (-not $case -or -not [IO.Directory]::Exists($case)) { return $out }
-    if ($U.IgnoreFileOnly -and -not [IO.Directory]::Exists($U.Visit)) { return $out }
-    $dirs = @([IO.Directory]::GetDirectories($case))
-    [Array]::Sort($dirs, [StringComparer]::Ordinal)
-    # The installed app keeps every run in the one update.json of its data folder.
-    if ($U.IgnoreFileOnly) { $dirs = @($U.Visit) }
-    foreach ($d in $dirs) {
-        $file = [IO.Path]::Combine($d, 'update.json')
-        if (-not [IO.File]::Exists($file)) { continue }
-        try { $doc = [IO.File]::ReadAllText($file, $U.Utf8) | ConvertFrom-Json } catch { continue }
-        foreach ($run in @($doc.runs)) {
-            if (-not $run -or $run.dryRun -eq $true) { continue }
-            foreach ($p in @($run.programs)) {
-                if (-not $p) { continue }
-                foreach ($k in @("$($p.name)".ToLower(), "$($p.id)".ToLower())) {
-                    if (-not $k) { continue }
-                    if ($p.action -eq 'ignore') { $out[$k] = $true }
-                    elseif (($p.action -eq 'update' -or $p.action -eq 'remove') -and $p.result -ne 'skipped') { $out.Remove($k) }
-                }
+    if (-not $U.DataDir -or -not [IO.Directory]::Exists($U.DataDir)) { return $out }
+    $file = [IO.Path]::Combine($U.DataDir, 'update.json')
+    if (-not [IO.File]::Exists($file)) { return $out }
+    try { $doc = [IO.File]::ReadAllText($file, $U.Utf8) | ConvertFrom-Json } catch { return $out }
+    foreach ($run in @($doc.runs)) {
+        if (-not $run -or $run.dryRun -eq $true) { continue }
+        foreach ($p in @($run.programs)) {
+            if (-not $p) { continue }
+            foreach ($k in @("$($p.name)".ToLower(), "$($p.id)".ToLower())) {
+                if (-not $k) { continue }
+                if ($p.action -eq 'ignore') { $out[$k] = $true }
+                elseif (($p.action -eq 'update' -or $p.action -eq 'remove') -and $p.result -ne 'skipped') { $out.Remove($k) }
             }
         }
     }
@@ -805,7 +759,7 @@ function Get-IgnoredPrograms {
 }
 
 function Get-Choices($Apps, $Updates, $Review) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $rows = New-Object System.Collections.ArrayList
     $byName = @{}
     foreach ($a in $Apps) {
@@ -884,7 +838,7 @@ function Get-Choices($Apps, $Updates, $Review) {
 # as that account, without administrator rights (a one-off scheduled task on its desktop), so
 # files that account can change never run with administrator rights.
 function Get-RunAs($P) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $r = @{ asUser = $false; sid = $null; label = '' }
     if ($P.scope -ne 'user') { return $r }
     $sid = $P.sid
@@ -903,8 +857,8 @@ function Get-RunAs($P) {
 # Removes the one-off tasks a stopped earlier run may have left (Invoke-AsUser removes its own).
 function Remove-StaleTasks {
     try {
-        foreach ($t in @(Get-ScheduledTask -TaskName 'Computer Check-Up Kit *' -ErrorAction Stop)) {
-            if ($t.TaskName -match '^Computer Check-Up Kit [0-9a-f]{32}$') { Unregister-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -Confirm:$false -ErrorAction SilentlyContinue }
+        foreach ($t in @(Get-ScheduledTask -TaskName 'QAC Computer Guardian *' -ErrorAction Stop)) {
+            if ($t.TaskName -match '^QAC Computer Guardian [0-9a-f]{32}$') { Unregister-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -Confirm:$false -ErrorAction SilentlyContinue }
         }
     } catch {}
 }
@@ -929,7 +883,7 @@ function Test-ConsoleExe([string]$Exe) {
 # only SYSTEM, Administrators and this account can change it, and the account it runs as ($Sid)
 # can only read it. run.vbs is made new, so a file someone else put there first is never used.
 function Get-HiddenCommand([string]$Exe, [string]$Arguments, [string]$Sid = '') {
-    $dir = [IO.Path]::Combine($env:ProgramData, 'CheckupKit-' + [guid]::NewGuid().ToString('N'))
+    $dir = [IO.Path]::Combine($env:ProgramData, 'QacCore-' + [guid]::NewGuid().ToString('N'))
     if ([IO.Directory]::Exists($dir)) { throw 'The folder for the hidden start already exists.' }
     $inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
     $none = [Security.AccessControl.PropagationFlags]::None
@@ -954,7 +908,7 @@ function Get-HiddenCommand([string]$Exe, [string]$Arguments, [string]$Sid = '') 
 }
 
 function Invoke-AsUser([string]$Exe, [string]$Arguments, [int]$TimeoutSec, [string]$Sid, $Task = $null) {
-    $name = 'Computer Check-Up Kit ' + [guid]::NewGuid().ToString('N')
+    $name = 'QAC Computer Guardian ' + [guid]::NewGuid().ToString('N')
     $hidden = $null
     try {
         if (Test-ConsoleExe $Exe) { $hidden = Get-HiddenCommand $Exe $Arguments $Sid; $Exe = $hidden.exe; $Arguments = $hidden.args }
@@ -988,7 +942,7 @@ function Invoke-AsUser([string]$Exe, [string]$Arguments, [int]$TimeoutSec, [stri
 
 # winget for a program installed for one account: that account's own winget command.
 function Get-UserWinget([string]$Sid) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     try {
         $pf = (Get-ItemProperty -LiteralPath ('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $Sid) -ErrorAction Stop).ProfileImagePath
         $w = [IO.Path]::Combine([Environment]::ExpandEnvironmentVariables("$pf"), 'AppData\Local\Microsoft\WindowsApps\winget.exe')
@@ -1069,7 +1023,7 @@ function Invoke-Watched($Task, [string]$Exe, [string]$Arguments, [int]$TimeoutSe
 
 # Runs winget with no window, as the account a program belongs to. Returns @{ code; timedOut; skipped }.
 function Invoke-Winget($Task, [string]$Arguments, $RunAs, [int]$TimeoutSec) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     if ($RunAs.asUser) {
         $Task.stage = ''
         $code = Invoke-AsUser (Get-UserWinget $RunAs.sid) $Arguments $TimeoutSec $RunAs.sid $Task
@@ -1138,10 +1092,10 @@ function Get-Remover($E, [bool]$Expand) {
         return @{ kind = 'msi'; exe = $msi; args = ('/x ' + $guid + ' /qn /norestart'); text = ('msiexec.exe /x ' + $guid + ' /qn /norestart') }
     }
     # A program winget installed as a "portable" one: its uninstall entry is a winget command.
-    # The kit builds the quiet command itself from the entry's id.
+    # The app builds the quiet command itself from the entry's id.
     if ($u -match '(?i)^"?winget(\.exe)?"?\s+uninstall\s+--product-code\s+"?([A-Za-z0-9][A-Za-z0-9._+-]{0,200})"?\s*$') {
         $wg = 'winget.exe'
-        if ($Expand -and $global:CheckupUpd.Winget -and $global:CheckupUpd.Winget -match '\\') { $wg = $global:CheckupUpd.Winget }
+        if ($Expand -and $global:QacCoreUpd.Winget -and $global:QacCoreUpd.Winget -match '\\') { $wg = $global:QacCoreUpd.Winget }
         $a = 'uninstall --product-code "' + $Matches[2] + '" --silent --disable-interactivity --accept-source-agreements'
         return @{ kind = 'winget'; exe = $wg; args = $a; text = ('winget ' + $a) }
     }
@@ -1275,8 +1229,7 @@ function Wait-ProgramClosed($Task, $E, [string]$Name = '') {
     } finally { $Task.canClose = $false; $Task.closeRequest = $false }
 }
 
-# Whether Windows Installer is busy, without touching its lock (PC Care:
-# Test-WindowsInstallerBusy). $true, $false, or $null when it cannot tell.
+# Whether Windows Installer is busy, without touching its lock. $true, $false, or $null when it cannot tell.
 function Test-InstallerBusy {
     $h = $null
     try {
@@ -1290,7 +1243,7 @@ function Test-InstallerBusy {
     }
 }
 
-# What is installing, in PC Care's words (Get-InstallerBlockerTable).
+# What is installing, in plain words.
 function Get-InstallerBusyWith {
     $table = @(
         @('^officec2rclient$|^officeclicktorun$', 'Office updates'), @('^(dcu-cli|dellcommandupdate)$', 'Dell Command Update'),
@@ -1306,7 +1259,7 @@ function Get-InstallerBusyWith {
 }
 
 # Waits, at most $Seconds, while Windows Installer is busy with something else; then goes on
-# and lets the installer report what it finds (as PC Care does).
+# and lets the installer report what it finds.
 function Wait-InstallerIdle($Task, [int]$Seconds) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     $t0 = Get-Date
@@ -1341,7 +1294,7 @@ function Set-Skipped($Task) {
         if (-not $Task.rec) {
             $P = $Task.item
             $Task.rec = @{ name = $P.name; id = $P.id; action = $P.action; version = $P.version; available = $P.available; result = 'skipped'; code = $null; message = '' }
-            $global:CheckupUpd.Run.programs += $Task.rec
+            $global:QacCoreUpd.Run.programs += $Task.rec
         }
         $Task.rec.result = 'skipped'
         if ($Task.skip -eq 'ignore') { $Task.rec.action = 'ignore'; $Task.rec.result = 'done' }
@@ -1351,8 +1304,8 @@ function Set-Skipped($Task) {
     Set-Task $Task 'skipped' $msg
 }
 
-# One more try after the other programs, for a failure that can clear (PC Care retries
-# these once). False when it has had its second try.
+# One more try after the other programs, for a failure that can clear (these are retried
+# once). False when it has had its second try.
 function Request-Retry($Task, $Rec, $Code, [string]$Message) {
     if ($Task.retried) { return $false }
     $Task.retry = $true
@@ -1364,7 +1317,7 @@ function Request-Retry($Task, $Rec, $Code, [string]$Message) {
 }
 
 function Invoke-ProgramAction($Task) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $P = $Task.item
     if (-not $Task.rec) {
         $Task.rec = @{ name = $P.name; id = $P.id; action = $P.action; version = $P.version; available = $P.available; result = 'failed'; code = $null; message = '' }
@@ -1393,7 +1346,7 @@ function Invoke-ProgramAction($Task) {
 }
 
 function Invoke-ProgramUpdate($Task, $P, $Rec) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $id = Get-SafeWingetId $P.id
     if (-not $id) { Complete-Program $Task $Rec 'failed' 'winget does not list an update for it.'; return }
     $wa = 'upgrade --id "' + $id + '" --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity'
@@ -1433,7 +1386,7 @@ function Invoke-ProgramUpdate($Task, $P, $Rec) {
             return
         }
     }
-    # Check it took (as PC Care's winget_verify.ps1 does): the same entry still showing the
+    # Check it took: the same entry still showing the
     # same version means it did not.
     $changed = $true
     if ($before -and $P.key) {
@@ -1457,7 +1410,7 @@ function Invoke-ProgramUpdate($Task, $P, $Rec) {
 # Waits for the installed version to change: some installers go on after they return, and some
 # add a new entry beside the old one.
 function Wait-NewVersion($Task, $P, [string]$Before) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $sec = 90
     if ($null -ne $U.VersionWaitSec) { $sec = $U.VersionWaitSec }
     $deadline = (Get-Date).AddSeconds($sec)
@@ -1482,7 +1435,7 @@ function Get-UnchangedAdvice([string]$Name) {
 }
 
 function Invoke-ProgramRemoval($Task, $P, $Rec) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $entry = Read-UninstallEntry $P
     if ($null -eq $entry) {
         if ($P.key -and (Test-UninstallKey $P.key)) { Complete-Program $Task $Rec 'not-needed' 'It was already removed.' }
@@ -1608,10 +1561,10 @@ function Get-PlanTasks($Plan, $Facts) {
     return ,$tasks
 }
 
-# What a task's row shows. In QAC Computer Guardian (Personal) the scripts' words are made plain.
+# What a task's row shows: the scripts' words are made plain.
 function Get-TaskText([string]$Detail) {
     $s = Format-CleanText $Detail
-    if ($global:CheckupUpd.Personal) { $s = Format-CleanText (Get-PlainStepText $s) }
+    $s = Format-CleanText (Get-PlainStepText $s)
     return $s
 }
 
@@ -1659,7 +1612,7 @@ function Get-NewestRestoreNumber {
 }
 # Makes a restore point and confirms that Windows has it: @{ ok; message; help }.
 function New-VerifiedRestorePoint([string]$Description) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     if ($U.DryRun) {
         if ($U.PretendNoRestore) { return @{ ok = $false; message = 'Dry run: pretended that no restore point could be made'; help = '' } }
         return @{ ok = $true; message = 'Dry run: would make a restore point' }
@@ -1696,12 +1649,11 @@ function New-VerifiedRestorePoint([string]$Description) {
 }
 
 function Get-RestorePointName {
-    if ($global:CheckupUpd.Personal) { return 'Before QAC Computer Guardian updates' }
-    return 'Before Computer Check-Up updates'
+    return 'Before QAC Computer Guardian updates'
 }
 
-function New-CheckupRestorePoint($Task) {
-    $U = $global:CheckupUpd
+function New-QacCoreRestorePoint($Task) {
+    $U = $global:QacCoreUpd
     Set-TaskProgress $Task 'Making a restore point...' $null
     $r = New-VerifiedRestorePoint (Get-RestorePointName)
     $U.RestoreOk = [bool]$r.ok
@@ -1714,7 +1666,6 @@ function ConvertTo-Signed($Code) {
     try { return [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]([int64]$Code -band 0xFFFFFFFFL)), 0) } catch { return [int]$Code }
 }
 
-# Runs one of PC Care's scripts and passes on its progress lines (@@WTS_STEP@@{json}).
 # Stops a process and every process it started.
 function Stop-ProcessTree([int]$Id) {
     try {
@@ -1727,9 +1678,10 @@ function Stop-ProcessTree([int]$Id) {
         [void]$k.WaitForExit(30000)
     } catch {}
 }
-# Runs one of PC Care's scripts, at most 2 hours (the limit PC Care gives them).
-function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Arguments, [int]$LimitSec = 7200) {
-    $U = $global:CheckupUpd
+# Runs one of the update scripts and passes on its progress lines (@@QAC_CORE_STEP@@{json}),
+# at most 2 hours.
+function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Arguments, [int]$LimitSec = 7200) {
+    $U = $global:QacCoreUpd
     $path = [IO.Path]::Combine($U.ScriptDir, 'update\' + $File)
     $step = @{ key = $Key; state = 'failed'; message = '' }
     $U.Run.steps += $step
@@ -1740,7 +1692,7 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
         Set-Task $Task 'done' $step.message
         return
     }
-    if (-not [IO.File]::Exists($path)) { $step.message = $(if ($U.Personal) { 'Missing from the app: update\' } else { 'Missing from the kit: update\' }) + $File; Set-Task $Task 'failed' $step.message; return }
+    if (-not [IO.File]::Exists($path)) { $step.message = 'Missing from the app: update\' + $File; Set-Task $Task 'failed' $step.message; return }
     $last = $null
     $p = $null
     try {
@@ -1778,9 +1730,9 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
             $line = $read.Result
             if ($null -eq $line) { break }
             $read = $p.StandardOutput.ReadLineAsync()
-            if (-not $line.StartsWith('@@WTS_STEP@@')) { continue }
+            if (-not $line.StartsWith('@@QAC_CORE_STEP@@')) { continue }
             try {
-                $j = $line.Substring(12) | ConvertFrom-Json
+                $j = $line.Substring(17) | ConvertFrom-Json
                 $last = $j
                 $pct = $null
                 if ($null -ne $j.progress) { $pct = [double]$j.progress }
@@ -1834,10 +1786,10 @@ function Invoke-CareScript($Task, [string]$Key, [string]$File, [string]$Argument
     Set-Task $Task $step.state $step.message
 }
 
-# PC Care's driver step needs HP Image Assistant already installed; winget installs it
+# The HP driver step needs HP Image Assistant already installed; winget installs it
 # (machine-wide, from HP) when it is missing.
 function Install-HpImageAssistant($Task) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     if ($U.DryRun -or -not $U.Winget) { return }
     $paths = @(
         [IO.Path]::Combine("$env:ProgramFiles", 'HP\HP Image Assistant\HPImageAssistant.exe'),
@@ -1859,7 +1811,7 @@ function Get-Win11OpenText([bool]$SkipCheck) {
 }
 
 function Start-Windows11Setup($Task, $Source, [bool]$SkipCheck) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $step = @{ key = 'win11'; state = 'failed'; message = '' }
     $U.Run.steps += $step
     if ($U.DryRun) {
@@ -1894,15 +1846,15 @@ function Start-Windows11Setup($Task, $Source, [bool]$SkipCheck) {
 }
 
 # Restarts the PC as the Start menu does: a program with unsaved work can stop it and ask.
-function Restart-CheckupPC {
+function Restart-QacCorePC {
     Say '  Restarting... (a program with unsaved work may ask first)'
     [void](Invoke-Quiet ([IO.Path]::Combine($env:SystemRoot, 'System32\shutdown.exe')) '/r /t 0' 30)
 }
 function Save-Run {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     # SaveDryRun is for tests only: a dry run is saved (marked dryRun) so the file can be checked.
-    if (($U.DryRun -and -not $U.SaveDryRun) -or -not $U.Visit -or -not [IO.Directory]::Exists($U.Visit)) { return }
-    $file = [IO.Path]::Combine($U.Visit, 'update.json')
+    if (($U.DryRun -and -not $U.SaveDryRun) -or -not $U.DataDir -or -not [IO.Directory]::Exists($U.DataDir)) { return }
+    $file = [IO.Path]::Combine($U.DataDir, 'update.json')
     $runs = @()
     if ([IO.File]::Exists($file)) {
         $text = $null
@@ -1918,7 +1870,7 @@ function Save-Run {
             $runs = @(@($old.runs) | Where-Object { $_ -and -not ($_.id -and $_.id -eq $U.Run.id) })
         } else {
             # Damaged: kept beside it under another name, never overwritten.
-            [IO.File]::Move($file, [IO.Path]::Combine($U.Visit, ('update (unreadable {0}).json' -f (Get-Date -Format 'yyyy-MM-dd HHmmss'))))
+            [IO.File]::Move($file, [IO.Path]::Combine($U.DataDir, ('update (unreadable {0}).json' -f (Get-Date -Format 'yyyy-MM-dd HHmmss'))))
         }
     }
     $runs += $U.Run
@@ -1930,24 +1882,14 @@ function Save-Run {
 }
 # Saves the run so far, so a stop or power cut part-way still leaves a record of what was done.
 function Save-Progress {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $U.Run.finishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
     try { Save-Run } catch {
         if (-not $U.SaveWarned) { $U.SaveWarned = $true; Say ('  Could not save update.json: ' + $_.Exception.Message) 'Yellow' }
     }
 }
-# A run with only the winget repair, when it was repaired before anything was chosen.
-function Save-WingetRepair([bool]$Ok) {
-    $U = $global:CheckupUpd
-    $now = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-    $state = 'done'; $msg = 'Repaired winget (Microsoft''s app installer) so programs can be updated.'
-    if (-not $Ok) { $state = 'failed'; $msg = 'Tried to repair winget (Microsoft''s app installer), but it still does not work.' }
-    $U.Run = @{ id = [guid]::NewGuid().ToString('N'); startedAt = $now; finishedAt = $now; computer = $env:COMPUTERNAME; steps = @(@{ key = 'winget'; state = $state; message = $msg }); programs = @(); restartNeeded = $false; dryRun = $false }
-    Save-Progress
-}
-
 function Invoke-PlanTask($T, $Facts) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     if ($T.kind -ne 'restore' -and -not $U.RestoreOk) {
         $T.skip = 'norestore'
         Say ('  ' + $T.title) 'Cyan'
@@ -1961,9 +1903,9 @@ function Invoke-PlanTask($T, $Facts) {
     $T.state = 'running'
     try {
         switch ($T.kind) {
-            'restore' { New-CheckupRestorePoint $T }
+            'restore' { New-QacCoreRestorePoint $T }
             'program' {
-                # As PC Care does before it installs anything: refresh winget's catalog once.
+                # Before it installs anything: refresh winget's catalog once.
                 if (-not $U.Refreshed -and -not $U.DryRun -and $U.Winget -and -not $U.AppUpdatesFile) {
                     $U.Refreshed = $true
                     Set-TaskProgress $T 'Refreshing winget''s catalog...' $null
@@ -1971,15 +1913,15 @@ function Invoke-PlanTask($T, $Facts) {
                 }
                 Invoke-ProgramAction $T
             }
-            'office' { Invoke-CareScript $T 'office' 'office_update.ps1' '' }
+            'office' { Invoke-QacCoreScript $T 'office' 'office_update.ps1' '' }
             'windows' {
                 $wa = '-Mode Install -BypassWsus'
                 if ($T.title -match 'drivers') { $wa += ' -IncludeDrivers' }
-                Invoke-CareScript $T 'windows-updates' 'windows_update.ps1' $wa
+                Invoke-QacCoreScript $T 'windows-updates' 'windows_update.ps1' $wa
             }
             'drivers' {
                 if ($Facts.vendor -eq 'HP') { Install-HpImageAssistant $T }
-                Invoke-CareScript $T 'drivers' 'vendor_driver_update.ps1' ''
+                Invoke-QacCoreScript $T 'drivers' 'vendor_driver_update.ps1' ''
             }
             'win11' {
                 $U.Run.finishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
@@ -1995,10 +1937,10 @@ function Invoke-PlanTask($T, $Facts) {
     if ($T.kind -eq 'restore') { $U.Run.steps += @{ key = 'restore-point'; state = $T.state; message = $T.detail } }
 }
 
-# The second try for programs whose failure can clear (PC Care retries those once, after
+# The second try for programs whose failure can clear (retried once, after
 # the others and once Windows Installer is free).
 function Invoke-Retries($List, $Facts) {
-    if (-not $global:CheckupUpd.DryRun) { Start-Sleep -Seconds 15 }
+    if (-not $global:QacCoreUpd.DryRun) { Start-Sleep -Seconds 15 }
     foreach ($t in @($List)) {
         $t.retried = $true
         Invoke-PlanTask $t $Facts
@@ -2007,7 +1949,7 @@ function Invoke-Retries($List, $Facts) {
 }
 
 function Invoke-Plan($Tasks, $Facts, $Sync) {
-    $U = $global:CheckupUpd
+    $U = $global:QacCoreUpd
     $U.Run = @{ id = [guid]::NewGuid().ToString('N'); startedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = ''; computer = $env:COMPUTERNAME; steps = @(); programs = @(); restartNeeded = $false; dryRun = [bool]$U.DryRun }
     $U.Refreshed = $false
     $U.RestoreOk = $false

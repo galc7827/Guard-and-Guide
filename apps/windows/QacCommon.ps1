@@ -23,16 +23,14 @@ function Get-QacOverride([string]$Root, [string]$Name) {
     return ''
 }
 
-# Every place the app reads or writes. Root is the install folder (or the kit's folder in
-# development): the folder that holds collect\, app\ and qac\.
-# Root is the install folder (it holds QAC Computer Guardian.exe, collect\ and qac\), or in the
-# development checkout the repository (apps\windows is two folders down, the kit's scripts are in
-# apps\core\collect). Kit is the folder that holds collect\: the install folder, or the checkout's kit\.
+# Every place the app reads or writes. Root is the install folder (it holds QAC Computer Guardian.exe,
+# collect\ and qac\), or in the development checkout the repository (apps\windows is two folders
+# down). CoreDir is the folder that holds collect\: the install folder, or the checkout's apps\core.
 function Get-QacPaths([string]$ScriptDir) {
     $root = [IO.Path]::GetFullPath([IO.Path]::Combine($ScriptDir, '..\..'))
-    $kitDir = $root
+    $coreDir = $root
     if (-not [IO.File]::Exists([IO.Path]::Combine($root, 'collect\Assess-Windows.ps1')) -and -not (Test-QacUnderProgramFiles $root)) {
-        $kitDir = [IO.Path]::Combine($root, 'kit')
+        $coreDir = [IO.Path]::Combine($root, 'apps\core')
     }
     $data = Get-QacOverride $root 'QAC_DATA_DIR'
     if (-not $data) { $data = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'QAC Computer Guardian') }
@@ -44,12 +42,12 @@ function Get-QacPaths([string]$ScriptDir) {
     $helper = Get-QacOverride $root 'QAC_HELPER_FILE'
     if (-not $helper) { $helper = [IO.Path]::Combine($root, 'QAC helper.json') }
     return @{
-        Root = $root; Kit = $kitDir; DataDir = $data
+        Root = $root; CoreDir = $coreDir; DataDir = $data
         ChecksDir = [IO.Path]::Combine($data, 'checks'); SettingsFile = [IO.Path]::Combine($data, 'settings.json')
         UpdateFile = [IO.Path]::Combine($data, 'update.json')
         Exe = $exe; Icon = $ico; HelperFile = $helper
-        AssessScript = [IO.Path]::Combine($kitDir, 'collect\Assess-Windows.ps1')
-        UpdateScript = [IO.Path]::Combine($kitDir, 'collect\Update-Windows.ps1')
+        AssessScript = [IO.Path]::Combine($coreDir, 'collect\Assess-Windows.ps1')
+        UpdateScript = [IO.Path]::Combine($coreDir, 'collect\Update-Windows.ps1')
         TaskPrefix = (Get-QacOverride $root 'QAC_TASK_PREFIX')
         AssessArgs = (Get-QacOverride $root 'QAC_ASSESS_ARGS')
     }
@@ -143,7 +141,7 @@ function Read-QacHelperCard([string]$Path) {
 }
 
 # Settings > "Who to ask for help" (docs\DESIGN.md, "Need a hand?"): the helper file is changeable,
-# so other technicians can share the app with their own people. The file is written as
+# so whoever sets the app up can name their own person to ask. The file is written as
 # {"name":"...","contact":"..."} (UTF-8, no BOM), never through a link, and never half written.
 
 # True when the helper file's place holds something that must not be written through or replaced:

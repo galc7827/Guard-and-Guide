@@ -51,7 +51,7 @@ const run = (body, dataDir, env) => {
     body
   ].join('\n');
   const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-Command', script],
-    { encoding: 'utf8', timeout: 170000, env: Object.assign({}, process.env, { KIT_NO_MOTION: '1', KIT_MOTION: '', QAC_DATA_DIR: dataDir }, env || {}) });
+    { encoding: 'utf8', timeout: 170000, env: Object.assign({}, process.env, { QAC_NO_MOTION: '1', QAC_MOTION: '', QAC_DATA_DIR: dataDir }, env || {}) });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   return JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
 };
@@ -372,7 +372,7 @@ test('the sidebar: Scam safety is in the Training group (after the TRAINING labe
   assert.match(app, /'lessons' \{ \$S\.NavLessons\.IsChecked = \$true \}/);
   assert.match(app, /'lessons' \{ \$S\.LessonsScreen\.Visibility = 'Visible' \}/);
   assert.match(app, /if \(\$Name -eq 'lessons'\) \{ Show-QacLessonsPage \$S\.LessonsPanel/);
-  assert.match(app, /'lessons' \{ Invoke-KitStagger \$S\.LessonsPanel \}/);
+  assert.match(app, /'lessons' \{ Invoke-QacStagger \$S\.LessonsPanel \}/);
   for (const n of ['NavLessons', 'LessonsScreen', 'LessonsPanel']) assert.ok(new RegExp("'" + n + "'").test(app), n + ' is looked up');
   assert.match(app, /\$S\.LessonsScreen, \$S\.SettingsScreen\)/, 'its scroll bar is hidden in a picture taller than the screen, like the others');
   // The preview screens.

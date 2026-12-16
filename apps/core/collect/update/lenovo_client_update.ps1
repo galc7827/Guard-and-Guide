@@ -1,5 +1,4 @@
-# Copied from PC Care (the author's earlier tool, app/powershell/lenovo_client_update.ps1),
-# with its folder and product names changed for the Computer Check-Up Kit.
+# QAC Computer Guardian: Lenovo driver and firmware updates, run by the update step.
 [CmdletBinding()]
 param()
 
@@ -105,7 +104,7 @@ function Get-LenovoProtectedRoot {
     if ($programFiles -notmatch '\A[A-Za-z]:\\' -or -not (Test-SafePathComponents $programFiles)) {
         throw 'The protected Program Files location is unavailable.'
     }
-    return (Join-Path $programFiles 'Computer Check-Up Kit\VendorModules\Lenovo.Client.Update')
+    return (Join-Path $programFiles 'QAC Computer Guardian\VendorModules\Lenovo.Client.Update')
 }
 
 function Assert-LenovoProtectedDirectory {
@@ -132,7 +131,7 @@ function Initialize-LenovoProtectedDirectory {
 
 # The pinned module quotes a package path that contains spaces and then appends
 # a backslash, so its extract/install commands end in \" and Windows reads that
-# as a literal quote. Under "C:\Program Files\Computer Check-Up Kit" every Lenovo
+# as a literal quote. Under "C:\Program Files\QAC Computer Guardian" every Lenovo
 # installer was "not found". Payloads therefore live in a space-free folder that
 # is created with an administrators-only DACL (ProgramData itself lets users
 # create files, so an inherited DACL would not be protected).
@@ -141,7 +140,7 @@ function Get-LenovoPayloadCacheRoot {
     if ($programData -notmatch '\A[A-Za-z]:\\[^\s]*\z' -or -not (Test-SafePathComponents $programData)) {
         throw 'The ProgramData location is unavailable or contains spaces.'
     }
-    return (Join-Path $programData 'CheckUpKitLenovo')
+    return (Join-Path $programData 'QacCoreLenovo')
 }
 
 function New-LenovoPayloadCacheSecurity {

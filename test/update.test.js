@@ -631,21 +631,21 @@ test('no console window: a console program run as another account goes through a
   assert.deepEqual(got, ['True', 'False', '7']);
 });
 
-// The QAC app turns its look on (Set-KitTheme 'qac'); the kit's own window never has it.
+// The QAC app turns its look on (Set-QacTheme 'qac'); the kit's own window never has it.
 test('update window look: the kit keeps its own; the QAC theme reshapes it and it still parses', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
   const body = [
     "$ErrorActionPreference = 'Stop'",
     ". '" + path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1') + "'",
     '$kit = Get-UpdateWindowXaml',
-    '$same = ($kit -ceq $script:WindowXaml) -and -not (Test-QacLook) -and ((Get-KitColor \'#2563EB\') -eq \'#2563EB\')',
+    '$same = ($kit -ceq $script:WindowXaml) -and -not (Test-QacLook) -and ((Get-QacThemeColor \'#2563EB\') -eq \'#2563EB\')',
     // The theme alone is not the QAC look: its pages' parts must be there too.
-    "Set-KitTheme 'qac'",
+    "Set-QacTheme 'qac'",
     '$noParts = -not (Test-QacLook)',
     ". '" + path.join(ROOT, 'apps', 'windows', 'QacPages.ps1') + "'",
     '$q = Get-UpdateWindowXaml',
     '$w = [Windows.Markup.XamlReader]::Parse($q)',
     "$names = @('HeadBar', 'HeadTitle', 'FootBar', 'HeroCard', 'HeroActions', 'ProgressCard', 'ProgTitle', 'ProgNow', 'TaskList', 'BtnMain') | Where-Object { $null -eq $w.FindName($_) }",
-    "Set-KitTheme ''",
+    "Set-QacTheme ''",
     '$back = (Get-UpdateWindowXaml) -ceq $script:WindowXaml',
     "[Console]::Out.WriteLine((ConvertTo-Json -Compress @{ same = $same; noParts = $noParts; missing = @($names); blue = $q.Contains('#2563EB'); green = $q.Contains('#0E5C3A'); back = $back }))",
   ].join('\r\n');
@@ -675,7 +675,7 @@ if ($Look -eq 'qac') {
     # As QAC Computer Guardian does: the kit's window parts, its theme on, and its pages' parts.
     $collect = Split-Path $Update
     . ([IO.Path]::Combine($collect, 'WindowParts.ps1'))
-    Set-KitTheme 'qac'
+    Set-QacTheme 'qac'
     . ([IO.Path]::Combine((Split-Path (Split-Path $collect)), 'apps', 'windows', 'QacPages.ps1'))
     $Prefix = 'qac-'
 }

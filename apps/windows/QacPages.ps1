@@ -278,9 +278,9 @@ function New-QacScoreSign($Score, [bool]$Animate = $false) {
     $plate.Child = $in
     [Windows.Automation.AutomationProperties]::SetName($plate, ('Score ' + $Score + ' out of 100'))
     $plate.Tag = @{ number = $num }
-    if ($Animate -and $null -ne $Score -and "$Score" -match '^\d+$' -and (Test-KitMotion)) {
+    if ($Animate -and $null -ne $Score -and "$Score" -match '^\d+$' -and (Test-QacMotion)) {
         $st = @{ big = $num; score = [double]$Score }
-        Start-KitTween 900 { param($p, $st) $st.big.Text = [string][int][Math]::Round($st.score * $p) } $st 150 $plate
+        Start-QacTween 900 { param($p, $st) $st.big.Text = [string][int][Math]::Round($st.score * $p) } $st 150 $plate
     }
     return $plate
 }
@@ -412,7 +412,7 @@ function Get-QacTexts($Item) {
 }
 
 # When a card that is being added to Panel comes in (the page's cards come in one after another,
-# see Invoke-KitStagger), so what is inside it can move in step.
+# see Invoke-QacStagger), so what is inside it can move in step.
 function Get-QacStaggerDelay($Panel) { return ([Math]::Min($Panel.Children.Count, 10) * 35) }
 
 # A note box: a tinted card with a glyph and some words.
@@ -742,7 +742,7 @@ function Add-QacAttention($Panel, $Model) {
         $d = New-QacDot (Get-QacDotKind "$($a.status)") 36
         $d.Margin = '0,0,18,0'; $d.VerticalAlignment = 'Top'
         [void]$g.Children.Add($d)
-        Invoke-KitPop $d ((Get-QacStaggerDelay $Panel) + 170)
+        Invoke-QacPop $d ((Get-QacStaggerDelay $Panel) + 170)
         Add-QacHover $card
         $sp = New-Object Windows.Controls.StackPanel
         [Windows.Controls.Grid]::SetColumn($sp, 1)

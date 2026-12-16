@@ -101,7 +101,7 @@ apart) when the step appears.
 - `code`: a large spaced code (e.g. "482 913") in the sign font.
 
 Markers: each item with a `flag` gets the numbered amber marker just outside the item's right
-edge (inside the frame for phones), popping in (Invoke-KitPop / the Mac pop) in flag order.
+edge (inside the frame for phones), popping in (Invoke-QacPop / the Mac pop) in flag order.
 
 ## Progress
 

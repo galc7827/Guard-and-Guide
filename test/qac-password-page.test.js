@@ -41,7 +41,7 @@ const run = (body, env) => {
     body
   ].join('\n');
   const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
-    { encoding: 'utf8', timeout: 170000, env: Object.assign({}, process.env, { KIT_NO_MOTION: '1', KIT_MOTION: '' }, env || {}) });
+    { encoding: 'utf8', timeout: 170000, env: Object.assign({}, process.env, { QAC_NO_MOTION: '1', QAC_MOTION: '' }, env || {}) });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   return JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
 };

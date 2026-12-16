@@ -1,5 +1,4 @@
-# Copied from PC Care (the author's earlier tool, app/powershell/windows_update.ps1),
-# with its folder and product names changed for the Computer Check-Up Kit.
+# QAC Computer Guardian: Windows Update, run by the update step.
 [CmdletBinding()]
 param(
     [ValidateSet('Check', 'Download', 'InstallDownloaded', 'Install', 'Upgrade')]
@@ -7,7 +6,7 @@ param(
     [switch]$BypassWsus,
     [switch]$IncludeDrivers,
     # Mode Upgrade only: the Windows 11 version to move to and its build.
-    # Onsite Tech Toolkit passes the newest version Microsoft lists for existing
+    # The caller passes the newest version Microsoft lists for existing
     # PCs; the defaults are the built-in baseline (see the Upgrade section).
     [ValidatePattern('\A\d{2}H[12]\z')]
     [string]$TargetVersion = '26H2',
@@ -31,7 +30,7 @@ function Write-StepProgress {
         [bool]$RestartRequired = $false
     )
     $payload = [ordered]@{
-        marker = 'WTS_STEP_PROGRESS'
+        marker = 'QAC_CORE_STEP_PROGRESS'
         key = $progressKey
         state = $State
         message = $Message
@@ -39,7 +38,7 @@ function Write-StepProgress {
         restart_required = [bool]$RestartRequired
     }
     if ($State -in @('done', 'bypassed', 'attention', 'ready')) { $script:ResultWritten = $true }
-    Write-Output ('@@WTS_STEP@@' + ($payload | ConvertTo-Json -Compress))
+    Write-Output ('@@QAC_CORE_STEP@@' + ($payload | ConvertTo-Json -Compress))
 }
 $script:ResultWritten = $false
 
@@ -274,7 +273,7 @@ function Invoke-WuaInstall {
 }
 
 # Updates in the Upgrades classification move the PC to a new Windows version
-# (for example 26H2). They install too (owner decision 2026-11-05), each on its
+# (for example 26H2). They install too, each on its
 # own after the other updates, as does any update WUA marks for exclusive
 # handling (InstallationBehavior.Impact 2).
 $script:UpgradesCategory = '3689BDC8-B205-4AF4-8D4A-A63924C5E9D5'
@@ -433,7 +432,7 @@ function Save-WuaUpdates {
 # Update administrator API so Windows installs it. The registration sets no
 # approval gates, opts out of automatic restart, never replaces another
 # administrator, and is always removed in finally.
-$script:SettingsAdministratorName = 'Computer Check-Up Kit'
+$script:SettingsAdministratorName = 'QAC Computer Guardian'
 
 function Get-SettingsOfferKey {
     param([string]$UpdateId)
@@ -654,7 +653,7 @@ function Invoke-SettingsOffers {
     try {
         $null = [Windows.Management.Update.WindowsUpdateManager, Windows.Management.Update, ContentType=WindowsRuntime]
         $null = [Windows.Management.Update.WindowsUpdateAdministrator, Windows.Management.Update, ContentType=WindowsRuntime]
-        $manager = [Windows.Management.Update.WindowsUpdateManager]::new('ComputerCheckUpKit')
+        $manager = [Windows.Management.Update.WindowsUpdateManager]::new('QACComputerGuardian')
     } catch {
         Write-Output 'The Windows Settings update engine is not available on this Windows version; the Windows Update results stand.'
         return
@@ -735,14 +734,14 @@ function Invoke-SettingsOffers {
     }
 }
 
-# Windows version upgrade (Mode Upgrade, owner request 2026-11-06). The
+# Windows version upgrade (Mode Upgrade). The
 # baseline is the newest Windows 11 version this release was built for and the
 # only version the pinned enablement package below installs; change it
-# together with app/toolkit/windows_version.py and the package pins.
+# together with the package pins.
 $script:BaselineWindowsVersion = '26H2'
 $script:BaselineWindowsBuild = 26300
-# The version this run moves to (owner request 2026-11-11): -TargetVersion and
-# -TargetBuild, which Onsite Tech Toolkit reads from Microsoft's release
+# The version this run moves to: -TargetVersion and
+# -TargetBuild, read from Microsoft's release
 # information, never older than the baseline. A newer version always comes
 # from Windows Update.
 function Get-WindowsVersionRank {
@@ -823,7 +822,7 @@ function New-UpgradeWorkFolder {
             [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)))
     }
     $windows = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
-    $path = Join-Path $windows ('Temp\CheckUpKit-WindowsVersion-' + [guid]::NewGuid().ToString('N'))
+    $path = Join-Path $windows ('Temp\QacCore-WindowsVersion-' + [guid]::NewGuid().ToString('N'))
     if (Test-Path -LiteralPath $path) { throw 'The upgrade work folder already exists.' }
     # Created with its administrators-only DACL in one call, so no other
     # account can replace the package between verification and DISM.
@@ -1126,7 +1125,7 @@ try {
     }
     if ($targetPolicyChanged -and -not $policyChanged) { Restart-Service -Name wuauserv -Force }
 
-    # Every update Windows offers installs (owner decisions 2026-11-05):
+    # Every update Windows offers installs:
     # drivers, browse-only offers such as monthly Preview updates, and Windows
     # version updates. Offers that Windows Settings lists only on request are
     # handled after this search by Invoke-SettingsOffers.

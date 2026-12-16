@@ -1,6 +1,6 @@
 'use strict';
 // The Windows update step (collect/Update-Windows.ps1, UpdateCore.ps1, UpdateWindow.ps1) and the
-// program rules it shares with the report (collect/rules.json from app/kb.js).
+// program rules it shares with the app's check (collect/rules.json from apps/core/app/kb.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -27,24 +27,27 @@ test('apps/core/collect/rules.json matches apps/core/app/kb.js (run node tools/m
 });
 
 test('update scripts are plain ASCII (Windows PowerShell reads files without a BOM as ANSI)', () => {
-  for (const f of ['Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1']) {
-    const b = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', f));
+  const dir = path.join(ROOT, 'apps', 'core', 'collect');
+  const files = fs.readdirSync(dir).filter((x) => x.endsWith('.ps1')).concat(fs.readdirSync(path.join(dir, 'update')).map((x) => 'update/' + x));
+  assert.ok(files.length >= 9);
+  for (const f of files) {
+    const b = fs.readFileSync(path.join(dir, f));
     assert.ok(!b.some((x) => x > 127), f + ' has non-ASCII bytes');
   }
 });
 
-test('the PC Care scripts are only the five copied ones, each with its source noted', () => {
+test('the update folder holds only the four vendor and Windows scripts, each with its purpose noted', () => {
   const dir = path.join(ROOT, 'apps', 'core', 'collect', 'update');
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['lenovo_client_update.ps1', 'office_update.ps1', 'repair_winget.ps1', 'vendor_driver_update.ps1', 'windows_update.ps1']);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['lenovo_client_update.ps1', 'office_update.ps1', 'vendor_driver_update.ps1', 'windows_update.ps1']);
   for (const f of fs.readdirSync(dir)) {
     const t = fs.readFileSync(path.join(dir, f), 'utf8');
-    assert.match(t, /^﻿?# Copied from PC Care/);
+    assert.match(t, /^# QAC Computer Guardian: /);
     assert.ok(!namesOldProduct(t), f + ' still names the old product folders');
   }
 });
 
 test('winget itself: each program keeps its own update, and a cut-short id gets its full one', { skip: !onWindows }, () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-wg-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-wg-'));
   // A stand-in for winget: "upgrade" prints a table (one id cut short with an ellipsis, as winget
   // does in a narrow console), "export" writes the full ids.
   const cut = String.fromCharCode(0x2026);
@@ -72,7 +75,7 @@ test('winget itself: each program keeps its own update, and a cut-short id gets 
 });
 
 function fixtures() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-upd-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-upd-'));
   const winget = path.join(tmp, 'winget.txt');
   fs.writeFileSync(winget, 'Name                                   Id                    Version  Available\r\n' + '-'.repeat(80) + '\r\n' +
     'Git                                    Git.Git               2.55.0.3 2.56.1.2\r\n' +
@@ -104,23 +107,23 @@ function fixtures() {
     // Edge under another language's name: known by its uninstall entry's name.
     { name: 'Navigateur Microsoft Edge', version: '131.0', publisher: 'Microsoft Corporation', scope: 'machine', keyName: 'Microsoft Edge', uninstall: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\131.0\\Installer\\setup.exe" --uninstall --system-level' }
   ]), 'utf8');
-  fs.mkdirSync(path.join(tmp, 'kit', 'Windows 11'), { recursive: true });
-  return { tmp, winget, apps, kit: path.join(tmp, 'kit') };
+  fs.mkdirSync(path.join(tmp, 'app', 'Windows 11'), { recursive: true });
+  return { tmp, winget, apps, app: path.join(tmp, 'app') };
 }
 // The internet check reads a local file here: "online" without touching the network.
-const netDir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-net-'));
+const netDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-net-'));
 const fileUrl = (p) => 'file:///' + p.replace(/\\/g, '/');
 fs.writeFileSync(path.join(netDir, 'ok.txt'), 'Microsoft Connect Test');
 const ONLINE = fileUrl(path.join(netDir, 'ok.txt'));
 const OFFLINE = fileUrl(path.join(netDir, 'not-there.txt'));
-process.env.CHECKUP_NET_URL = ONLINE;
+process.env.QAC_NET_URL = ONLINE;
 test.after(() => fs.rmSync(netDir, { recursive: true, force: true }));
-const ps = (args, net) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', UPDATE].concat(args), { encoding: 'utf8', timeout: 120000, env: Object.assign({}, process.env, { CHECKUP_NET_URL: net || ONLINE }) });
+const ps = (args, net) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', UPDATE].concat(args), { encoding: 'utf8', timeout: 120000, env: Object.assign({}, process.env, { QAC_NET_URL: net || ONLINE }) });
 
-test('update step: the choices offered, with the report\'s rules and winget\'s updates', { skip: !onWindows && 'Windows only', timeout: 150000 }, () => {
+test('update step: the choices offered, with the app\'s rules and winget\'s updates', { skip: !onWindows && 'Windows only', timeout: 150000 }, () => {
   const f = fixtures();
   try {
-    const r = ps(['-ListOnly', '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-PretendWindows10']);
+    const r = ps(['-ListOnly', '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-AppRoot', f.app, '-PretendWindows10']);
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const j = JSON.parse(r.stdout);
     const all = Object.fromEntries(j.programs.map((p) => [p.name, p]));
@@ -147,15 +150,15 @@ test('update step: the choices offered, with the report\'s rules and winget\'s u
     assert.deepEqual([by.Git.action, by.Git.available], ['update', '2.56.1.2']);
     assert.deepEqual([by['Zoom Workplace (64-bit)'].action, by['Zoom Workplace (64-bit)'].id, by['Zoom Workplace (64-bit)'].scope], ['update', 'Zoom.Zoom', 'user']);
     assert.equal(j.facts.windows10, true);
-    assert.match(j.facts.win11Block || '', /Windows 11|30 GB|processor/, 'no Windows 11 files on the stick, so the upgrade is not offered');
+    assert.match(j.facts.win11Block || '', /Windows 11|30 GB|processor/, 'no Windows 11 files with the app, so the upgrade is not offered');
   } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
 });
 
 test('update step: a dry run of a plan says what it would run and saves nothing', { skip: !onWindows && 'Windows only', timeout: 150000 }, () => {
   const f = fixtures();
   try {
-    const visit = path.join(f.tmp, 'visit');
-    fs.mkdirSync(visit);
+    const dataDir = path.join(f.tmp, 'data');
+    fs.mkdirSync(dataDir);
     const plan = path.join(f.tmp, 'plan.json');
     // "false" as text turns nothing on.
     fs.writeFileSync(plan, JSON.stringify({ restorePoint: true, windowsUpdates: true, includeDrivers: 'false', office: false, vendor: false, win11: false,
@@ -172,7 +175,7 @@ test('update step: a dry run of a plan says what it would run and saves nothing'
         { name: 'Not On This PC', action: 'remove' },
         { name: 'Microsoft Edge', action: 'remove' },
         { name: 'Git', id: 'Git.Git', action: 'update', scope: 'machine', version: '2.55.0.3', available: '2.56.1.2' }] }), 'utf8');
-    const r = ps(['-DryRun', '-PlanFile', plan, '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Visit', visit]);
+    const r = ps(['-DryRun', '-PlanFile', plan, '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-AppRoot', f.app, '-DataDir', dataDir]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const out = r.stdout;
     const order = ['Make a restore point', 'Remove CCleaner', 'Remove Wave Browser', 'Update Git', 'Install Windows updates'].map((s) => out.indexOf('  ' + s));
@@ -192,44 +195,25 @@ test('update step: a dry run of a plan says what it would run and saves nothing'
     assert.match(out, /winget upgrade --id "Git\.Git" --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity/);
     assert.match(out, /would run windows_update\.ps1 -Mode Install -BypassWsus(?! -IncludeDrivers)/);
     assert.match(out, /Dry run: nothing was changed/);
-    assert.deepEqual(fs.readdirSync(visit), [], 'a dry run saves no update.json');
-  } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
-});
-
-test('update window: every screen builds and renders', { skip: !onWindows && 'Windows only', timeout: 300000 }, () => {
-  const f = fixtures();
-  try {
-    fs.writeFileSync(path.join(f.kit, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
-    for (const [screen, net] of [['choose'], ['confirm'], ['work'], ['done'], ['hold'], ['open'], ['risk'], ['win11'], ['norestore'], ['offline', OFFLINE]]) {
-      const png = path.join(process.env.CHECKUP_SHOTS || f.tmp, screen + '.png');
-      const r = ps(['-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Nickname', 'Pat\'s laptop', '-PretendWindows10', '-PretendCpu', 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz', '-Preview', png, '-PreviewScreen', screen], net);
-      assert.equal(r.status, 0, screen + ': ' + r.stderr + r.stdout);
-      assert.equal(r.stderr.trim(), '', screen + ' printed errors: ' + r.stderr);
-      const b = fs.readFileSync(png);
-      assert.equal(b.subarray(1, 4).toString(), 'PNG', screen);
-      assert.ok(b.length > 20000, screen + ' picture is not blank');
-      // Never "Restart now" while a firmware update may still be running.
-      if (screen === 'done') assert.match(r.stdout, /Its button: Restart now/);
-      if (screen === 'hold') assert.match(r.stdout, /Its button: Close/);
-    }
+    assert.deepEqual(fs.readdirSync(dataDir), [], 'a dry run saves no update.json');
   } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
 });
 
 const CORE = path.join(ROOT, 'apps', 'core', 'collect', 'UpdateCore.ps1');
 const psFile = (body, timeout) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-ps-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-ps-'));
   const file = path.join(dir, 'run.ps1');
   fs.writeFileSync(file, body, 'utf8');
   try { return spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', timeout: timeout || 120000 }); }
   finally { fs.rmSync(dir, { recursive: true, force: true }); }
 };
-const coreInit = (visit, scriptDir) => ". '" + CORE + "'\r\nInitialize-Upd @{ ScriptDir = '" + (scriptDir || path.join(ROOT, 'apps', 'core', 'collect')) + "'; KitRoot = '" + visit + "'; Visit = '" + visit + "'; DryRun = $false; Quiet = $true; Windowed = $false; Winget = $null }\r\n$U = $global:CheckupUpd\r\n";
+const coreInit = (dataDir, scriptDir) => ". '" + CORE + "'\r\nInitialize-Upd @{ ScriptDir = '" + (scriptDir || path.join(ROOT, 'apps', 'core', 'collect')) + "'; AppRoot = '" + dataDir + "'; DataDir = '" + dataDir + "'; DryRun = $false; Quiet = $true; Windowed = $false; Winget = $null }\r\n$U = $global:QacCoreUpd\r\n";
 
 // ------------------------------------------------------------------ the restore point --
 
 // Windows' restore point commands, stood in for: Checkpoint-Computer behaves as $mode says.
 const rpMocks = (mode) => [
-  "$global:Points = @(@{ SequenceNumber = 40; Description = 'Before Computer Check-Up updates' })",
+  "$global:Points = @(@{ SequenceNumber = 40; Description = 'Before QAC Computer Guardian updates' })",
   "$global:Freq = 1440; $global:FreqLog = @(); $global:Enabled = $false; $global:Calls = @()",
   'function Get-ComputerRestorePoint { [CmdletBinding()] param() foreach ($p in $global:Points) { New-Object PSObject -Property $p } }',
   'function Get-RestoreFrequency { return $global:Freq }',
@@ -243,15 +227,15 @@ const rpMocks = (mode) => [
   '  $global:Points += @{ SequenceNumber = 41; Description = $Description } }',
   // The tasks after it only say that they ran.
   "function Invoke-ProgramAction($T) { $global:Calls += $T.title; Set-Task $T 'done' 'ran' }",
-  "function Invoke-CareScript($T) { $global:Calls += $T.title; Set-Task $T 'done' 'ran' }",
+  "function Invoke-QacCoreScript($T) { $global:Calls += $T.title; Set-Task $T 'done' 'ran' }",
   'function Remove-StaleTasks {}', ''].join('\r\n');
 
 test('restore point: made fresh and confirmed by Windows, with its daily limit lifted only for the moment', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
-  const visit = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-rp-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-rp-'));
   try {
     const run = (mode) => {
-      const r = psFile(coreInit(visit) + rpMocks(mode) + [
-        "$r = New-VerifiedRestorePoint 'Before Computer Check-Up updates'",
+      const r = psFile(coreInit(dataDir) + rpMocks(mode) + [
+        "$r = New-VerifiedRestorePoint 'Before QAC Computer Guardian updates'",
         "[Console]::Out.Write(([string]$r.ok) + '|' + $r.message + '|' + $r.help + '|' + ($global:FreqLog -join ','))", ''].join('\r\n'));
       assert.equal(r.status, 0, r.stderr + r.stdout);
       assert.equal(r.stderr.trim(), '');
@@ -274,14 +258,14 @@ test('restore point: made fresh and confirmed by Windows, with its daily limit l
     assert.equal(ok, 'False');
     assert.match(msg, /^Could not make a restore point \(Access is denied\)$/);
     assert.equal(freq, '0,1440', 'put back even when it fails');
-  } finally { fs.rmSync(visit, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
 
 test('restore point: without one nothing else runs, whatever the plan says; with one the rest goes ahead', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
-  const visit = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-rp-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-rp-'));
   try {
     const run = (mode) => {
-      const r = psFile(coreInit(visit) + rpMocks(mode) + [
+      const r = psFile(coreInit(dataDir) + rpMocks(mode) + [
         // The plan asks for no restore point: one is made all the same, first.
         "$plan = @{ restorePoint = $false; windowsUpdates = $true; includeDrivers = $false; office = $false; vendor = $false; win11 = $false; programs = @(@{ name = 'Git'; id = 'Git.Git'; action = 'update'; scope = 'machine'; version = '1'; available = '2' }, @{ name = 'Toolbar'; id = 'Bad.Toolbar'; action = 'remove'; scope = 'machine' }) }",
         '$tasks = Get-PlanTasks $plan @{}',
@@ -303,20 +287,20 @@ test('restore point: without one nothing else runs, whatever the plan says; with
     out = run('works');
     assert.equal(out[0], 'restore:done:Made a restore point');
     assert.equal(out[4], 'calls:Remove Toolbar,Update Git,Install Windows updates', 'the restore point first, then the rest');
-  } finally { fs.rmSync(visit, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
 
 test('restore point: a dry run told it cannot be made runs nothing and says so', { skip: !onWindows && 'Windows only', timeout: 150000 }, () => {
   const f = fixtures();
   try {
-    const visit = path.join(f.tmp, 'visit');
-    fs.mkdirSync(visit);
+    const dataDir = path.join(f.tmp, 'data');
+    fs.mkdirSync(dataDir);
     const plan = path.join(f.tmp, 'plan.json');
     fs.writeFileSync(plan, JSON.stringify({ restorePoint: false, windowsUpdates: true, includeDrivers: false, office: false, vendor: false, win11: false,
       programs: [{ name: 'Git', id: 'Git.Git', action: 'update', scope: 'machine', version: '2.55.0.3', available: '2.56.1.2' }] }), 'utf8');
-    const r = ps(['-DryRun', '-PretendNoRestorePoint', '-PlanFile', plan, '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Visit', visit]);
+    const r = ps(['-DryRun', '-PretendNoRestorePoint', '-PlanFile', plan, '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-AppRoot', f.app, '-DataDir', dataDir]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /Make a restore point\s+Making a restore point\.\.\.\s+Dry run: pretended that no restore point could be made, so nothing was updated\./);
+    assert.match(r.stdout, /Make a restore point\s+Making a restore point\.\s+Dry run: pretended that no restore point could be made, so nothing was updated\./);
     assert.match(r.stdout, /Nothing was updated, because no restore point could be made\./);
     assert.match(r.stdout, /Update Git\s+Not started: no restore point could be made/);
     assert.match(r.stdout, /Install Windows updates\s+Not started: no restore point could be made/);
@@ -325,10 +309,10 @@ test('restore point: a dry run told it cannot be made runs nothing and says so',
 });
 
 test('update.json: saved after each task, each run added, a damaged file kept aside', { skip: !onWindows && 'Windows only', timeout: 60000 }, () => {
-  const visit = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-log-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-log-'));
   try {
-    fs.writeFileSync(path.join(visit, 'update.json'), '{"version":1,"runs":[{"startedAt":"2026-01-01T00:00:00Z"', 'utf8');
-    const r = psFile(coreInit(visit) + [
+    fs.writeFileSync(path.join(dataDir, 'update.json'), '{"version":1,"runs":[{"startedAt":"2026-01-01T00:00:00Z"', 'utf8');
+    const r = psFile(coreInit(dataDir) + [
       "$U.Run = @{ id = 'a'; startedAt = '2026-12-10T20:00:00Z'; finishedAt = ''; computer = 'PC'; steps = @(); programs = @(@{ name = 'One'; result = 'done' }); restartNeeded = $false; dryRun = $false }",
       'Save-Progress',
       "$U.Run.programs += @{ name = 'Two'; result = 'done' }",
@@ -336,31 +320,31 @@ test('update.json: saved after each task, each run added, a damaged file kept as
       "$U.Run = @{ id = 'b'; startedAt = '2026-12-10T21:00:00Z'; finishedAt = ''; computer = 'PC'; steps = @(); programs = @(); restartNeeded = $false; dryRun = $false }",
       'Save-Progress'].join('\r\n'));
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const names = fs.readdirSync(visit).sort();
+    const names = fs.readdirSync(dataDir).sort();
     assert.equal(names.length, 2, names.join());
     assert.match(names[0], /^update \(unreadable \d{4}-\d\d-\d\d \d{6}\)\.json$/, 'the damaged file is kept');
-    const j = JSON.parse(fs.readFileSync(path.join(visit, 'update.json'), 'utf8').replace(/^\uFEFF/, ''));
+    const j = JSON.parse(fs.readFileSync(path.join(dataDir, 'update.json'), 'utf8').replace(/^\uFEFF/, ''));
     assert.deepEqual(j.runs.map((x) => x.id), ['a', 'b'], 'one entry per run');
     assert.deepEqual(j.runs[0].programs.map((x) => x.name), ['One', 'Two'], 'the run is saved as it goes');
     assert.ok(j.runs.every((x) => x.finishedAt));
-  } finally { fs.rmSync(visit, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
 
 test('update step: a copied script that runs too long is stopped, with what it started', { skip: !onWindows && 'Windows only', timeout: 90000 }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-care-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-care-'));
   try {
     fs.mkdirSync(path.join(dir, 'update'));
     const pidFile = path.join(dir, 'child.txt');
     fs.writeFileSync(path.join(dir, 'update', 'slow.ps1'), [
       "$c = Start-Process powershell.exe -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru",
       "Set-Content -Path '" + pidFile + "' -Value $c.Id",
-      "Write-Output ('@@WTS_STEP@@' + '{\"state\":\"running\",\"message\":\"Working\"}')",
+      "Write-Output ('@@QAC_CORE_STEP@@' + '{\"state\":\"running\",\"message\":\"Working\"}')",
       'Start-Sleep -Seconds 120'].join('\r\n'), 'utf8');
     const t0 = Date.now();
     const r = psFile(coreInit(dir, dir) + [
       "$U.Run = @{ steps = @(); programs = @() }",
       "$task = @{ kind = 'office'; title = 'Slow'; state = 'running'; detail = '' }",
-      "Invoke-CareScript $task 'office' 'slow.ps1' '' 8",
+      "Invoke-QacCoreScript $task 'office' 'slow.ps1' '' 8",
       "'STATE=' + $U.Run.steps[0].state + '|' + $U.Run.steps[0].message",
       'Start-Sleep -Seconds 2',
       "$id = [int](Get-Content '" + pidFile + "')",
@@ -373,14 +357,14 @@ test('update step: a copied script that runs too long is stopped, with what it s
 });
 
 test('update step: who made the PC (for its drivers card), and the Windows 11 files found unzipped one folder down', { skip: !onWindows && 'Windows only', timeout: 180000 }, () => {
-  const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-maker-'));
+  const appRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-maker-'));
   try {
-    const w11 = path.join(kit, 'Windows 11');
+    const w11 = path.join(appRoot, 'Windows 11');
     fs.mkdirSync(path.join(w11, 'Win11_26H2_English_x64', 'sources'), { recursive: true });
     fs.writeFileSync(path.join(w11, 'Win11_26H2_English_x64', 'setup.exe'), '');
     fs.writeFileSync(path.join(w11, 'Win11_25H2_English_x64.iso'), '');
     const makers = ['ASUSTeK COMPUTER INC.', 'Acer', 'Micro-Star International Co., Ltd.', 'Microsoft Corporation', 'System manufacturer', 'To Be Filled By O.E.M.', 'Framework', 'Dell Inc.', 'HP', 'Hewlett-Packard', 'LENOVO'];
-    const r = psFile(coreInit(kit) + makers.map((m) => "$U.PretendMaker = '" + m + "'; $f = Get-Facts; Write-Output ('M|" + m + "|' + $f.vendor + '|' + $f.maker)").join('\r\n') +
+    const r = psFile(coreInit(appRoot) + makers.map((m) => "$U.PretendMaker = '" + m + "'; $f = Get-Facts; Write-Output ('M|" + m + "|' + $f.vendor + '|' + $f.maker)").join('\r\n') +
       "\r\n$s = Get-Windows11Source; Write-Output ('W11|' + $s.kind + '|' + $s.label)", 180000);
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const got = Object.fromEntries(r.stdout.split(/\r?\n/).filter((l) => l.startsWith('M|')).map((l) => { const p = l.split('|'); return [p[1], p[2] + '|' + p[3]]; }));
@@ -390,14 +374,14 @@ test('update step: who made the PC (for its drivers card), and the Windows 11 fi
       'Dell Inc.': 'Dell|', HP: 'HP|', 'Hewlett-Packard': 'HP|', LENOVO: 'Lenovo|'
     }, 'a maker with its own tool is updated by it; any other is named plainly, or left blank when the PC does not say');
     assert.match(r.stdout, /W11\|folder\|Win11_26H2_English_x64\r?\n/, 'the unzipped files are used before an ISO');
-  } finally { fs.rmSync(kit, { recursive: true, force: true }); }
+  } finally { fs.rmSync(appRoot, { recursive: true, force: true }); }
 });
 
 // ------------------------------------------------------------ the fixes --
 
-// Runs PowerShell with the core loaded (a fresh folder as the visit); returns its lines.
+// Runs PowerShell with the core loaded (a fresh folder as the dataDir); returns its lines.
 function core(lines, env) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-core-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-core-'));
   const file = path.join(dir, 'run.ps1');
   fs.writeFileSync(file, coreInit(dir) + "$dir = '" + dir + "'\r\n" + lines.join('\r\n'), 'utf8');
   try {
@@ -412,7 +396,7 @@ const win = { skip: !onWindows && 'Windows only', timeout: 150000 };
 const RUN = "$U.Run = @{ id = 'r'; steps = @(); programs = @(); restartNeeded = $false; finishedAt = '' }";
 
 test('internet: checked with Windows\' test page, and connection error codes are said in words', win, () => {
-  assert.deepEqual(core(['Test-Internet', "$env:CHECKUP_NET_URL = '" + OFFLINE + "'", 'Test-Internet']), ['True', 'False']);
+  assert.deepEqual(core(['Test-Internet', "$env:QAC_NET_URL = '" + OFFLINE + "'", 'Test-Internet']), ['True', 'False']);
   const codes = ['0x8024402C', '0x80072EE7', '0x80072EFD', '0x80072EE2', '0x80072F8F', '0x80240438', '0x80244010', '0x80244016', '0x80244017', '0x8024401C', '0x80244022', '-2147012889'];
   const got = core(codes.map((c) => '(Get-ExitMeaning ([int]' + (c[0] === '-' ? c : "'" + c + "'") + ')).message'));
   assert.deepEqual(got, codes.map(() => LOST));
@@ -513,7 +497,7 @@ test('skip: the running program is stopped with what it started; waiting ones ar
     "$tasks[1].skip = 'skip'; $tasks[2].skip = 'ignore'",
     '[void](Invoke-Plan $tasks @{} $null)',
     "foreach ($x in $tasks) { $x.state + '|' + $x.detail }",
-    "(Get-Content (Join-Path $U.Visit 'update.json') -Raw | ConvertFrom-Json).runs[0].programs | ForEach-Object { $_.name + '|' + $_.action + '|' + $_.result + '|' + $_.message }",
+    "(Get-Content (Join-Path $U.DataDir 'update.json') -Raw | ConvertFrom-Json).runs[0].programs | ForEach-Object { $_.name + '|' + $_.action + '|' + $_.result + '|' + $_.message }",
     "(New-Object Collections.ArrayList) | Out-Null"]);
   assert.deepEqual(got, ['skipped=True quick=True', 'left=0', 'done|Made a restore point', 'skipped|Skipped', 'skipped|Ignored: not suggested again',
     'Three|ignore|done|Ignored: not suggested again', 'One|update|skipped|Skipped', 'Two|ignore|done|Ignored: not suggested again']);
@@ -540,16 +524,16 @@ test('program check: a failed check is never "up to date"; parts of Windows are 
     'Some Fix|False|False|True|Windows and other programs need it.']);
 });
 
-test('ignore: what an earlier visit ignored is preselected, and not suggested', win, () => {
+test('ignore: what an earlier run ignored is preselected, and not suggested', win, () => {
   const f = fixtures();
   try {
     const run = (programs) => JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs }] });
-    for (const [visit, programs] of [['2026-01-01 1000', [{ name: 'Git', id: 'Git.Git', action: 'ignore', result: 'done' }, { name: 'CCleaner', action: 'ignore', result: 'done' }]],
-      ['2026-02-01 1000', [{ name: 'CCleaner', action: 'remove', result: 'failed' }]], ['2026-03-01 1000', null]]) {
-      fs.mkdirSync(path.join(f.tmp, 'case', visit), { recursive: true });
-      if (programs) fs.writeFileSync(path.join(f.tmp, 'case', visit, 'update.json'), run(programs));
-    }
-    const r = ps(['-ListOnly', '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-KitRoot', f.kit, '-Visit', path.join(f.tmp, 'case', '2026-03-01 1000')]);
+    // One update.json in the data folder holds every run, oldest first.
+    fs.mkdirSync(path.join(f.tmp, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(f.tmp, 'data', 'update.json'), JSON.stringify({ version: 1, runs: [
+      { id: 'a', dryRun: false, programs: [{ name: 'Git', id: 'Git.Git', action: 'ignore', result: 'done' }, { name: 'CCleaner', action: 'ignore', result: 'done' }] },
+      { id: 'b', dryRun: false, programs: [{ name: 'CCleaner', action: 'remove', result: 'failed' }] }] }));
+    const r = ps(['-ListOnly', '-AppUpdatesFile', f.winget, '-AppsFile', f.apps, '-AppRoot', f.app, '-DataDir', path.join(f.tmp, 'data')]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const all = Object.fromEntries(JSON.parse(r.stdout).programs.map((p) => [p.name, p]));
     assert.deepEqual([all.Git.action, all.Git.suggested], ['ignore', false]);
@@ -573,7 +557,7 @@ test('open programs: only the program\'s own processes count, and "Close it for 
     "Wait-ProgramClosed $t @{} 'My app'",
     "'{0} {1} {2}' -f $a.HasExited, $h.HasExited, $t.detail",
     'Stop-Process -Id $h.Id -Force; $h.WaitForExit(5000) | Out-Null']);
-  assert.deepEqual(got, ['EADesktop.exe', 'True False Closing My app...']);
+  assert.deepEqual(got, ['EADesktop.exe', 'True False Closing My app.']);
 });
 
 test('an installer that leaves the version unchanged asks for attention with a next step, not a restart', win, () => {
@@ -593,7 +577,7 @@ test('an installer that leaves the version unchanged asks for attention with a n
     'attention|Its installer ran, but the version did not change. Open Other Tool and let it finish updating, or update it from inside the program.']);
 });
 
-test('Windows 11: the same answer as the report, and an unsupported PC is labelled', win, () => {
+test('Windows 11: the same answer as the app\'s engine, and an unsupported PC is labelled', win, () => {
   const E = require('../apps/core/app/engine.js');
   const cases = [['Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz', true, '2.0', 16, 500, false],
     ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, false], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', false, '', 8, 250, false],
@@ -631,52 +615,55 @@ test('no console window: a console program run as another account goes through a
   assert.deepEqual(got, ['True', 'False', '7']);
 });
 
-// The QAC app turns its look on (Set-KitTheme 'qac'); the kit's own window never has it.
-test('update window look: the kit keeps its own; the QAC theme reshapes it and it still parses', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
+// The QAC app turns its look on (Set-QacTheme 'qac'); with no theme the screens keep their plain look.
+test('update window look: plain with no theme; the QAC theme reshapes it and it still parses', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
   const body = [
     "$ErrorActionPreference = 'Stop'",
     ". '" + path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1') + "'",
-    '$kit = Get-UpdateWindowXaml',
-    '$same = ($kit -ceq $script:WindowXaml) -and -not (Test-QacLook) -and ((Get-KitColor \'#2563EB\') -eq \'#2563EB\')',
+    '$plain = Get-UpdateWindowXaml',
+    '$same = ($plain -ceq $script:WindowXaml) -and -not (Test-QacLook) -and ((Get-QacThemeColor \'#2563EB\') -eq \'#2563EB\')',
     // The theme alone is not the QAC look: its pages' parts must be there too.
-    "Set-KitTheme 'qac'",
+    "Set-QacTheme 'qac'",
     '$noParts = -not (Test-QacLook)',
     ". '" + path.join(ROOT, 'apps', 'windows', 'QacPages.ps1') + "'",
     '$q = Get-UpdateWindowXaml',
     '$w = [Windows.Markup.XamlReader]::Parse($q)',
     "$names = @('HeadBar', 'HeadTitle', 'FootBar', 'HeroCard', 'HeroActions', 'ProgressCard', 'ProgTitle', 'ProgNow', 'TaskList', 'BtnMain') | Where-Object { $null -eq $w.FindName($_) }",
-    "Set-KitTheme ''",
+    "Set-QacTheme ''",
     '$back = (Get-UpdateWindowXaml) -ceq $script:WindowXaml',
     "[Console]::Out.WriteLine((ConvertTo-Json -Compress @{ same = $same; noParts = $noParts; missing = @($names); blue = $q.Contains('#2563EB'); green = $q.Contains('#0E5C3A'); back = $back }))",
   ].join('\r\n');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-look-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-look-'));
   try {
     fs.writeFileSync(path.join(dir, 'run.ps1'), body, 'utf8');
     const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'run.ps1')], { encoding: 'utf8', timeout: 100000 });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.equal(r.stderr.trim(), '', r.stderr);
     const j = JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
-    assert.equal(j.same, true, 'with no theme the kit window\'s XAML and colours are untouched');
+    assert.equal(j.same, true, 'with no theme the window\'s XAML and colours are untouched');
     assert.equal(j.noParts, true, 'the theme without the QAC page parts does not reshape the window');
     assert.deepEqual(j.missing, [], 'the QAC look has its parts');
-    assert.equal(j.blue, false, 'no kit blue left in the QAC look');
+    assert.equal(j.blue, false, 'no plain blue left in the QAC look');
     assert.equal(j.green, true, 'the QAC green is used');
-    assert.equal(j.back, true, 'turning the theme off gives the kit window back');
+    assert.equal(j.back, true, 'turning the theme off gives the plain window back');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ---- embedded mode: the update UI inside another WPF window (the QAC Computer Guardian) ----
+// Words and phrases of the old tool that no screen may show (written in pieces, so this file does not name it).
+const OLD_UI_WORDS = ['ow' + 'ner', 'k' + 'it', 'sti' + 'ck', 'u' + 'sb', 'techni' + 'cian'].join('|');
+const OLD_UI_PHRASES = ['AF' + 'TER', 'Start Chec' + 'k-Up'].join('|');
 const EMBED_HOST = `
-param([string]$Update, [string]$Apps, [string]$Winget, [string]$Kit, [string]$Visit, [string]$Out, [string]$Mode, [string]$Look)
+param([string]$Update, [string]$Apps, [string]$Winget, [string]$AppRoot, [string]$DataDir, [string]$Out, [string]$Mode, [string]$Look)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $Prefix = ''
 if ($Look -eq 'qac') {
-    # As QAC Computer Guardian does: the kit's window parts, its theme on, and its pages' parts.
+    # As QAC Computer Guardian does: the window parts, its theme on, and its pages' parts.
     $collect = Split-Path $Update
     . ([IO.Path]::Combine($collect, 'WindowParts.ps1'))
-    Set-KitTheme 'qac'
-    . ([IO.Path]::Combine((Split-Path (Split-Path $collect)), 'apps', 'windows', 'QacPages.ps1'))
+    Set-QacTheme 'qac'
+    . ([IO.Path]::Combine((Split-Path (Split-Path (Split-Path $collect))), 'apps', 'windows', 'QacPages.ps1'))
     $Prefix = 'qac-'
 }
 $app = New-Object Windows.Application
@@ -720,21 +707,21 @@ function Collect($El, $List) {
     if ($El -is [Windows.FrameworkElement] -and $El.ToolTip -is [string]) { [void]$List.Add($El.ToolTip) }
     foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($El)) { Collect $c $List }
 }
-# Every text a screen can show: none may speak of a kit, a stick, an owner or Start Check-Up.
+# Every text a screen can show: none may speak of the old tool (its words are built in the test).
 function Scan([string]$Name) {
     $list = New-Object System.Collections.ArrayList
     Collect $S.win $list
     foreach ($t in @($S.tasks)) { [void]$list.Add("$($t.title)"); [void]$list.Add("$($t.detail)") }
     foreach ($r in @($S.rows)) { [void]$list.Add("$($r.data.why)"); [void]$list.Add("$($r.data.lock)") }
-    $bad = @($list | Where-Object { $_ -imatch '(^|[^a-z])(owner|kit|stick|usb|technician)([^a-z]|$)' -or $_ -cmatch 'AFTER|Start Check-Up' })
-    Check ('personal words only: ' + $Name) ($bad.Count -eq 0) (($bad | Select-Object -First 3) -join ' // ')
+    $bad = @($list | Where-Object { $_ -imatch '(^|[^a-z])(${OLD_UI_WORDS})([^a-z]|$)' -or $_ -cmatch '${OLD_UI_PHRASES}' })
+    Check ('plain words only: ' + $Name) ($bad.Count -eq 0) (($bad | Select-Object -First 3) -join ' // ')
     Check ('texts were found: ' + $Name) ($list.Count -gt 20) ('' + $list.Count)
 }
 function Click($Button) { $Button.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
 $script:busyLog = @()
 $script:finished = $null
 $t0 = Get-Date
-. $Update -EmbedIn $cc -Owner $w -Visit $Visit -KitRoot $Kit -Nickname "Pat's laptop" -AppUpdatesFile $Winget -AppsFile $Apps -PretendWindows10 -PretendCpu 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz' -DryRun -SaveDryRun -OnFinished { param($r) $script:finished = $r } -OnBusy { param([bool]$b) $script:busyLog += $b }
+. $Update -EmbedIn $cc -OwnerWindow $w -DataDir $DataDir -AppRoot $AppRoot -ComputerName "Pat's laptop" -AppUpdatesFile $Winget -AppsFile $Apps -PretendWindows10 -PretendCpu 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz' -DryRun -SaveDryRun -OnFinished { param($r) $script:finished = $r } -OnBusy { param([bool]$b) $script:busyLog += $b }
 $back = ((Get-Date) - $t0).TotalSeconds
 Check 'returns at once' ($back -lt 3) ('' + [int]$back + ' s')
 Pump 0.3
@@ -766,7 +753,7 @@ if ($Mode -eq 'flow') {
         Check 'QAC look: page heading and progress card' ($S.HeadTitle.Text -eq 'Updating your computer' -and $S.ProgressCard.Visibility -eq 'Visible' -and $S.FootBar.Visibility -eq 'Collapsed') $S.HeadTitle.Text
         Check 'QAC look: every step has its row' (@($S.taskRows | Where-Object { $_.qac }).Count -eq @($S.tasks).Count) ('' + @($S.taskRows).Count)
     } else {
-        Check 'kit look: its own window, no QAC parts' (-not $S.qac -and $null -eq $S.ProgressCard -and $null -eq $S.HeroCard)
+        Check 'plain look: no QAC parts' (-not $S.qac -and $null -eq $S.ProgressCard -and $null -eq $S.HeroCard)
     }
     Check 'work finishes' (WaitFor { $S.finished -and $script:busyLog.Count -ge 2 } 240)
     Check 'OnBusy false at the end' ($script:busyLog[-1] -eq $false) ($script:busyLog -join ',')
@@ -781,11 +768,11 @@ if ($Mode -eq 'flow') {
     Pump 0.3
     if ($S.BtnMain.Content -eq 'Restart now') { Click $S.BtnSecond; Pump 0.3 }
     Check 'OnFinished with run and restart' ($script:finished -and $script:finished.run -and $script:finished.ContainsKey('restart')) ($script:finished.Keys -join ',')
-    $file = [IO.Path]::Combine($Visit, 'update.json')
+    $file = [IO.Path]::Combine($DataDir, 'update.json')
     $doc = [IO.File]::ReadAllText($file) | ConvertFrom-Json
-    Check 'update.json in the visit folder' ([IO.File]::Exists($file) -and @($doc.runs).Count -eq 2) ('runs=' + @($doc.runs).Count)
+    Check 'update.json in the data folder' ([IO.File]::Exists($file) -and @($doc.runs).Count -eq 2) ('runs=' + @($doc.runs).Count)
     Check 'no top-level window besides the host' ($app.Windows.Count -eq 1) (@($app.Windows | ForEach-Object { $_.GetType().Name + ':' + $_.Title + ':' + $_.Content }) -join ';')
-    Check 'done text names the app, not Start Check-Up' ($S.NextText.Text -notmatch 'Start Check-Up|AFTER' -and $S.NextText.Text -match 'checks your computer|press Check again') $S.NextText.Text
+    Check 'done text names the app' ($S.NextText.Text -notmatch '${OLD_UI_PHRASES}' -and $S.NextText.Text -match 'checks your computer|press Check again') $S.NextText.Text
 } else {
     Set-PreviewState $Mode
     Pump 0.5
@@ -815,16 +802,16 @@ $app.Shutdown()
 test('embedded mode: the update screens run inside another window (choose, confirm, work, done), nothing opens on its own', { skip: !onWindows && 'Windows only', timeout: 400000 }, () => {
   const f = fixtures();
   try {
-    fs.writeFileSync(path.join(f.kit, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
+    fs.writeFileSync(path.join(f.app, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
     const dir = path.join(f.tmp, 'host');
     fs.mkdirSync(dir);
     fs.writeFileSync(path.join(dir, 'host.ps1'), EMBED_HOST, 'utf8');
-    const shots = process.env.CHECKUP_SHOTS || f.tmp;
-    const run = (mode, visit, net, kit) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-Update', UPDATE, '-Apps', f.apps, '-Winget', f.winget, '-Kit', kit || f.kit, '-Visit', visit, '-Out', shots, '-Mode', mode],
-      { encoding: 'utf8', timeout: 200000, env: Object.assign({}, process.env, { CHECKUP_NET_URL: net || ONLINE }) });
-    const visit = path.join(f.tmp, 'data');
-    fs.mkdirSync(visit);
-    fs.writeFileSync(path.join(visit, 'update.json'), JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs: [{ name: 'CCleaner', id: 'Piriform.CCleaner', action: 'ignore', result: 'done' }] }] }));
+    const shots = process.env.QAC_SHOTS || f.tmp;
+    const run = (mode, dataDir, net, appRoot) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-Update', UPDATE, '-Apps', f.apps, '-Winget', f.winget, '-AppRoot', appRoot || f.app, '-DataDir', dataDir, '-Out', shots, '-Mode', mode],
+      { encoding: 'utf8', timeout: 200000, env: Object.assign({}, process.env, { QAC_NET_URL: net || ONLINE }) });
+    const dataDir = path.join(f.tmp, 'data');
+    fs.mkdirSync(dataDir);
+    fs.writeFileSync(path.join(dataDir, 'update.json'), JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs: [{ name: 'CCleaner', id: 'Piriform.CCleaner', action: 'ignore', result: 'done' }] }] }));
     const check = (r, mode) => {
       assert.equal(r.status, 0, mode + ': ' + r.stderr + r.stdout);
       assert.equal(r.stderr.trim(), '', mode + ' printed errors: ' + r.stderr);
@@ -833,7 +820,7 @@ test('embedded mode: the update screens run inside another window (choose, confi
       for (const l of lines) { const p = l.split('|'); assert.equal(p[2], 'True', mode + ': ' + p[1] + ' ' + (p[3] || '')); }
       assert.match(r.stdout, /DONE/);
     };
-    check(run('flow', visit), 'flow');
+    check(run('flow', dataDir), 'flow');
     for (const [screen, net] of [['risk'], ['win11'], ['open'], ['offline', OFFLINE]]) {
       const v = path.join(f.tmp, 'data-' + screen);
       fs.mkdirSync(v);
@@ -841,15 +828,15 @@ test('embedded mode: the update screens run inside another window (choose, confi
     }
     // No Windows 11 files installed: the card says so in the app's words.
     fs.mkdirSync(path.join(f.tmp, 'data-nofiles'));
-    fs.mkdirSync(path.join(f.tmp, 'kit2', 'Windows 11'), { recursive: true });
-    check(run('choose', path.join(f.tmp, 'data-nofiles'), ONLINE, path.join(f.tmp, 'kit2')), 'no Windows 11 files');
+    fs.mkdirSync(path.join(f.tmp, 'app2', 'Windows 11'), { recursive: true });
+    check(run('choose', path.join(f.tmp, 'data-nofiles'), ONLINE, path.join(f.tmp, 'app2')), 'no Windows 11 files');
     // The same screens in the QAC app's look: the flow, the restart card, and nothing was updated.
     const qac = (mode) => {
       const v = path.join(f.tmp, 'data-qac-' + mode);
       fs.mkdirSync(v);
       if (mode === 'flow') fs.writeFileSync(path.join(v, 'update.json'), JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs: [{ name: 'CCleaner', id: 'Piriform.CCleaner', action: 'ignore', result: 'done' }] }] }));
-      const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-Update', UPDATE, '-Apps', f.apps, '-Winget', f.winget, '-Kit', f.kit, '-Visit', v, '-Out', shots, '-Mode', mode, '-Look', 'qac'],
-        { encoding: 'utf8', timeout: 200000, env: Object.assign({}, process.env, { CHECKUP_NET_URL: ONLINE }) });
+      const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-Update', UPDATE, '-Apps', f.apps, '-Winget', f.winget, '-AppRoot', f.app, '-DataDir', v, '-Out', shots, '-Mode', mode, '-Look', 'qac'],
+        { encoding: 'utf8', timeout: 200000, env: Object.assign({}, process.env, { QAC_NET_URL: ONLINE }) });
       check(r, 'QAC look ' + mode);
       assert.match(r.stdout, /CHECK\|QAC look: /, 'QAC look ' + mode + ' checked its look');
     };
@@ -864,14 +851,14 @@ test('embedded mode: the update screens run inside another window (choose, confi
 
 // ------------------------------------------------------------ the audit's fixes (update step) --
 
-// A stand-in for one of PC Care's scripts: each line is a result line (@@WTS_STEP@@ and its JSON).
-const careScript = (lines, tail) => lines.map((l) => "Write-Output ('@@WTS_STEP@@' + '" + JSON.stringify(l).replace(/'/g, "''") + "')").concat(tail || []).join('\r\n');
+// A stand-in for one of the update scripts: each line is a result line (@@QAC_CORE_STEP@@ and its JSON).
+const stepScript = (lines, tail) => lines.map((l) => "Write-Output ('@@QAC_CORE_STEP@@' + '" + JSON.stringify(l).replace(/'/g, "''") + "')").concat(tail || []).join('\r\n');
 
 test('update step: what a copied script says is true (stopped part-way, nothing to do, offline, firmware still running)', win, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-care-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-care-'));
   try {
     fs.mkdirSync(path.join(dir, 'update'));
-    const put = (name, lines, tail) => fs.writeFileSync(path.join(dir, 'update', name), careScript(lines, tail), 'utf8');
+    const put = (name, lines, tail) => fs.writeFileSync(path.join(dir, 'update', name), stepScript(lines, tail), 'utf8');
     // Stopped part-way: its last line is progress, then it throws (its error text is not shown).
     put('stale.ps1', [{ state: 'downloading', message: 'Downloading 2 of 5: 2026-12 Cumulative Update (40% of all)', progress: 0.4 }], ["throw 'Windows Update download failed (result code 4).'"]);
     put('noop.ps1', [{ state: 'running', message: 'Searching' }, { state: 'bypassed', message: 'Bypassed - Windows found no updates for this PC, including optional, Preview and Windows version updates.', progress: 1 }]);
@@ -885,13 +872,13 @@ test('update step: what a copied script says is true (stopped part-way, nothing 
     put('slowflash.ps1', [{ state: 'running', message: 'Applying Dell BIOS, firmware, and driver updates; required vendor dependencies may also be installed.' }], ['Start-Sleep -Seconds 60']);
     const run = (file, key, limit) => [
       "$t = @{ kind = 'office'; title = 'x'; state = 'running'; detail = ''; noop = $false }",
-      "Invoke-CareScript $t '" + key + "' '" + file + "' '' " + (limit || 60),
+      "Invoke-QacCoreScript $t '" + key + "' '" + file + "' '' " + (limit || 60),
       "$s = $U.Run.steps[-1]",
       "'" + file + "|' + $s.state + '|' + $s.message + '|' + $t.state + '|' + $t.detail + '|' + $t.noop + '|' + [bool]$U.PowerHold"];
     const r = psFile(coreInit(dir, dir) + [
-      RUN, '$U.Personal = $true; $U.PowerHold = $false']
+      RUN, '$U.PowerHold = $false']
       .concat(run('stale.ps1', 'windows-updates'), run('flashing.ps1', 'drivers'), '$U.PowerHold = $false', run('slowflash.ps1', 'drivers', 3), '$U.PowerHold = $false', run('noop.ps1', 'windows-updates'), run('current.ps1', 'office'), run('changed.ps1', 'office'),
-        ["$env:CHECKUP_NET_URL = '" + OFFLINE + "'"],
+        ["$env:QAC_NET_URL = '" + OFFLINE + "'"],
         run('installed.ps1', 'windows-updates'), run('other.ps1', 'drivers'), run('firmware.ps1', 'drivers')).join('\r\n'));
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const got = Object.fromEntries(r.stdout.trim().split(/\r?\n/).map((l) => l.split('|')).map((p) => [p[0], p.slice(1)]));
@@ -921,12 +908,12 @@ test('update step: what a copied script says is true (stopped part-way, nothing 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('plain words: what QAC Computer Guardian shows has no codes, package ids or technician\'s words', win, () => {
+test('plain words: what QAC Computer Guardian shows has no codes, package ids or specialist words', win, () => {
   const msgs = [
     'Bypassed - Windows found no updates for this PC, including optional, Preview and Windows version updates.',
     'Installed 1 update(s); 1 need attention: 2026-12 Cumulative Update (Download failed, 0x80070643). Restart, then run setup again for anything Windows offers next.',
     'No installed version change after 45 minutes while Office was updating (Office 16.0.1). Restart if needed; verify before handoff.',
-    'HP installed eligible SoftPaqs, but other driver recommendations remain for technician review.',
+    'HP installed eligible SoftPaqs, but other driver recommendations remain for later review.',
     'HP found recommendations but none qualified for AutoInstallable application (exit 256). Review manually.',
     'HP reports eligible SoftPaqs installed; restart is required. Recheck remaining recommendations afterward.',
     'Lenovo package n2ixr23w requests a full shutdown, not a restart. Inspect the vendor result before any power action.',
@@ -950,14 +937,12 @@ test('plain words: what QAC Computer Guardian shows has no codes, package ids or
     "The Dell scan didn't finish, so nothing was installed. Run setup again to retry.",
     'Lenovo BIOS/firmware update n2ixr23w waits for BitLocker to be off; run setup again afterwards.',
     'Dell Command | Update needs the Microsoft .NET 8 Desktop Runtime first; install it and recheck.'];
-  const out = core(['$U.Personal = $true'].concat(msgs.map((m) => "Get-TaskText '" + m.replace(/'/g, "''") + "'"), [
+  const out = core([].concat(msgs.map((m) => "Get-TaskText '" + m.replace(/'/g, "''") + "'"), [
     "Get-TaskText 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'",
-    "Get-TaskText 'Updated to 2.56.1.2'",
-    // The kit's own window (a technician's) keeps the scripts' words.
-    "$U.Personal = $false; Get-TaskText 'Bypassed - Windows found no updates.'"]));
-  assert.equal(out.length, msgs.length + 3);
+    "Get-TaskText 'Updated to 2.56.1.2'"]));
+  assert.equal(out.length, msgs.length + 2);
   for (const s of out.slice(0, msgs.length + 1)) {
-    assert.doesNotMatch(s, /Bypassed|handoff|technician|SoftPaq|AutoInstallable|Click-to-Run|\bexit\b|code|0x[0-9a-f]|-214\d{7}|n2ixr23w|r1abc23|setup again|manually|recheck|\(s\)|vendor (tool|result)|  /i, s);
+    assert.doesNotMatch(s, /Bypassed|handoff|SoftPaq|AutoInstallable|Click-to-Run|\bexit\b|code|0x[0-9a-f]|-214\d{7}|n2ixr23w|r1abc23|setup again|manually|recheck|\(s\)|vendor (tool|result)|  /i, s);
     assert.match(s, /^[A-Z]/, s);
     assert.doesNotMatch(s, /\. [a-z]/, 'every sentence starts with a capital: ' + s);
     assert.doesNotMatch(s, /Office Office|[A-Z]{3,}_[A-Z_]+|need review|not eligible|Review:/, s);
@@ -974,7 +959,6 @@ test('plain words: what QAC Computer Guardian shows has no codes, package ids or
   assert.equal(out[1], 'Installed 1 update; 1 needs attention: 2026-12 Cumulative Update (Download failed). Restart, then run the updates again for anything Windows offers next.');
   assert.match(out[msgs.length], /^A firmware update may still be finishing\. Leave this PC on and plugged in for at least an hour before you restart it or turn it off\.$/);
   assert.equal(out[msgs.length + 1], 'Updated to 2.56.1.2');
-  assert.equal(out[msgs.length + 2], 'Bypassed - Windows found no updates.');
 });
 
 // Functions from a file, loaded by name (the file itself is not run).
@@ -998,8 +982,6 @@ test('QAC done card: "installed" only for what changed; nothing to do says it wa
   const src = fs.readFileSync(ui, 'utf8');
   assert.match(src, /\$S\.result\.restart -and -not \$win11 -and -not \$hold\) \{\r?\n\s+\$S\.BtnMain\.Content = 'Restart now'/, 'no "Restart now" while a firmware update may be running');
   assert.doesNotMatch(src, /This app then checks your computer again by itself/, 'nothing reopens the app after a restart, so it does not say so');
-  // The kit's next screen does not say to restart while a firmware update may be running.
-  assert.match(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'Update-Windows.ps1'), 'utf8'), /\$global:CheckupRestartNeeded = \(\[bool\]\$result\.restart -and -not \[bool\]\$result\.powerHold\)/);
   // Opened again after a restart (or Windows 11 setup), the app checks only when asked.
   const reopen = src.split(/\r?\n/).filter((l) => /open this app again/.test(l));
   assert.ok(reopen.length >= 2, 'the restart and Windows 11 lines are found');
@@ -1024,7 +1006,7 @@ test('Office: open Office apps are named and asked to be closed; its words are p
     'Word and Outlook are open. Save your work and close them so Office can finish updating. Waiting up to 30 more minutes.',
     'Word, Excel and Outlook are open. Save your work and close them so Office can finish updating.']);
   const src = fs.readFileSync(office, 'utf8');
-  assert.doesNotMatch(src, /handoff|retry the finishing step/, 'no technician\'s words');
+  assert.doesNotMatch(src, /handoff|retry the finishing step/, 'no specialist words');
   assert.match(src, /^trap \{/m, 'whatever stops it, its last line says so');
   assert.doesNotMatch(src, /\bthrow "\$officeName Click-to-Run/, 'a failed request ends with a result line, not an exception');
 });

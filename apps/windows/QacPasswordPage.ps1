@@ -97,9 +97,9 @@ function Set-QacLockClosed($Lock, [bool]$Closed) {
     $to = $(if ($Closed) { 0.0 } else { -7.0 })
     $from = $t.move.Y
     $t.move.Y = $to
-    if (Test-KitMotion) {
+    if (Test-QacMotion) {
         $a = New-Object Windows.Media.Animation.DoubleAnimation($from, $to, (New-Object Windows.Duration([TimeSpan]::FromMilliseconds(320))))
-        $a.EasingFunction = New-KitEase 'out'
+        $a.EasingFunction = New-QacEase 'out'
         $a.FillBehavior = [Windows.Media.Animation.FillBehavior]::Stop
         $t.move.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, $a)
     }
@@ -111,7 +111,7 @@ function Set-QacPwColor([string]$Hex) {
     $to = Get-QacColor $Hex
     $from = $P.levelBrush.Color
     $P.levelBrush.Color = $to
-    if ((Test-KitMotion) -and $from -ne $to) {
+    if ((Test-QacMotion) -and $from -ne $to) {
         $a = New-Object Windows.Media.Animation.ColorAnimation($from, $to, (New-Object Windows.Duration([TimeSpan]::FromMilliseconds(220))))
         $a.FillBehavior = [Windows.Media.Animation.FillBehavior]::Stop
         $P.levelBrush.BeginAnimation([Windows.Media.SolidColorBrush]::ColorProperty, $a)
@@ -135,7 +135,7 @@ function Set-QacPwMeter([int]$Level, [string]$Hex) {
         $br = $P.segs[$c[0]]
         $from = $br.Color
         $br.Color = $c[1]
-        if (Test-KitMotion) {
+        if (Test-QacMotion) {
             $d = 40 * $k
             $a = New-Object Windows.Media.Animation.ColorAnimationUsingKeyFrames
             $a.Duration = New-Object Windows.Duration([TimeSpan]::FromMilliseconds($d + 200))
@@ -158,7 +158,7 @@ function Set-QacPwRule($Row, $Ok, [string]$Detail) {
     if ($Row.state -eq $state) { return }
     $dot = New-QacDot $state 20
     $Row.icon.Content = $dot
-    if ($Row.state -ne '' -and $state -ne 'pending') { Invoke-KitPop $dot 0 240 0.8 }
+    if ($Row.state -ne '' -and $state -ne 'pending') { Invoke-QacPop $dot 0 240 0.8 }
     $Row.state = $state
 }
 
@@ -211,7 +211,7 @@ function Update-QacPwFound {
         [Windows.Controls.Grid]::SetColumn($t, 1)
         [void]$g.Children.Add($t)
         [void]$P.foundList.Children.Add($g)
-        Invoke-KitFadeIn $g ($i * 40) 4 200
+        Invoke-QacFadeIn $g ($i * 40) 4 200
         $i++
     }
 }
@@ -234,11 +234,11 @@ function Update-QacPasswordView($R) {
     } else {
         $look = $script:QacPwLevel["$($R.color)"]
         if (-not $look) { $look = $script:QacPwLevel['red'] }
-        if ($P.label.Text -ne "$($R.label)") { $P.label.Text = "$($R.label)"; Invoke-KitFadeIn $P.label 0 4 200 }
+        if ($P.label.Text -ne "$($R.label)") { $P.label.Text = "$($R.label)"; Invoke-QacFadeIn $P.label 0 4 200 }
         Set-QacPwColor $look.fill
         Set-QacPwMeter $level $look.fill
         Set-QacLockClosed $P.lock ($level -ge 3)
-        if ($P.crack.Text -ne "$($R.crack)") { $P.crack.Text = "$($R.crack)"; Invoke-KitFadeIn $P.crack 0 0 220 }
+        if ($P.crack.Text -ne "$($R.crack)") { $P.crack.Text = "$($R.crack)"; Invoke-QacFadeIn $P.crack 0 0 220 }
         $P.compare.Text = "$($R.compare)"
         foreach ($ch in @($R.checks)) { $row = $P.rules["$($ch.id)"]; if ($row) { Set-QacPwRule $row ([bool]$ch.ok) "$($ch.detail)" } }
         $P.lastFound = @($R.found)
@@ -337,7 +337,7 @@ function Show-QacPwExampleLevels {
         $pill.Child.Foreground = Get-Brush $look.pill[1]
         $pill.Child.Text = $v.label
         $pill.Visibility = 'Visible'
-        Invoke-KitFadeIn $pill 0 0 200
+        Invoke-QacFadeIn $pill 0 0 200
     }
 }
 

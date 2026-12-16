@@ -8,15 +8,15 @@
 # Pure ASCII.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
-$kit = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $items = New-Object Collections.Generic.List[object]
 function Add-One([string]$RepoRel, [string]$Rel) {
-    $full = Join-Path $kit $RepoRel
+    $full = Join-Path $repo $RepoRel
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "Missing: $RepoRel (build it first: see README.md, Versions and updates)." }
     $items.Add([pscustomobject]@{ Repo = $full; RepoRel = ($RepoRel -replace '\\', '/'); Rel = $Rel })
 }
 function Add-Tree([string]$RepoRel, [string]$Rel, [string[]]$SkipTop = @()) {
-    $root = Join-Path $kit $RepoRel
+    $root = Join-Path $repo $RepoRel
     foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -File -Force | Sort-Object FullName) {
         $sub = $f.FullName.Substring($root.Length + 1)
         if ($SkipTop -contains $sub.Split([char]92)[0]) { continue }
@@ -36,7 +36,7 @@ foreach ($n in 'QacInstallCommon.ps1', 'Install-QacWindows.ps1', 'Uninstall-QacW
 if ($Out) {
     if (-not [IO.Path]::IsPathRooted($Out)) { $Out = Join-Path (Get-Location) $Out }
     $Out = [IO.Path]::GetFullPath($Out)
-    if ($Out.TrimEnd('\\') -ieq $kit.TrimEnd('\\')) { throw 'Out must not be the repository folder itself.' }
+    if ($Out.TrimEnd('\\') -ieq $repo.TrimEnd('\\')) { throw 'Out must not be the repository folder itself.' }
     foreach ($i in $items) {
         $to = Join-Path $Out $i.Rel
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))

@@ -4,7 +4,7 @@
 # Settings, and "Need a hand?" when someone to ask is set) and the page on the right:
 #   Overview, the report and History: native WPF pages (QacPages.ps1) drawn from the report model.
 #   Checking: this window; runs collect\Assess-Windows.ps1 in a hidden PowerShell and shows each step.
-#   Updates: the kit's update window (collect\Update-Windows.ps1 -EmbedIn), inside this window.
+#   Updates: the update screens (collect\Update-Windows.ps1 -EmbedIn), inside this window.
 #   Password strength: how strong a password is and how to make great ones (nothing typed is kept).
 #   Scam safety: short lessons with drawn pictures of scams and red flags that appear one by one
 #       (apps\shared\LESSONS.md). Progress is kept in lessons-progress.json, on this computer only.
@@ -23,7 +23,7 @@
 #       finish screen); QAC_PREVIEW_DONE=ai,voice shows those lessons as done (nothing is saved).
 #       updates-choose|updates-confirm|updates-work|updates-done|updates-doneok|updates-norestore: the update
 #       screens in this window, with the sample programs in the folder QAC_PREVIEW_UPDATES
-#       (apps.json, winget.txt, kit), as a dry run.
+#       (apps.json, winget.txt, app root), as a dry run.
 #   -Auto check    starts a check as soon as the window opens, then closes it (exit 0 if one was saved).
 param(
     [string]$Preview = '',
@@ -47,19 +47,19 @@ $script:Q = @{ Preview = $Preview; PreviewScreen = $PreviewScreen; Auto = $Auto;
 if ($Preview) { . ([IO.Path]::Combine($PSScriptRoot, 'QacModelStub.ps1')) }
 . ([IO.Path]::Combine($PSScriptRoot, 'QacEngine.ps1'))
 $script:Paths = Get-QacPaths $PSScriptRoot
-. ([IO.Path]::Combine($script:Paths.Kit, 'collect\WindowParts.ps1'))
-# The update screens (collect\UpdateWindow.ps1) are drawn in this app's QAC look, not the kit's.
-Set-KitTheme 'qac'
+. ([IO.Path]::Combine($script:Paths.CoreDir, 'collect\WindowParts.ps1'))
+# The update screens (collect\UpdateWindow.ps1) are drawn in this app's QAC look.
+Set-QacTheme 'qac'
 # Pictures show each page as it ends up, without motion (unless a moment part-way through is asked
-# for while working on the app: QAC_PREVIEW_AT_MS with KIT_MOTION=1).
-if ($Preview -and -not ($env:QAC_PREVIEW_AT_MS -and $env:KIT_MOTION -eq '1')) { $script:KitMotion = $false }
+# for while working on the app: QAC_PREVIEW_AT_MS with QAC_MOTION=1).
+if ($Preview -and -not ($env:QAC_PREVIEW_AT_MS -and $env:QAC_MOTION -eq '1')) { $script:QacMotion = $false }
 . ([IO.Path]::Combine($PSScriptRoot, 'QacPassword.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'QacPages.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'QacPasswordPage.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'QacAiPage.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'QacLessonsPage.ps1'))
 
-# The app's own place on the taskbar (WindowParts sets the check-up kit's).
+# The app's own place on the taskbar.
 function Set-QacTaskbarId {
     try {
         if (-not ('QacApp.Taskbar' -as [type])) {
@@ -147,7 +147,7 @@ function New-ListRow([string]$State, [string]$Title, [string]$Detail, [bool]$Fir
     $iconBox.VerticalAlignment = 'Top'
     $si = New-StatusIcon $State 22
     [void]$iconBox.Children.Add($si)
-    if ($Pop) { Invoke-KitPop $si }
+    if ($Pop) { Invoke-QacPop $si }
     $text = New-Object Windows.Controls.StackPanel
     $text.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetColumn($text, 1)
@@ -194,7 +194,7 @@ function Set-BigIcon($Panel, [string]$State, [string]$Glyph = '') {
         [void]$Panel.Children.Add((New-Glyph $Glyph 22 '#0E5C3A'))
         return
     }
-    if ($State -eq 'running') { $pulse = New-KitPulse 54; if ($pulse) { [void]$Panel.Children.Add($pulse) } }
+    if ($State -eq 'running') { $pulse = New-QacPulse 54; if ($pulse) { [void]$Panel.Children.Add($pulse) } }
     [void]$Panel.Children.Add((New-StatusIcon $State 54))
 }
 
@@ -203,7 +203,7 @@ function Set-Bar([double]$Fraction, [bool]$Now = $false) {
     $S.frac = $Fraction
     $w = $S.OverallBox.ActualWidth * $Fraction
     if ($w -gt 0 -and $w -lt 8) { $w = 8 }
-    Set-KitWidth $S.OverallFill $w $Now
+    Set-QacWidth $S.OverallFill $w $Now
 }
 
 # A question or notice over the window. OnYes runs when the main button is pressed.
@@ -287,17 +287,17 @@ function Show-Page([string]$Name) {
 # Each page comes in: its cards one after another, rising a little into place.
 function Show-PageMotion([string]$Name) {
     $S = $script:QS
-    if (-not (Test-KitMotion)) { return }
+    if (-not (Test-QacMotion)) { return }
     switch ($Name) {
-        'home' { Invoke-KitStagger $S.ReportPanel }
-        'overview' { Invoke-KitStagger $S.ReportPanel }
-        'history' { Invoke-KitStagger $S.ReportPanel }
-        'checking' { Invoke-KitFadeIn $S.CheckScreen.Content 0 10 }
-        'updates' { Invoke-KitFadeIn $S.UpdatesBorder 0 8 }
-        'passwords' { Invoke-KitStagger $S.PwPanel }
-        'ai' { Invoke-KitStagger $S.AiPanel }
-        'lessons' { Invoke-KitStagger $S.LessonsPanel }
-        'settings' { Invoke-KitStagger $S.SettingsScreen.Content }
+        'home' { Invoke-QacStagger $S.ReportPanel }
+        'overview' { Invoke-QacStagger $S.ReportPanel }
+        'history' { Invoke-QacStagger $S.ReportPanel }
+        'checking' { Invoke-QacFadeIn $S.CheckScreen.Content 0 10 }
+        'updates' { Invoke-QacFadeIn $S.UpdatesBorder 0 8 }
+        'passwords' { Invoke-QacStagger $S.PwPanel }
+        'ai' { Invoke-QacStagger $S.AiPanel }
+        'lessons' { Invoke-QacStagger $S.LessonsPanel }
+        'settings' { Invoke-QacStagger $S.SettingsScreen.Content }
     }
 }
 
@@ -379,7 +379,7 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
         'history' { Show-Page 'history' }
         'openCheck' {
             $m = Get-QacModelAt $Arg
-            if ($m) { Show-QacCheckDetail $S.ReportPanel $m; $S.detailModel = $m; $S.historyDetail = $true; $S.ReportScroll.ScrollToTop(); Invoke-KitStagger $S.ReportPanel }
+            if ($m) { Show-QacCheckDetail $S.ReportPanel $m; $S.detailModel = $m; $S.historyDetail = $true; $S.ReportScroll.ScrollToTop(); Invoke-QacStagger $S.ReportPanel }
         }
         'saveReport' {
             $m = $S.model
@@ -490,7 +490,7 @@ function Start-QacCheck([bool]$Again) {
     $S.OverallText.Text = 'Starting...'
     $S.groupShown = $null
     Update-GroupRows
-    Invoke-KitStagger $S.ListRows 30
+    Invoke-QacStagger $S.ListRows 30
     $extra = ''
     if ($S.paths.AssessArgs) { $extra = ' ' + $S.paths.AssessArgs }
     $psi = New-Object Diagnostics.ProcessStartInfo
@@ -546,9 +546,9 @@ function Watch-QacCheck {
 function Receive-QacChildLine([string]$Line) {
     $S = $script:QS
     $c = $S.child
-    if (-not $Line.StartsWith('@@CHECKUP@@')) { return }
+    if (-not $Line.StartsWith('@@QAC@@')) { return }
     $m = $null
-    try { $m = $Line.Substring(11) | ConvertFrom-Json } catch { return }
+    try { $m = $Line.Substring(7) | ConvertFrom-Json } catch { return }
     switch ("$($m.t)") {
         'start' { if ($m.total -gt 0) { $c.total = [int]$m.total } }
         'step' { Set-ScanStep "$($m.name)" }
@@ -696,7 +696,7 @@ function Set-QacUpdatesLock {
     $S.UpdatesLock.Visibility = $(if ($lock -and $S.updatesStarted) { 'Visible' } else { 'Collapsed' })
 }
 
-# Opening the Updates page builds the kit's update window inside it (once per run). The update
+# Opening the Updates page builds the update screens inside it (once per run). The update
 # script has to be dot-sourced at the top level of this file (the loop at the bottom does it): its
 # functions must stay where the window's handlers can find them. This only asks the loop to.
 function Start-QacUpdates {
@@ -744,7 +744,7 @@ $script:QacOnDone = {
 
 function Update-SettingsPage {
     $S = $script:QS
-    # A note from an earlier visit is not news any more.
+    # A note from an earlier time is not news any more.
     $S.SaveNote.Visibility = 'Collapsed'
     # A reminder day still waiting to be saved is saved now, before the boxes are reset from the
     # settings: otherwise the waiting tick would save the old day back.
@@ -986,7 +986,7 @@ function Initialize-QacWindow {
     $S.DlgYes.Add_Click({ Close-QacDialog $true })
     $S.DlgNo.Add_Click({ $script:QS.dialogMode = ''; Close-QacDialog $false })
     $S.OverallBox.Add_SizeChanged({ Set-Bar $script:QS.frac $true })
-    Register-KitPressFeedback
+    Register-QacPressFeedback
     $timer = New-Object Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromMilliseconds(150)
     $timer.Add_Tick({ Watch-QacCheck })
@@ -1112,10 +1112,10 @@ function Set-QacPreview([string]$Screen) {
 }
 
 # The picture is taken when the window has drawn; while working on the motion, a moment part-way
-# through can be asked for instead (QAC_PREVIEW_AT_MS, with KIT_MOTION=1).
+# through can be asked for instead (QAC_PREVIEW_AT_MS, with QAC_MOTION=1).
 function Save-QacPictureSoon {
     $ms = 0
-    if ((Test-KitMotion) -and "$env:QAC_PREVIEW_AT_MS" -match '^\d+$') { $ms = [int]$env:QAC_PREVIEW_AT_MS }
+    if ((Test-QacMotion) -and "$env:QAC_PREVIEW_AT_MS" -match '^\d+$') { $ms = [int]$env:QAC_PREVIEW_AT_MS }
     if ($ms -le 0) { Save-QacPicture; return }
     $t = New-Object Windows.Threading.DispatcherTimer
     $t.Interval = [TimeSpan]::FromMilliseconds($ms)
@@ -1126,7 +1126,7 @@ function Save-QacPictureSoon {
 function Save-QacPicture {
     $S = $script:QS
     $S.win.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Background)
-    if (-not (Test-KitMotion)) { Set-Bar $S.frac $true }
+    if (-not (Test-QacMotion)) { Set-Bar $S.frac $true }
     $S.win.UpdateLayout()
     $root = $S.win.Content
     $w = [int]$root.ActualWidth; $h = [int]$root.ActualHeight
@@ -1175,7 +1175,7 @@ if ($script:Q.Preview) {
 }
 $script:QS.win.Show()
 
-# The window runs in this loop, so the kit's update script can be dot-sourced right here, at the
+# The window runs in this loop, so the update script can be dot-sourced right here, at the
 # top level of the file, when the Updates page is opened.
 while (-not $script:QS.exit) {
     $script:QS.frame = New-Object Windows.Threading.DispatcherFrame
@@ -1189,9 +1189,9 @@ while (-not $script:QS.exit) {
             $fx = "$env:QAC_PREVIEW_UPDATES"
             if ($script:Q.Preview -and $script:QS.previewUpd -and $script:QS.previewUpd -ne 'live' -and $fx -and [IO.Directory]::Exists($fx)) {
                 $ua.DryRun = $true; $ua.AppsFile = [IO.Path]::Combine($fx, 'apps.json'); $ua.AppUpdatesFile = [IO.Path]::Combine($fx, 'winget.txt')
-                $ua.Nickname = "Pat's laptop"; $ua.PretendWindows10 = $true; $ua.PretendCpu = 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz'
+                $ua.ComputerName = "Pat's laptop"; $ua.PretendWindows10 = $true; $ua.PretendCpu = 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz'
             }
-            . ([IO.Path]::Combine($script:Paths.Kit, 'collect\Update-Windows.ps1')) @ua -EmbedIn $script:QS.UpdatesHost -Owner $script:QS.win -Visit $script:Paths.DataDir -KitRoot $script:Paths.Kit -OnFinished $script:QacOnDone -OnBusy $script:QacOnBusy
+            . ([IO.Path]::Combine($script:Paths.CoreDir, 'collect\Update-Windows.ps1')) @ua -EmbedIn $script:QS.UpdatesHost -OwnerWindow $script:QS.win -DataDir $script:Paths.DataDir -AppRoot $script:Paths.Root -OnFinished $script:QacOnDone -OnBusy $script:QacOnBusy
         } catch { Show-UpdatesFailed $_.Exception.Message }
         Set-QacTaskbarId
     }

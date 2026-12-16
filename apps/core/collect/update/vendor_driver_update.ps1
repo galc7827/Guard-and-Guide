@@ -1,5 +1,4 @@
-# Copied from PC Care (the author's earlier tool, app/powershell/vendor_driver_update.ps1),
-# with its folder and product names changed for the Computer Check-Up Kit.
+# QAC Computer Guardian: Dell and HP driver and BIOS updates, run by the update step.
 [CmdletBinding()]
 param(
     # Fixed mode: download and verify Lenovo updates without installing them,
@@ -45,14 +44,14 @@ function Write-DriverStep {
         [bool]$RestartRequired = $false
     )
     $payload = [ordered]@{
-        marker = 'WTS_STEP_PROGRESS'
+        marker = 'QAC_CORE_STEP_PROGRESS'
         key = 'vendor_drivers'
         state = $State
         message = $Message
         progress = $null
         restart_required = $RestartRequired
     }
-    [Console]::Out.WriteLine('@@WTS_STEP@@' + ($payload | ConvertTo-Json -Compress))
+    [Console]::Out.WriteLine('@@QAC_CORE_STEP@@' + ($payload | ConvertTo-Json -Compress))
 }
 
 function Get-CurrentVendor {
@@ -328,7 +327,7 @@ public static class WtsVendorPower {
 
 function Get-VendorProcessLabel {
     param([Parameter(Mandatory=$true)][string]$Path)
-    # Technician copy must name the tool that is actually running (Dell or HP).
+    # The wording must name the tool that is actually running (Dell or HP).
     if ([IO.Path]::GetFileName($Path) -eq 'HPImageAssistant.exe') { return 'HP' }
     return 'Dell'
 }
@@ -444,7 +443,7 @@ function Get-PendingRestart {
 }
 
 function Invoke-LenovoProvider {
-    # The helper is part of the checksummed Toolkit payload, never resolved from
+    # The helper is part of the checksummed update files, never resolved from
     # PSModulePath, a working directory, a profile, or caller input. It alone
     # acquires the fixed signed provider after protected-cache verification.
     $helper = Join-Path $PSScriptRoot 'lenovo_client_update.ps1'
@@ -522,7 +521,7 @@ function Get-DellReportRoot {
     if ($programData -notmatch '\A[A-Za-z]:\\[^\s"]*\z' -or -not (Test-SafePathComponents $programData)) {
         throw 'The ProgramData location is unavailable or contains spaces.'
     }
-    return (Join-Path $programData 'CheckUpKitDell')
+    return (Join-Path $programData 'QacCoreDell')
 }
 
 function New-DellReportSecurity {
@@ -549,7 +548,7 @@ function Assert-DellReportFolder {
 }
 
 function New-DellReportDirectory {
-    # A fresh, private, space-free folder per scan under %ProgramData%\CheckUpKitDell.
+    # A fresh, private, space-free folder per scan under %ProgramData%\QacCoreDell.
     # Each level is created with its DACL in one call; a folder that already
     # exists with another owner, or the per-scan folder already existing, is refused.
     # The same helper makes the private Install-<guid> folder for the Dell tool installer.
@@ -567,13 +566,13 @@ function New-DellReportDirectory {
 }
 
 function Remove-DellReportDirectory {
-    # Deletes only a per-scan folder directly under the CheckUpKitDell root; never a
+    # Deletes only a per-scan folder directly under the QacCoreDell root; never a
     # reparse point. Best effort: a leftover report is harmless private data.
     param([string]$Directory)
     try {
         if ([string]::IsNullOrEmpty($Directory)) { return }
         $full = [IO.Path]::GetFullPath($Directory)
-        if ($full -notmatch '(?i)\\CheckUpKitDell\\(?:Scan|Install)-[0-9a-f]{32}\z') { return }
+        if ($full -notmatch '(?i)\\QacCoreDell\\(?:Scan|Install)-[0-9a-f]{32}\z') { return }
         $item = Get-Item -LiteralPath $full -Force -ErrorAction Stop
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
         [IO.Directory]::Delete($full, $true)
@@ -762,7 +761,7 @@ function Invoke-DellScan {
             # more without it. No loop, never for 0/500/6/70, never for an apply.
             [Console]::Out.WriteLine(('Dell {0} rejected its arguments (exit {1}); scanning once more without a report.' -f $Label, [int]$code))
             # The rejected run may still be closing, so a busy answer here is retried
-            # like any other read-only scan (field report 2026-11-26: exit 6 right after 107
+            # like any other read-only scan (seen in the field: exit 6 right after 107
             # stopped setup with the firmware warning).
             $fallbackArguments = @(Get-DellScanArguments -Types $Types)
             $code = if ($NoRetry) {
@@ -969,7 +968,7 @@ function Invoke-DellToolHttp {
     $request.Timeout = 60000
     $request.ReadWriteTimeout = 60000
     # Dell's CDN refuses default clients with 403; a browser-style token is accepted.
-    $request.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Computer-Check-Up-Kit'
+    $request.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) QAC-Computer-Guardian'
     return $request.GetResponse()
 }
 
@@ -1211,7 +1210,7 @@ function Invoke-DriverUpdate {
             $scanCode = Invoke-VendorProcess -Path $path -Arguments $scanArguments
             [Console]::Out.WriteLine(('{0} scan finished with exit code {1}.' -f $vendor, [int]$scanCode))
         }
-        # Owner-approved (2026-11-11): only this first, read-only scan may end
+        # By design: only this first, read-only scan may end
         # as Attention when it ran out of time, was confirmed stopped, and no
         # install was ever started. Every other uncertain stop keeps the halt.
         if ($scanCode -eq $script:SafetyHaltCode -and $script:ScanStoppedCleanly -and -not $script:ApplyAttempted) {
@@ -1430,7 +1429,7 @@ function Invoke-DriverUpdate {
                 return 0
             }
             if ($remainingCode -eq 0) {
-                Write-DriverStep -State 'attention' -Message "HP installed eligible SoftPaqs, but other $scope recommendations remain for technician review."
+                Write-DriverStep -State 'attention' -Message "HP installed eligible SoftPaqs, but other $scope recommendations remain for later review."
                 return 2
             }
             if (-not $firmwareScope) {

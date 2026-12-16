@@ -1,0 +1,23 @@
+COMPUTER CHECK-UP STICK
+=======================
+
+ON A WINDOWS PC
+  Check the PC:
+      Double-click "Start Check-Up (Windows)".
+  Install the QAC Computer Updater for the owner:
+      Open the "QAC Computer Updater" folder, then double-click
+      "Install QAC Computer Updater".
+
+ON A MAC
+  Check the Mac:
+      Double-click "Start Check-Up (Mac)".
+  Install the QAC Mac Updater for the owner:
+      Open the "QAC Mac Updater" folder, then double-click
+      "Install QAC Mac Updater".
+
+PAST CHECK-UPS AND REPORTS
+  Double-click "Check-Up Reports". It opens in your web browser.
+  Saved check-ups are kept in the "Check-Ups" folder.
+
+The check-up also needs some hidden files on this stick. Please leave
+them as they are.

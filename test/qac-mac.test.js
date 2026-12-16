@@ -1060,8 +1060,8 @@ test('qac/mac: small screens, the Updates item, the report, Uninstall and clicke
   const ui = read(path.join(SRC, 'QacUI.m'));
   // a 1024-point screen: the page scrolls sideways instead of being cut off; the help card never covers the pages
   assert.match(main, /self\.scroll\.hasHorizontalScroller = YES;/);
-  assert.match(main, /CGFloat dw = MAX\(self\.scroll\.contentSize\.width, QW \+ 2 \* 20\);/);
-  assert.match(main, /self\.win\.contentMinSize = NSMakeSize\(MIN\(kQRailW \+ QW \+ 2 \* 20, w\), MIN\(640, h\)\);/);
+  assert.match(main, /CGFloat dw = MAX\(floor\(cs\.width\), QW \+ 2 \* 20\);/);
+  assert.match(main, /self\.win\.contentMinSize = NSMakeSize\(MIN\(kQRailW \+ QW \+ 2 \* 20 \+ sbw, w\), MIN\(640, h\)\);/);
   const card = between(main, '- (void)layoutHelpCard {', '- (void)navClicked:');
   assert.match(card, /BOOL room = top >= navBottom \+ 12;/);
   assert.match(card, /card\.hidden = !room \|\| busyText;/);

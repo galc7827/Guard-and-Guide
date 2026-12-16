@@ -17,7 +17,7 @@
 TITLE="QAC Mac Updater"
 APP_NAME="QAC Mac Updater.app"
 LABEL="com.qac.macupdater.reminder"
-VERSION="1.0.2"
+VERSION="1.0.3"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)

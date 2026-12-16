@@ -4,7 +4,7 @@
 // permission, unpacks those files into a new folder that only Administrators and SYSTEM can
 // change, starts the installer window from there (qac\install\Install-QacWindows.ps1, with no
 // console window), and removes the folder afterwards. The folder it was started from is passed on
-// as -Stick, where the installer looks for "QAC helper.json" and the Windows 11 files. The copy of this program that
+// as -From, where the installer looks for "QAC helper.json" and the Windows 11 files. The copy of this program that
 // the installer puts in the install folder as "Uninstall QAC Computer Guardian.exe" (started with
 // --uninstall by Apps & features) runs the uninstaller the same way, from a temporary copy of
 // itself so that the install folder can be removed.
@@ -68,8 +68,8 @@ internal static class Installer
         if (!packed && (!File.Exists(script) || !File.Exists(Path.Combine(Path.GetDirectoryName(script), "QacInstallCommon.ps1"))))
         {
             Say(uninstall
-                ? "Some of the program's files are missing, so it cannot be removed here.\n\nOpen Apps and features in Settings and remove QAC Computer Guardian from there, or run the installer from the USB stick again first."
-                : "Some of the installer's files are missing, so it cannot start.\n\nCopy the installer again from the QAC Guardian folder on the USB stick.");
+                ? "Some of the program's files are missing, so it cannot be removed here.\n\nOpen Apps and features in Settings and remove QAC Computer Guardian from there, or run the installer again first."
+                : "Some of the installer's files are missing, so it cannot start.\n\nDownload the installer again.");
             return 2;
         }
 
@@ -150,7 +150,7 @@ internal static class Installer
         psi.FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
         StringBuilder a2 = new StringBuilder("-NoProfile -STA -ExecutionPolicy Bypass -File ");
         a2.Append(Quote(script));
-        if (packed) { a2.Append(" -Stick ").Append(Quote(dir)); }
+        if (packed) { a2.Append(" -From ").Append(Quote(dir)); }
         a2.Append(rest);
         psi.Arguments = a2.ToString();
         psi.UseShellExecute = false;

@@ -1,8 +1,8 @@
 #!/bin/bash
-# QAC Mac Guardian: the installer app on the stick. Double-click it to install or update QAC Mac
-# Updater on this Mac. No Terminal: it asks in ordinary Mac dialogs. The installer's files are
+# QAC Mac Guardian: the installer app. Double-click it to install or update QAC Mac Guardian
+# on this Mac. No Terminal: it asks in ordinary Mac dialogs. The installer's files are
 # inside this app (Contents/Resources/qac, put there by tools/qac-build/build.ps1), so the app can
-# be copied on its own. On a stick made before 1.9.1 they are beside it instead.
+# be copied on its own. (Installers made before 1.9.1 kept them beside it instead.)
 APP=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)
 LOG="${TMPDIR:-/tmp}/qac-install.log"
 for d in "$APP/Contents/Resources" "$(dirname "$APP")" "$(dirname "$(dirname "$APP")")"; do
@@ -10,5 +10,5 @@ for d in "$APP/Contents/Resources" "$(dirname "$APP")" "$(dirname "$(dirname "$A
     exec /bin/bash "$d/qac/install/install-qac-mac.sh" > "$LOG" 2>&1 < /dev/null
   fi
 done
-/usr/bin/osascript -e 'display dialog "The installer cannot find the rest of its files. Copy Install QAC Mac Guardian again from the QAC Guardian folder on the USB stick. If it was copied from the internet, drag the installer out of its folder and back in once, then open it again." with title "QAC Mac Guardian" buttons {"OK"} default button "OK" with icon stop' > /dev/null 2>&1
+/usr/bin/osascript -e 'display dialog "The installer cannot find the rest of its files. Download Install QAC Mac Guardian again. If it was copied from the internet, drag the installer out of its folder and back in once, then open it again." with title "QAC Mac Guardian" buttons {"OK"} default button "OK" with icon stop' > /dev/null 2>&1
 exit 1

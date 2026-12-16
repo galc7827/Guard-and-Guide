@@ -37,8 +37,8 @@ illustrated lessons and examples.
   level: 0..4,                       // -1 when empty
   label: 'Very weak'|'Weak'|'Fair'|'Strong'|'Very strong',   // '' when empty
   color: 'red'|'orange'|'yellow'|'green'|'teal',              // '' when empty
-  crack: 'Instantly' | 'About 3 minutes' | ... | 'Billions of years',
-  compare: 'Guessing software would find it almost at once.' | ... | 'Out of reach of guessing software.',
+  crack: 'Instantly' | 'About 3 minutes' | ... | 'About 40 years' | 'Over 100 years',
+  compare: 'Guessing software would find it almost at once.' | ... | 'Too long to guess with today\'s computers.',
   checks: [ { id: 'length'|'common'|'pattern'|'mix', ok: bool, title, detail } ],  // this order
   found: [ { kind: 'common'|'word'|'wordlike'|'year'|'sequence'|'keyboard'|'repeat',
              shown: 'a very common password ("password")', hidden: 'a very common password' } ],
@@ -49,9 +49,21 @@ illustrated lessons and examples.
   cannot slow the app down.
 - Typing one of the page's own examples gets the tip "This is an example from this page, so do not
   use it..." (when it is Fair or stronger): they are published, so never safe to use.
-- Guess time is for one fast password-guessing computer, 10 billion guesses a second (what
-  attackers use on stolen password lists). Levels follow that time: under a second Very weak,
-  under a day Weak, under a year Fair, under 1,000 years Strong, else Very strong.
+- Guess time is realistic, not alarming and not flattering. It is for a criminal with a rig of
+  modern graphics cards guessing against a website's stolen password list that was stored with a
+  fast scramble: about a trillion (10^12) guesses a second. One RTX 5090 tries about 200 billion
+  MD5 or 300 billion NTLM guesses a second (hashcat benchmarks, 2025), and criminals use several.
+  Sites that store passwords well are far slower to attack, and a sign-in page allows only a few
+  tries, so this is the bad case. Levels follow that time: under a second Very weak, under a day
+  Weak, under a year Fair, under 100 years Strong, else Very strong.
+- Above 100 years the time is just "Over 100 years": a bigger number would claim more than
+  anyone can know, as computers get faster every year.
+- Words are priced the way attackers guess them: words on the lists by their place in them;
+  other words, from a word list of tens of thousands, by length (10^(3.2 + length/3) guesses, at
+  most what guessing every letter costs). A space or symbol used again between words costs only
+  "same as before" (x2), so maple-rocket-whisper is not priced as three random symbols.
+- The real danger for most people is not guessing but reuse, leaks and fake sign-in pages; the
+  "A different password for each account" lesson says so in plain words.
 - `CheckupPassword.lessons`: `[ { id, title, text } ]`, the short lessons, in order.
 - `CheckupPassword.examples`: `[ { text, note } ]`, examples from very weak to very
   strong; selecting one puts it in the box (shown, since it is not anyone's password).

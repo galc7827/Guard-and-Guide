@@ -1508,6 +1508,8 @@
   "reboot": "Some updates only finish after a restart.",
   "activation": "Whether this copy of Windows is properly licensed.",
   "antivirus": "Watches for viruses and other harmful programs.",
+  "defender-extras": "Tamper protection stops harmful programs from turning Microsoft Defender off. Blocking unwanted apps stops adware and fake \"PC cleaners\" that come with downloads.",
+  "smartscreen": "Warns before a downloaded program or file that is unknown or unsafe opens. It stops many fake installers and scam \"support\" tools.",
   "gatekeeper": "Warns before opening apps from unknown makers.",
   "sip": "Stops harmful software from changing the core of macOS.",
   "firewall": "Blocks unwanted connections from the internet and the network.",
@@ -1578,6 +1580,8 @@
    "fail": "No antivirus is on",
    "warn": "Malware protection is out of date"
   },
+  "defender-extras": "Some of Microsoft Defender's protection is off",
+  "smartscreen": "Warnings about unsafe downloads are off",
   "gatekeeper": "App safety check (Gatekeeper) is off",
   "sip": {
    "fail": "System Integrity Protection is off",
@@ -1678,6 +1682,8 @@
   "antivirus/defender": {
    "windows": "Let Microsoft Defender update: open Start, type Windows Security, then Virus & threat protection, then Protection updates, then Check for updates."
   },
+  "defender-extras": "Turn on what is off: open Start and type Windows Security. Tamper protection is under Virus & threat protection, then Manage settings. Blocking unwanted apps is under App & browser control, then Reputation-based protection settings, then Potentially unwanted app blocking.",
+  "smartscreen": "Turn the warnings back on: open Start and type Windows Security, then App & browser control, then Reputation-based protection settings, then turn on Check apps and files.",
   "firewall": {
    "windows": "Turn the firewall on: open Start, type Windows Security, then Firewall and network protection.",
    "mac": "Turn the firewall on: Apple menu, then System Settings (or System Preferences), then Network (or Security & Privacy), then Firewall."

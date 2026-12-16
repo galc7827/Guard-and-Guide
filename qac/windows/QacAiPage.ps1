@@ -28,6 +28,15 @@ $script:QacAiChapters = @(
     @{ title = 'AI and Canada''s Economy'; text = 'How AI is changing jobs and businesses in Canada.' }
     @{ title = 'The Future of AI in Canada'; text = 'How Canadians can help shape what comes next.' }
 )
+# "Stay safe from AI scams": habits that stop voice, video and message fakes (qac/shared/AI.md).
+$script:QacAiScamHabits = @(
+    @{ title = 'Agree on a family safe word'; text = 'If a call sounds like family asking for money, ask for the word. A copied voice will not know it.' }
+    @{ title = 'Hang up and call back'; text = 'If a call, text or email says it is your bank, the government or a relative in trouble, call back on a number you already know.' }
+    @{ title = 'Never let a caller into your computer'; text = 'Real companies do not call to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.' }
+    @{ title = 'Warnings with a phone number are fake'; text = 'A pop-up that says your computer is infected and gives a number to call is a scam. Close the browser, or restart the computer.' }
+    @{ title = 'No gift cards, crypto or wire transfers'; text = 'Nobody real asks to be paid that way. Being rushed to pay is the surest sign of a scam.' }
+    @{ title = 'Go to websites yourself'; text = 'AI writes messages with no mistakes. Instead of clicking a link, type the address you know or use the company''s app.' }
+)
 
 # How a page is opened: Explorer, from the Windows folder (as Windows gives it, not from an
 # environment variable), with the address as its only argument. $null for anything that is not
@@ -179,6 +188,61 @@ function Show-QacAiPage($Panel) {
     [void]$g3.Children.Add($sp3)
     $card3.Child = $g3
     [void]$Panel.Children.Add($card3)
+
+    # Stay safe from AI scams: a few habits, two columns, and what to do if it happened.
+    $card5 = New-QacCard '28,24,28,24'
+    $card5.Margin = '0,16,0,0'
+    $sp5 = New-Object Windows.Controls.StackPanel
+    $g5 = New-Object Windows.Controls.Grid
+    Add-QacColumns $g5 @('Auto', '*')
+    $tile5 = New-QacTile 'bell' 'green' 44
+    $tile5.VerticalAlignment = 'Top'; $tile5.Margin = '0,0,18,0'
+    [void]$g5.Children.Add($tile5)
+    $hs5 = New-Object Windows.Controls.StackPanel
+    [Windows.Controls.Grid]::SetColumn($hs5, 1)
+    [void]$hs5.Children.Add((New-QacAiTitle 'Stay safe from AI scams' '0,9,0,0'))
+    $p5 = New-QacWrapText 'Criminals now use AI to copy a person''s voice, make fake videos and write convincing messages. These habits keep you safe.' 15.5 '#36413A'
+    $p5.Margin = '0,10,0,0'
+    [void]$hs5.Children.Add($p5)
+    [void]$g5.Children.Add($hs5)
+    [void]$sp5.Children.Add($g5)
+    $list5 = New-Object Windows.Controls.Grid
+    $list5.Margin = '0,20,0,0'
+    Add-QacColumns $list5 @('*', '*')
+    $rows5 = [int][Math]::Ceiling($script:QacAiScamHabits.Count / 2)
+    for ($r = 0; $r -lt $rows5; $r++) { $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = 'Auto'; $list5.RowDefinitions.Add($rd) }
+    $n = 0
+    foreach ($c in $script:QacAiScamHabits) {
+        $g = New-Object Windows.Controls.Grid
+        $g.Margin = $(if ($n -lt $rows5) { '0,0,14,14' } else { '14,0,0,14' })
+        Add-QacColumns $g @('Auto', '*')
+        $num = New-Object Windows.Controls.Border
+        $num.Width = 30; $num.Height = 30; $num.CornerRadius = 15
+        $num.Background = Get-Brush '#E6F0EA'
+        $num.VerticalAlignment = 'Top'; $num.Margin = '0,0,14,0'
+        $nt = New-QacSignText ([string]($n + 1)) 15 '#0E5C3A'
+        $nt.HorizontalAlignment = 'Center'; $nt.VerticalAlignment = 'Center'
+        $num.Child = $nt
+        [void]$g.Children.Add($num)
+        $tx = New-Object Windows.Controls.StackPanel
+        $tx.Margin = '0,4,0,0'
+        [Windows.Controls.Grid]::SetColumn($tx, 1)
+        [void]$tx.Children.Add((New-QacWrapText $c.title 15.5 '#15201A' 'SemiBold'))
+        $d = New-QacWrapText $c.text 14.5 '#4F5B53'
+        $d.Margin = '0,2,0,0'
+        [void]$tx.Children.Add($d)
+        [void]$g.Children.Add($tx)
+        [Windows.Controls.Grid]::SetRow($g, ($n % $rows5))
+        [Windows.Controls.Grid]::SetColumn($g, [int][Math]::Floor($n / $rows5))
+        [void]$list5.Children.Add($g)
+        $n++
+    }
+    [void]$sp5.Children.Add($list5)
+    $box5 = New-QacWhatToDo 'Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.' 'If it happened:'
+    $box5.Margin = '0,4,0,0'
+    [void]$sp5.Children.Add($box5)
+    $card5.Child = $sp5
+    [void]$Panel.Children.Add($card5)
 
     # Also free: for students and teachers.
     $card4 = New-QacCard '28,24,28,16'

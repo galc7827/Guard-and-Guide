@@ -48,7 +48,8 @@ test('the program is a window program (no console ever), as the invoker, with th
   const cs = fs.readFileSync(path.join(LAUNCHER, 'QacLauncher.cs'), 'utf8');
   assert.match(cs, /AssemblyTitle\("QAC Computer Updater"\)/);
   assert.match(cs, /AssemblyProduct\("QAC Computer Updater"\)/);
-  assert.match(cs, /AssemblyVersion\("1\.0\.0\.0"\)/);
+  const kitVersion = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
+  assert.ok(cs.includes('AssemblyVersion("' + kitVersion + '.0")'), 'the kit version (VERSION), as Windows writes it');
   assert.match(cs, /up\.Verb = "runas"/);
   assert.match(cs, /psi\.UseShellExecute = false;\s*psi\.CreateNoWindow = true;/);
   assert.match(cs, /Try again/);
@@ -59,7 +60,7 @@ test('the program is a window program (no console ever), as the invoker, with th
   assert.equal(b.toString('latin1', pe, pe + 2), 'PE');
   assert.equal(b.readUInt16LE(pe + 24 + 68), 2, 'subsystem 2 = Windows GUI, so no console window');
   assert.ok(b.includes(Buffer.from('QAC Computer Updater', 'utf16le')));
-  assert.ok(b.includes(Buffer.from('1.0.0.0', 'utf16le')));
+  assert.ok(b.includes(Buffer.from(kitVersion + '.0', 'utf16le')), 'the built program carries the kit version');
 });
 
 test('the build script puts the program where the installer looks for it, with no console flag', () => {
@@ -1003,14 +1004,25 @@ const AI_TEXTS = ['Learn about AI',
   'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.',
   'Opens ised-isde.canada.ca in your web browser.',
   'Good to know: ' + AI_GOOD,
+  'Stay safe from AI scams',
+  "Criminals now use AI to copy a person's voice, make fake videos and write convincing messages. These habits keep you safe.",
+  "Agree on a family safe word", "If a call sounds like family asking for money, ask for the word. A copied voice will not know it.",
+  "Hang up and call back", "If a call, text or email says it is your bank, the government or a relative in trouble, call back on a number you already know.",
+  "Never let a caller into your computer", "Real companies do not call to fix your computer. Do not install anything or let anyone see or control your screen because someone asked.",
+  "Warnings with a phone number are fake", "A pop-up that says your computer is infected and gives a number to call is a scam. Close the browser, or restart the computer.",
+  "No gift cards, crypto or wire transfers", "Nobody real asks to be paid that way. Being rushed to pay is the surest sign of a scam.",
+  "Go to websites yourself", "AI writes messages with no mistakes. Instead of clicking a link, type the address you know or use the company's app.",
+  'If it happened: ' + "Call your bank first, then the Canadian Anti-Fraud Centre at 1-888-495-8501. Being tricked is nothing to be ashamed of: these scams fool careful people.",
   'Also free: courses for students and teachers',
   'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.',
   'These buttons only open the course websites. Nothing from this computer is sent anywhere.']);
 
 test('Learn about AI: the words of qac/shared/AI.md, in its order and nothing else; each button opens its own page of the five', { skip, timeout: 120000 }, () => {
   // The words checked here are the spec's own.
-  for (const t of AI_TEXTS) if (!/^Good to know: /.test(t) && !AI_CHAPTERS.some((c) => c.includes(t))) assert.ok(AI_SPEC.includes(t), 'AI.md says: ' + t);
+  for (const t of AI_TEXTS) if (!/^(Good to know|If it happened): /.test(t) && !AI_CHAPTERS.some((c) => c.includes(t))) assert.ok(AI_SPEC.includes(t), 'AI.md says: ' + t);
   assert.ok(AI_SPEC.includes('Small caps label: FREE COURSE') && AI_SPEC.includes('lead "Good to know:": ' + AI_GOOD));
+  const scamBox = AI_TEXTS.find((t) => t.startsWith('If it happened: '));
+  assert.ok(AI_SPEC.includes('lead "If it happened:": ' + scamBox.slice(16)), 'AI.md, the scam card\'s box');
   AI_CHAPTERS.forEach((c, i) => assert.ok(AI_SPEC.includes((i + 1) + '. ' + c[0] + ' - ' + c[1]), 'AI.md, chapter ' + (i + 1)));
   const out = withPages(lookLoad + `
     . '${AI_PAGE}'
@@ -1032,7 +1044,7 @@ test('Learn about AI: the words of qac/shared/AI.md, in its order and nothing el
       want = @(@('good', 'ready', 'neutral') | ForEach-Object { '#FF' + $script:QacPills[$_][0].Substring(1) })
       btns = @($script:btns | ForEach-Object { @{ name = $_.name; id = $_.id; url = $_.url; lang = $_.lang } }) }`);
   assert.deepEqual(out.texts.filter((t) => !/^\d$/.test(t)), AI_TEXTS, 'the page says the words of AI.md, top to bottom, and nothing else');
-  assert.deepEqual(out.texts.filter((t) => /^\d$/.test(t)), ['1', '2', '3', '4', '5', '6'], 'the chapters are numbered');
+  assert.deepEqual(out.texts.filter((t) => /^\d$/.test(t)), ['1', '2', '3', '4', '5', '6', '1', '2', '3', '4', '5', '6'], 'the chapters, then the scam habits, are numbered');
   assert.deepEqual(out.pills, out.want, 'Free (good), Online (ready), English and French (neutral)');
   const links = aiLinks();
   assert.equal(links.length, 5);

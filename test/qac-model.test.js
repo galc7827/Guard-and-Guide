@@ -118,6 +118,15 @@ function scenarios() {
       s.updates.scanned = true; s.updates.pending = []; s.updates.lastInstalled = '2026-10-25T10:00:00Z'; s.updates.autoUpdate = { check: '1', installSecurity: '0' };
       s.security.sip = null; s.security.sipStatus = 'garbled'; s.software.appUpdates = { tool: 'index', checked: true, list: [], detail: 'Homebrew did not answer in time' };
     }))], []],
+    ['defender in use: tamper protection off, unwanted apps not blocked, smartscreen off', [check(wPost.collectedAt, mutate(wPost, (s) => {
+      s.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDate: true, productState: 397568 }];
+      s.security.defender = { serviceEnabled: true, antivirusEnabled: true, realtime: true, signatureAgeDays: 0, runningMode: 'Normal', tamperProtected: false, puaProtection: 2 };
+      s.security.smartScreen = 'Off';
+    })), check('2026-12-20T10:00:00Z', later(wPost, (s) => {
+      s.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDate: true, productState: 397568 }];
+      s.security.defender = { serviceEnabled: true, antivirusEnabled: true, realtime: true, signatureAgeDays: 1, runningMode: 'Normal', tamperProtected: true, puaProtection: 1 };
+      s.security.smartScreen = 'RequireAdmin';
+    }))], []],
     ['turkish: remote-control and cleaner programs with a capital I', [check(wPost.collectedAt, mutate(wPost, (s) => {
       s.software.apps = s.software.apps.concat([{ name: 'LogMeIn', version: '4.1.0' }, { name: 'IObit Uninstaller', version: '12.0' }, { name: 'Iperius Remote', version: '4.0' }]);
     }))], []],
@@ -139,7 +148,8 @@ function scenarios() {
 // The scenarios also run with the input as the Windows app reads it: JavaScriptSerializer's own
 // types (Dictionary, Int32 and Decimal numbers), not the port's Q-FromJson ones.
 const RAW_CASES = ['check, update, check (windows 10)', 'mac check, update, check', 'windows 10 with extended security updates',
-  'a problem appears between two checks', 'windows 11 readiness: newest result by release, TPM turned off', 'mac 10.15, up to date for two months, Homebrew answered late'];
+  'a problem appears between two checks', 'windows 11 readiness: newest result by release, TPM turned off',
+  'defender in use: tamper protection off, unwanted apps not blocked, smartscreen off', 'mac 10.15, up to date for two months, Homebrew answered late'];
 
 const asJson = (v) => JSON.parse(JSON.stringify(v));
 function firstDiff(a, b, p) {

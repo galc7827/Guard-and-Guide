@@ -960,7 +960,9 @@
   ];
   // How much each check counts. Security-critical ones count most.
   const WEIGHTS = { 'os-support': 5, antivirus: 4, 'disk-health': 4, firewall: 3, 'updates-auto': 3, 'updates-recent': 3, backup: 3, browsers: 3,
-    gatekeeper: 3, sip: 3, 'web-redirect': 3, 'updates-pending': 2, uac: 2, smb1: 2, 'auto-login': 2, 'disk-space': 2, 'remote-tools': 1.5 };
+    gatekeeper: 3, sip: 3, 'web-redirect': 3, 'updates-pending': 2, uac: 2, smb1: 2, 'auto-login': 2, 'disk-space': 2,
+    // How most scams start (fake "tech support", fake virus warnings), so they count more.
+    'remote-tools': 3, 'browser-notifications': 2, 'defender-extras': 2, smartscreen: 2 };
   // Optional extras: shown, with what to do, but never counted in the score either way.
   const UNSCORED = { encryption: true };
   // Serious problems limit the score however much else is fine: [highest score, in plain words].
@@ -1164,6 +1166,23 @@
       else if (defOn) add('antivirus', 'security', 'Antivirus', 'pass', 'Microsoft Defender (on)' + offText);
       else if (!avs.length && def.antivirusEnabled == null) add('antivirus', 'security', 'Antivirus', 'unknown', 'Could not read antivirus status');
       else add('antivirus', 'security', 'Antivirus', 'fail', 'No active antivirus' + offText);
+      // Microsoft Defender's extra protection, when it is the virus protection in use (another one,
+      // when on, has its own settings): tamper protection stops other programs from turning it
+      // off; blocking unwanted apps stops the adware and fake "PC cleaners" bundled with downloads.
+      const third = good.concat(stale).some((a) => !isDefender(a));
+      if (!third && (defOn || good.length || stale.length)) {
+        const offX = [];
+        let known = false;
+        if (typeof def.tamperProtected === 'boolean') { known = true; if (!def.tamperProtected) offX.push('tamper protection'); }
+        const pua = num(def.puaProtection);
+        if (pua != null) { known = true; if (pua !== 1) offX.push('blocking of unwanted apps'); }
+        if (known) add('defender-extras', 'security', 'Extra protection in Microsoft Defender', offX.length ? 'warn' : 'pass', offX.length ? 'Off: ' + joinList(offX) : 'On');
+      }
+      // SmartScreen warns before a downloaded program or file that is unknown or unsafe opens: the
+      // usual way scam "support" tools and fake installers get in. Not set means Windows' default (on).
+      const ss = lc(sec.smartScreen);
+      if (ss === '0' || ss === 'off') add('smartscreen', 'security', 'Warnings about unsafe downloads (SmartScreen)', 'warn', 'Off');
+      else if (ss) add('smartscreen', 'security', 'Warnings about unsafe downloads (SmartScreen)', 'pass', 'On');
     }
 
     const fw = sec.firewall;
@@ -1470,6 +1489,8 @@
     guest: 'Turned off the guest account',
     'remote-services': 'Turned off remote access services that were not needed',
     smb1: 'Turned off the outdated SMBv1 file-sharing protocol',
+    'defender-extras': 'Turned on extra protection in Microsoft Defender',
+    smartscreen: 'Turned SmartScreen download warnings back on',
     uac: 'Turned User Account Control back on',
     antivirus: 'Got virus protection working and up to date',
     'secure-boot': 'Turned on Secure Boot',
@@ -2249,6 +2270,16 @@
     }
     if (c['secure-boot'] && c['secure-boot'].status === 'warn') add({ id: 'secure-boot', priority: 'optional', title: 'Turn on Secure Boot', body: 'Secure Boot stops some of the nastiest malware from loading before Windows starts. It is a firmware (BIOS) setting.', tech: c['secure-boot'].value.indexOf('legacy') >= 0 ? 'Needs GPT disk (mbr2gpt) and UEFI mode first.' : '' });
     if (c.uac && c.uac.status !== 'pass') add({ id: 'uac', priority: 'urgent', title: 'Turn User Account Control back on', body: 'It asks before programs make system changes, which blocks a lot of malware.' });
+    if (c['defender-extras'] && c['defender-extras'].status === 'warn') {
+      add({ id: 'defender-extras', priority: 'soon', title: 'Turn on Microsoft Defender\'s extra protection',
+        body: 'Microsoft Defender has ' + lcFirst(c['defender-extras'].value.replace(/^Off: /, '')) + ' turned off. ' +
+          'Tamper protection stops harmful programs from switching Defender off; blocking unwanted apps stops the adware and fake "PC cleaners" that come with downloads.',
+        steps: ['Windows Security, then Virus & threat protection, then Manage settings: Tamper Protection on.',
+          'Windows Security, then App & browser control, then Reputation-based protection settings: Potentially unwanted app blocking on (Block apps and Block downloads).'] });
+    }
+    if (c.smartscreen && c.smartscreen.status === 'warn') add({ id: 'smartscreen', priority: 'soon', title: 'Turn SmartScreen back on',
+      body: 'SmartScreen warns before a downloaded program or file that is unknown or unsafe opens, which stops many fake installers and scam "support" tools.',
+      steps: ['Windows Security, then App & browser control, then Reputation-based protection settings: Check apps and files on.'] });
     if (c.smb1 && c.smb1.status === 'fail') add({ id: 'smb1', priority: 'soon', title: 'Turn off SMBv1', body: 'This decades-old file-sharing protocol was used by the WannaCry ransomware. Nothing at home should need it.', steps: ['Windows Features: untick "SMB 1.0/CIFS File Sharing Support".'] });
     if (c.sip && c.sip.status !== 'pass') add({ id: 'sip', priority: 'urgent', title: 'Turn System Integrity Protection back on', body: 'It protects core macOS files from tampering. It is turned on from Recovery mode (csrutil enable).' });
     if (mac && c['mac-parts'] && c['mac-parts'].status === 'warn') {

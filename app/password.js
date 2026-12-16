@@ -4,6 +4,9 @@
  * Estimates how many guesses a password-guessing computer would need, the way attackers guess:
  * common passwords first, then words and names, years, keyboard runs, sequences and repeats,
  * then everything else by brute force. Plain teaching aid, not a security guarantee.
+ * The times are for a criminal with a rig of modern graphics cards guessing against a website's
+ * stolen password list that was stored with a fast scramble: about a trillion guesses a second.
+ * That is the bad case, not the usual one; it is meant to be realistic, not to frighten.
  * Runs in Node (require), in a browser and in JavaScriptCore (global CheckupPassword).
  * The PowerShell copy (qac/windows/QacPassword.ps1) must give the same results; its word lists
  * come from qac/shared/password.json (node tools/export-password.js). Pure ASCII.
@@ -108,8 +111,9 @@
   const MAX_SCAN = 64;         // only the first 64 characters are looked at (the boxes take no more)
   const MAX_WORD = 16;
   const L2 = Math.log10(2);
-  const RATE_LOG = 10;         // 10 billion guesses a second
-  const LEVEL_AT = [10, 14.94, 17.5, 20.5];
+  const RATE_LOG = 12;         // a trillion guesses a second
+  // Levels by guess time: under a second, a day, a year, 100 years, then more.
+  const LEVEL_AT = [12, 16.94, 19.5, 21.5];
   const LABELS = ['Very weak', 'Weak', 'Fair', 'Strong', 'Very strong'];
   const COLORS = ['red', 'orange', 'yellow', 'green', 'teal'];
   const UNLEET = Object.assign(Object.create(null), { '@': 'a', '4': 'a', '3': 'e', '1': 'i', '!': 'i', '0': 'o', '$': 's', '5': 's', '7': 't', '+': 't' });
@@ -245,8 +249,17 @@
         for (let k = 0; k < w.length; k++) if (w[k] !== plain[k]) subs++;
         if (subs * 2 > w.length) continue;
         const len = j - i;
-        out.push({ i, j, log: r6(Math.min(len * Math.log10(26), 3 + len / 2) + caseLog(pw.slice(i, j)) + L2 * Math.min(subs, 4)), kind: 'wordlike' });
+        out.push({ i, j, log: r6(Math.min(len * Math.log10(26), 3.2 + len / 3) + caseLog(pw.slice(i, j)) + L2 * Math.min(subs, 4)), kind: 'wordlike' });
       }
+    }
+    // The same space or symbol again between words (maple-rocket-whisper): once the first is
+    // known, the rest are guessed with it.
+    const seenSep = Object.create(null);
+    for (let i = 0; i < n; i++) {
+      const t = kindOf(pw[i]);
+      if (t !== 'symbol' && t !== 'other') continue;
+      if (seenSep[pw[i]]) out.push({ i, j: i + 1, log: r6(L2), kind: 'separator' });
+      seenSep[pw[i]] = true;
     }
     return out;
   }
@@ -269,11 +282,9 @@
     if (s < 2629800) return about(s / 86400, 'day');
     if (s < 31557600) return about(s / 2629800, 'month');
     const y = s / 31557600;
-    if (y < 1000) return about(y, 'year');
-    if (y < 1e6) return 'Thousands of years';
-    if (y < 1e9) return 'Millions of years';
-    if (y < 1e12) return 'Billions of years';
-    return 'Trillions of years';
+    if (y < 100) return about(y, 'year');
+    // Beyond that a number means little: computers get faster every year.
+    return 'Over 100 years';
   }
   function compareText(secLog) {
     if (secLog < 0) return 'Guessing software would find it almost at once.';
@@ -282,8 +293,8 @@
     if (s < 86400) return 'Guessing software would find it within a day.';
     const y = s / 31557600;
     if (y < 1) return 'Guessing software would find it within a year.';
-    if (y < 1000) return 'Guessing software would need years to find it.';
-    return 'Out of reach of guessing software.';
+    if (y < 100) return 'Guessing software would need years to find it.';
+    return 'Too long to guess with today\'s computers.';
   }
 
   function check(text) {
@@ -326,6 +337,7 @@
     // In a strong password, words are just what it is made of (a passphrase): not flagged.
     const parts = [];
     path.forEach((m) => {
+      if (m.kind === 'separator') return;
       if (level >= 3 && (m.kind === 'word' || m.kind === 'wordlike' || (m.kind === 'common' && (m.j - m.i) * 2 < n))) return;
       for (let k = m.i; k < m.j; k++) weak[k] = true;
       const kind = m.kind === 'common' && (m.j - m.i) * 2 < n ? 'word' : m.kind;
@@ -375,7 +387,7 @@
   const lessons = [
     { id: 'long', title: 'Length matters most', text: 'Each extra character multiplies the guesses needed. Aim for at least 12. Swapping o for 0 adds very little.' },
     { id: 'phrase', title: 'Use a passphrase', text: 'Four or more unrelated words, such as maple-rocket-whisper-canyon (not that one), are long, easy to remember and hard to guess.' },
-    { id: 'unique', title: 'A different password for each account', text: 'When one website is breached, attackers try the leaked password on other sites. A unique password keeps the damage to one account.' },
+    { id: 'unique', title: 'A different password for each account', text: 'Most passwords are stolen, not guessed: leaked by a website or typed into a fake sign-in page, then tried on other sites. A different password for each account keeps the damage to one.' },
     { id: 'manager', title: 'Use a password manager', text: 'The one built into your phone or web browser can create and remember a strong password for every account.' },
     { id: 'twostep', title: 'Turn on two-step verification', text: 'A code from your phone or an authenticator app stops someone signing in, even if they have your password.' },
     { id: 'secret', title: 'Never share it', text: 'Banks and other companies never ask for your password by email, text or phone. Anyone who does is trying to steal it.' },
@@ -391,7 +403,7 @@
   ];
   const page = {
     title: 'How strong is your password?',
-    intro: 'Type a password to see how long a computer would take to guess it, and what would make it stronger.',
+    intro: 'Type a password to see how long criminals with powerful computers could take to guess it, and what would make it stronger.',
     privacy: 'Nothing you type here is saved or sent anywhere, and it is cleared when you leave this page. If you prefer, try a password similar to yours instead of the real one.',
     placeholder: 'Type a password', show: 'Show', hide: 'Hide',
     meterTitle: 'Strength', crackTitle: 'Time to guess', checksTitle: 'Checklist',

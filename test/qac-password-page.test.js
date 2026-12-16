@@ -57,7 +57,7 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
     $weak = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; masked = (Read-QacFound); crack = $Q.crack.Text; compare = $Q.compare.Text; tip = $Q.tip.Text; segs = (Get-QacSegs) }
     Set-QacPwReveal $true
     $weak.shown = (Read-QacFound)
-    Set-QacPasswordText 'maple-rocket-whisper-canyon' $true $true
+    Set-QacPasswordText 'Moon!Kettle7-Grape-Socks' $true $true
     $strong = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; segs = (Get-QacSegs); found = (Read-QacFound) }
     $pills = @{}; foreach ($k in $Q.pills.Keys) { $pills[$k] = @{ text = [string]$Q.pills[$k].Child.Text; shown = [string]$Q.pills[$k].Visibility } }
     $all = New-Object System.Collections.ArrayList; Read-QacTexts $p $all
@@ -89,7 +89,8 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
   // Each example shows its level, from the checker.
   assert.deepEqual(Object.keys(out.pills).sort(), out.examples.slice().sort());
   assert.deepEqual(out.pills['password'], { text: 'Very weak', shown: 'Visible' });
-  assert.deepEqual(out.pills['maple-rocket-whisper-canyon'], { text: 'Very strong', shown: 'Visible' });
+  assert.deepEqual(out.pills['maple-rocket-whisper-canyon'], { text: 'Strong', shown: 'Visible' }, 'four common words: strong, not very strong');
+  assert.deepEqual(out.pills['Moon!Kettle7-Grape-Socks'], { text: 'Very strong', shown: 'Visible' });
   assert.equal(out.boxMax, 64); assert.equal(out.textMax, 64);
   assert.equal(out.undo, false, 'the shown box keeps no undo history');
   assert.equal(out.menu, false, 'the shown box has no Copy menu');

@@ -121,6 +121,28 @@ test('what it says: common, personal and patterned passwords are weak; long rand
   assert.match(P.check('Moon!Kettle7-Grape-Socks').crack, /years/);
 });
 
+test('guess times are realistic: a present-day attacker, words priced as attackers guess them, no huge numbers', () => {
+  // Never more than "Over 100 years", however long or random.
+  for (const pw of ['xK9#mP2$vL7!qR4@nW8z', 'Moon!Kettle7-Grape-Socks', 'q'.repeat(3) + 'Zr8!Wm2#Lk5@Xt9$Hb3%Pv7^', 'my cat likes warm sunny windows']) {
+    const r = P.check(pw);
+    assert.equal(r.crack, 'Over 100 years', pw);
+    assert.equal(r.compare, 'Too long to guess with today\'s computers.', pw);
+  }
+  const words = JSON.stringify(P.examples.concat(['Ilovemygrandkids2024', 'BlueHouseGreenCar77', 'correcthorsebattery'].map((t) => ({ text: t }))).map((e) => P.check(e.text)));
+  assert.doesNotMatch(words, /Thousands|Millions|Billions|Trillions|Out of reach/);
+  // About a trillion guesses a second: 10^12 guesses is a second, 10^16.94 about a day.
+  const at = (pw) => P.check(pw);
+  assert.equal(at('kT7#pQ').label, 'Very weak', 'six random characters');
+  assert.match(at('Ilovemygrandkids2024').crack, /^(Instantly|About \d+ (second|minute|hour)s?)$/, 'twenty characters of everyday words fall fast');
+  assert.ok(at('Ilovemygrandkids2024').level <= 1);
+  // The same separator again costs little, so four words with one separator are weaker than with
+  // four different ones.
+  assert.ok(at('maple-rocket-whisper-canyon').log10 < at('maple-rocket!whisper#canyon').log10);
+  assert.deepEqual(at('maple-rocket-whisper-canyon').found, [], 'a separator is not named as a weakness');
+  // The real risk is said plainly.
+  assert.match(P.lessons.find((l) => l.id === 'unique').text, /stolen, not guessed/);
+});
+
 test('the page, lessons and examples are plain words, and the page says nothing is kept', () => {
   assert.match(P.page.privacy, /not|Nothing/);
   assert.match(P.page.privacy, /saved or sent anywhere/);

@@ -10,6 +10,9 @@
 // QacJsHost.m: "QAC Mac Updater --run-js NAME ARGS" runs one of the kit's JavaScript programs.
 int QRunJsHost(int argc, const char *argv[]);
 
+// The version of the whole kit (VERSION; written here by tools/set-version.js).
+#define QAC_VERSION @"1.6.0"
+
 #define QW 820.0      // the width of the page column
 #define kQTop 32.0    // the space above it
 #define kQRailW 248.0 // the width of the green sidebar

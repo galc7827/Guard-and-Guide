@@ -291,7 +291,8 @@ static NSDictionary *IconSpecs(void) {
     @"safe": @[@"R 3 4 18 15 2", @"C 12 11.5 3.5", @"M12 8v1M7 19v2M17 19v2"],
     @"phone": @[@"R 7 2 10 20 2", @"M9.5 12l2 2 3.5-4"],
     @"eyeoff": @[@"M3 12s3.5-6.5 9-6.5 9 6.5 9 6.5-3.5 6.5-9 6.5S3 12 3 12z", @"C 12 12 2.5", @"M4 20 20 4"],
-    @"nouser": @[@"C 10 8 4", @"M3 20.5a7 7 0 0 1 14 0", @"M17 4l4 4M21 4l-4 4"]
+    @"nouser": @[@"C 10 8 4", @"M3 20.5a7 7 0 0 1 14 0", @"M17 4l4 4M21 4l-4 4"],
+    @"bulb": @[@"M9 18 H15 M10 21 H14 M12 3 A6 6 0 0 0 8 13.5 C8.6 14.1 9 14.9 9 16 H15 C15 14.9 15.4 14.1 16 13.5 A6 6 0 0 0 12 3 Z"]
   };
   return d;
 }
@@ -720,7 +721,7 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
 
 // ------------------------------------------------------------------ the sidebar
 static NSString *NavIcon(NSString *page) {
-  NSDictionary *m = @{@"overview": @"home", @"updates": @"refresh", @"history": @"clock", @"passwords": @"lock", @"settings": @"sliders"};
+  NSDictionary *m = @{@"overview": @"home", @"updates": @"refresh", @"history": @"clock", @"passwords": @"lock", @"ai": @"bulb", @"settings": @"sliders"};
   return m[page ?: @""] ?: @"home";
 }
 

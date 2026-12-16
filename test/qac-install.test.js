@@ -123,7 +123,7 @@ test('the build makes both stick folders, with every copy matching its source', 
   const has = (base, rels) => { for (const r of rels) assert.ok(fs.existsSync(path.join(base, r)), 'missing ' + r); };
   has(s.win, ['Install QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/WindowParts.ps1',
     'collect/Update-Windows.ps1', 'collect/UpdateCore.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json', 'collect/update/windows_update.ps1',
-    'qac/shared/kb.json', 'qac/shared/password.json', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']);
+    'qac/shared/kb.json', 'qac/shared/password.json', 'qac/windows/QacApp.ps1', 'qac/windows/QacAiPage.ps1', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']);
   for (const gone of ['app', 'lib', 'WebView2']) assert.ok(!fs.existsSync(path.join(s.win, gone)), gone + ' is not part of the native app');
   has(s.mac, ['Install QAC Mac Updater.app/Contents/MacOS/Install QAC Mac Updater', 'Install QAC Mac Updater.app/Contents/Info.plist', 'Install QAC Mac Updater.app/Contents/Resources/AppIcon.icns',
     'qac/install/install-qac-mac.sh', 'qac/install/uninstall-qac-mac.sh']);
@@ -187,7 +187,7 @@ test('Windows: install lays out the files, data folder permissions, shortcut ide
     assert.match(r.stdout, /Installed\./);
     const i = sb.install;
     for (const f of ['QAC Computer Updater.exe', 'Uninstall QAC Computer Updater.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json',
-      'collect/update/windows_update.ps1', 'qac/shared/kb.json', 'qac/shared/password.json', 'qac/windows/QacPassword.ps1', 'qac/windows/QacPasswordPage.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']) assert.ok(fs.existsSync(path.join(i, f)), 'missing ' + f);
+      'collect/update/windows_update.ps1', 'qac/shared/kb.json', 'qac/shared/password.json', 'qac/windows/QacPassword.ps1', 'qac/windows/QacPasswordPage.ps1', 'qac/windows/QacAiPage.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1']) assert.ok(fs.existsSync(path.join(i, f)), 'missing ' + f);
     for (const gone of ['app', 'lib', 'WebView2']) assert.ok(!fs.existsSync(path.join(i, gone)), gone + ' is not part of the native app');
     assert.ok(!fs.existsSync(path.join(i, 'Windows 11')), 'no Windows 11 files unless asked');
     // The data folder: Administrators and SYSTEM full, Users read only.

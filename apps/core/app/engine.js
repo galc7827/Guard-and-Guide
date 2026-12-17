@@ -245,6 +245,13 @@
   // ones, programs matching KB.appFlags, and programs whose maker is unknown (no publisher on
   // Windows; not signed by a known developer on a Mac). Each item:
   // { name, version, icon, kind: pup|remote|old|flag|unknown, verdict: remove|ask|update, why }.
+  // "Uninstall Torch" or "Torch Uninstaller" beside Torch: part of that app, not an app of its own.
+  function uninstallerOf(a, apps) {
+    const m = /^(?:uninstall(?:er)?\s+(.+?)|(.+?)\s+uninstall(?:er)?)$/i.exec(String(a.name || '').trim());
+    if (!m) return null;
+    const base = lc(m[1] || m[2]);
+    return apps.find((b) => b !== a && lc(b.name) === base) || null;
+  }
   function appReview(s) {
     const items = [];
     const taken = new Set();
@@ -265,7 +272,7 @@
     });
     const flags = KB.appFlags.map((d) => ({ rx: new RegExp(d[1], 'i'), verdict: d[2], why: d[3] }));
     apps.forEach((a) => {
-      if (isSystemApp(a)) return;
+      if (isSystemApp(a) || (s.isMac && uninstallerOf(a, apps))) return;
       const f = flags.find((x) => x.rx.test(a.name));
       if (f) push(a, a.name, 'flag', f.verdict, f.why);
       else if (s.isMac && a.signer === 'unsigned') push(a, a.name, 'unknown', 'ask', 'not signed by a known developer, so the Mac cannot check who made it');

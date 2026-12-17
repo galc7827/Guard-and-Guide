@@ -3,6 +3,15 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.1.1 - 2026-12-16
+
+- **Mac, Updates:** the choices for each app (Update, Remove, Keep, Ignore) and the tabs over the
+  list are now in the QAC look on every Mac, as in the Windows app. On macOS 10.13 and older they
+  were Apple's blue. The search box hint sits at the left, and an app whose file is not found
+  shows a plain app icon instead of a black one.
+- **Mac:** an app's own uninstaller (such as "Uninstall Torch" beside Torch) is shown with that app,
+  not as an app of its own, in the report and in Updates. Removing the app removes it too.
+
 ## 2.1.0 - 2026-12-16
 
 - **Learn about AI:** the French course button and the "English and French" label are gone.

@@ -11,7 +11,7 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.1.0"
+#define QAC_VERSION @"2.1.1"
 
 #define QW 820.0      // the width of the page column
 #define kQTop 32.0    // the space above it
@@ -118,6 +118,17 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @end
 @interface QNav : NSButton
 @property (nonatomic) BOOL selected;
+@end
+// Choices (Update, Remove, Keep, Ignore) on a grey track, or the tabs over a list with a count in
+// each, drawn by the app so they look the same on every macOS (the system's own control is blue on
+// macOS 10.13 and older), as in the Windows app. Clicks, the keyboard and VoiceOver work as for any
+// segmented control; set the labels too (what VoiceOver reads), then call fit.
+@interface QChoices : NSSegmentedControl
+@property NSInteger qstyle;    // 0 choices, 1 tabs
+@property (copy) NSArray *names;    // what each one says
+@property (copy) NSArray *counts;   // tabs: the number in each one's chip
+@property (copy) NSArray *tints;    // choices: the colour of the chosen one's words
+- (void)fit;                        // the widths from the words, and the control's width
 @end
 // A line icon from the mockups (QacUI.m IconSpecs), in its colour.
 @interface QLineIcon : NSView
@@ -388,6 +399,7 @@ NSColor *QStatusColor(NSString *s);
 - (void)updateChooseBar;
 - (void)fillPrograms;
 - (BOOL)testSetAction:(NSString *)name action:(NSString *)act;
+- (void)testClickChoice:(NSString *)which at:(NSInteger)k;
 - (void)testConfirmYes;
 - (void)skipMenu:(NSMenuItem *)it;
 - (void)quitClicked:(NSButton *)b;

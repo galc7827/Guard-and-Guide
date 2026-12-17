@@ -156,6 +156,18 @@ test('apps/mac/bin: the prebuilt app is the one these sources and the shared fil
   assert.equal(sha(fs.readFileSync(path.join(res, 'AppIcon.icns'))), sha(fs.readFileSync(path.join(ROOT, 'apps', 'brand', 'QAC.icns'))), 'the app has the QAC icon');
 });
 
+test('apps/mac: the Updates page draws its own choices and tabs, in the QAC look on every macOS (the system control is blue on 10.13 and older)', () => {
+  const upd = read(path.join(SRC, 'QacUpdates.m')), ui = read(path.join(SRC, 'QacUI.m'));
+  assert.ok(!/\[NSSegmentedControl alloc\]/.test(upd), 'no system segmented control on the Updates page');
+  assert.ok(!/selectedSegmentBezelColor/.test(upd), 'no colour that only macOS 10.14 and newer use');
+  assert.equal((upd.match(/\[\[QChoices alloc\]/g) || []).length, 2, 'the tabs and each app\'s choices');
+  const impl = ui.slice(ui.indexOf('@implementation QChoices'), ui.indexOf('@end', ui.indexOf('@implementation QChoices')));
+  assert.match(impl, /- \(BOOL\)wantsUpdateLayer \{ return NO; \}/, 'drawRect is always used');
+  assert.match(impl, /- \(void\)drawRect:/);
+  assert.match(impl, /- \(void\)mouseDown:/, 'a click picks the choice drawn under it');
+  assert.match(impl, /kQRule/, 'the grey track of the Windows app');
+});
+
 test('apps/mac: the Passwords page keeps what is typed to itself (shared/PASSWORD.md)', () => {
   const pw = read(path.join(SRC, 'QacPassword.m'));
   const main = read(path.join(SRC, 'QacMain.m'));

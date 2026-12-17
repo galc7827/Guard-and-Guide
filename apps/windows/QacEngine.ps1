@@ -897,6 +897,14 @@ function QacIsSystemApp($a) {
     ($a['bundleId'] -is [string] -and $a['bundleId'] -ceq 'com.qac.macupdater' -and $a['name'] -is [string] -and ($a['name'] -ceq 'QAC Mac Guardian' -or $a['name'] -ceq 'QAC Mac Updater')))
 }
 function Q-Str-Or($v) { if (Q-True $v) { return $v } return '' }
+# "Uninstall Torch" or "Torch Uninstaller" beside Torch: part of that app (as engine.js uninstallerOf).
+function QacUninstallerOf($a, $apps) {
+  $m = [regex]::Match((Q-Str $a['name']).Trim(), '^(?:uninstall(?:er)?\s+(.+?)|(.+?)\s+uninstall(?:er)?)$', 'IgnoreCase')
+  if (-not $m.Success) { return $null }
+  $base = $(if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }).ToLowerInvariant()
+  foreach ($b in $apps) { if ((-not [object]::ReferenceEquals($b, $a)) -and (Q-Str $b['name']).ToLowerInvariant() -ceq $base) { return $b } }
+  return $null
+}
 
 # The last result is kept for the same scan object: checks and the report model both ask for it.
 $script:QacReviewFor = $null
@@ -947,6 +955,7 @@ function QacAppReviewCore($s) {
   $flags = Q-Arr $script:KB['appFlags']
   foreach ($a in $apps) {
     if (QacIsSystemApp $a) { continue }
+    if ($isMac -and ($null -ne (QacUninstallerOf $a $apps))) { continue }
     $f = $null
     foreach ($x in $flags) { if (QacHit $x[1] $a['name']) { $f = $x; break } }
     if ($null -ne $f) { & $push $a $a['name'] 'flag' $f[2] $f[3] }

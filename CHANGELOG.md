@@ -3,6 +3,12 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.2.1 - 2026-12-17
+
+- **Mac, Updates and the check:** a fix release is now found when the app gives only two numbers,
+  such as Firefox 162.0 when 162.0.1 is out. The third number counts when it looks like a fix
+  number (under 100), not a build number, so an app that says 1.5 is not told 1.5.4521 is newer.
+
 ## 2.2.0 - 2026-12-16
 
 - **Mac, Updates: Install Homebrew.** On a Mac with Apple silicon and macOS 15 or later that does not

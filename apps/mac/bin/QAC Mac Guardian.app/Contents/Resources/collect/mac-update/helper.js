@@ -134,6 +134,8 @@ function cmpVer(a, b) {
 }
 // The numbers of a version (the part before a comma, as in Homebrew's "1.2,345"); a newer
 // version is compared on only as many parts as the installed app reports, so 159.0 is not "newer" than an app that says 159.
+// One more part is read when the app reports two and the third looks like a fix number (under
+// 100), not a build number: 162.0.1 is newer than an app that says 162.0; 1.5.4521 is not newer than 1.5.
 function verNums(v) { return (String(v || '').split(',')[0].match(/\d+/g) || []).map(Number); }
 function tupleCmp(a, b) {
   var n = Math.min(a.length, b.length), i;
@@ -141,7 +143,9 @@ function tupleCmp(a, b) {
   return a.length === b.length ? 0 : (a.length < b.length ? -1 : 1);
 }
 function newerThanInstalled(latest, installed) {
-  var have = verNums(installed), want = verNums(latest).slice(0, have.length);
+  var have = verNums(installed), all = verNums(latest), n = have.length;
+  if (n === 2 && all.length >= 3 && all[2] < 100) { n = 3; have = have.concat([0]); }
+  var want = all.slice(0, n);
   return have.length > 0 && want.length > 0 && tupleCmp(want, have) > 0;
 }
 function anyMatch(list, re) {

@@ -11,7 +11,7 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.2.0"
+#define QAC_VERSION @"2.2.1"
 
 #define QW 820.0      // the width of the page column
 #define kQTop 32.0    // the space above it

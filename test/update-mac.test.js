@@ -445,6 +445,26 @@ test('helper appupdates: an app whose newer versions need a newer macOS, and a b
   }
 });
 
+test('helper appupdates: a third number that is a fix (162.0 to 162.0.1) is an update; a build number or a shorter version is not', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-au3-'));
+  try {
+    const f = (name, v) => { const p = path.join(dir, name); fs.writeFileSync(p, JSON.stringify(v)); return p; };
+    const app = (name, version) => ({ name, file: name + '.app', version, bundleId: 'com.example.' + name.toLowerCase(), signer: 'Developer ID: Example' });
+    const apps = f('apps.json', [app('Firefox', '162.0'), app('Same', '2.1'), app('Build', '1.5'), app('Short', '159'), app('Ahead', '162.1'), app('Four', '8.2'), app('Brewed', '7.3')]);
+    const cask = (token, name, version) => ({ token, version, artifacts: [{ app: [name + '.app'] }] });
+    const index = f('index.json', [cask('firefox', 'Firefox', '162.0.1'), cask('same', 'Same', '2.1.0'), cask('build', 'Build', '1.5.4521'),
+      cask('short', 'Short', '159.1'), cask('ahead', 'Ahead', '162.0.5'), cask('four', 'Four', '8.2.3.1170')]);
+    // Homebrew's own answer for a cask it installed: shown only when the app has not already updated itself.
+    const outdated = f('outdated.json', { formulae: [], casks: [{ name: 'brewed', installed_versions: ['7.3'], current_version: '7.3.2' }] });
+    const r = spawnSync(process.execPath, [HELPER, 'appupdates', apps, index, '26.1', outdated], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.stdout.trim().split('\n').map((l) => l.split(US)), [['OK', '1', '1'], ['U', 'cask', 'Brewed', 'brewed', '7.3', '7.3.2'],
+      ['U', 'app', 'Firefox', 'firefox', '162.0', '162.0.1'], ['U', 'app', 'Four', 'four', '8.2', '8.2.3.1170']]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('update-mac.sh: update.json keeps plain words for the report; commands and error codes are shown only on the page', { skip }, () => {
   const mac = makeMac({
     setup: ({ stub }) => {

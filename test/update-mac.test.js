@@ -13,7 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
-const { spawnSync } = require('child_process');
+const { spawnSync, spawn } = require('child_process');
 const Engine = require('../apps/core/app/engine.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -95,11 +95,13 @@ const CASKS = {
 };
 // Homebrew's public list (formulae.brew.sh/api/cask.json), a few entries.
 const INDEX = [
-  { token: 'firefox', version: '133.0', artifacts: [{ app: ['Firefox.app'] }, { uninstall: [{ quit: 'org.mozilla.firefox' }] }], depends_on: { macos: { '>=': ['10.15'] } } },
+  { token: 'firefox', version: '133.0', artifacts: [{ app: ['Firefox.app'], target: '/Applications/Firefox.app' },
+    { command_wrapper: ['firefox', { executable: '$APPDIR/Firefox.app/Contents/MacOS/firefox' }], target: '$HOMEBREW_PREFIX/bin/firefox' },
+    { uninstall: [{ quit: 'org.mozilla.firefox' }] }], depends_on: { macos: { '>=': ['10.15'] } } },
   { token: 'firefox@esr', version: '128.5.0esr', artifacts: [{ app: ['Firefox.app'] }] },
   { token: 'adobe-acrobat-pro', version: '25.001.20000', artifacts: [{ app: ['Adobe Acrobat DC/Adobe Acrobat.app'] }] },
   { token: 'spotify', version: '1.2.50.335,abc', artifacts: [{ app: ['Spotify.app'] }], depends_on: { macos: { '>=': ['99'] } } },
-  { token: 'google-chrome', version: '131.0.2', artifacts: [{ app: ['Google Chrome.app'] }] },
+  { token: 'google-chrome', version: '131.0.2', artifacts: [{ app: ['Google Chrome.app'], target: '/Applications/Google Chrome.app' }] },
   { token: 'mackeeper-old', version: '99', artifacts: [{ app: ['MacKeeper.app'] }], deprecated: true },
   { token: 'bad token;x', version: '99', artifacts: [{ app: ['TeamViewer.app'] }] }
 ];
@@ -146,14 +148,17 @@ function makeMac(opts) {
   write(path.join(stub, 'word-new.plist'), infoPlist('com.microsoft.Word', '16.90.24120731'));
   if (opts.setup) opts.setup({ stub, root });
 
-  // Homebrew and Microsoft AutoUpdate: log every call (with the settings that keep them from
-  // asking for a password), answer from the stub folder.
-  write(path.join(root, 'opt', 'homebrew', 'bin', 'brew'), '#!/bin/bash\nD="$CK_STUB"\n' +
+  // Homebrew (left out with opts.noBrew: it is then put in place by the installer stub) and
+  // Microsoft AutoUpdate: log every call (with the settings that keep them from asking for a
+  // password), answer from the stub folder.
+  const BREW = '#!/bin/bash\nD="$CK_STUB"\n' +
     'echo "$* | NONINTERACTIVE=$NONINTERACTIVE SUDO_ASKPASS=$SUDO_ASKPASS" >> "$D/brew.log"\n' +
-    'case "$1" in\n  outdated) cat "$D/outdated.json" ;;\n  info) cat "$D/casks.json" ;;\n' +
-    '  upgrade|uninstall)\n    for a; do id="$a"; done\n    [ -f "$D/$1-$id.sh" ] && . "$D/$1-$id.sh"\n' +
+    'case "$1" in\n  outdated) cat "$D/outdated.json" ;;\n  info) cat "$D/casks.json" ;;\n  --version) echo "Homebrew 7.0.21" ;;\n' +
+    '  upgrade|uninstall|install)\n    for a; do id="$a"; done\n    [ -f "$D/$1-$id.sh" ] && . "$D/$1-$id.sh"\n' +
     '    [ -f "$D/$1-$id.out" ] && cat "$D/$1-$id.out"\n    rc=0; [ -f "$D/$1-$id.rc" ] && rc=$(cat "$D/$1-$id.rc")\n    exit $rc ;;\n' +
-    '  *) exit 1 ;;\nesac\n', 0o755);
+    '  *) exit 1 ;;\nesac\n';
+  write(path.join(stub, 'brew-stub'), BREW, 0o755);
+  if (!opts.noBrew) write(path.join(root, 'opt', 'homebrew', 'bin', 'brew'), BREW, 0o755);
   write(path.join(root, 'Library', 'Application Support', 'Microsoft', 'MAU2.0', 'Microsoft AutoUpdate.app', 'Contents', 'MacOS', 'msupdate'),
     '#!/bin/bash\nD="$CK_STUB"\necho "$*" >> "$D/mau.log"\ncase "$1" in\n  --list) cat "$D/mau.txt" ;;\n' +
     '  --install) [ -f "$D/mau-install.sh" ] && . "$D/mau-install.sh"; [ -f "$D/mau-install.out" ] && cat "$D/mau-install.out"; echo "Done" ;;\nesac\n', 0o755);
@@ -165,6 +170,12 @@ function makeMac(opts) {
     '  [ -n "$CK_FAIL_MODE" ] && [ "$3" = "$CK_FAIL_MODE" ] && exit 1\n' +
     '  "' + posix(process.execPath) + '" "$f" "$@"; rc=$?\n' +
     '  [ "$1" = -o ] && [ "$3" = tasks ] && [ -f "' + D + '/extra-tasks.txt" ] && cat "' + D + '/extra-tasks.txt" >> "$2"\n  exit $rc\nfi\n' +
+    'if [ "$1" = -e ] && case "$4" in *"administrator privileges"*) true ;; *) false ;; esac; then\n' +
+    '  echo "$9" >> "' + D + '/admin.log"\n' +
+    '  [ -f "' + D + '/admin-cancel" ] && { echo "execution error: User canceled. (-128)" >&2; exit 1; }\n' +
+    '  s="${7//PATH=\\/usr\\/bin:\\/bin:\\/usr\\/sbin:\\/sbin/PATH=$CK_BIN:$PATH}"; s="${s//\\/private\\/var\\/tmp\\//' + D + '/vartmp/}"\n' +
+    '  mkdir -p "' + D + '/vartmp"; o=$(sh -c "$s" qac "$8" install 2>&1); rc=$?\n' +
+    '  [ "$rc" = 0 ] || { echo "execution error: $o ($rc)" >&2; exit 1; }\n  exit 0\nfi\n' +
     'if [ "$1" = -e ]; then\n  for a; do last="$a"; done\n  echo "$last" >> "' + D + '/finder.log"\n' +
     '  [ -f "' + D + '/finder-cancel" ] && { echo "execution error: User canceled. (-128)" >&2; exit 1; }\n' +
     '  mv "$last" "$QAC_ROOT/Users/pat/.Trash/" && exit 0\nfi\nexit 1');
@@ -179,9 +190,21 @@ function makeMac(opts) {
   S('ps', 'case "$*" in *ppid=*) awk \'/^PPid:/ { f = FILENAME; gsub(/[^0-9]/, "", f); print f, $2; nextfile }\' /proc/[0-9]*/status 2>/dev/null; exit 0 ;; esac\n' +
     'cat "' + D + '/ps.txt"');
   S('open', 'echo "$*" >> "' + D + '/open.log"');
-  S('curl', 'case "$*" in *"$QAC_NET_URL"*) [ -f "' + D + '/offline" ] && exit 6; echo Success; exit 0 ;; esac\necho "curl $*" >> "' + D + '/net.log"; exit 6');
+  S('curl', 'case "$*" in *"$QAC_NET_URL"*) [ -f "' + D + '/offline" ] && exit 6; echo Success; exit 0 ;;\n' +
+    '  *Homebrew.pkg*) echo "curl $*" >> "' + D + '/net.log"; [ -n "$CK_STOP_FILE" ] && touch "$CK_STOP_FILE"; [ -f "' + D + '/Homebrew.pkg" ] || exit 22\n' +
+    '    while [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; o="$1"; }; shift; done; cp "' + D + '/Homebrew.pkg" "$o"; exit 0 ;;\nesac\n' +
+    'echo "curl $*" >> "' + D + '/net.log"; exit 6');
   S('PlistBuddy', 'k="${2#Print :}"; f="$3"; [ -f "$f" ] || exit 1\n' +
     'v=$(tr -d "\\n" < "$f" | sed -n "s/.*<key>$k<\\/key>[[:space:]]*<string>\\([^<]*\\)<\\/string>.*/\\1/p")\n[ -n "$v" ] || exit 1\necho "$v"');
+  // Installing Homebrew: the Mac's kind (CK_ARM64), Homebrew's package (stub/Homebrew.pkg, from
+  // the "download"), its signature as pkgutil and spctl tell it (stub/pkgsig.txt, stub/spctl.txt),
+  // and macOS's installer, which puts the Homebrew stub in place. macOS's password request
+  // (osascript ... with administrator privileges) runs the script it is given, with the stubs, as
+  // root would; stub/admin-cancel is the password request cancelled.
+  S('sysctl', 'case "$*" in *hw.optional.arm64*) echo "${CK_ARM64:-1}" ;; *) exit 1 ;; esac');
+  S('pkgutil', 'echo "pkgutil $*" >> "' + D + '/pkg.log"; cat "' + D + '/pkgsig.txt"');
+  S('spctl', 'echo "spctl $*" >> "' + D + '/pkg.log"; cat "' + D + '/spctl.txt" >&2');
+  S('installer', 'echo "$*" >> "' + D + '/installer.log"; mkdir -p "$QAC_ROOT/opt/homebrew/bin" && cp "' + D + '/brew-stub" "$QAC_ROOT/opt/homebrew/bin/brew" && chmod +x "$QAC_ROOT/opt/homebrew/bin/brew"');
 
   // The folder update-mac.sh works in: the last check (scan.json) and the update log.
   const data = path.join(dir, 'data');
@@ -196,8 +219,16 @@ function makeMac(opts) {
     { env: Object.assign({}, baseEnv, { CK_SCRIPT: posix(path.join(res, 'collect', script)) }, env || {}), encoding: 'utf8', timeout: 120000, input: input || '' });
   const update = (args, env) => run('update-mac.sh', ['--data-dir', posix(data)].concat(args), '', env);
   const plan = (p) => { const f = path.join(dir, 'plan.json'); write(f, JSON.stringify(p)); return posix(f); };
+  const runDir = path.join(dir, 'run');
+  // The update as the app runs it (--embed): the run folder gets choices.json and progress.jsonl, and the plan.
+  const start = (env) => {
+    const proc = spawn(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; bash "$CK_SCRIPT" "$@"', 'bash', '--embed', posix(runDir), '--data-dir', posix(data)],
+      { env: Object.assign({}, baseEnv, { CK_SCRIPT: posix(path.join(res, 'collect', 'update-mac.sh')), QAC_HOST: 'QAC Mac Guardian' }, env || {}), stdio: 'ignore' });
+    return { proc, done: new Promise((resolve) => proc.on('exit', (c) => resolve(c))) };
+  };
+  const progress = () => lines(path.join(runDir, 'progress.jsonl')).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
   return {
-    dir, stub, root, res, data, run, update, plan,
+    dir, stub, root, res, data, run, update, plan, runDir, start, progress,
     log: (name) => lines(path.join(stub, name + '.log')),
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
   };
@@ -265,10 +296,13 @@ test('update-mac.sh --list-only: the suggestions use the report\'s rules and eve
     assert.deepEqual(out.facts, {
       brew: true, brewChecked: true, microsoftAutoUpdate: true, microsoftChecked: true, indexChecked: true,
       macos: '26.1', macosUpdatesIn: 'settings', macosPending: ['macOS Tahoe 26.2', 'macOS Tahoe 27', 'Safari'], appStoreApps: 1,
-      programs: 12, updatesHere: 3, newerElsewhere: 2
+      programs: 12, updatesHere: 4, newerElsewhere: 1
     });
     const by = Object.fromEntries(out.programs.map((p) => [p.name, p]));
-    assert.deepEqual(Object.keys(by).sort(), ['Adobe Flash Player', 'Google Chrome', 'MacKeeper', 'Microsoft Word', 'Pat\'s Tool & Co', 'TeamViewer', 'git']);
+    assert.deepEqual(Object.keys(by).sort(), ['Adobe Flash Player', 'Firefox', 'Google Chrome', 'MacKeeper', 'Microsoft Word', 'Pat\'s Tool & Co', 'TeamViewer', 'git']);
+    // Firefox, which Homebrew did not install: Homebrew can install the newest version in its place.
+    assert.deepEqual([by.Firefox.updater, by.Firefox.brewId, by.Firefox.brewKind, by.Firefox.handover, by.Firefox.needsBrew, by.Firefox.action],
+      ['brew', 'firefox', 'cask', true, false, 'update']);
 
     // The same verdicts as the report (app/engine.js appReview), for every app still on the Mac.
     const report = Engine.appReview(Engine.prepare(scan())).filter((x) => x.name !== 'Ghost');
@@ -312,7 +346,9 @@ test('helper choices: newer versions from Homebrew\'s public list, how each app 
     assert.deepEqual([c.label, c.os, c.model], ['Test Mac', 'macOS 26.1', 'Mac mini (2024)']);
     // Apple's own apps and apps no longer there are left out; the rest are all listed.
     assert.deepEqual(Object.keys(by).sort(), ['Adobe Acrobat', 'Adobe Flash Player', 'Firefox', 'Google Chrome', 'MacKeeper', 'Microsoft Word', 'Pat\'s Tool & Co', 'Spotify', 'TeamViewer', 'Things3', 'git', 'zoom.us']);
-    assert.deepEqual([by.Firefox.newer, by.Firefox.available, by.Firefox.canUpdate, by.Firefox.how], [true, '133.0', false, 'It updates itself: open it and choose Check for Updates.']);
+    // Homebrew answers here, so Firefox (directly in /Applications, a cask that only puts the app
+    // in place) can be handed over to it; how it updates itself is kept for the page.
+    assert.deepEqual([by.Firefox.newer, by.Firefox.available, by.Firefox.canUpdate, by.Firefox.handover, by.Firefox.how], [true, '133.0', true, true, 'It updates itself: open it and choose Check for Updates.']);
     assert.deepEqual([by['Adobe Acrobat'].path, by['Adobe Acrobat'].available], ['/Applications/Adobe Acrobat DC/Adobe Acrobat.app', '25.001.20000']);
     assert.match(by['Adobe Acrobat'].how, /^Adobe's own updater/);
     assert.deepEqual([by.Spotify.path, by.Spotify.newer, by.Spotify.how], ['/Users/pat/Applications/Spotify.app', false, 'The newest version (1.2.50.335) needs macOS 99 or later.']);
@@ -807,6 +843,338 @@ test('helper choices: the QAC Mac Guardian app itself is never listed (updated b
     const names = JSON.parse(r.stdout).programs.map((p) => p.name);
     assert.ok(!names.includes('QAC Mac Guardian'), 'the app itself is not listed');
     assert.ok(names.includes('Not QAC'), 'another app using the same id is still listed');
+  } finally {
+    mac.cleanup();
+  }
+});
+
+// ------------------------------------------------------------------ installing Homebrew
+
+// What pkgutil --check-signature and spctl -a -vv -t install say about Homebrew's own package
+// (the signer's name here is made up; the team is Homebrew's).
+const PKG_SIG = 'Package "Homebrew.pkg":\n   Status: signed by a developer certificate issued by Apple for distribution\n' +
+  '   Notarization: trusted by the Apple notary service\n   Signed with a trusted timestamp on: 2026-12-11 12:54:40 +0000\n   Certificate Chain:\n' +
+  '    1. Developer ID Installer: Homebrew Maintainer (927JGANW46)\n       Expires: 2029-07-02 15:50:33 +0000\n' +
+  '    2. Developer ID Certification Authority\n       Expires: 2031-09-17 00:00:00 +0000\n    3. Apple Root CA\n       Expires: 2035-02-09 21:40:36 +0000\n';
+const SPCTL_OK = 'Homebrew.pkg: accepted\nsource=Notarized Developer ID\norigin=Developer ID Installer: Homebrew Maintainer (927JGANW46)\n';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, ms, what) {
+  const end = Date.now() + (ms || 30000);
+  for (;;) {
+    const v = fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error('timed out waiting for ' + what);
+    await sleep(100);
+  }
+}
+// The index with more kinds of casks: one with an installer package, one with its own install
+// steps, one that needs another cask; MacKeeper (which the report says to remove) has one too.
+const INDEX_MORE = INDEX.concat([
+  { token: 'teamviewer', version: '99.0', artifacts: [{ pkg: ['Install TeamViewer.pkg'] }, { uninstall: [{ delete: ['/Applications/TeamViewer.app'] }] }] },
+  { token: 'pats-tool', version: '2.0', artifacts: [{ app: ['Pat\'s Tool & Co.app'] }, { postflight: null }] },
+  { token: 'mackeeper', version: '6.0', artifacts: [{ app: ['MacKeeper.app'] }] },
+  { token: 'zoom', version: '7.0', artifacts: [{ app: ['zoom.us.app'] }], depends_on: { cask: ['zoom-helper'] } }
+]);
+
+test('helper: Homebrew can be installed on Apple silicon with macOS 15 or later, and then takes over only apps it can simply put in place', { skip: false }, () => {
+  const mac = makeMac();
+  try {
+    const f = (name, text) => { const p = path.join(mac.dir, name); write(p, text); return p; };
+    const idx = f('index-more.json', JSON.stringify(INDEX_MORE));
+    const rules = path.join(ROOT, 'apps', 'core', 'collect', 'rules.json');
+    const choicesFor = (inp) => {
+      const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, f('in.json', JSON.stringify(inp)), path.join(mac.data, 'scan.json'), rules, '-', '-', '-', '-', idx], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    const base = { user: 'pat', os: '26.1', dryRun: false, brew: 'none', mau_state: 'none', index_state: 'ok' };
+    const text = choicesFor(Object.assign({ brew_can: true }, base));
+    const c = JSON.parse(text);
+    const by = Object.fromEntries(c.programs.map((p) => [p.name, p]));
+    assert.deepEqual(c.brew, { found: false, checked: false, why: null, canInstall: true });
+    // Firefox and Chrome: casks that only put the app in /Applications. Chosen, once Homebrew is in.
+    for (const [n, token] of [['Firefox', 'firefox'], ['Google Chrome', 'google-chrome']]) {
+      assert.deepEqual([by[n].canUpdate, by[n].handover, by[n].needsBrew, by[n].updater, by[n].brewId, by[n].brewKind, by[n].action, by[n].suggested],
+        [true, true, true, 'brew', token, 'cask', 'update', true], n);
+      assert.equal(by[n].how, 'It updates itself: open it and choose Check for Updates.', n + ': how it updates itself, for when Homebrew is not installed');
+    }
+    assert.deepEqual(by.Firefox.waits, ['/Applications/Firefox.app']);
+    // Newer, but not handed over: an installer package, its own install steps, another cask
+    // needed, an app in a folder or in the user's own Applications, one the report says to remove.
+    for (const n of ['TeamViewer', 'Pat\'s Tool & Co', 'zoom.us', 'Adobe Acrobat', 'MacKeeper']) {
+      assert.deepEqual([by[n].newer, by[n].canUpdate, !!by[n].handover], [true, false, false], n);
+    }
+    assert.equal(by.MacKeeper.action, 'remove');
+    assert.equal(by.Spotify.canUpdate, false);
+
+    // An Intel Mac, or one older than macOS 15: nothing to install, and nothing handed over.
+    const c2 = JSON.parse(choicesFor(Object.assign({ brew_can: false }, base)));
+    assert.equal(c2.brew.canInstall, false);
+    assert.ok(c2.programs.every((p) => !p.canUpdate && !p.handover));
+    // Homebrew answering is not "can be installed", whatever brew_can says.
+    assert.equal(JSON.parse(choicesFor(Object.assign({}, base, { brew: 'ok', brew_can: true }))).brew.canInstall, false);
+
+    // The plan: Homebrew is installed first, and the app handed over is its own kind of task.
+    const cf = f('choices.json', text);
+    const tasks = (plan, choicesFile) => {
+      const r = spawnSync(process.execPath, [HELPER, 'tasks', choicesFile || cf, f('plan.json', JSON.stringify(plan))], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.split('\n').filter(Boolean).map((l) => l.split(US));
+    };
+    const FF = { name: 'Firefox', id: 'firefox', action: 'update', kind: 'cask', path: '/Applications/Firefox.app' };
+    assert.deepEqual(tasks({ installHomebrew: true, programs: [FF] }), [
+      ['S', 'homebrew'],
+      ['P', 'update', 'handover', 'Firefox', 'firefox', '/Applications/Firefox.app', '120.0', '133.0', 'Update Firefox', '', '/Applications/Firefox.app']
+    ]);
+    // Without installing Homebrew it is refused; so is a plan that names the kind itself.
+    const t2 = tasks({ programs: [FF] });
+    assert.deepEqual([t2.length, t2[0][0], t2[0][8]], [1, 'X', 'Not updated: Homebrew is not on this Mac, and installing it was not chosen.']);
+    assert.deepEqual(tasks({ installHomebrew: true, programs: [Object.assign({}, FF, { kind: 'handover' })] }).map((l) => [l[0], l[1]]), [['S', 'homebrew'], ['X', 'update']]);
+    // Where Homebrew cannot be installed, asking for it adds nothing.
+    const cf2 = f('choices2.json', JSON.stringify(c2));
+    assert.deepEqual(tasks({ installHomebrew: true, programs: [FF] }, cf2).map((l) => [l[0], l[8]]), [['X', 'Not updated: Homebrew does not list an update for it.']]);
+
+    // Handed over only when Homebrew puts the new version exactly where the old one is (TeamViewer in /Applications).
+    const TV = { app: ['TeamViewer.app'], target: '/Applications/TeamViewer.app' };
+    for (const [why, artifacts, handover, more] of [
+      ['renamed into place', [{ app: ['TV.app', { target: 'TeamViewer.app' }], target: '/Applications/TeamViewer.app' }], true],
+      ['the cask quits this app', [TV, { uninstall: [{ quit: 'com.teamviewer.TeamViewer' }] }], true],
+      ['the cask quits another app (a different app of the same name)', [TV, { uninstall: [{ quit: 'com.example.other' }] }], false],
+      ['another source\'s cask (owner/repo/name)', [TV], false, { token: 'someone/tap/teamviewer' }],
+      ['a name in capitals', [TV], false, { token: 'TeamViewer' }],
+      ['the index does not say where the app goes', [{ app: ['TeamViewer.app'] }], false],
+      ['other parts on another macOS', [TV], false, { variations: { sonoma: { artifacts: [{ pkg: ['TeamViewer.pkg'] }] } } }],
+      ['the same parts on another macOS', [TV], true, { variations: { sonoma: { version: '98.0' }, x86_64_linux: { artifacts: [] } } }],
+      ['put in the user\'s own Applications', [{ app: ['TeamViewer.app'], target: '/Users/pat/Applications/TeamViewer.app' }], false],
+      ['put in a folder', [{ app: ['TeamViewer.app'], target: '/Applications/TeamViewer/TeamViewer.app' }], false],
+      ['two apps', [{ app: ['TeamViewer.app'] }, { app: ['TeamViewer Host.app'] }], false],
+      ['a command link outside Homebrew\'s folder', [{ app: ['TeamViewer.app'] }, { binary: ['tv'], target: '/usr/local/bin/tv' }], false],
+      ['a command link that climbs out of it', [{ app: ['TeamViewer.app'] }, { command_wrapper: ['tv'], target: '$HOMEBREW_PREFIX/../../etc/tv' }], false],
+      ['run when installed', [{ app: ['TeamViewer.app'] }, { generate_completions_from_executable: ['tv'] }], false],
+      ['another part with the app', [{ app: ['TeamViewer.app'], pkg: ['x.pkg'] }], false]
+    ]) {
+      const idx2 = f('index-tv.json', JSON.stringify(INDEX.concat([Object.assign({ token: 'teamviewer', version: '99.0', artifacts }, more || {})])));
+      const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, f('in.json', JSON.stringify(Object.assign({ brew_can: true }, base))), path.join(mac.data, 'scan.json'), rules, '-', '-', '-', '-', idx2], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      const tv = JSON.parse(r.stdout).programs.find((p) => p.name === 'TeamViewer');
+      assert.deepEqual([tv.newer, !!tv.handover, tv.canUpdate], [true, handover, handover], why);
+    }
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh: only Homebrew\'s own package is installed (signed by Homebrew\'s team, notarized and accepted by Apple)', { skip }, () => {
+  const text = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'update-mac.sh'), 'utf8').replace(/\r\n/g, '\n');
+  const m = /\nIFS= read -r -d '' BREW_ROOT_SCRIPT <<'QACROOT' \|\| true\n([\s\S]*?)\nQACROOT\n/.exec(text);
+  assert.ok(m, 'the script installing the package is a fixed text');
+  const script = m[1];
+  // Fixed commands as root, the team pinned, checked again on a copy only root can change.
+  assert.match(script, /^set -u\nif \[ "\$\{2:-\}" = install \]; then PATH=\/usr\/bin:\/bin:\/usr\/sbin:\/sbin; export PATH; fi\nteam=927JGANW46\n/);
+  assert.match(script, /w=\$\(mktemp -d \/private\/var\/tmp\/qac-homebrew\.XXXXXX\)[^\n]*\ntrap 'rm -rf "\$w"' EXIT\ncp "\$src" "\$w\/Homebrew\.pkg"[^\n]*\nverify "\$w\/Homebrew\.pkg"[^\n]*\ninstaller -pkg "\$w\/Homebrew\.pkg" -target \/ 1>&2$/);
+  assert.ok(!/curl|osascript|sudo|eval/.test(script), 'nothing but checking and installing');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-brewsig-'));
+  try {
+    const bin = path.join(dir, 'bin');
+    write(path.join(bin, 'pkgutil'), '#!/bin/bash\ncat "$CK_STUB/pkgsig.txt"\n', 0o755);
+    write(path.join(bin, 'spctl'), '#!/bin/bash\ncat "$CK_STUB/spctl.txt" >&2\nexit "$(cat "$CK_STUB/spctl.rc" 2>/dev/null || echo 0)"\n', 0o755);
+    write(path.join(dir, 'Homebrew.pkg'), 'pkg');
+    const check = (sig, gk, rc) => {
+      write(path.join(dir, 'pkgsig.txt'), sig);
+      write(path.join(dir, 'spctl.txt'), gk);
+      write(path.join(dir, 'spctl.rc'), String(rc || 0));
+      const r = spawnSync(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; sh -c "$S" qac "$1" check', 'bash', posix(path.join(dir, 'Homebrew.pkg'))],
+        { env: Object.assign({}, process.env, { CK_BIN: posix(bin), CK_STUB: posix(dir), S: script }), encoding: 'utf8' });
+      return [r.status, r.stderr.trim()];
+    };
+    assert.deepEqual(check(PKG_SIG, SPCTL_OK), [0, '']);
+    const refused = [
+      ['another team', PKG_SIG.replace('(927JGANW46)', '(ABCDE12345)'), SPCTL_OK],
+      ['the team only further up the chain', PKG_SIG.replace('(927JGANW46)', '(ABCDE12345)').replace('2. Developer ID Certification Authority', '2. Developer ID Installer: X (927JGANW46)'), SPCTL_OK],
+      ['not notarized', PKG_SIG.replace('   Notarization: trusted by the Apple notary service\n', ''), SPCTL_OK],
+      ['not a Developer ID certificate', PKG_SIG.replace('signed by a developer certificate issued by Apple for distribution', 'signed by a certificate trusted by macOS'), SPCTL_OK],
+      ['Gatekeeper rejects it', PKG_SIG, SPCTL_OK.replace(': accepted', ': rejected'), 3],
+      ['Gatekeeper: not notarized', PKG_SIG, SPCTL_OK.replace('source=Notarized Developer ID', 'source=Developer ID')],
+      ['Gatekeeper: another team', PKG_SIG, SPCTL_OK.replace('(927JGANW46)', '(ABCDE12345)')],
+      ['the team followed by more', PKG_SIG.replace('(927JGANW46)', '(927JGANW46) x'), SPCTL_OK]
+    ];
+    for (const [why, sig, gk, rc] of refused) assert.deepEqual(check(sig, gk, rc), [3, 'QAC-NOT-HOMEBREW'], why);
+    // No package there: nothing is checked or installed.
+    const r = spawnSync(bashPath, ['-c', 'sh -c "$S" qac "$1" install', 'bash', posix(path.join(dir, 'missing.pkg'))], { env: Object.assign({}, process.env, { S: script }), encoding: 'utf8' });
+    assert.deepEqual([r.status, r.stderr.trim()], [3, 'QAC-NO-FILE']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Runs the update in the app's way (--embed): the choices, then the plan. The Mac has no Homebrew
+// yet; its package, signature and Firefox's new version are in the stub folder.
+const BREW_PLAN = { installHomebrew: true, programs: [{ name: 'Firefox', id: 'firefox', action: 'update', kind: 'cask', path: '/Applications/Firefox.app' }], macosUpdates: false, appStore: false };
+async function brewRun(t) {
+  t = t || {};
+  const mac = makeMac({
+    noBrew: true,
+    setup: ({ stub }) => {
+      write(path.join(stub, 'Homebrew.pkg'), 'x'.repeat(1100000));
+      write(path.join(stub, 'pkgsig.txt'), PKG_SIG);
+      write(path.join(stub, 'spctl.txt'), SPCTL_OK);
+      write(path.join(stub, 'install-firefox.sh'), 'mkdir -p "$QAC_ROOT/Applications/Firefox.app/Contents/MacOS" && cp "$CK_STUB/firefox-new.plist" "$QAC_ROOT/Applications/Firefox.app/Contents/Info.plist"\necho "==> Installing Cask firefox"');
+      write(path.join(stub, 'firefox-new.plist'), infoPlist('org.mozilla.firefox', '133.0'));
+      if (t.setup) t.setup(stub);
+    }
+  });
+  fs.mkdirSync(mac.runDir, { recursive: true });
+  const run = mac.start(typeof t.env === 'function' ? t.env(mac) : t.env);
+  try {
+    await waitFor(() => mac.progress().some((l) => l.t === 'choices'), 60000, 'the choices');
+  } catch (e) {
+    run.proc.kill();
+    mac.cleanup();
+    throw e;
+  }
+  const choices = readJson(path.join(mac.runDir, 'choices.json'));
+  write(path.join(mac.runDir, 'plan.json'), JSON.stringify(t.plan || BREW_PLAN));
+  const code = await run.done;
+  const ff = path.join(mac.root, 'Applications', 'Firefox.app', 'Contents', 'Info.plist');
+  return { mac, choices, code, run: () => readJson(path.join(mac.data, 'update.json')).runs[0], firefox: () => (fs.existsSync(ff) ? /<string>([^<]*)<\/string>\s*<\/dict>/.exec(fs.readFileSync(ff, 'utf8'))[1] : null) };
+}
+
+test('update-mac.sh: when chosen, the newest Homebrew is downloaded, checked, installed with macOS\'s own password request, then takes over an app', { skip }, async () => {
+  const { mac, choices, code, run, firefox } = await brewRun();
+  try {
+    assert.equal(code, 0);
+    assert.deepEqual(mac.progress().filter((l) => l.t === 'check' && l.key === 'brew').map((l) => l.state), ['absent']);
+    assert.equal(choices.brew.canInstall, true);
+    const ffRow = choices.programs.find((r) => r.name === 'Firefox');
+    assert.deepEqual([ffRow.canUpdate, ffRow.handover, ffRow.needsBrew], [true, true, true]);
+    assert.deepEqual(mac.progress().filter((l) => l.t === 'tasks').map((l) => l.tasks.map((x) => [x.title, x.kind])), [[['Install Homebrew', 'step'], ['Update Firefox', 'program']]]);
+    // Downloaded now, from Homebrew's newest release, over HTTPS only.
+    const net = mac.log('net');
+    assert.equal(net.length, 1);
+    assert.match(net[0], / --proto =https --proto-redir =https .* https:\/\/github\.com\/Homebrew\/brew\/releases\/latest\/download\/Homebrew\.pkg$/);
+    // Checked before the password is asked, and again as root on a copy, which is installed.
+    assert.equal(mac.log('pkg').filter((l) => /^pkgutil --check-signature /.test(l)).length, 2);
+    assert.equal(mac.log('pkg').filter((l) => /^spctl -a -vv -t install /.test(l)).length, 2);
+    assert.deepEqual(mac.log('admin'), ['QAC Mac Guardian wants to install Homebrew, a free tool that keeps apps up to date.']);
+    assert.deepEqual(mac.log('installer').map((l) => l.replace(/qac-homebrew\.[^/]+/, 'X')), ['-pkg ' + posix(mac.stub) + '/vartmp/X/Homebrew.pkg -target /']);
+    assert.deepEqual(fs.readdirSync(path.join(mac.stub, 'vartmp')), [], 'the copy is removed');
+    // Then Firefox: the old one to the Trash, the newest from Homebrew, which can never ask for a password.
+    assert.deepEqual(mac.log('brew').map((l) => l.split(' | ')[0]), ['--version', 'install --cask firefox']);
+    assert.ok(mac.log('brew').every((l) => /NONINTERACTIVE=1 SUDO_ASKPASS=\/usr\/bin\/false$/.test(l)));
+    assert.equal(firefox(), '133.0');
+    assert.ok(fs.existsSync(path.join(mac.root, 'Users', 'pat', '.Trash', 'Firefox.app')), 'the old version is in the Trash');
+    const r = run();
+    assert.deepEqual(r.steps.map((s) => [s.key, s.state, s.message]), [['homebrew', 'done', 'Installed Homebrew 7.0.21. It keeps the apps it installs up to date.']]);
+    assert.deepEqual(r.programs.map((p) => [p.name, p.id, p.action, p.result]), [['Firefox', 'firefox', 'update', 'done']]);
+    assert.match(r.programs[0].message, /^Updated to 133\.0 with Homebrew, which keeps it up to date from now on\./);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh: a package that is not Homebrew\'s, or a cancelled password request, installs nothing and leaves the apps alone', { skip }, async () => {
+  for (const [why, setup, msg, asked] of [
+    ['signed by someone else', (stub) => write(path.join(stub, 'spctl.txt'), SPCTL_OK.replace('(927JGANW46)', '(ABCDE12345)')), /^Not installed: the download is not Homebrew's own installer/, false],
+    ['the password request cancelled', (stub) => write(path.join(stub, 'admin-cancel'), ''), /^Not installed: the password request was cancelled\.$/, true],
+    ['the download failed', (stub) => fs.rmSync(path.join(stub, 'Homebrew.pkg')), /^Homebrew could not be downloaded just now\./, false]
+  ]) {
+    const { mac, code, run, firefox } = await brewRun({ setup });
+    try {
+      assert.equal(code, 0, why);
+      assert.deepEqual(mac.log('installer'), [], why + ': nothing installed');
+      assert.equal(mac.log('admin').length, asked ? 1 : 0, why + ': the password is asked only for Homebrew\'s own package');
+      assert.equal(fs.existsSync(path.join(mac.root, 'opt', 'homebrew')), false, why);
+      assert.equal(firefox(), '120.0', why + ': Firefox is untouched');
+      const r = run();
+      assert.deepEqual([r.steps[0].key, r.steps[0].state], ['homebrew', 'failed'], why);
+      assert.match(r.steps[0].message, msg, why);
+      assert.deepEqual(r.programs.map((p) => [p.name, p.result, p.message]), [['Firefox', 'failed', 'Homebrew is not on this Mac.']], why);
+      assert.deepEqual(mac.log('brew'), [], why);
+    } finally {
+      mac.cleanup();
+    }
+  }
+});
+
+test('update-mac.sh: when Homebrew cannot install the new version, the old one is put back', { skip }, async () => {
+  const { mac, code, run, firefox } = await brewRun({
+    setup: (stub) => {
+      fs.rmSync(path.join(stub, 'install-firefox.sh'));
+      write(path.join(stub, 'install-firefox.out'), '==> Downloading https://download.mozilla.org/firefox.dmg\nError: Download failed on Cask \'firefox\'\n');
+      write(path.join(stub, 'install-firefox.rc'), '1');
+    }
+  });
+  try {
+    assert.equal(code, 0);
+    assert.equal(firefox(), '120.0', 'the old version is back in Applications');
+    assert.equal(fs.existsSync(path.join(mac.root, 'Users', 'pat', '.Trash', 'Firefox.app')), false);
+    const r = run();
+    assert.deepEqual(r.steps.map((s) => [s.key, s.state]), [['homebrew', 'done']]);
+    assert.deepEqual(r.programs.map((p) => [p.name, p.result, p.message]),
+      [['Firefox', 'failed', 'Could not download it. Check the internet connection, then try again. The old version was put back.']]);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh: when Homebrew\'s app of that name is a different app, it is removed again and the person\'s own goes back', { skip }, async () => {
+  const { mac, code, run, firefox } = await brewRun({
+    setup: (stub) => {
+      write(path.join(stub, 'firefox-new.plist'), infoPlist('com.example.notfirefox', '133.0'));
+      write(path.join(stub, 'uninstall-firefox.sh'), 'rm -rf "$QAC_ROOT/Applications/Firefox.app"');
+    }
+  });
+  try {
+    assert.equal(code, 0);
+    assert.equal(firefox(), '120.0', 'the person\'s own Firefox is back');
+    assert.deepEqual(mac.log('brew').map((l) => l.split(' | ')[0]), ['--version', 'install --cask firefox', 'uninstall --cask firefox']);
+    assert.equal(fs.existsSync(path.join(mac.root, 'Users', 'pat', '.Trash', 'Firefox.app')), false);
+    const r = run();
+    assert.deepEqual(r.programs.map((p) => [p.name, p.result, p.message]),
+      [['Firefox', 'failed', 'Homebrew\'s firefox is a different app with the same name. It was left as it was.']]);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh: stopped while Homebrew downloads, the password is not asked and nothing is changed', { skip }, async () => {
+  const { mac, code, run, firefox } = await brewRun({ env: (m) => ({ CK_STOP_FILE: posix(path.join(m.runDir, 'stop')) }) });
+  try {
+    assert.equal(code, 0);
+    assert.equal(mac.log('net').length, 1, 'it was downloading');
+    assert.deepEqual([mac.log('admin'), mac.log('installer'), mac.log('brew')], [[], [], []]);
+    assert.equal(firefox(), '120.0');
+    const r = run();
+    assert.deepEqual(r.steps.map((s) => [s.key, s.state, s.message]), [['homebrew', 'skipped', 'Not installed: stopped by you.']]);
+    assert.deepEqual(r.programs.map((p) => [p.name, p.result]), [['Firefox', 'skipped']]);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh: Homebrew is offered only on Apple silicon with macOS 15 or later, and never where it is already', { skip }, async () => {
+  for (const [why, env, state, can] of [
+    ['an Intel Mac', { CK_ARM64: '0' }, 'none', false],
+    ['macOS 14', { CK_OS: '14.7.1' }, 'none', false],
+    ['Apple silicon on macOS 15', { CK_OS: '15.0' }, 'absent', true]
+  ]) {
+    const { mac, choices, code } = await brewRun({ env, plan: { programs: [] } });
+    try {
+      assert.equal(code, 0, why);
+      assert.deepEqual(mac.progress().filter((l) => l.t === 'check' && l.key === 'brew').map((l) => l.state), [state], why);
+      assert.equal(choices.brew.canInstall, can, why);
+      assert.equal(choices.programs.find((r) => r.name === 'Firefox').canUpdate, can, why);
+    } finally {
+      mac.cleanup();
+    }
+  }
+  // Homebrew already here: it is asked for updates, not offered.
+  const mac = makeMac();
+  try {
+    const r = mac.update(['--list-only']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).facts.brew, true);
   } finally {
     mac.cleanup();
   }

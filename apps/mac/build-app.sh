@@ -23,7 +23,7 @@ CORE="$REPO/apps/core"
 DEST="${1:-$HERE/bin}"
 NAME="QAC Mac Guardian"
 APP="$DEST/$NAME.app"
-VERSION="2.1.1"
+VERSION="2.2.0"
 
 mkdir -p "$DEST"
 rm -rf "$APP"

@@ -770,7 +770,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     if ([st isKindOfClass:[NSDictionary class]]) {
       NSString *key = QStr(st[@"key"]);
       NSString *name = QStr(st[@"title"]).length ? QStr(st[@"title"]) : QStr(st[@"name"]).length ? QStr(st[@"name"])
-        : [key isEqualToString:@"macos-updates"] ? @"macOS updates" : [key hasPrefix:@"appstore"] || [key hasPrefix:@"app-store"] ? @"App Store updates" : key;
+        : [key isEqualToString:@"macos-updates"] ? @"macOS updates" : [key isEqualToString:@"homebrew"] ? @"Homebrew" : [key hasPrefix:@"appstore"] || [key hasPrefix:@"app-store"] ? @"App Store updates" : key;
       [rows addObject:@[name, QStr(st[@"message"]), QStr(st[@"result"]).length ? QStr(st[@"result"]) : QStr(st[@"state"])]];
     }
     else if ([QStr(st) length]) [rows addObject:@[QStr(st), @"", @"done"]];

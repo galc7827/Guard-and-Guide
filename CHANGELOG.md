@@ -3,6 +3,18 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.2.0 - 2026-12-16
+
+- **Mac, Updates: Install Homebrew.** On a Mac with Apple silicon and macOS 15 or later that does not
+  have Homebrew, Updates offers to install it. The newest version is downloaded at that moment from
+  Homebrew's own releases, checked to be signed by Homebrew and notarized by Apple, and installed
+  after macOS asks for the Mac's password in its own window.
+- **Mac, Updates:** with Homebrew, an app it can simply put in place (such as Firefox in
+  Applications) is updated with it: the old version goes to the Trash, Homebrew installs the newest,
+  and keeps it up to date from then on. If that fails, the old version is put back.
+- **Mac, Updates:** Homebrew and Microsoft AutoUpdate are no longer listed as "Not on this Mac" when
+  the Mac does not have them.
+
 ## 2.1.1 - 2026-12-16
 
 - **Mac, Updates:** the choices for each app (Update, Remove, Keep, Ignore) and the tabs over the

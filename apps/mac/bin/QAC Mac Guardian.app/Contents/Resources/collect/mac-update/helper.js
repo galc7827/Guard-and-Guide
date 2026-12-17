@@ -95,7 +95,7 @@ if (IS_NODE) {
 var US = String.fromCharCode(31);
 // Between the apps of one task (never in an app path: safePath turns control characters away).
 var RS = String.fromCharCode(30);
-var KINDS = ['formula', 'cask', 'msupdate', 'app'];
+var KINDS = ['formula', 'cask', 'msupdate', 'app', 'handover'];
 
 function clean(v, max) {
   if (v === null || v === undefined) return '';
@@ -273,6 +273,44 @@ function caskAppFiles(c) {
   });
   return out;
 }
+// Where a cask puts its one app, when that is all it does: its parts are one app, put directly in
+// /Applications (the index gives where as "target"), and things that are not run when it is
+// installed (what its uninstall removes, command-line links in Homebrew's own folder, help
+// files). Returns '' for any other cask: one with an installer package, its own install steps
+// (preflight, postflight), other casks or tools it needs, or files elsewhere can ask for the
+// administrator's password or change more than the app. The same must hold for every macOS
+// the cask has its own parts for (variations), or it is not simple either.
+var SIMPLE_PARTS = ['app', 'zap', 'uninstall', 'binary', 'command_wrapper', 'manpage', 'bash_completion', 'zsh_completion', 'fish_completion'];
+function caskSimple(c) {
+  var base = caskSimpleParts(c.artifacts, c.depends_on), vars = obj(c.variations);
+  Object.keys(vars).forEach(function (k) {
+    var v = obj(vars[k]);
+    if (/linux/.test(k) || (v.artifacts === undefined && v.depends_on === undefined)) return;
+    if (caskSimpleParts(v.artifacts !== undefined ? v.artifacts : c.artifacts, v.depends_on !== undefined ? v.depends_on : c.depends_on) !== base) base = '';
+  });
+  return base;
+}
+function caskSimpleParts(artifacts, dependsOn) {
+  var dest = [], ok = true;
+  arr(artifacts).forEach(function (art) {
+    if (!isObj(art)) { ok = false; return; }
+    var keys = Object.keys(art).filter(function (k) { return k !== 'target'; }), k = keys[0], t = art.target;
+    if (keys.length !== 1 || SIMPLE_PARTS.indexOf(k) < 0) { ok = false; return; }
+    if (k === 'app') {
+      var apps = arr(art.app), name = typeof apps[0] === 'string' ? apps[0] : '';
+      var rename = isObj(apps[1]) && typeof apps[1].target === 'string' ? apps[1].target : null;
+      if (!name || apps.length > 2 || (apps.length === 2 && rename === null)) { ok = false; return; }
+      if (typeof t !== 'string') { ok = false; return; }
+      dest.push(t);
+    } else if (k !== 'zap' && k !== 'uninstall' && !(typeof t === 'string' && t.indexOf('$HOMEBREW_PREFIX/') === 0 && t.indexOf('..') < 0)) {
+      ok = false;
+    }
+  });
+  var dep = obj(dependsOn);
+  if (Object.keys(dep).some(function (k) { return k !== 'macos' && k !== 'arch'; })) ok = false;
+  return ok && dest.length === 1 && /^\/Applications\/[^\/]+\.app$/.test(dest[0]) ? dest[0] : '';
+}
+function handoverToken(t) { return typeof t === 'string' && /^[a-z0-9][a-z0-9@.+_-]*$/.test(t) && t.indexOf('..') < 0 && t.length <= 100; }
 function caskQuits(c) {
   var out = [];
   arr(c.artifacts).forEach(function (art) {
@@ -338,7 +376,7 @@ function indexMatches(apps, index, osVersion) {
     caskAppFiles(c).forEach(function (f) {
       var k = '$' + lc(f);
       if (!want[k]) return;
-      (cand[k] = cand[k] || []).push({ token: c.token, version: v, floor: floor, held: held, quits: caskQuits(c) });
+      (cand[k] = cand[k] || []).push({ token: c.token, version: v, floor: floor, held: held, quits: caskQuits(c), simple: caskSimple(c) });
     });
   });
   Object.keys(cand).forEach(function (k) {
@@ -353,7 +391,7 @@ function indexMatches(apps, index, osVersion) {
     // A build number (5071136) is not comparable with a version (1.0.12): no answer.
     if ((str(x.version).indexOf('.') < 0) !== (str(a.version).indexOf('.') < 0)) return;
     if (!newerThanInstalled(x.version, a.version)) return;
-    out.push({ app: a, token: x.token, version: clean(x.version, 60), floor: x.held ? '' : x.floor, blocked: x.held || !!(x.floor && cmpVer(osVersion, x.floor) < 0) });
+    out.push({ app: a, token: x.token, version: clean(x.version, 60), floor: x.held ? '' : x.floor, blocked: x.held || !!(x.floor && cmpVer(osVersion, x.floor) < 0), simple: x.simple, quits: x.quits });
   });
   return out;
 }
@@ -526,8 +564,8 @@ function ignoredPrograms(files) {
 
 // ------------------------------------------------------------- the choices
 // choices ROOT INPUTS SCAN RULES OUTDATED CASKS SULIST MAULIST INDEX [UPDATEJSON...]: files are given as
-// arguments ("-" when missing); INPUTS holds the rest (user, os, dryRun and what each
-// check answered).
+// arguments ("-" when missing); INPUTS holds the rest (user, os, dryRun, what each check
+// answered, and brew_can: Homebrew could be installed on this Mac).
 function choices(argv) {
   function file(n, max) { return opt(argv[n]) ? readText(opt(argv[n]), max) : null; }
   var root = opt(argv[0]).replace(/\/+$/, '');
@@ -546,6 +584,9 @@ function choices(argv) {
   var dryRun = inp.dryRun === true;
   // none (not on this Mac), ok, timeout, failed, or root (no one signed in to run it as).
   var brewState = oneOf(inp.brew, ['none', 'ok', 'timeout', 'failed', 'root'], 'none');
+  // Homebrew is not here and this Mac can have it (Apple silicon, macOS 15 or later): the page
+  // offers to install it.
+  var brewCan = brewState === 'none' && inp.brew_can === true;
   var mauState = oneOf(inp.mau_state, ['none', 'ok', 'timeout', 'failed', 'root'], 'none');
   // ok, offline (no connection), failed, or skipped (not asked).
   var indexState = oneOf(inp.index_state, ['ok', 'offline', 'failed', 'skipped'], 'skipped');
@@ -663,10 +704,14 @@ function choices(argv) {
     });
   }
 
-  // Without Homebrew: the version each app has against Homebrew's public cask index (for every app instead of a
-  // fixed list). Only says that a newer
-  // version exists; such apps update themselves or from their maker.
+  // The version each app has against Homebrew's public cask index (for every app instead of a
+  // fixed list): a newer version exists. Where Homebrew answers here, or can be installed now, an
+  // app directly in /Applications whose cask only puts that app in place can be handed over to
+  // Homebrew: it installs the newest version in its place (the old one goes to the Trash) and
+  // keeps it up to date from then on. needsBrew: only once Homebrew is installed in this run.
+  // Other apps update themselves or from their maker.
   var indexChecked = indexState === 'ok' && isArr(index);
+  var canHandOver = brewChecked || brewCan;
   if (indexChecked) {
     var mine = [];
     rows.forEach(function (r) {
@@ -674,8 +719,21 @@ function choices(argv) {
     });
     indexMatches(mine, index, os.version).forEach(function (m) {
       if (m.blocked) { m.app.row.how = 'The newest version (' + m.version + ') needs ' + (m.floor ? 'macOS ' + m.floor + ' or later.' : 'a newer macOS than this Mac has.'); return; }
-      m.app.row.available = m.version;
-      m.app.row.newer = true;
+      var row = m.app.row;
+      row.available = m.version;
+      row.newer = true;
+      // Only where Homebrew puts the new version exactly where the old one is, under a name of
+      // Homebrew's own casks (not another source's, owner/repo/name), and not when the cask says it
+      // is another app (quits other bundle ids): an app of the same name is not always the same app.
+      // update-mac.sh checks the bundle id again once the new version is in place.
+      if (!canHandOver || !m.simple || m.simple !== row.path || !handoverToken(m.token) || row.verdict === 'remove' || !/^\/Applications\/[^\/]+\.app$/.test(row.path)) return;
+      if (arr(m.quits).length && row.bundleId && arr(m.quits).indexOf(lc(row.bundleId)) < 0) return;
+      row.brewId = m.token;
+      row.brewKind = 'cask';
+      row.handover = true;
+      row.needsBrew = brewCan;
+      row.how = selfHow(row);
+      offerUpdate(row, 'brew', m.version);
     });
   }
   // The apps each update or removal waits for while they are open: the row's own app and, for
@@ -745,7 +803,7 @@ function choices(argv) {
     model: clean(dev.marketingName || dev.model || dev.modelId, 120),
     dryRun: dryRun,
     user: user,
-    brew: { found: brewState !== 'none', checked: brewChecked, why: brewChecked ? null : (brewState === 'ok' ? 'failed' : brewState === 'none' ? null : brewState) },
+    brew: { found: brewState !== 'none', checked: brewChecked, why: brewChecked ? null : (brewState === 'ok' ? 'failed' : brewState === 'none' ? null : brewState), canInstall: brewCan },
     mau: { found: mauState !== 'none', checked: !!mau, why: mau ? null : (mauState === 'ok' ? 'failed' : mauState === 'none' ? null : mauState), self: !!(mau && mau.self) },
     index: { checked: indexChecked, why: indexChecked ? null : indexState },
     macos: {
@@ -778,17 +836,21 @@ function suggested(argv) {
 }
 
 // ------------------------------------------------------------- the plan
-// One line per task, in the order they run: removals, Homebrew updates, Microsoft AutoUpdate
-// updates, the App Store, then macOS updates. P = do it; X = refused, with the reason; S = a step.
+// One line per task, in the order they run: installing Homebrew (when chosen and this Mac can
+// have it), removals, Homebrew updates, Microsoft AutoUpdate updates, the App Store, then macOS
+// updates. P = do it; X = refused, with the reason; S = a step (homebrew, app-store, macos-updates).
 //   P|X US action US kind US name US id US path US version US available US title-or-reason US extra US waits
-// action is update or remove and kind is formula, cask, msupdate or app ('' on a refusal of an
-// unknown kind); waits lists the apps to wait for while they are open, separated by character 30.
+// action is update or remove and kind is formula, cask, msupdate, app, or handover (an app
+// Homebrew installs in place of the one there; id is its cask) ('' on a refusal of an unknown
+// kind); waits lists the apps to wait for while they are open, separated by character 30.
 // extra is "MSau04" on the first Microsoft AutoUpdate task when AutoUpdate must update itself.
 function tasks(argv) {
   var c = obj(parseJson(readText(opt(argv[0]), 67108864)));
   var plan = obj(parseJson(readText(opt(argv[1]), 8388608)));
   var rows = arr(c.programs).filter(isObj), user = String(c.user || '');
   var seen = {}, removes = [], brews = [], maus = [], ignores = [];
+  // Installing Homebrew only where the check said this Mac can have it and it is not here.
+  var installBrew = plan.installHomebrew === true && obj(c.brew).canInstall === true;
   // Each field is cleaned (control characters, the separators among them, become spaces) or is
   // one of a few fixed words, so nothing from the plan can start a line of its own.
   function line(type, action, kind, name, id, path, version, available, text, extra, waits) {
@@ -813,6 +875,9 @@ function tasks(argv) {
         if (!row) {
           why = find(rows, function (r) { return r.brewId === id && r.brewKind === kind && r.newer; }) ? 'Not updated: its app was not found, so it could not be checked that it is closed.'
             : 'Not updated: Homebrew does not list an update for it.';
+        } else if (row.handover && row.needsBrew && !installBrew) {
+          row = null;
+          why = 'Not updated: Homebrew is not on this Mac, and installing it was not chosen.';
         }
       }
     } else if (action === 'remove') {
@@ -856,10 +921,11 @@ function tasks(argv) {
     var t;
     if (!row) t = line('X', action, kind, name, id, path, str(p.version), str(p.available), why);
     else if (action === 'remove') t = line('P', action, kind, row.name, kind === 'app' ? row.bundleId || '' : id, row.path || '', row.version, '', 'Remove ' + row.name, '', row.waits);
+    else if (row.handover) t = line('P', action, 'handover', row.name, id, row.path || '', row.version, row.available, 'Update ' + row.name, '', row.waits);
     else t = line('P', action, kind, row.name, id, row.path || '', row.version, row.available, 'Update ' + row.name, kind === 'msupdate' && obj(c.mau).self && !maus.length ? 'MSau04' : '', row.waits);
     (action === 'remove' ? removes : kind === 'msupdate' ? maus : brews).push(t);
   });
-  var out = removes.concat(brews, maus);
+  var out = (installBrew ? [['S', 'homebrew'].join(US)] : []).concat(removes, brews, maus);
   if (plan.appStore === true && obj(c.appStore).separate !== false) out.push(['S', 'app-store'].join(US));
   if (plan.macosUpdates === true) out.push(['S', 'macos-updates'].join(US));
   out = out.concat(ignores);

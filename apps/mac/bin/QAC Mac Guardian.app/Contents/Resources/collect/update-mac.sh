@@ -339,6 +339,18 @@ token_ok() {
   case "$1" in ''|-*|*[!A-Za-z0-9@._+/-]*|*..*) return 1 ;; esac
   return 0
 }
+# A cask an app is handed over to: one of Homebrew's own (no owner/repo/name, which would add
+# another source).
+handover_token_ok() {
+  case "$1" in [a-z0-9]*) ;; *) return 1 ;; esac
+  case "$1" in *[!a-z0-9@._+-]*|*..*) return 1 ;; esac
+  [ "${#1}" -le 100 ]
+}
+# An app's bundle id, in lower case ('' when it has none).
+app_bundle_id() {
+  [ -f "$1/Contents/Info.plist" ] || return 0
+  "$PLISTBUDDY" -c "Print :CFBundleIdentifier" "$1/Contents/Info.plist" 2>/dev/null | tr -d '\000-\037' | tr 'A-Z' 'a-z' | cut -c1-200
+}
 
 # Whether an app itself is running: its own program (CFBundleExecutable), not the helpers,
 # login items or launch agents that come with it.
@@ -481,6 +493,10 @@ brew_work() {
     NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 SUDO_ASKPASS=/usr/bin/false "$BREW" "$@"
 }
 mau_cmd() { in_session "$MSUPDATE" "$@"; }
+# Homebrew is not here: whether this Mac can have it. Homebrew's installer is for Apple silicon
+# and macOS 15 or later, and installs it for the signed-in user. The page then offers to install it.
+BREW_CAN=false
+if [ -z "$BREW" ] && [ -n "$CUSER" ] && [ "$OS_MAJOR" -ge 15 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then BREW_CAN=true; fi
 
 BREW_STATE=none; BREW_PID=""
 MAU_STATE=none; MAU_PID=""
@@ -528,7 +544,9 @@ if [ -z "$PLAN_FILE" ]; then
   fi
 fi
 JOB_PIDS="$BREW_PID $MAU_PID $IDX_PID $SU_PID"
-if [ -n "$BREW_PID" ]; then check brew running; else check brew "$BREW_STATE"; fi
+if [ -n "$BREW_PID" ]; then check brew running
+elif [ "$BREW_CAN" = "true" ]; then check brew absent
+else check brew "$BREW_STATE"; fi
 if [ -n "$MAU_PID" ]; then check mau running; else check mau "$MAU_STATE"; fi
 if [ -n "$IDX_PID" ]; then check index running; else check index "$INDEX_STATE"; fi
 if [ -n "$SU_PID" ]; then check macos running; else check macos skipped; fi
@@ -578,7 +596,7 @@ JOB_PIDS=""
 OUT=""; SEP=""
 jo ""
 js user "$CUSER"; js os "$OS_VER"; jb dryRun "$DRY_RUN"
-js brew "$BREW_STATE"; js mau_state "$MAU_STATE"; js index_state "$INDEX_STATE"
+js brew "$BREW_STATE"; jb brew_can "$BREW_CAN"; js mau_state "$MAU_STATE"; js index_state "$INDEX_STATE"
 jc
 printf '%s\n' "$OUT" > "$TMPD/inputs.json"
 
@@ -634,9 +652,9 @@ while IFS="$US" read -r t_type t_action t_kind t_name t_id t_path t_ver t_avail 
   fi
   # Only the tasks this step knows are kept; any other line is left out, never run.
   case "$t_type:$t_action:$t_kind" in
-    P:update:formula|P:update:cask|P:update:msupdate|P:remove:cask|P:remove:app) ;;
-    X:update:*|X:remove:*) case "$t_kind" in formula|cask|msupdate|app|'') ;; *) continue ;; esac ;;
-    S:app-store:|S:macos-updates:) ;;
+    P:update:formula|P:update:cask|P:update:handover|P:update:msupdate|P:remove:cask|P:remove:app) ;;
+    X:update:*|X:remove:*) case "$t_kind" in formula|cask|handover|msupdate|app|'') ;; *) continue ;; esac ;;
+    S:homebrew:|S:app-store:|S:macos-updates:) ;;
     *) continue ;;
   esac
   T_TYPE[$N]=$t_type; T_ACTION[$N]=$t_action; T_KIND[$N]=$t_kind; T_NAME[$N]=$t_name; T_ID[$N]=$t_id
@@ -645,7 +663,8 @@ while IFS="$US" read -r t_type t_action t_kind t_name t_id t_path t_ver t_avail 
     P) T_TITLE[$N]=$t_text ;;
     X) if [ "$t_action" = "update" ]; then T_TITLE[$N]="Update $t_name"; else T_TITLE[$N]="Remove $t_name"; fi ;;
     S)
-      if [ "$t_action" = "app-store" ]; then T_TITLE[$N]="Open the App Store's updates"
+      if [ "$t_action" = "homebrew" ]; then T_TITLE[$N]="Install Homebrew"
+      elif [ "$t_action" = "app-store" ]; then T_TITLE[$N]="Open the App Store's updates"
       elif [ "$OS_MAJOR" -ge 13 ]; then T_TITLE[$N]="Open Software Update in System Settings"
       elif [ "$OS_MAJOR" -ge 11 ] || [ "$OS_MINOR" -ge 14 ]; then T_TITLE[$N]="Open Software Update in System Preferences"
       else T_TITLE[$N]="Open the App Store's updates (for macOS)"; fi ;;
@@ -1013,6 +1032,170 @@ do_remove_app() {
   fi
 }
 
+# --------------------------------------------------------- Homebrew --
+# Homebrew, from its newest release: downloaded now (never kept in the app), checked to be
+# Homebrew's own package, then installed by macOS's installer once macOS has asked for the Mac's
+# password in its own window. This step never sees or types the password.
+BREW_PKG_URL="https://github.com/Homebrew/brew/releases/latest/download/Homebrew.pkg"
+# Run with sh: $1 the downloaded package; $2 "check" (as the signed-in user, before the password
+# is asked) or "install" (as root, by macOS's password request). Only Homebrew's own package is
+# installed: signed with Homebrew's Developer ID Installer certificate (team 927JGANW46) and
+# notarized by Apple. To install, it is copied where only root can change it, checked again
+# there, and installed from that copy, so it cannot be swapped after the check. Nothing but the
+# package's path comes from outside this text.
+IFS= read -r -d '' BREW_ROOT_SCRIPT <<'QACROOT' || true
+set -u
+if [ "${2:-}" = install ]; then PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; fi
+team=927JGANW46
+src=${1:-}
+if [ ! -f "$src" ] || [ -L "$src" ]; then echo "QAC-NO-FILE" >&2; exit 3; fi
+verify() {
+  s=$(pkgutil --check-signature "$1" 2>&1) || return 1
+  printf '%s\n' "$s" | grep -q 'Status: signed by a developer certificate issued by Apple for distribution' || return 1
+  printf '%s\n' "$s" | grep -q 'Notarization: trusted by the Apple notary service' || return 1
+  printf '%s\n' "$s" | grep -Eq "^[[:space:]]*1\. Developer ID Installer: .+ \($team\)\$" || return 1
+  g=$(spctl -a -vv -t install "$1" 2>&1) || return 1
+  printf '%s\n' "$g" | grep -q ': accepted$' || return 1
+  printf '%s\n' "$g" | grep -qx 'source=Notarized Developer ID' || return 1
+  printf '%s\n' "$g" | grep -Eq "^origin=Developer ID Installer: .+ \($team\)\$" || return 1
+}
+if [ "${2:-}" != install ]; then
+  verify "$src" || { echo "QAC-NOT-HOMEBREW" >&2; exit 3; }
+  exit 0
+fi
+w=$(mktemp -d /private/var/tmp/qac-homebrew.XXXXXX) || { echo "QAC-NO-FOLDER" >&2; exit 4; }
+trap 'rm -rf "$w"' EXIT
+cp "$src" "$w/Homebrew.pkg" || { echo "QAC-NO-COPY" >&2; exit 4; }
+verify "$w/Homebrew.pkg" || { echo "QAC-NOT-HOMEBREW" >&2; exit 3; }
+installer -pkg "$w/Homebrew.pkg" -target / 1>&2
+QACROOT
+NOT_HOMEBREW="Not installed: the download is not Homebrew's own installer (signed by Homebrew and checked by Apple), so nothing was changed. Install Homebrew from brew.sh instead."
+
+do_install_brew() {
+  local i="$1" pkg out rc sz v
+  if [ -n "$BREW" ]; then finish_step "$i" homebrew done "Homebrew is already on this Mac."; return; fi
+  if [ "$BREW_CAN" != "true" ]; then finish_step "$i" homebrew failed "Homebrew cannot be installed on this Mac: it needs a Mac with Apple silicon and macOS 15 or later."; return; fi
+  if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_step "$i" homebrew done "Dry run: would download the newest Homebrew and install it"; return; fi
+  pkg="$TMPD/Homebrew.pkg"
+  out="$TMPD/brew-install.txt"
+  rm -f "$pkg"
+  run_text "$i" "Downloading the newest Homebrew (about 150 MB)..."
+  run_limited 1200 "$TMPD/brew-download.txt" + curl -fsSL --proto =https --proto-redir =https --max-time 1100 --max-filesize 1073741824 -o "$pkg" "$BREW_PKG_URL"
+  rc=$?
+  sz=$(wc -c < "$pkg" 2>/dev/null | tr -d ' ')
+  case "$sz" in ''|*[!0-9]*) sz=0 ;; esac
+  if [ "$rc" != "0" ] || [ "$sz" -lt 1048576 ] || [ "$sz" -gt 1073741824 ]; then
+    rm -f "$pkg"
+    if [ "$rc" = "124" ]; then finish_step "$i" homebrew failed "Homebrew could not be downloaded: it took more than 20 minutes. Try again on a faster connection."
+    elif ! net_ok; then finish_step "$i" homebrew failed "Homebrew could not be downloaded: this Mac is not connected to the internet."
+    else finish_step "$i" homebrew failed "Homebrew could not be downloaded just now. Try again later."; fi
+    return
+  fi
+  run_text "$i" "Checking that it is Homebrew's own installer..."
+  if ! run_limited 120 "$out" + sh -c "$BREW_ROOT_SCRIPT" qac "$pkg" check; then
+    rm -f "$pkg"
+    finish_step "$i" homebrew failed "$NOT_HOMEBREW"
+    return
+  fi
+  # Stopped while it downloaded: the password is not asked.
+  if stop_asked; then
+    rm -f "$pkg"
+    finish_step "$i" homebrew skipped "Not installed: stopped by you."
+    return
+  fi
+  run_text "$i" "macOS is asking for the Mac's password to install Homebrew. Type it in macOS's own window."
+  if [ "$ME" = "0" ]; then
+    run_limited 1800 "$out" + sh -c "$BREW_ROOT_SCRIPT" qac "$pkg" install
+  else
+    run_limited 1800 "$out" + in_session osascript -e 'on run argv' \
+      -e 'do shell script "/bin/sh -c " & quoted form of (item 1 of argv) & " qac " & quoted form of (item 2 of argv) & " install" with prompt (item 3 of argv) with administrator privileges' \
+      -e 'end run' "$BREW_ROOT_SCRIPT" "$pkg" "$HOST_APP wants to install Homebrew, a free tool that keeps apps up to date."
+  fi
+  rc=$?
+  rm -f "$pkg"
+  # Only an install that finished is used for the apps handed over to it.
+  [ "$rc" = "0" ] && [ -x "$R/opt/homebrew/bin/brew" ] && BREW="$R/opt/homebrew/bin/brew"
+  if [ "$rc" = "0" ] && [ -n "$BREW" ]; then
+    run_limited 120 "$TMPD/brew-version.txt" + brew_work --version
+    v=$(head -n 1 "$TMPD/brew-version.txt" 2>/dev/null | sed -n 's/^Homebrew \([0-9][0-9A-Za-z.-]*\).*/\1/p')
+    finish_step "$i" homebrew done "Installed Homebrew${v:+ $v}. It keeps the apps it installs up to date."
+  elif grep -qE '\(-128\)|User canceled' "$out" 2>/dev/null; then
+    finish_step "$i" homebrew failed "Not installed: the password request was cancelled."
+  elif grep -q 'QAC-NOT-HOMEBREW' "$out" 2>/dev/null; then
+    finish_step "$i" homebrew failed "$NOT_HOMEBREW"
+  elif [ "$rc" = "124" ]; then
+    finish_step "$i" homebrew failed "Homebrew's installer did not finish within 30 minutes. Check Updates again later: it may still finish."
+  elif [ "$rc" = "0" ]; then
+    finish_step "$i" homebrew failed "The installer finished, but Homebrew is not in /opt/homebrew. Install it from brew.sh instead."
+  else
+    finish_step "$i" homebrew failed "Homebrew could not be installed. Install it from brew.sh instead."
+  fi
+}
+
+# An app handed over to Homebrew: Homebrew installs the newest version in its place and keeps it
+# up to date from then on. The old app goes to the Trash first (Homebrew would otherwise delete
+# it itself), and is put back if Homebrew could not install the new one.
+do_handover() {
+  local i="$1" id="${T_ID[$1]}" p="${T_PATH[$1]}" avail="${T_AVAIL[$1]}" why real waits now trash dest base rc out back oldbid newbid
+  if ! handover_token_ok "$id"; then finish_program "$i" failed "" "Not updated: Homebrew does not know it by that name."; return; fi
+  why=$(path_problem "$p")
+  case "$p" in
+    /Applications/*/*) [ -n "$why" ] || why="it is not directly in Applications" ;;
+    /Applications/*) ;;
+    *) [ -n "$why" ] || why="it is not in the Applications folder" ;;
+  esac
+  if [ -n "$why" ]; then finish_program "$i" failed "" "Not updated: $why."; return; fi
+  real="$R$p"
+  if [ -L "$real" ] || [ ! -d "$real" ]; then finish_program "$i" failed "" "Not updated: the app is not there any more."; return; fi
+  if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would move it to the Trash and run brew install --cask $id"; return; fi
+  if [ -z "$BREW" ]; then finish_program "$i" failed "" "Not updated: Homebrew is not on this Mac."; return; fi
+  waits=$(task_waits "$i")
+  wait_all "$i" "$waits" || { still_open "$i" $?; return; }
+  trash=$(user_trash)
+  base=${p##*/}
+  dest="$trash/$base"
+  [ -e "$dest" ] && dest="$trash/${base%.app} $(date +%H.%M.%S).app"
+  oldbid=$(app_bundle_id "$real")
+  run_text "$i" "Moving the old version to the Trash..."
+  if [ ! -d "$trash" ] || ! as_user mv "$real" "$dest" 2> "$TMPD/handover-$i.txt"; then
+    if grep -q 'Operation not permitted' "$TMPD/handover-$i.txt" 2>/dev/null; then finish_program "$i" failed "" "$BLOCKED"
+    else finish_program "$i" failed "" "Not updated: the old version could not be moved to the Trash (it may have been installed for all users). Update it from the app itself."; fi
+    return
+  fi
+  if [ -n "$avail" ]; then run_text "$i" "Homebrew is downloading and installing version $avail..."
+  else run_text "$i" "Homebrew is downloading and installing it..."; fi
+  out="$TMPD/brew-$i.txt"
+  run_limited 3600 "$out" + brew_work install --cask "$id"
+  rc=$?
+  # An app of the same name is not always the same app: when Homebrew's is another one (another
+  # bundle id), it is removed again and the person's own app goes back.
+  newbid=""
+  [ "$rc" = "0" ] && [ -d "$real" ] && newbid=$(app_bundle_id "$real")
+  if [ -n "$oldbid" ] && [ -n "$newbid" ] && [ "$oldbid" != "$newbid" ]; then
+    run_text "$i" "Homebrew's $id is another app: removing it again..."
+    run_limited 600 "$TMPD/brew-undo-$i.txt" + brew_work uninstall --cask "$id"
+    if [ -d "$real" ] && [ ! -L "$real" ]; then as_user mv "$real" "$trash/${base%.app} (Homebrew $(date +%H.%M.%S)).app" 2>/dev/null; fi
+    back=" The old version is in the Trash: drag it back to Applications."
+    if [ ! -e "$real" ] && [ ! -L "$real" ] && [ -d "$dest" ] && as_user mv "$dest" "$real" 2>/dev/null; then back=" It was left as it was."; fi
+    finish_program "$i" failed "" "Not updated: Homebrew's $id is a different app with the same name.$back"
+    return
+  fi
+  if [ "$rc" = "0" ] && [ -d "$real" ] && ! grep -q 'App Management' "$out" 2>/dev/null; then
+    now=$(app_version "$real")
+    finish_program "$i" done 0 "Updated to ${now:-${avail:-the newest version}} with Homebrew, which keeps it up to date from now on. The old version is in the Trash."
+    return
+  fi
+  # Not installed: the old version goes back where it was.
+  back=" The old version is in the Trash: drag it back to Applications."
+  if [ ! -e "$real" ] && [ ! -L "$real" ] && [ -d "$dest" ] && as_user mv "$dest" "$real" 2>/dev/null; then back=" The old version was put back."; fi
+  if [ "$rc" = "126" ]; then finish_skip "$i" "${back# }"
+  elif grep -q 'App Management' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "$BLOCKED$back"
+  elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing.$back"
+  elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as.$back"
+  elif [ "$rc" = "0" ]; then finish_program "$i" failed 0 "Homebrew finished, but the new version is not in Applications.$back"
+  else brew_failure "$out" install "install --cask $id" "$rc"; finish_program "$i" failed "$rc" "$FAIL_MSG$back" "" "$FAIL_DETAIL"; fi
+}
+
 # macOS updates are installed in Software Update, never here: on Apple silicon they need the
 # administrator's password, and this step neither
 # asks for passwords nor restarts the Mac.
@@ -1078,11 +1261,12 @@ while [ "$i" -lt "$N" ]; do
       case "${T_ACTION[$i]}:${T_KIND[$i]}" in
         update:msupdate) do_update_mau "$i" ;;
         update:formula|update:cask) do_update_brew "$i" ;;
+        update:handover) do_handover "$i" ;;
         remove:cask) do_remove_cask "$i" ;;
         remove:app) do_remove_app "$i" ;;
         *) finish_program "$i" failed "" "Skipped: not a task this step knows." ;;
       esac ;;
-    S) do_step "$i" ;;
+    S) if [ "${T_ACTION[$i]}" = "homebrew" ]; then do_install_brew "$i"; else do_step "$i"; fi ;;
   esac
   i=$((i + 1))
 done

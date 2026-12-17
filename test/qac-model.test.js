@@ -59,6 +59,10 @@ function scenarios() {
     ['mac one check (before)', [check(mPre.collectedAt, mPre)], []],
     ['mac check, update, check', [check(mPre.collectedAt, mPre), check(mPost.collectedAt, mPost)], mUpd],
     ['mac after only, with the update', [check(mPost.collectedAt, mPost)], mUpd.runs],
+    ['mac update that installed Homebrew first', [check(mPre.collectedAt, mPre), check(mPost.collectedAt, mPost)], mUpd.runs.map((r) => Object.assign({}, r, {
+      steps: [{ key: 'homebrew', state: 'done', message: 'Installed Homebrew 7.0.21. It keeps the apps it installs up to date.' }].concat(r.steps || []) }))],
+    ['mac update where Homebrew was already there', [check(mPost.collectedAt, mPost)], mUpd.runs.map((r) => Object.assign({}, r, {
+      steps: [{ key: 'homebrew', state: 'done', message: 'Homebrew is already on this Mac.' }].concat(r.steps || []) }))],
     ['ignored programs', [check(wPre.collectedAt, wPre), check(wPost.collectedAt, wPost)], wUpd.runs.concat([{
       startedAt: '2026-12-10T21:13:00Z', finishedAt: '2026-12-10T21:14:00Z', steps: [],
       programs: [{ name: 'uTorrent', id: 'BitTorrent.uTorrent', action: 'ignore', version: '', available: '', result: 'done', code: 0, message: '' },

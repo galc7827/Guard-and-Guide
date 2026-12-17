@@ -10,7 +10,7 @@
 		</data>
 		<key>Resources/app/engine.js</key>
 		<data>
-		cBRx71rpnRkU953tXF2ITblz8xw=
+		vTkLxqtNZ+fz1lpyzdaB9iuJGL0=
 		</data>
 		<key>Resources/app/kb.js</key>
 		<data>
@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/collect/assess-mac.sh</key>
 		<data>
-		nJSaaS13XoYCSyaS9yvK5XT+Y/4=
+		4F+/qs4Gmskynko7BGL2llUo0bE=
 		</data>
 		<key>Resources/collect/mac-update/extensions.js</key>
 		<data>
@@ -30,7 +30,7 @@
 		</data>
 		<key>Resources/collect/mac-update/helper.js</key>
 		<data>
-		AbKZADEQachGBhINo8dTBjCg6P8=
+		FyssUieocQOVXMsk8dlm1reNAHo=
 		</data>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
 		<data>
@@ -42,7 +42,7 @@
 		</data>
 		<key>Resources/collect/update-mac.sh</key>
 		<data>
-		r2c7jZSHYmwLImyL9v9SRMXKvc8=
+		kKCWsrPzZ31yz7TS19bDIrwJ0Lo=
 		</data>
 		<key>Resources/qac/mac/qac-check.sh</key>
 		<data>
@@ -74,7 +74,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			7H4J0RAv5R/iEd2SYJX1Gkme6aIzwU30OxhVIA0Tl4Y=
+			vkVoEt2L49+ZjLtA7yXea0DtE4TKAbmSLzgK5gBMXzs=
 			</data>
 		</dict>
 		<key>Resources/app/kb.js</key>
@@ -95,7 +95,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			KFZANJuBN0AlVsWXuzIF+UYdhEQzLUygksx9lIqfLyE=
+			zfKbJdc/Z1DjTHTq3Hgfk8sos4wy8otvxyvvGX8/Gxw=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/extensions.js</key>
@@ -109,7 +109,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			tW8meO+L4LtCdbY3sjOMaRZgbxeWv9enJpiDHE08MEo=
+			rbAlJXwf6bZjssTuBnkVVuH392yW+qvUrtFfFFnqHV8=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
@@ -130,7 +130,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			uT0EtbqLbwxihGbO3iAA/cx5bwI768GYKu7y0mHV6rw=
+			ANfqQHrM+iVPmeAtWbdJrKbd4SuS8WJVejv3/klGUYI=
 			</data>
 		</dict>
 		<key>Resources/qac/mac/qac-check.sh</key>

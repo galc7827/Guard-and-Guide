@@ -33,7 +33,8 @@ static NSString *MetaText(NSDictionary *r) {
   if (Str(r[@"available"]).length && HasUpdate(r)) [p addObject:[NSString stringWithFormat:@"%@%@", Str(r[@"version"]).length ? [NSString stringWithFormat:@"Version %@ to ", Str(r[@"version"])] : @"Version ", Str(r[@"available"])]];
   else if (Str(r[@"version"]).length) [p addObject:[@"Version " stringByAppendingString:Str(r[@"version"])]];
   if (Str(r[@"why"]).length) [p addObject:Str(r[@"why"])];
-  if (Truthy(r[@"canUpdate"])) [p addObject:[Str(r[@"updater"]) isEqualToString:@"msupdate"] ? @"with Microsoft AutoUpdate" : @"with Homebrew"];
+  if (Truthy(r[@"canUpdate"])) [p addObject:[Str(r[@"updater"]) isEqualToString:@"msupdate"] ? @"with Microsoft AutoUpdate"
+    : Truthy(r[@"handover"]) ? @"with Homebrew, which then keeps it up to date" : @"with Homebrew"];
   else if (Str(r[@"how"]).length) [p addObject:Str(r[@"how"])];
   return [p componentsJoinedByString:@" \u00B7 "];
 }
@@ -83,7 +84,9 @@ static NSString *ElapsedText(double sec) {
   // The App Store's own step only where it is separate (on macOS 10.12 and 10.13 the macOS step
   // opens the App Store's Updates page, which has both; the card is not shown there).
   NSInteger apps = [self.D[@"appStore"][@"apps"] integerValue];
-  self.sysOn = [@{@"macos": @(macOn), @"store": @([self storeSeparate] && apps > 0)} mutableCopy];
+  // Installing Homebrew is on where this Mac can have it: the apps it can then update are chosen.
+  self.sysOn = [@{@"macos": @(macOn), @"store": @([self storeSeparate] && apps > 0), @"brew": @(Truthy(self.D[@"brew"][@"canInstall"]))} mutableCopy];
+  [self applyBrewChoice];
   self.updScreen = @"choose";
   self.rowSegs = [NSMutableDictionary dictionary];
   if (Truthy(self.D[@"dryRun"])) self.updDry = YES;
@@ -164,7 +167,7 @@ static void UpdStatus(NSView *r, NSString *kind, NSString *word, CGFloat rightX,
 static NSArray *CheckRows(void) { return @[@[@"brew", @"Homebrew", @"box"], @[@"mau", @"Microsoft AutoUpdate", @"grid"], @[@"index", @"Newest versions of apps (online)", @"globe"], @[@"macos", @"macOS updates", @"monitor"]]; }
 static NSArray *CheckText(NSString *s) {
   NSDictionary *t = @{@"pending": @[@"pending", @"Waiting"], @"running": @[@"running", @"Checking"], @"ok": @[@"done", @"Done"], @"done": @[@"done", @"Done"],
-    @"none": @[@"skipped", @"Not on this Mac"], @"skipped": @[@"skipped", @"Not needed"], @"timeout": @[@"attention", @"Did not answer in time"],
+    @"absent": @[@"skipped", @"Not installed yet"], @"skipped": @[@"skipped", @"Not needed"], @"timeout": @[@"attention", @"Did not answer in time"],
     @"failed": @[@"attention", @"Did not answer"], @"offline": @[@"attention", @"No internet connection"], @"root": @[@"attention", @"No one is signed in"]};
   return t[s ?: @"pending"] ?: t[@"pending"];
 }
@@ -175,10 +178,14 @@ static NSArray *CheckText(NSString *s) {
   QCard *c = QMakeListCard(self.col, y, QW);
   CGFloat cy = 0;
   NSArray *rows = CheckRows();
+  NSInteger shown = 0;
   for (NSInteger i = 0; i < (NSInteger)rows.count; i++) {
     NSArray *r = rows[i];
+    // Homebrew or Microsoft AutoUpdate not on this Mac (and Homebrew cannot be installed here):
+    // nothing to say about it.
+    if ([Str(self.checksState[r[0]]) isEqualToString:@"none"]) continue;
     NSArray *t = CheckText(self.checksState[r[0]]);
-    QRow *row = QMakeRow(c, cy, 64, i > 0, nil, NULL, i);
+    QRow *row = QMakeRow(c, cy, 64, shown++ > 0, nil, NULL, i);
     if ([t[0] isEqualToString:@"running"]) row.fill = QC(0xF7FAF8);
     QMakeTile(row, r[2], [t[0] isEqualToString:@"pending"] ? @"grey" : @"green", 22, 12, 40);
     QLine(row, r[1], QF(16, YES), QC(kQInk), 78, 21, QW - 78 - 260, NSTextAlignmentLeft);
@@ -190,15 +197,40 @@ static NSArray *CheckText(NSString *s) {
   [self setBarText:@"Looking for updates..." main:@"Start" mainOn:NO second:@"Cancel" secondOn:YES visible:YES];
 }
 
+static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
+
 - (void)sysToggled:(QSwitch *)s {
-  self.sysOn[s.tag == 0 ? @"macos" : @"store"] = @(s.on);
+  if (s.tag < 0 || s.tag >= (NSInteger)SysKeys().count) return;
+  self.sysOn[SysKeys()[s.tag]] = @(s.on);
+  if (s.tag == 2) { [self applyBrewChoice]; [self fillPrograms]; }
   [self updateChooseBar];
+}
+
+- (BOOL)brewInstallOn { return Truthy(self.D[@"brew"][@"canInstall"]) && [self.sysOn[@"brew"] boolValue]; }
+
+// Apps Homebrew can update only once it is installed in this run: they can be updated while
+// "Install Homebrew" is on. Turned off, an app chosen for updating is kept; turned back on, it is
+// chosen again.
+- (void)applyBrewChoice {
+  BOOL on = [self brewInstallOn];
+  for (NSMutableDictionary *r in self.programs) {
+    if (![r isKindOfClass:[NSMutableDictionary class]] || !Truthy(r[@"needsBrew"])) continue;
+    if (on) {
+      r[@"canUpdate"] = @YES;
+      // Back to Update only if it was Update before the switch went off and nothing else was chosen since.
+      if (Truthy(r[@"brewWanted"]) && [Str(r[@"action"]) isEqualToString:@"keep"]) r[@"action"] = @"update";
+      [r removeObjectForKey:@"brewWanted"];
+    } else {
+      if ([Str(r[@"action"]) isEqualToString:@"update"]) { r[@"brewWanted"] = @YES; r[@"action"] = @"keep"; }
+      r[@"canUpdate"] = @NO;
+    }
+  }
 }
 
 - (QCard *)sysCard:(CGFloat)y key:(NSString *)key title:(NSString *)title desc:(NSString *)desc notes:(NSArray *)notes {
   QCard *c = QMakeCard(self.col, y, QW, 0xFFFFFF, kQLine);
-  BOOL mac = [key isEqualToString:@"macos"];
-  QMakeTile(c, mac ? @"monitor" : @"grid", mac ? @"green" : @"blue", 24, 22, 40);
+  BOOL mac = [key isEqualToString:@"macos"], brew = [key isEqualToString:@"brew"];
+  QMakeTile(c, mac ? @"monitor" : brew ? @"box" : @"grid", mac || brew ? @"green" : @"blue", 24, 22, 40);
   CGFloat x0 = 24 + 40 + 18, w = QW - x0 - 24 - 52 - 24;
   NSTextField *h = QLine(c, title, QSignFont(19), QC(kQInk), x0, 22, w, NSTextAlignmentLeft);
   NSTextField *d = QText(c, desc, QF(15, NO), QC(kQText3), x0, NSMaxY(h.frame) + 4, w);
@@ -210,7 +242,7 @@ static NSArray *CheckText(NSString *s) {
     cy = NSMaxY(t.frame) + 6;
   }
   QSwitch *sw = [[QSwitch alloc] initWithFrame:NSMakeRect(QW - 24 - 52, 26, 52, 30)];
-  sw.tag = mac ? 0 : 1;
+  sw.tag = MAX(0, (NSInteger)[SysKeys() indexOfObject:key]);
   sw.on = [self.sysOn[key] boolValue];
   sw.target = self;
   sw.action = @selector(sysToggled:);
@@ -256,6 +288,16 @@ static NSArray *CheckText(NSString *s) {
     QCard *c2 = [self sysCard:y key:@"store" title:@"App Store apps" desc:@"Opens the App Store's Updates page. Click Update All there."
       notes:@[@[n > 0 ? [NSString stringWithFormat:@"%@ on this Mac came from the App Store.", QPlural(n, @"app", @"apps")] : @"No apps from the App Store were found."]]];
     y = NSMaxY(c2.frame) + 14;
+  }
+  // Homebrew, where this Mac can have it and it is not here yet.
+  if (Truthy(D[@"brew"][@"canInstall"])) {
+    NSInteger n = 0;
+    for (NSDictionary *r in self.programs) if (Truthy(r[@"needsBrew"])) n++;
+    NSString *note = n > 0 ? [NSString stringWithFormat:@"With it, %@ below can be updated here, and Homebrew keeps them up to date from then on.", QPlural(n, @"app", @"apps")]
+      : @"Homebrew keeps the apps it installs up to date.";
+    QCard *c3 = [self sysCard:y key:@"brew" title:@"Install Homebrew"
+      desc:@"Homebrew is a free tool that keeps apps up to date. This downloads its newest version (about 150 MB) and installs it. macOS asks for the Mac's password." notes:@[@[note]]];
+    y = NSMaxY(c3.frame) + 14;
   }
   QMakeLineIcon(self.col, @"info", kQText4, 0, y + 1, 16);
   NSTextField *re = QText(self.col, @"Nothing restarts by itself and no password is typed for you. Open apps are never closed: you are asked to quit them. Removed apps go to the Trash.", QF(13, NO), QC(kQText4), 24, y, QW - 24);
@@ -438,6 +480,7 @@ static NSArray *CheckText(NSString *s) {
     else if ([a isEqualToString:@"update"] && Truthy(r[@"canUpdate"])) [up addObject:r];
     else if ([a isEqualToString:@"remove"] && Truthy(r[@"canRemove"])) [rm addObject:r];
   }
+  if ([self brewInstallOn]) [sys addObject:@"Homebrew"];
   if ([self.sysOn[@"store"] boolValue] && [self storeSeparate]) [sys addObject:@"App Store apps"];
   if ([self.sysOn[@"macos"] boolValue]) [sys addObject:@"macOS updates"];
   return @{@"updates": up, @"removals": rm, @"ignores": ig, @"system": sys};
@@ -478,7 +521,7 @@ static NSArray *CheckText(NSString *s) {
       [progs addObject:@{@"name": Str(r[@"name"]), @"id": i, @"action": @"ignore", @"path": Str(r[@"path"])}];
     }
   }
-  return @{@"programs": progs, @"macosUpdates": @([self.sysOn[@"macos"] boolValue]), @"appStore": @([self.sysOn[@"store"] boolValue] && [self storeSeparate])};
+  return @{@"programs": progs, @"installHomebrew": @([self brewInstallOn]), @"macosUpdates": @([self.sysOn[@"macos"] boolValue]), @"appStore": @([self.sysOn[@"store"] boolValue] && [self storeSeparate])};
 }
 
 - (NSString *)softwareUpdateName {
@@ -489,6 +532,8 @@ static NSArray *CheckText(NSString *s) {
 - (NSMutableArray *)planTasks:(NSDictionary *)plan {
   NSMutableArray *t = [NSMutableArray array];
   NSArray *ps = plan[@"programs"];
+  // Homebrew is installed first, so the apps handed over to it can then be updated.
+  if ([plan[@"installHomebrew"] boolValue]) [t addObject:[@{@"title": @"Install Homebrew", @"kind": @"step", @"key": @"homebrew"} mutableCopy]];
   for (NSDictionary *p in ps) if ([p[@"action"] isEqualToString:@"remove"]) [t addObject:[@{@"title": [@"Remove " stringByAppendingString:p[@"name"]], @"kind": @"program"} mutableCopy]];
   for (NSDictionary *p in ps) if ([p[@"action"] isEqualToString:@"update"] && ![p[@"kind"] isEqualToString:@"msupdate"]) [t addObject:[@{@"title": [@"Update " stringByAppendingString:p[@"name"]], @"kind": @"program"} mutableCopy]];
   for (NSDictionary *p in ps) if ([p[@"action"] isEqualToString:@"update"] && [p[@"kind"] isEqualToString:@"msupdate"]) [t addObject:[@{@"title": [@"Update " stringByAppendingString:p[@"name"]], @"kind": @"program"} mutableCopy]];
@@ -545,6 +590,7 @@ static NSArray *CheckText(NSString *s) {
   NSDictionary *sel = [self selection];
   NSMutableArray *lines = [NSMutableArray array];
   if ([self.D[@"dryRun"] boolValue] || self.updDry) [lines addObject:@"This is a dry run: each step is shown, but nothing is changed or saved."];
+  if ([self brewInstallOn]) [lines addObject:@"First, download the newest Homebrew and install it. macOS asks for the Mac's password in its own window; type it there."];
   NSMutableArray *n = [NSMutableArray array];
   for (NSDictionary *r in sel[@"removals"]) [n addObject:Str(r[@"name"])];
   if (n.count) [lines addObject:[NSString stringWithFormat:@"Remove %@: %@.", QPlural(n.count, @"program", @"programs"), QJoin(n)]];

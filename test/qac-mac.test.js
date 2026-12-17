@@ -168,6 +168,23 @@ test('apps/mac: the Updates page draws its own choices and tabs, in the QAC look
   assert.match(impl, /kQRule/, 'the grey track of the Windows app');
 });
 
+test('apps/mac: Updates offers to install Homebrew only where the check says this Mac can have it, first in the plan', () => {
+  const upd = read(path.join(SRC, 'QacUpdates.m'));
+  // Not "Not on this Mac": a tool this Mac does not have is left out of the list while looking.
+  assert.ok(!/Not on this Mac/.test(upd));
+  assert.match(upd, /if \(\[Str\(self\.checksState\[r\[0\]\]\) isEqualToString:@"none"\]\) continue;/);
+  assert.match(upd, /@"absent": @\[@"skipped", @"Not installed yet"\]/);
+  // The card and the plan follow the helper's canInstall; the install is the first task, as in update-mac.sh.
+  assert.match(upd, /- \(BOOL\)brewInstallOn \{ return Truthy\(self\.D\[@"brew"\]\[@"canInstall"\]\) && \[self\.sysOn\[@"brew"\] boolValue\]; \}/);
+  assert.match(upd, /if \(Truthy\(D\[@"brew"\]\[@"canInstall"\]\)\) \{/);
+  assert.match(upd, /@"installHomebrew": @\(\[self brewInstallOn\]\)/);
+  const pt = upd.slice(upd.indexOf('- (NSMutableArray *)planTasks:'), upd.indexOf('// ------------------------------------------------------------------ buttons'));
+  assert.ok(pt.indexOf('@"Install Homebrew"') > 0 && pt.indexOf('@"Install Homebrew"') < pt.indexOf('@"Remove "'), 'Install Homebrew comes before every other task');
+  // Apps that need Homebrew can be updated only while installing it is on.
+  assert.match(upd, /- \(void\)applyBrewChoice \{/);
+  assert.match(upd, /\[self applyBrewChoice\]; \[self fillPrograms\];/);
+});
+
 test('apps/mac: the Passwords page keeps what is typed to itself (shared/PASSWORD.md)', () => {
   const pw = read(path.join(SRC, 'QacPassword.m'));
   const main = read(path.join(SRC, 'QacMain.m'));

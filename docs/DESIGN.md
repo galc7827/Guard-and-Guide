@@ -17,6 +17,13 @@ Names, exactly: **QAC Computer Guardian** (Windows), **QAC Mac Guardian** (Mac).
   PC, but it will be installed" when unsupported, asks twice). Windows 11 files placed next to the
   installer are copied at install time, only on a Windows 10 PC, only when asked.
 - Windows 10 and 11 only (64-bit). Mac: macOS 10.12 Sierra or newer (the installer refuses older).
+- Mac with Apple silicon and macOS 15 or newer, without Homebrew: Updates offers to install it (on
+  by default). The newest Homebrew.pkg is downloaded from Homebrew's GitHub releases at that moment,
+  checked (Developer ID Installer of Homebrew's team 927JGANW46, notarized, accepted by Gatekeeper)
+  before and again as root on a copy only root can change, and installed with macOS's own password
+  window. Apps that a cask only puts in place, exactly where the old one is in /Applications, are
+  then handed over: old one to the Trash, `brew install --cask`, put back if that fails or if
+  Homebrew's app has another bundle id (a different app with the same name; Homebrew's is removed).
 
 ## The one window
 

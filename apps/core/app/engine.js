@@ -1446,7 +1446,7 @@
     }));
     return out;
   }
-  const QAC_STEP = { 'restore-point': 'a restore point', winget: 'programs', office: 'Microsoft Office', 'windows-updates': 'Windows updates', drivers: 'drivers', win11: 'Windows 11', 'macos-updates': 'macOS updates', 'app-store': 'App Store apps' };
+  const QAC_STEP = { 'restore-point': 'a restore point', winget: 'programs', office: 'Microsoft Office', 'windows-updates': 'Windows updates', drivers: 'drivers', win11: 'Windows 11', 'macos-updates': 'macOS updates', 'app-store': 'App Store apps', homebrew: 'Homebrew' };
   // What an update run did, in a few plain lines: { summary, updated: [text], failed: n }.
   function qacRunLines(run) {
     const lines = [];
@@ -1466,6 +1466,7 @@
       else if (st.key === 'windows-updates' || st.key === 'macos-updates' || st.key === 'win11') {
         if (!/^bypassed|no updates|none were|nothing/i.test(String(st.message || ''))) { steps.push(st.key === 'macos-updates' ? 'macOS' : st.key === 'win11' ? 'Windows 11' : 'Windows'); lines.push('Installed ' + QAC_STEP[st.key]); }
       } else if (st.key === 'office' || st.key === 'drivers') lines.push('Updated ' + QAC_STEP[st.key]);
+      else if (st.key === 'homebrew' && /^Installed /.test(String(st.message || ''))) lines.push('Installed Homebrew');
     });
     const parts = [];
     if (updated) parts.push('updated ' + plural(updated, 'program'));

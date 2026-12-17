@@ -2385,7 +2385,7 @@ function QacScore($list) {
 # Port of reportModel() in apps/core/app/engine.js (see apps/shared/MODEL.md). Get-QacReportModel is the entry point.
 
 $script:QAC_HEADLINE = @{ good = 'Your computer is in good shape'; fair = 'Your computer is in fair shape: a few things need attention'; poor = 'Your computer has some important problems' }
-$script:QAC_STEP = @{ 'restore-point' = 'a restore point'; winget = 'programs'; office = 'Microsoft Office'; 'windows-updates' = 'Windows updates'; drivers = 'drivers'; win11 = 'Windows 11'; 'macos-updates' = 'macOS updates'; 'app-store' = 'App Store apps' }
+$script:QAC_STEP = @{ 'restore-point' = 'a restore point'; winget = 'programs'; office = 'Microsoft Office'; 'windows-updates' = 'Windows updates'; drivers = 'drivers'; win11 = 'Windows 11'; 'macos-updates' = 'macOS updates'; 'app-store' = 'App Store apps'; homebrew = 'Homebrew' }
 
 function QacIsBad($st) { return ($st -ceq 'warn') -or ($st -ceq 'fail') }
 function QacTime($v) { $d = Q-Date $v; if ($null -eq $d) { return $null } return (Q-Ms $d) }
@@ -2443,6 +2443,7 @@ function QacRunLines($run) {
       }
     }
     elseif ($key -ceq 'office' -or $key -ceq 'drivers') { [void]$lines.Add('Updated ' + $script:QAC_STEP[$key]) }
+    elseif ($key -ceq 'homebrew' -and (Q-Test '^Installed ' (Q-Str $st['message']) '')) { [void]$lines.Add('Installed Homebrew') }
   }
   $parts = New-Object System.Collections.ArrayList
   if ($updated) { [void]$parts.Add('updated ' + (Q-Plural $updated 'program')) }

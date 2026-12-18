@@ -32,6 +32,22 @@ param(
     [switch]$UpdateDryRun
 )
 
+# The app's Windows calls: its taskbar id, its title bar colour, per-monitor DPI and the scales.
+$script:QacNative = '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);' +
+    ' [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);' +
+    ' [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);' +
+    ' [DllImport("user32.dll")] public static extern uint GetDpiForSystem();' +
+    ' [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);' +
+    ' [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);'
+# Sharp text on every screen: the window is drawn at the scale of the screen it is on (per-monitor
+# DPI), not stretched by Windows into a blurry picture when that screen's scale differs from the one
+# Windows started with (the Scale setting changed, or a second screen). Set before WPF loads, with
+# WPF told to follow the screen. Without the call (Windows 10 before 1703) WPF keeps its usual scale.
+try {
+    Add-Type -Namespace QacApp -Name Taskbar -ErrorAction Stop -MemberDefinition $script:QacNative
+    [AppContext]::SetSwitch('Switch.System.Windows.DoNotScaleForDpiChanges', $false)
+    [void][QacApp.Taskbar]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
+} catch {}
 # This file's own settings are kept in $script:Q before the update script is dot-sourced (at the
 # bottom, in this scope): it has parameters with the same names as some of ours.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
@@ -62,10 +78,7 @@ if ($Preview -and -not ($env:QAC_PREVIEW_AT_MS -and $env:QAC_MOTION -eq '1')) { 
 # The app's own place on the taskbar.
 function Set-QacTaskbarId {
     try {
-        if (-not ('QacApp.Taskbar' -as [type])) {
-            Add-Type -Namespace QacApp -Name Taskbar -ErrorAction Stop -MemberDefinition ('[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);' +
-                ' [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);')
-        }
+        if (-not ('QacApp.Taskbar' -as [type])) { Add-Type -Namespace QacApp -Name Taskbar -ErrorAction Stop -MemberDefinition $script:QacNative }
         [void][QacApp.Taskbar]::SetCurrentProcessExplicitAppUserModelID($script:QacAppId)
     } catch {}
 }
@@ -915,6 +928,21 @@ function Invoke-QacSaveLatest {
 
 # -------------------------------------------------------------------- window --
 
+# The main screen's work area, in the window's units. With per-monitor DPI, WPF gives it at the scale
+# Windows started with: when the screen's scale has changed since, it is turned into the screen's
+# own, or the window would be made bigger than the screen.
+function Get-QacWorkArea {
+    $wa = [Windows.SystemParameters]::WorkArea
+    $k = 1.0
+    try {
+        $sys = [double][QacApp.Taskbar]::GetDpiForSystem()
+        $x = [uint32]0; $y = [uint32]0
+        $mon = [QacApp.Taskbar]::MonitorFromWindow([IntPtr]::Zero, 1)
+        if ([QacApp.Taskbar]::GetDpiForMonitor($mon, 0, [ref]$x, [ref]$y) -eq 0 -and $sys -gt 0 -and $x -gt 0) { $k = $sys / $x }
+    } catch {}
+    return New-Object Windows.Size(($wa.Width * $k), ($wa.Height * $k))
+}
+
 function Initialize-QacWindow {
     $win = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
     $paths = $script:Paths
@@ -942,12 +970,16 @@ function Initialize-QacWindow {
     foreach ($d in 1..28) { [void]$S.DayBox.Items.Add($d) }
     foreach ($e in 'Every day', 'Every week', 'Every month') { [void]$S.EveryBox.Items.Add($e) }
     foreach ($w in 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday') { [void]$S.WeekdayBox.Items.Add($w) }
-    $wa = [Windows.SystemParameters]::WorkArea
+    $wa = Get-QacWorkArea
     $maxW = $wa.Width - 24; $maxH = $wa.Height - 24
     if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$') { $maxW = [double]$Matches[1]; $maxH = [double]$Matches[2] }
     $win.MinWidth = [Math]::Min($win.MinWidth, $maxW); $win.MinHeight = [Math]::Min($win.MinHeight, $maxH)
     $win.Width = [Math]::Min($win.Width, $maxW); $win.Height = [Math]::Min($win.Height, $maxH)
     if ($env:QAC_PREVIEW_SIZE) { $win.Width = $maxW; $win.Height = $maxH }
+    # A short screen (a laptop at 1280 x 720 after Windows' scaling, or 1366 x 768): everything a
+    # touch smaller, so more fits. The pages are laid out for about 760 high; never below 88%.
+    $fit = [Math]::Max(0.88, [Math]::Min(1.0, $maxH / 760))
+    if ($fit -lt 0.995) { $win.FindName('Root').LayoutTransform = New-Object Windows.Media.ScaleTransform($fit, $fit) }
 
     $S.NavHome.Add_Checked({ Invoke-QacNavChecked 'home' })
     $S.NavOverview.Add_Checked({ Invoke-QacNavChecked 'overview' })
@@ -1025,7 +1057,7 @@ function Set-QacPreview([string]$Screen) {
     $S = $script:QS
     $S.previewHold = $true
     # A picture taller than the screen: no scroll bars, so the page is as wide as it will be drawn.
-    if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$' -and [double]$Matches[2] -gt ([Windows.SystemParameters]::WorkArea.Height - 24)) {
+    if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$' -and [double]$Matches[2] -gt ((Get-QacWorkArea).Height - 24)) {
         foreach ($sv in @($S.ReportScroll, $S.CheckScreen, $S.PasswordScreen, $S.AiScreen, $S.LessonsScreen, $S.SettingsScreen)) { $sv.VerticalScrollBarVisibility = 'Hidden' }
     }
     # Pat's laptop: two sample checks and an update run, through the same model code as the real data.
@@ -1129,7 +1161,11 @@ function Save-QacPicture {
     if (-not (Test-QacMotion)) { Set-Bar $S.frac $true }
     $S.win.UpdateLayout()
     $root = $S.win.Content
-    $w = [int]$root.ActualWidth; $h = [int]$root.ActualHeight
+    # On a short screen the page is drawn a touch smaller (its LayoutTransform): the picture is the
+    # window's size, not the page's own.
+    $sc = 1.0
+    if ($root.LayoutTransform -is [Windows.Media.ScaleTransform]) { $sc = $root.LayoutTransform.ScaleY }
+    $w = [int][Math]::Round($root.ActualWidth * $sc); $h = [int][Math]::Round($root.ActualHeight * $sc)
     # A picture taller than the screen (QAC_PREVIEW_SIZE): Windows keeps the window to the screen,
     # so the page is laid out again at the size asked for, just for the picture.
     if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$' -and [int]$Matches[2] -gt $h) {

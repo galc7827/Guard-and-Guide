@@ -1,4 +1,4 @@
-e04d497c9feee1f692c4c941ca83d1e5a0382b1c4ba367e72c25e91f348bf838  apps/mac/src/Qac.h
+09ba639435288bcf06432477b999286c94ffde6de913699e74cf5a9f32a5d246  apps/mac/src/Qac.h
 baa67147012ad69038ace75a74a2aff60c1304c063dd6b9763bce94c00ab54c0  apps/mac/src/QacAi.m
 afe7be13d8abed57662a0e2f8488216002a47504bc4d99990979d1eb34dd0044  apps/mac/src/QacJsHost.m
 6a6dac8b8f933ca27abe52f1f6e615a8f7baff2170d9bc0a654a425eccacdb14  apps/mac/src/QacLessons.m
@@ -8,4 +8,4 @@ e284bb894416344f8256b3f513ca1c3d42adbbe2b837e7fe974611f16d08b1e0  apps/mac/src/Q
 8ff9bd9ed079ebb1477f61ce22b2119c991785d9c90b9619092d284ed19212da  apps/mac/src/QacPassword.m
 b4a8a0e99d829fad59531f0becfd402141a13a8d5a59dd13719a065053d22797  apps/mac/src/QacUI.m
 6465c0783d4262859d186965c6931df9442990ae2c64483ca4cea06363a92799  apps/mac/src/QacUpdates.m
-f839b0dbf1d6fd2582f7aa1a8fb7c47d6cf02da05f80cea03b84250a499ed38a  apps/mac/bin/QAC Mac Guardian.app/Contents/MacOS/QAC Mac Guardian
+c239e8314109837cd62b4ee1a234c242c11a5d5a1d677e3ec1ae9766dd433600  apps/mac/bin/QAC Mac Guardian.app/Contents/MacOS/QAC Mac Guardian

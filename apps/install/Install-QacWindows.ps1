@@ -51,6 +51,16 @@ if ($Unattended) {
     }
 }
 
+# Sharp text on every screen (per-monitor DPI, as the app does): drawn at the scale of the screen
+# it is on, not stretched by Windows when that screen's scale differs from the one Windows started
+# with. Set before WPF loads. Without the call (Windows 10 before 1703) WPF keeps its usual scale.
+$script:QacInstallNative = '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);' +
+    ' [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);'
+try {
+    Add-Type -Namespace QacInstall -Name Dwm -ErrorAction Stop -MemberDefinition $script:QacInstallNative
+    [AppContext]::SetSwitch('Switch.System.Windows.DoNotScaleForDpiChanges', $false)
+    [void][QacInstall.Dwm]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
+} catch { }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $parts = Find-QacFirst @((Join-Path $Source 'collect\WindowParts.ps1'))
 if ($parts) { . $parts }
@@ -68,7 +78,7 @@ if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Install QAC Computer Guardian" Width="580" SizeToContent="Height"
         WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
-        Background="#F4F5F1" FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#15201A" TextOptions.TextFormattingMode="Display"
+        Background="#F4F5F1" FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#15201A"
         UseLayoutRounding="True">
   <Window.Resources>
     <Style x:Key="Primary" TargetType="Button">
@@ -184,9 +194,7 @@ function El([string]$n) { return $win.FindName($n) }
 # colour 36, as 0x00BBGGRR). Windows 10 does not know these and keeps its own bar.
 $win.Add_SourceInitialized({
     try {
-        if (-not ('QacInstall.Dwm' -as [type])) {
-            Add-Type -Namespace QacInstall -Name Dwm -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);'
-        }
+        if (-not ('QacInstall.Dwm' -as [type])) { Add-Type -Namespace QacInstall -Name Dwm -MemberDefinition $script:QacInstallNative }
         $h = (New-Object Windows.Interop.WindowInteropHelper($win)).Handle
         $green = 0x002E4A0A; $white = 0x00FFFFFF
         [void][QacInstall.Dwm]::DwmSetWindowAttribute($h, 35, [ref]$green, 4)

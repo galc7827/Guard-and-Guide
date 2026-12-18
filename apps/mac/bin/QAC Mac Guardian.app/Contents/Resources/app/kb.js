@@ -292,6 +292,11 @@
       { name: 'Old Java runtime', re: '^java(\\(tm\\))? ?(6|7)\\b|^j2se', why: 'Java 6 and 7 stopped getting fixes years ago' },
       { name: 'Python 2', re: '^python 2\\.', why: 'support ended in January 2020' },
       { name: 'Skype (classic)', re: '^skype( version| \\d|$)', why: 'Microsoft shut Skype down in May 2025' },
+      // The old Teams (1.x) and the installer that put it on each new account: Microsoft retired it
+      // in 2025 and took its downloads away, so it cannot be updated. The new Teams (version 24 and
+      // later) is a separate app.
+      { name: 'Teams Machine-Wide Installer', re: '^teams machine-wide installer$', why: 'Microsoft retired the old Teams in 2025. This only installs the old Teams; the new Teams does not need it' },
+      { name: 'Microsoft Teams classic', re: '^microsoft teams( classic)?$', minVersion: '2', why: 'Microsoft retired the old Teams in 2025. The new Teams is a separate app' },
       { name: 'Microsoft Office 2007', re: 'office.*2007', why: 'support ended in October 2017' },
       { name: 'Microsoft Office 2010', re: 'office.*2010', why: 'support ended in October 2020' },
       { name: 'Microsoft Office 2013', re: 'office.*2013', why: 'support ended in April 2023' },

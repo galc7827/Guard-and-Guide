@@ -3,6 +3,24 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.4.0 - 2026-12-17
+
+- **Windows and Mac, Updates: nothing is removed unless you choose it.** Before, a program the app
+  suggests removing (out of support, unwanted or not needed) was already set to Remove, so pressing
+  Start removed it without anyone choosing that; on one PC this started removing Microsoft Office
+  2021. Now each one shows why and starts on Keep; only you choose Remove.
+- **Windows and Mac, Office:** an Office whose support has ended (2007 to 2021, and Office 2011 for
+  Mac) is still said to be out of support, and now also that it still works and a newer Office or
+  Microsoft 365 is safer. Like every program, it starts on Keep.
+- **Windows, Updates:** while a program waits its turn, its row says what will happen ("Will update it
+  from version 1.4 to 1.8", "Will remove it"). While the app waits for an uninstaller that was open on
+  screen, it says that if you closed or cancelled it, you can choose Skip this one in the ... menu.
+- **Windows, Updates: a technical log of each update run.** For whoever helps with the PC: every
+  command the run started (and as which account), how each ended (with its exit code) and after how
+  long, what each printed, and winget's own log of each winget command, such as the address a
+  download failed at. History's update rows have a **Technical log** link that opens it in
+  Notepad. The newest 30 are kept, in `C:\ProgramData\QAC Computer Guardian\logs`.
+
 ## 2.3.0 - 2026-12-17
 
 - **Windows, Updates: simpler Programs list.** Each program shows its name, one label and a few

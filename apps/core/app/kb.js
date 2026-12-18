@@ -297,13 +297,15 @@
       // later) is a separate app.
       { name: 'Teams Machine-Wide Installer', re: '^teams machine-wide installer$', why: 'Microsoft retired the old Teams in 2025. This only installs the old Teams; the new Teams does not need it' },
       { name: 'Microsoft Teams classic', re: '^microsoft teams( classic)?$', minVersion: '2', why: 'Microsoft retired the old Teams in 2025. The new Teams is a separate app' },
-      { name: 'Microsoft Office 2007', re: 'office.*2007', why: 'support ended in October 2017' },
-      { name: 'Microsoft Office 2010', re: 'office.*2010', why: 'support ended in October 2020' },
-      { name: 'Microsoft Office 2013', re: 'office.*2013', why: 'support ended in April 2023' },
-      { name: 'Microsoft Office 2016', re: 'office.*2016', why: 'support ended in October 2025' },
-      { name: 'Microsoft Office 2019', re: 'office.*2019', why: 'support ended in October 2025' },
-      { name: 'Microsoft Office 2021', re: 'office.*2021', why: 'support ended in October 2026' },
-      { name: 'Microsoft Office 2011 for Mac', re: '^microsoft (word|excel|powerpoint|outlook)$', platform: 'macos', minVersion: '15', why: 'support ended in 2017' },
+      // Office: it still works and the person paid for it, so the words say so. (Never update: a newer
+      // Office is a purchase or a subscription, not a free update. Nothing is set to Remove for the person.)
+      { name: 'Microsoft Office 2007', re: 'office.*2007', why: 'support ended in October 2017, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2010', re: 'office.*2010', why: 'support ended in October 2020, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2013', re: 'office.*2013', why: 'support ended in April 2023, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2016', re: 'office.*2016', why: 'support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2019', re: 'office.*2019', why: 'support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2021', re: 'office.*2021', why: 'support ended in October 2026, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2011 for Mac', re: '^microsoft (word|excel|powerpoint|outlook)$', platform: 'macos', minVersion: '15', why: 'support ended in 2017, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
       { name: 'Adobe Reader (old)', re: '^adobe (acrobat )?reader (9|x|xi)\\b', why: 'no longer supported; replace with the current Acrobat Reader' },
       { name: 'WinRAR (old version)', re: '^winrar', minVersion: '7.13', update: true, why: 'older versions have security holes that are actively exploited' },
       { name: '7-Zip (old version)', re: '^7-zip', minVersion: '25.01', update: true, why: 'older versions have known security holes' }

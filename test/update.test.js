@@ -143,8 +143,8 @@ test('update step: the choices offered, with the app\'s rules and winget\'s upda
     const other = by['Coupon Helper'];
     assert.deepEqual([other.canRemove, other.action], [false, 'keep'], 'another account\'s program is not changed from this one');
     assert.match(other.lock, /^Installed for Sam only: sign in as Sam/);
-    assert.deepEqual([by.CCleaner.action, by.CCleaner.kind, by.CCleaner.id, by.CCleaner.canUpdate], ['remove', 'flag', 'Piriform.CCleaner', true]);
-    assert.deepEqual([by['Wave Browser'].action, by['Wave Browser'].kind, by['Wave Browser'].canUpdate], ['remove', 'pup', false]);
+    assert.deepEqual([by.CCleaner.action, by.CCleaner.kind, by.CCleaner.id, by.CCleaner.canUpdate], ['keep', 'flag', 'Piriform.CCleaner', true], 'suggested for removal, but Remove (or Update) is never set for the person');
+    assert.deepEqual([by['Wave Browser'].action, by['Wave Browser'].kind, by['Wave Browser'].canUpdate], ['keep', 'pup', false], 'suggested for removal, but Remove is never set for the person');
     assert.deepEqual([by.TeamViewer.action, by.TeamViewer.kind], ['keep', 'remote']);
     assert.deepEqual([by['Mystery Tool'].action, by['Mystery Tool'].kind], ['keep', 'unknown']);
     assert.deepEqual([by.Git.action, by.Git.available], ['update', '2.56.1.2']);
@@ -527,19 +527,103 @@ test('program check: a failed check is never "up to date"; parts of Windows are 
 // The old Teams: Microsoft took its downloads away, but winget's catalog still lists 1.8, so its
 // update can only fail (winget gives the web status, 404, as 0x80190194). It is suggested for
 // removal and never offered that update; the new Teams is left alone. Web errors are said in words.
-test('the old Teams: suggested for removal, never offered winget\'s dead update; web errors in words', win, () => {
+test('the old Teams and old Office: never set to Remove for the person, Office said to still work; no dead update; web errors in words', win, () => {
   const got = core([
     "$apps = @(@{ name = 'Teams Machine-Wide Installer'; publisher = 'Microsoft Corporation'; version = '1.5.0.30767'; canRemove = $true; scope = 'machine' },",
-    "  @{ name = 'Microsoft Teams'; publisher = 'Microsoft Corporation'; version = '25290.205.4069.4894'; canRemove = $true; scope = 'machine' })",
+    "  @{ name = 'Microsoft Teams'; publisher = 'Microsoft Corporation'; version = '25290.205.4069.4894'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Microsoft Office Home and Student 2021 - en-us'; publisher = 'Microsoft Corporation'; version = '16.0.19725.20126'; canRemove = $true; scope = 'machine' })",
     "$upd = @(@{ name = 'Teams Machine-Wide Installer'; id = 'Microsoft.Teams.Classic'; version = '1.5.0.30767'; available = '1.8.00.27654' })",
     "foreach ($r in (Get-Choices $apps $upd (Get-ProgramReview $apps))) { '{0}|{1}|{2}|{3}|{4}' -f $r.name, $r.kind, $r.canUpdate, $r.action, $r.why }",
     "foreach ($c in '0x80190194', '0x801901F7', '0x80190193') { $m = Get-ExitMeaning ([int]$c); $m.kind + '|' + $m.message }"]);
   assert.deepEqual(got, [
-    'Teams Machine-Wide Installer|old|False|remove|Microsoft retired the old Teams in 2025. This only installs the old Teams; the new Teams does not need it.',
+    'Microsoft Office Home and Student 2021 - en-us|old|False|keep|Support ended in October 2026, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer.',
+    'Teams Machine-Wide Installer|old|False|keep|Microsoft retired the old Teams in 2025. This only installs the old Teams; the new Teams does not need it.',
     'Microsoft Teams||False|keep|',
     'fail|Its maker no longer offers this download. Update it from the maker\'s website, or remove it.',
     'retry|Its maker\'s download site is busy. Try again later.',
     'fail|Its download could not be reached. Try again later.']);
+});
+
+test('technical log: each command of a run, as whom, how it ended and what it printed, with winget\'s own log; the newest 30 kept', win, () => {
+  const got = core([
+    "$wl = Join-Path $dir 'diag'; [void](New-Item -ItemType Directory $wl); $U.WingetLogDir = $wl",
+    "$logs = Join-Path $dir 'logs'; [void](New-Item -ItemType Directory $logs)",
+    "foreach ($i in 1..31) { Set-Content -Path (Join-Path $logs ('update 2026-01-{0:D2} 100000.log' -f $i)) -Value 'old' }",
+    "Set-Content -Path (Join-Path $logs 'notes.txt') -Value 'not a log'",
+    // winget, stood in for: says what it found, fails with a 404 on stderr, and its own log has the address.
+    "Set-Content -Path (Join-Path $dir 'winget.cmd') -Encoding ascii -Value '@echo off',",
+    "  'if \"%1\"==\"upgrade\" (echo Downloading https://cdn.example/teams.msi)> \"%~dp0diag\\WinGet-2026-12-17-10-00-00.000.log\"',",
+    "  'if \"%1\"==\"upgrade\" (echo Download failed: 404)>> \"%~dp0diag\\WinGet-2026-12-17-10-00-00.000.log\"',",
+    "  'echo Found Teams [Microsoft.Teams.Classic]', 'echo 0x80190194 : Not found 1>&2', 'exit /b -2145844844'",
+    "Set-Content -Path (Join-Path $wl 'WinGet-2026-12-17-09-00-00.000.log') -Value 'an earlier run'",
+    "(Get-Item (Join-Path $wl 'WinGet-2026-12-17-09-00-00.000.log')).LastWriteTime = (Get-Date).AddHours(-1)",
+    "$U.Winget = Join-Path $dir 'winget.cmd'; $U.SignedIn = @{}",
+    "function Test-Internet { $true }; function Wait-InstallerIdle {}; function Remove-StaleTasks {}",
+    "function New-VerifiedRestorePoint($D) { @{ ok = $true; message = 'Made a restore point'; help = '' } }",
+    "$plan = @{ programs = @(@{ name = 'Teams Machine-Wide Installer'; id = 'Microsoft.Teams.Classic'; action = 'update'; version = '1.5.0'; available = '1.8.0'; scope = 'machine' }) }",
+    '[void](Invoke-Plan (Get-PlanTasks $plan @{}) @{} $null)',
+    "$name = (Get-Content (Join-Path $dir 'update.json') -Raw | ConvertFrom-Json).runs[0].log",
+    "'NAME=' + $name",
+    "'LOGGING=' + [bool]$U.LogFile",
+    "'FILES=' + ((Get-ChildItem $logs | ForEach-Object Name | Sort-Object) -join ',')",
+    "Get-Content -LiteralPath (Join-Path $logs $name) -Encoding UTF8",
+    // Output as it was left on screen: redrawn progress keeps its last state; spinners, colour codes and repeats go.
+    "$cr = [string][char]13; $lf = [string][char]10; $esc = [string][char]27",
+    "'CLEAN=' + ((Format-UpdLogOutput ('Found x' + $cr + $lf + $cr + '  -' + $cr + '  \\' + $cr + '  10%' + $cr + '  100%' + $lf + 'Done' + $lf + 'Done' + $lf + $esc + '[32mok' + $esc + '[0m')) -replace $cr, '' -replace $lf, '|')",
+    "'LONG=' + (Format-UpdLogOutput ('x' * 50) 20).Replace($cr + $lf, '|')",
+    "'CODES=' + (Format-UpdCode -1978335189) + ',' + (Format-UpdCode 3010) + ',' + (Format-UpdCode $null)"]);
+  const at = (p) => got.findIndex((l) => p.test(l));
+  const name = (got.find((l) => l.startsWith('NAME=')) || '').slice(5);
+  assert.match(name, /^update \d{4}-\d\d-\d\d \d{6}\.log$/, 'update.json names the run\'s log');
+  assert.ok(got.includes('LOGGING=False'), 'logging stops with the run');
+  const files = got.find((l) => l.startsWith('FILES=')).slice(6).split(',');
+  assert.equal(files.filter((f) => f.startsWith('update ')).length, 30, 'the newest 30 logs are kept');
+  assert.ok(!files.includes('update 2026-01-01 100000.log') && !files.includes('update 2026-01-02 100000.log') && files.includes('update 2026-01-03 100000.log'), files.join());
+  assert.ok(files.includes(name) && files.includes('notes.txt'), 'only old logs are removed');
+  assert.match(got[at(/^QAC Computer Guardian: technical log/) + 4], /^winget +.+winget\.cmd$/);
+  assert.ok(at(/^Plan +Make a restore point; Update Teams Machine-Wide Installer$/) > 0);
+  const head = at(/^\d\d:\d\d:\d\d  == Update Teams Machine-Wide Installer ==$/);
+  assert.ok(head > 0, got.join('\n'));
+  const tail = got.slice(head);
+  const find = (p) => tail.findIndex((l) => p.test(l));
+  assert.ok(find(/  Program: update "Teams Machine-Wide Installer", winget id Microsoft\.Teams\.Classic, version 1\.5\.0 to 1\.8\.0, installed for the whole PC$/) > 0);
+  const run = find(/  Run: ".+winget\.cmd" upgrade --id "Microsoft\.Teams\.Classic" --exact --source winget --silent/);
+  assert.ok(run > 0, tail.join('\n'));
+  assert.match(tail[run + 1], /  Exit code -2145844844 \(0x80190194\), after \d+ s$/);
+  assert.deepEqual(tail.slice(run + 2, run + 5).map((l) => l.trim()), ['Output:', '| Found Teams [Microsoft.Teams.Classic]', '| 0x80190194 : Not found']);
+  assert.equal(tail[run + 5].trim(), 'winget\'s own log, WinGet-2026-12-17-10-00-00.000.log:', 'winget\'s log from this command, not an earlier one');
+  assert.deepEqual(tail.slice(run + 6, run + 8).map((l) => l.trim()), ['| Downloading https://cdn.example/teams.msi', '| Download failed: 404']);
+  assert.ok(find(/  Result: failed - Its maker no longer offers this download\..* \(exit code -2145844844 \(0x80190194\)\)$/) > run);
+  assert.ok(find(/  Finished\. Restart needed: no$/) > run);
+  assert.ok(got.includes('CLEAN=Found x|  100%|Done|ok'), got.find((l) => l.startsWith('CLEAN=')));
+  assert.ok(got.includes('LONG=(the start is left out)|' + 'x'.repeat(20)));
+  assert.ok(got.includes('CODES=-1978335189 (0x8A15002B),3010,none'));
+});
+
+test('technical log: History links an update run to its log only by its own name, in the data folder\'s logs', win, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-hlog-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'logs'));
+    fs.writeFileSync(path.join(dir, 'logs', 'update 2026-12-17 101500.log'), 'log');
+    fs.writeFileSync(path.join(dir, 'secret.log'), 'not a run log');
+    const r = psFile([
+      "$ast = [Management.Automation.Language.Parser]::ParseFile('" + path.join(ROOT, 'apps', 'windows', 'QacApp.ps1') + "', [ref]$null, [ref]$null)",
+      "$fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-QacUpdateLogPath' }, $true)",
+      '. ([scriptblock]::Create($fn.Extent.Text))',
+      "$script:QS = @{ paths = @{ DataDir = '" + dir + "' }; data = @{ updates = @(",
+      "  @{ startedAt = '2026-12-17T15:15:00Z'; finishedAt = '2026-12-17T15:40:00Z'; log = 'update 2026-12-17 101500.log' },",
+      "  @{ startedAt = '2026-12-16T15:15:00Z'; finishedAt = ''; log = 'update 2026-12-16 101500.log' },",
+      "  @{ startedAt = '2026-12-15T15:15:00Z'; finishedAt = '2026-12-15T15:40:00Z'; log = '..\\secret.log' },",
+      "  @{ startedAt = '2026-12-14T15:15:00Z'; finishedAt = '2026-12-14T15:40:00Z' }) } }",
+      "foreach ($a in '2026-12-17T15:40:00Z', '2026-12-16T15:15:00Z', '2026-12-15T15:40:00Z', '2026-12-14T15:40:00Z', '2026-12-17T15:15:00Z') { 'AT ' + $a + '=' + (Get-QacUpdateLogPath $a) }"].join('\r\n'));
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.deepEqual(r.stdout.trim().split(/\r?\n/), [
+      'AT 2026-12-17T15:40:00Z=' + path.join(dir, 'logs', 'update 2026-12-17 101500.log'),
+      'AT 2026-12-16T15:15:00Z=', // its log is no longer kept
+      'AT 2026-12-15T15:40:00Z=', // not a log name: never a path elsewhere
+      'AT 2026-12-14T15:40:00Z=', // a run from before logs
+      'AT 2026-12-17T15:15:00Z=']); // History shows a finished run at its finish
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('ignore: what an earlier run ignored is preselected, and not suggested', win, () => {
@@ -555,7 +639,7 @@ test('ignore: what an earlier run ignored is preselected, and not suggested', wi
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const all = Object.fromEntries(JSON.parse(r.stdout).programs.map((p) => [p.name, p]));
     assert.deepEqual([all.Git.action, all.Git.suggested], ['ignore', false]);
-    assert.deepEqual([all.CCleaner.action, all.CCleaner.suggested], ['remove', true], 'chosen for removal later: no longer ignored');
+    assert.deepEqual([all.CCleaner.action, all.CCleaner.suggested], ['keep', true], 'chosen for removal later: no longer ignored, still suggested, but Remove is never set for the person');
   } finally { fs.rmSync(f.tmp, { recursive: true, force: true }); }
 });
 
@@ -839,6 +923,15 @@ test('embedded mode: the update screens run inside another window (choose, confi
       assert.match(r.stdout, /DONE/);
     };
     check(run('flow', dataDir), 'flow');
+    // The window's background worker writes the run's technical log, and the saved run names it.
+    const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'update.json'), 'utf8').replace(/^\uFEFF/, '')).runs.filter((x) => x.dryRun);
+    assert.equal(saved.length, 1, 'the dry run was saved');
+    assert.match(saved[0].log || '', /^update \d{4}-\d\d-\d\d \d{6}\.log$/);
+    const logText = fs.readFileSync(path.join(dataDir, 'logs', saved[0].log), 'utf8');
+    assert.match(logText, /^\uFEFFQAC Computer Guardian: technical log of one update run\r\n/, 'it starts with a byte order mark, so Notepad reads it as UTF-8');
+    assert.match(logText, /\r\nDry run  nothing is changed\r\n/);
+    assert.match(logText, /  Result: done - Dry run: would run winget /);
+    assert.match(logText, /  Finished\. Restart needed: (yes|no)\r\n$/);
     for (const [screen, net] of [['risk'], ['win11'], ['open'], ['offline', OFFLINE]]) {
       const v = path.join(f.tmp, 'data-' + screen);
       fs.mkdirSync(v);

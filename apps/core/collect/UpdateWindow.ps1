@@ -1900,8 +1900,8 @@ function Set-QacTaskWord($Row, [string]$State, [string]$Detail) {
     if ($State -eq 'skipped' -and "$($t.state)" -ne 'skipped') { $plain = $(if ($t.skip -eq 'ignore') { 'Not suggested again' } else { '' }) }
     if ($State -eq 'skipped' -and $plain -like 'Not started*') { $plain = '' }
     if ($State -eq 'running' -and $t.skip) { $plain = 'Stopping after this step' }
-    if (-not $plain -and $t.kind -eq 'program' -and $item.action -eq 'update' -and $item.version -and $item.available) { $plain = 'Version ' + $item.version + ' to ' + $item.available }
-    if (-not $plain -and $t.kind -eq 'program' -and $item.action -eq 'remove') { $plain = 'To be removed' }
+    if (-not $plain -and $t.kind -eq 'program' -and $item.action -eq 'update' -and $item.version -and $item.available) { $plain = 'Will update it from version ' + $item.version + ' to ' + $item.available }
+    if (-not $plain -and $t.kind -eq 'program' -and $item.action -eq 'remove') { $plain = 'Will remove it' }
     $Row.detail.Visibility = $(if ($plain) { 'Visible' } else { 'Collapsed' })
     return $plain
 }

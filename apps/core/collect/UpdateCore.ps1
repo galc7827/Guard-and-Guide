@@ -14,6 +14,160 @@ function Say([string]$Text, [string]$Color = 'Gray') {
     if (-not $global:QacCoreUpd.Quiet -and -not $global:QacCoreUpd.Windowed) { Write-Host $Text -ForegroundColor $Color }
 }
 
+# ------------------------------------------------------------ technical log --
+# Each update run keeps a plain text log for whoever helps with the PC: every command it ran (and
+# as whom), how each ended and after how long, what each printed, and winget's own log of each
+# winget command. It is in the data folder's logs (administrators only, like update.json), named
+# "update <yyyy-MM-dd HHmmss>.log", and the run's entry in update.json names it (log). The newest
+# $UpdLogKeep are kept. Writing it never stops or changes the run.
+$UpdLogKeep = 30
+$UpdLogOutMax = 12000
+$UpdLogDiagMax = 60000
+$UpdLogIndent = '          '
+
+function Start-UpdLog($Tasks) {
+    $U = $global:QacCoreUpd
+    $U.LogFile = $null
+    if (($U.DryRun -and -not $U.SaveDryRun) -or -not $U.DataDir -or -not [IO.Directory]::Exists($U.DataDir)) { return }
+    try {
+        $dir = [IO.Path]::Combine($U.DataDir, 'logs')
+        [void][IO.Directory]::CreateDirectory($dir)
+        $now = Get-Date
+        $name = 'update ' + $now.ToString('yyyy-MM-dd HHmmss') + '.log'
+        $file = [IO.Path]::Combine($dir, $name)
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $admin = (New-Object Security.Principal.WindowsPrincipal($me)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        $win = ''
+        try {
+            $cv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
+            $win = ('{0} {1} (build {2}.{3})' -f $cv.ProductName, $cv.DisplayVersion, $cv.CurrentBuild, $cv.UBR).Trim()
+            # Windows 11 still calls itself Windows 10 here.
+            if ([int]$cv.CurrentBuild -ge 22000) { $win = $win -replace '^Windows 10', 'Windows 11' }
+        } catch {}
+        $head = @(
+            'QAC Computer Guardian: technical log of one update run',
+            ('Started  ' + $now.ToString('yyyy-MM-dd HH:mm:ss zzz')),
+            ('Computer ' + $env:COMPUTERNAME + ', ' + $win),
+            ('Account  ' + $me.Name + $(if ($admin) { ' (administrator)' } else { ' (not administrator)' })),
+            ('winget   ' + $(if ($U.Winget) { $U.Winget } else { 'not found' })))
+        if ($U.DryRun) { $head += 'Dry run  nothing is changed' }
+        $head += ('Plan     ' + ((@($Tasks) | ForEach-Object { "$($_.title)" }) -join '; '))
+        # A byte order mark, so Notepad reads it as UTF-8.
+        [IO.File]::WriteAllText($file, (($head -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
+        $U.LogFile = $file
+        $U.Run.log = $name
+        foreach ($f in @([IO.Directory]::GetFiles($dir, 'update *.log') | Sort-Object -Descending | Select-Object -Skip $UpdLogKeep)) {
+            try { [IO.File]::Delete($f) } catch {}
+        }
+    } catch { $U.LogFile = $null }
+}
+
+# One line, with the time.
+function Write-UpdLog([string]$Text) {
+    $U = $global:QacCoreUpd
+    if (-not $U.LogFile) { return }
+    try {
+        $line = ''
+        if ($Text) { $line = (Get-Date).ToString('HH:mm:ss') + '  ' + ($Text -replace '[\r\n]+', ' ') }
+        [IO.File]::AppendAllText($U.LogFile, $line + "`r`n", $U.Utf8)
+    } catch {}
+}
+
+# A block of text (what a command printed), under a heading and set in from the times.
+function Write-UpdLogBlock([string]$Title, [string]$Text) {
+    $U = $global:QacCoreUpd
+    if (-not $U.LogFile -or -not $Text) { return }
+    try {
+        $sb = New-Object System.Text.StringBuilder
+        [void]$sb.Append($UpdLogIndent).Append($Title).Append(":`r`n")
+        foreach ($l in ($Text -replace "`r`n", "`n").Split("`n")) { [void]$sb.Append($UpdLogIndent).Append('| ').Append($l.TrimEnd()).Append("`r`n") }
+        [IO.File]::AppendAllText($U.LogFile, $sb.ToString(), $U.Utf8)
+    } catch {}
+}
+
+# What a program printed, as it was left on screen: a line redrawn with carriage returns (winget's
+# progress) keeps its last state, spinners, colour codes and repeated lines go, and only the end
+# is kept when it is long.
+function Format-UpdLogOutput([string]$Text, [int]$Max = $UpdLogOutMax) {
+    if (-not $Text) { return '' }
+    $Text = [regex]::Replace($Text, '\x1B\[[0-9;?]*[A-Za-z]|\x1B\][^\x07]*\x07', '')
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($line in ($Text -replace "`r`n", "`n").Split("`n")) {
+        $parts = @($line.Split("`r") | Where-Object { $_.Trim() })
+        if ($parts.Count -eq 0) { continue }
+        $l = [regex]::Replace($parts[$parts.Count - 1], '[\x00-\x08\x0B\x0C\x0E-\x1F]', '').TrimEnd()
+        if ($l -match '^\s*[-\\|/]\s*$' -or -not $l.Trim()) { continue }
+        if ($out.Count -gt 0 -and $out[$out.Count - 1] -eq $l) { continue }
+        $out.Add($l)
+    }
+    $s = $out -join "`r`n"
+    if ($s.Length -gt $Max) { $s = '(the start is left out)' + "`r`n" + $s.Substring($s.Length - $Max) }
+    return $s
+}
+
+# An exit code as a number, and in hex when it is an error code (winget's and Windows' are).
+function Format-UpdCode($Code) {
+    if ($null -eq $Code) { return 'none' }
+    try { $n = [int64]$Code } catch { return "$Code" }
+    if ($n -lt 0 -or $n -gt 0xFFFF) { return ('{0} (0x{1:X8})' -f $n, ($n -band 0xFFFFFFFFL)) }
+    return "$n"
+}
+
+function Write-UpdLogRun([string]$Exe, [string]$Arguments, [string]$As = '') {
+    $line = 'Run: "' + $Exe + '"'
+    if ($Arguments) { $line += ' ' + $Arguments }
+    if ($As) { $line += '  [' + $As + ']' }
+    Write-UpdLog $line
+}
+
+# How a command ended, after how long, and what it printed.
+function Write-UpdLogEnd($Code, [datetime]$Started, [string]$How = '', [string]$Output = '') {
+    if (-not $global:QacCoreUpd.LogFile) { return }
+    $line = 'Exit code ' + (Format-UpdCode $Code)
+    if ($How) { $line = $How }
+    Write-UpdLog ($line + ', after ' + [int][Math]::Round(((Get-Date) - $Started).TotalSeconds) + ' s')
+    Write-UpdLogBlock 'Output' (Format-UpdLogOutput $Output)
+}
+
+function Read-SharedText([string]$Path) {
+    $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8, $true); return $sr.ReadToEnd() } finally { $fs.Dispose() }
+}
+
+# winget's own log of what it just did (in the DiagOutputDir of the account it ran as), added to
+# the run's log: it has what winget's output leaves out, such as the address it downloaded from
+# and the installer's own exit code.
+function Add-WingetLogs([datetime]$Since, [string]$Sid = '') {
+    $U = $global:QacCoreUpd
+    if (-not $U.LogFile) { return }
+    try {
+        $local = [Environment]::GetFolderPath('LocalApplicationData')
+        if ($Sid -and $Sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
+            $pf = (Get-ItemProperty -LiteralPath ('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $Sid) -ErrorAction Stop).ProfileImagePath
+            $local = [IO.Path]::Combine([Environment]::ExpandEnvironmentVariables("$pf"), 'AppData\Local')
+        }
+        $dir = [IO.Path]::Combine($local, 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir')
+        # Tests only (Update-Windows.ps1 never sets it): another folder.
+        if ($U.WingetLogDir) { $dir = $U.WingetLogDir }
+        $files = @()
+        if ([IO.Directory]::Exists($dir)) { $files = @([IO.Directory]::GetFiles($dir, 'WinGet-*.log') | Where-Object { [IO.File]::GetLastWriteTime($_) -ge $Since.AddSeconds(-2) } | Sort-Object) }
+        if ($files.Count -eq 0) { Write-UpdLog ('winget''s own log: none written in ' + $dir); return }
+        foreach ($f in $files) {
+            $text = (Read-SharedText $f).TrimEnd()
+            if ($text.Length -gt $UpdLogDiagMax) { $text = '(the start is left out)' + "`r`n" + $text.Substring($text.Length - $UpdLogDiagMax) }
+            Write-UpdLogBlock ('winget''s own log, ' + [IO.Path]::GetFileName($f)) $text
+        }
+    } catch { Write-UpdLog ('winget''s own log could not be read: ' + $_.Exception.Message) }
+}
+
+# A task's result line: its state, what it says, and for a program the last exit code.
+function Write-UpdLogResult($Task) {
+    $line = 'Result: ' + $Task.state
+    if ($Task.detail) { $line += ' - ' + $Task.detail }
+    if ($Task.rec -and $null -ne $Task.rec.code) { $line += ' (exit code ' + (Format-UpdCode $Task.rec.code) + ')' }
+    Write-UpdLog $line
+}
+
 function Format-CleanText($Value) {
     if ($null -eq $Value) { return '' }
     $s = [regex]::Replace([string]$Value, '[\x00-\x1f\x7f\u2028\u2029]', ' ').Trim()
@@ -478,6 +632,8 @@ function Get-InstalledPrograms {
 function Invoke-Quiet([string]$Exe, [string]$Arguments, [int]$TimeoutSec) {
     $r = @{ code = $null; out = ''; timedOut = $false }
     $p = $null
+    $t0 = Get-Date
+    Write-UpdLogRun $Exe $Arguments
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $Exe
@@ -506,6 +662,9 @@ function Invoke-Quiet([string]$Exe, [string]$Arguments, [int]$TimeoutSec) {
         $r.out = $_.Exception.Message
     } finally {
         if ($p) { try { $p.Dispose() } catch {} }
+        $how = ''
+        if ($r.timedOut) { $how = 'Stopped: it ran past its time limit (' + $TimeoutSec + ' s)' } elseif ($null -eq $r.code) { $how = 'Could not run it' }
+        Write-UpdLogEnd $r.code $t0 $how $r.out
     }
     return $r
 }
@@ -798,7 +957,8 @@ function Get-Choices($Apps, $Updates, $Review) {
             if (-not $who) { $who = 'another account' }
             $r.lock = 'Installed for ' + $who + ' only: sign in as ' + $who + ' to change it.'
         }
-        if ($r.canRemove -and $rv -and $rv.verdict -eq 'remove') { $r.action = 'remove' }
+        # Never set to Remove for the person, whatever the rules say: the reason shows, and only they
+        # choose Remove.
         [void]$rows.Add($r)
         if (-not $byName.ContainsKey($k)) { $byName[$k] = $r }
     }
@@ -828,7 +988,8 @@ function Get-Choices($Apps, $Updates, $Review) {
         # catalog still lists a version: its maker took the download away (the old Teams).
         $r.canUpdate = [bool](Get-SafeWingetId $w.id) -and -not ($r.kind -eq 'old' -and $r.verdict -eq 'remove')
         $r.suggested = $true
-        if ($r.canUpdate -and $r.action -ne 'remove') { $r.action = 'update' }
+        # One the rules suggest removing is left as it is (Keep) until the person chooses.
+        if ($r.canUpdate -and $r.verdict -ne 'remove') { $r.action = 'update' }
     }
     foreach ($r in $rows) {
         if ($r.verdict -eq 'update' -and -not $r.canUpdate) { $r.why = $r.why + ' Update it from the maker''s website.' }
@@ -838,7 +999,7 @@ function Get-Choices($Apps, $Updates, $Review) {
         $r.wasSuggested = $r.suggested
         if ($ignored.ContainsKey($r.name.ToLower()) -or ($r.id -and $ignored.ContainsKey("$($r.id)".ToLower()))) { $r.action = 'ignore'; $r.suggested = $false }
     }
-    $rank = { param($r) if ($r.action -eq 'remove') { 0 } elseif ($r.verdict -eq 'ask' -or $r.verdict -eq 'update') { 1 } elseif ($r.canUpdate) { 2 } else { 3 } }
+    $rank = { param($r) if ($r.action -eq 'remove' -or $r.verdict -eq 'remove') { 0 } elseif ($r.verdict -eq 'ask' -or $r.verdict -eq 'update') { 1 } elseif ($r.canUpdate) { 2 } else { 3 } }
     $sorted = @($rows | Sort-Object @{ Expression = { & $rank $_ } }, @{ Expression = { $_.name } })
     return ,$sorted
 }
@@ -919,10 +1080,15 @@ function Get-HiddenCommand([string]$Exe, [string]$Arguments, [string]$Sid = '') 
 function Invoke-AsUser([string]$Exe, [string]$Arguments, [int]$TimeoutSec, [string]$Sid, $Task = $null) {
     $name = 'QAC Computer Guardian ' + [guid]::NewGuid().ToString('N')
     $hidden = $null
+    $t0 = Get-Date
+    $code = $null
+    $how = 'No result within its time limit'
+    $runExe = $Exe; $runArgs = $Arguments
     try {
-        if (Test-ConsoleExe $Exe) { $hidden = Get-HiddenCommand $Exe $Arguments $Sid; $Exe = $hidden.exe; $Arguments = $hidden.args }
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         if ($Sid) { $user = (New-Object Security.Principal.SecurityIdentifier($Sid)).Translate([Security.Principal.NTAccount]).Value }
+        Write-UpdLogRun $runExe $runArgs ('as ' + $user + ', through a scheduled task, so what it prints is not kept')
+        if (Test-ConsoleExe $Exe) { $hidden = Get-HiddenCommand $Exe $Arguments $Sid; $Exe = $hidden.exe; $Arguments = $hidden.args }
         if ($Arguments) { $action = New-ScheduledTaskAction -Execute $Exe -Argument $Arguments } else { $action = New-ScheduledTaskAction -Execute $Exe }
         $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds $TimeoutSec)
@@ -932,20 +1098,24 @@ function Invoke-AsUser([string]$Exe, [string]$Arguments, [int]$TimeoutSec, [stri
         $deadline = $t0.AddSeconds($TimeoutSec + 60)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Seconds 2
-            if ($Task -and $Task.skip) { Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue; return $null }
+            if ($Task -and $Task.skip) { Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue; $how = 'Stopped: skipped from the window'; return $null }
             $info = Get-ScheduledTaskInfo -TaskName $name -ErrorAction Stop
             $state = (Get-ScheduledTask -TaskName $name -ErrorAction Stop).State
             # 267009: still running; 267011: not run yet.
             if ("$state" -ne 'Running' -and $info.LastRunTime -ge $t0.AddSeconds(-5) -and $info.LastTaskResult -ne 267009 -and $info.LastTaskResult -ne 267011) {
-                return (ConvertTo-Signed $info.LastTaskResult)
+                $code = ConvertTo-Signed $info.LastTaskResult
+                $how = ''
+                return $code
             }
         }
         return $null
     } catch {
+        $how = 'Could not run it: ' + $_.Exception.Message
         return $null
     } finally {
         try { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue } catch {}
         if ($hidden) { try { [IO.Directory]::Delete($hidden.dir, $true) } catch {} }
+        Write-UpdLogEnd $code $t0 $how
     }
 }
 
@@ -981,6 +1151,11 @@ function Read-WingetNews($Task, [string]$Text) {
 function Invoke-Watched($Task, [string]$Exe, [string]$Arguments, [int]$TimeoutSec) {
     $r = @{ code = $null; timedOut = $false; skipped = $false }
     $p = $null
+    $t0 = Get-Date
+    $all = New-Object System.Text.StringBuilder
+    $errRead = $null
+    $fail = ''
+    Write-UpdLogRun $Exe $Arguments
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $Exe
@@ -993,7 +1168,7 @@ function Invoke-Watched($Task, [string]$Exe, [string]$Arguments, [int]$TimeoutSe
         $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
         $p = [System.Diagnostics.Process]::Start($psi)
         $p.StandardInput.Close()
-        [void]$p.StandardError.ReadToEndAsync()
+        $errRead = $p.StandardError.ReadToEndAsync()
         $buf = New-Object char[] 4096
         $read = $p.StandardOutput.ReadAsync($buf, 0, $buf.Length)
         $tail = ''
@@ -1016,16 +1191,26 @@ function Invoke-Watched($Task, [string]$Exe, [string]$Arguments, [int]$TimeoutSe
             if (-not $open) { Start-Sleep -Milliseconds 200; continue }
             if (-not $read.Wait(200)) { continue }
             if ($read.Result -le 0) { $open = $false; continue }
-            $tail += New-Object string($buf, 0, $read.Result)
+            $chunk = New-Object string($buf, 0, $read.Result)
+            $tail += $chunk
             if ($tail.Length -gt 600) { $tail = $tail.Substring($tail.Length - 600) }
+            if ($global:QacCoreUpd.LogFile) { [void]$all.Append($chunk); if ($all.Length -gt 400000) { [void]$all.Remove(0, $all.Length - 200000) } }
             $Task.newsAt = Get-Date
             if ($Task.stage) { Read-WingetNews $Task $tail }
             $read = $p.StandardOutput.ReadAsync($buf, 0, $buf.Length)
         }
         $r.code = $p.ExitCode
     } catch {
+        $fail = $_.Exception.Message
     } finally {
+        $how = ''
+        if ($r.skipped) { $how = 'Stopped: skipped from the window' }
+        elseif ($r.timedOut) { $how = 'Stopped: it ran past its time limit (' + $TimeoutSec + ' s)' }
+        elseif ($null -eq $r.code) { $how = 'Could not run it: ' + $fail }
+        $out = $all.ToString()
+        try { if ($errRead -and $errRead.Wait(1000) -and $errRead.Result) { $out += "`n" + $errRead.Result } } catch {}
         if ($p) { try { $p.Dispose() } catch {} }
+        Write-UpdLogEnd $r.code $t0 $how $out
     }
     return $r
 }
@@ -1033,12 +1218,15 @@ function Invoke-Watched($Task, [string]$Exe, [string]$Arguments, [int]$TimeoutSe
 # Runs winget with no window, as the account a program belongs to. Returns @{ code; timedOut; skipped }.
 function Invoke-Winget($Task, [string]$Arguments, $RunAs, [int]$TimeoutSec) {
     $U = $global:QacCoreUpd
+    $t0 = Get-Date
     if ($RunAs.asUser) {
         $Task.stage = ''
         $code = Invoke-AsUser (Get-UserWinget $RunAs.sid) $Arguments $TimeoutSec $RunAs.sid $Task
+        Add-WingetLogs $t0 $RunAs.sid
         return @{ code = $code; timedOut = $false; skipped = [bool]($Task.skip -and $null -eq $code) }
     }
     $r = Invoke-Watched $Task $U.Winget $Arguments $TimeoutSec
+    Add-WingetLogs $t0
     return @{ code = (ConvertTo-Signed $r.code); timedOut = $r.timedOut; skipped = $r.skipped }
 }
 
@@ -1506,6 +1694,8 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
     $code = $null
     if ($runAs.asUser) { $code = Invoke-AsUser $rm.exe $rm.args 1800 $runAs.sid $Task }
     elseif ($rm.kind -eq 'open' -and -not (Test-ConsoleExe $rm.exe)) {
+        $t0 = Get-Date
+        Write-UpdLogRun $rm.exe $rm.args 'opened on screen'
         try {
             $psi = New-Object System.Diagnostics.ProcessStartInfo
             $psi.FileName = $rm.exe
@@ -1518,7 +1708,8 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
                 if ($proc.HasExited) { $code = $proc.ExitCode } else { $code = 0; if ($Task.skip) { Stop-ProcessTree $proc.Id } }
                 $proc.Dispose()
             }
-        } catch { $code = $null }
+            Write-UpdLogEnd $code $t0
+        } catch { $code = $null; Write-UpdLogEnd $null $t0 ('Could not run it: ' + $_.Exception.Message) }
     } else {
         $q = Invoke-Watched $Task $rm.exe $rm.args 1800
         if ($q.skipped) { Set-Skipped $Task; return }
@@ -1532,7 +1723,7 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
         if ($code -eq 3010 -or $code -eq 1641) { $restart = $true }
     }
     $wait = 180
-    if ($rm.kind -eq 'open') { $wait = 600; Set-TaskProgress $Task 'Waiting for its uninstaller to finish...' $null }
+    if ($rm.kind -eq 'open') { $wait = 600; Set-TaskProgress $Task 'Waiting for its uninstaller to finish. If you closed or cancelled it, choose Skip this one in the ... menu.' $null }
     $gone = Wait-EntryGone $P $wait $Task
     if ($Task.skip -and -not $gone) { Set-Skipped $Task; return }
     if ($gone) {
@@ -1591,6 +1782,11 @@ function Set-Task($Task, [string]$State, [string]$Detail) {
 function Set-TaskProgress($Task, [string]$Detail, $Percent) {
     $new = Get-TaskText $Detail
     if ($new -ne $Task.detail -or $Percent -ne $Task.percent) { $Task.newsAt = Get-Date }
+    if ($new -and $new -ne $Task.logged -and $global:QacCoreUpd.LogFile) {
+        $Task.logged = $new
+        $Task.logCount = 1 + [int]$Task.logCount
+        if ($Task.logCount -le 400) { Write-UpdLog $new } elseif ($Task.logCount -eq 401) { Write-UpdLog '(further progress lines left out)' }
+    }
     $Task.detail = $new
     $Task.percent = $Percent
     $pct = ''
@@ -1704,10 +1900,15 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
     if (-not [IO.File]::Exists($path)) { $step.message = 'Missing from the app: update\' + $File; Set-Task $Task 'failed' $step.message; return }
     $last = $null
     $p = $null
+    $t0 = Get-Date
+    $other = New-Object System.Text.StringBuilder
+    $errRead = $null
+    $how = ''
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
         $psi.Arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f $path, $Arguments).Trim()
+        Write-UpdLogRun $psi.FileName $psi.Arguments
         $psi.UseShellExecute = $false
         $psi.RedirectStandardOutput = $true
         # Its error text (PowerShell's own messages) is not shown: its result line says what happened.
@@ -1715,7 +1916,7 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
         $psi.CreateNoWindow = $true
         $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
         $p = [System.Diagnostics.Process]::Start($psi)
-        [void]$p.StandardError.ReadToEndAsync()
+        $errRead = $p.StandardError.ReadToEndAsync()
         Set-TaskProgress $Task 'Starting...' $null
         # Lines are read until the script's output ends, or 10 seconds after the script itself
         # has ended (a program it started may hold the output open).
@@ -1739,7 +1940,10 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
             $line = $read.Result
             if ($null -eq $line) { break }
             $read = $p.StandardOutput.ReadLineAsync()
-            if (-not $line.StartsWith('@@QAC_CORE_STEP@@')) { continue }
+            if (-not $line.StartsWith('@@QAC_CORE_STEP@@')) {
+                if ($global:QacCoreUpd.LogFile -and $other.Length -lt 200000) { [void]$other.Append($line).Append("`n") }
+                continue
+            }
             try {
                 $j = $line.Substring(17) | ConvertFrom-Json
                 $last = $j
@@ -1750,6 +1954,15 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
             } catch {}
         }
         [void]$p.WaitForExit(10000)
+        if ($global:QacCoreUpd.LogFile) {
+            if ($timedOut) { $how = 'Stopped: it ran past its time limit (' + $LimitSec + ' s)' } elseif (-not $p.HasExited) { $how = 'Still running when its output ended' }
+            $code = $null
+            if ($p.HasExited) { $code = $p.ExitCode }
+            $out = $other.ToString()
+            try { if ($errRead.Wait(1000) -and $errRead.Result) { $out += $errRead.Result } } catch {}
+            Write-UpdLogEnd $code $t0 $how $out
+            if ($last) { Write-UpdLog ('Its last step line: ' + ($last | ConvertTo-Json -Compress)) }
+        }
         if ($timedOut) {
             $step.state = 'attention'
             $limit = ('{0} seconds' -f $LimitSec)
@@ -1783,6 +1996,7 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
         }
     } catch {
         $step.message = 'Could not run: ' + $_.Exception.Message
+        Write-UpdLogEnd $null $t0 $step.message
     } finally {
         if ($p) { try { $p.Dispose() } catch {} }
     }
@@ -1806,7 +2020,9 @@ function Install-HpImageAssistant($Task) {
         'C:\SWSetup\HPImageAssistant\HPImageAssistant.exe')
     foreach ($p in $paths) { if ([IO.File]::Exists($p)) { return } }
     Set-TaskProgress $Task 'Installing HP Image Assistant from HP...' $null
+    $t0 = Get-Date
     $r = Invoke-Quiet $U.Winget 'install --id HP.ImageAssistant --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity --scope machine' 1800
+    Add-WingetLogs $t0
     $m = Get-ExitMeaning (ConvertTo-Signed $r.code)
     if ($r.timedOut -or ($m.kind -ne 'ok' -and $m.kind -ne 'restart' -and $m.kind -ne 'nochange')) { Set-TaskProgress $Task 'HP Image Assistant could not be installed; checking anyway...' $null }
 }
@@ -1841,6 +2057,7 @@ function Start-Windows11Setup($Task, $Source, [bool]$SkipCheck) {
         }
         $setup = [IO.Path]::Combine($root, 'setup.exe')
         if (-not [IO.File]::Exists($setup)) { throw 'setup.exe is not in the Windows 11 files.' }
+        Write-UpdLogRun $setup $(if ($SkipCheck) { '/product server' } else { '' }) 'opened on screen; it carries on by itself'
         if ($SkipCheck) { Start-Process -FilePath $setup -ArgumentList '/product server' -WorkingDirectory $root -ErrorAction Stop }
         else { Start-Process -FilePath $setup -WorkingDirectory $root -ErrorAction Stop }
         $step.state = 'started'
@@ -1899,13 +2116,20 @@ function Save-Progress {
 }
 function Invoke-PlanTask($T, $Facts) {
     $U = $global:QacCoreUpd
+    Write-UpdLog ''
+    Write-UpdLog ('== ' + $T.title + $(if ($T.retried) { ' (second try)' } else { '' }) + ' ==')
+    if ($T.kind -eq 'program' -and $T.item) {
+        $P = $T.item
+        Write-UpdLog ('Program: ' + $P.action + ' "' + $P.name + '", winget id ' + $(if ($P.id) { $P.id } else { 'none' }) + ', version ' + $P.version + $(if ($P.available) { ' to ' + $P.available } else { '' }) + ', installed for ' + $(if ($P.scope -eq 'user') { 'one account' } else { 'the whole PC' }))
+    }
     if ($T.kind -ne 'restore' -and -not $U.RestoreOk) {
         $T.skip = 'norestore'
         Say ('  ' + $T.title) 'Cyan'
         Set-Skipped $T
+        Write-UpdLogResult $T
         return
     }
-    if ($T.skip) { Set-Skipped $T; return }
+    if ($T.skip) { Set-Skipped $T; Write-UpdLogResult $T; return }
     Say ('  ' + $T.title) 'Cyan'
     $T.startedAt = Get-Date
     $T.newsAt = $T.startedAt
@@ -1938,11 +2162,14 @@ function Invoke-PlanTask($T, $Facts) {
             }
         }
     } catch {
+        Write-UpdLog ('Unexpected error: ' + $_.Exception.Message)
+        Write-UpdLogBlock 'Where' $_.ScriptStackTrace
         $msg = 'Something unexpected went wrong, so it was stopped (' + (Format-CleanText $_.Exception.Message) + ').'
         if ($T.rec) { $T.rec.result = 'failed'; $T.rec.message = $msg }
         Set-Task $T 'failed' $msg
     }
     if ($T.state -eq 'running') { Set-Task $T 'done' $T.detail }
+    Write-UpdLogResult $T
     if ($T.kind -eq 'restore') { $U.Run.steps += @{ key = 'restore-point'; state = $T.state; message = $T.detail } }
 }
 
@@ -1964,6 +2191,7 @@ function Invoke-Plan($Tasks, $Facts, $Sync) {
     $U.RestoreOk = $false
     $U.PowerHold = $false
     if ($null -eq $U.SignedIn) { $U.SignedIn = Get-SignedInSids }
+    Start-UpdLog $Tasks
     if (-not $U.DryRun) { Remove-StaleTasks }
     try {
         # Programs left alone from now on (chosen on the first screen).
@@ -1980,6 +2208,9 @@ function Invoke-Plan($Tasks, $Facts, $Sync) {
         if ($retry.Count -gt 0) { Invoke-Retries $retry $Facts }
         Save-Progress
     } finally {
+        Write-UpdLog ''
+        Write-UpdLog ('Finished. Restart needed: ' + $(if ($U.Run.restartNeeded) { 'yes' } else { 'no' }))
+        $U.LogFile = $null
         if ($Sync) { $Sync.restartNeeded = [bool]$U.Run.restartNeeded; $Sync.powerHold = [bool]$U.PowerHold; $Sync.done = $true }
     }
     return $U.Run

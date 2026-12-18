@@ -56,7 +56,10 @@ strength**, **Learn about AI**. Right: the page.
   the Mac has an Ignore choice), Windows/macOS updates, Office, drivers, Windows 11,
   restore point, skip menu, "Close it for me", stages and time. When the updates finish, the app
   checks the computer again by itself ("Checking your computer again") and Overview then shows
-  what changed (before and after).
+  what changed (before and after). Nothing is ever set to Remove for the person: a program the
+  rules suggest removing shows why and starts on Keep, and only the person chooses Remove. An old
+  Office is said to be out of support but still working (never offered an update: a newer Office is
+  a purchase).
 - **History**: past checks and update runs, newest first; open any one to see its report and what
   changed since the one before.
 - **Password strength**: a password checker that teaches (meter, lock, guess-time sign, checklist,
@@ -186,6 +189,12 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   `checks\<yyyy-MM-dd HHmmss>\scan.json`, `update.json` (`{version:1, runs:[...]}`), `settings.json`
   (`{reminder: bool, reminderEvery: "day"|"week"|"month", reminderDay: 1-28, reminderWeekday: 1-7}`,
   1 is Monday; a missing `reminderEvery` is "month", so older files keep working).
+- Windows also keeps a technical log of each update run, for whoever helps with the PC:
+  `logs\update <yyyy-MM-dd HHmmss>.log` (the run in `update.json` names it in `log`; the newest 30
+  are kept). It lists every command the run started (and as which account), how each ended (exit
+  code, also in hex) and after how long, what each printed, and winget's own log of each winget
+  command (from that account's `DiagOutputDir`). History's update rows open it in Notepad
+  ("Technical log").
 - Mac: `~/Library/Application Support/QAC Mac Guardian/` with the same layout.
 - A saved check keeps the format it has always had (`"schema": "checkup/1"`, `phase`, an empty
   `visit` record), so every past check still loads in History.
@@ -295,3 +304,6 @@ installer start PowerShell with a clean environment when elevated). Logged, not 
   Documents and works as a file browser with admin rights). The person already has those rights.
 - Mac: the app's test hooks (environment variables) stay in the shipped app; they only affect the
   same user, who can already do anything they allow.
+- History's "Technical log" link opens Notepad elevated (the log is in the admin-only data folder),
+  so Notepad's Open dialog also browses with admin rights. As with Save report, the person already
+  has those rights.

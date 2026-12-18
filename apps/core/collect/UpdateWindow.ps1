@@ -265,11 +265,12 @@ $script:WindowXaml = @'
     </Border>
 
     <Grid Grid.Row="1">
+      <ScrollViewer x:Name="ChooseScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Visibility="{Binding Visibility, ElementName=ChooseScreen}">
       <Grid x:Name="ChooseScreen" Margin="28,22,28,20">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="300"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Border x:Name="NetBanner" Grid.ColumnSpan="3" Visibility="Collapsed" Background="#FFFAEB" BorderBrush="#FEDF89" BorderThickness="1" CornerRadius="10" Padding="16,10" Margin="0,0,0,14">
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -285,11 +286,11 @@ $script:WindowXaml = @'
             <TextBlock Text="Windows and drivers" FontSize="15" FontWeight="SemiBold"/>
             <TextBlock Text="Turn on what should be updated." Foreground="#667085" Margin="0,2,0,0"/>
           </StackPanel>
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="SystemList"/>
+          <ScrollViewer x:Name="SystemScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <WrapPanel x:Name="SystemList"/>
           </ScrollViewer>
         </DockPanel>
-        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}">
+        <Border x:Name="ProgramCard" Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}">
           <DockPanel>
             <Border DockPanel.Dock="Top" Padding="20,16,20,12" BorderBrush="#EAECF0" BorderThickness="0,0,0,1">
               <StackPanel>
@@ -326,6 +327,7 @@ $script:WindowXaml = @'
           </DockPanel>
         </Border>
       </Grid>
+      </ScrollViewer>
 
       <ScrollViewer x:Name="WorkScreen" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel MaxWidth="780" Margin="28,30,28,28">
@@ -459,7 +461,7 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $find = { param($n) $win.FindName($n) }
     foreach ($n in @('HeadSub', 'Stepper', 'ChooseScreen', 'SystemList', 'Search', 'TabSuggested', 'TabUpdates', 'TabAll', 'WingetNote', 'WingetText', 'EmptyRing', 'EmptyGlyph', 'ProgramScroll', 'ProgramList', 'EmptyState', 'EmptyTitle', 'EmptyText',
             'NetBanner', 'NetTitle', 'NetText', 'BtnNet', 'WorkScreen', 'BigIcon', 'WorkTitle', 'WorkSub', 'OverallBox', 'OverallFill', 'OverallText', 'TaskList', 'NextBox', 'NextText', 'Summary', 'BtnSecond', 'BtnMain', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgBody', 'DlgNo', 'DlgYes',
-            'HeadBar', 'HeadTitle', 'FootBar', 'HeroCard', 'HeroActions', 'ProgressCard', 'ProgTitle', 'ProgNow')) {
+            'HeadBar', 'HeadTitle', 'FootBar', 'ChooseScroll', 'SystemScroll', 'ProgramCard', 'HeroCard', 'HeroActions', 'ProgressCard', 'ProgTitle', 'ProgNow')) {
         $S[$n] = & $find $n
     }
     # Inside the app's window: the screens without a window of their own.
@@ -476,6 +478,14 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $S.label = $Label
     $S.frac = 0.0
     $S.OverallBox.Add_SizeChanged({ Set-OverallBar $script:UW.frac $true })
+    # Smaller windows: the heading and the choose screen fit themselves to the room.
+    $S.win.Add_SizeChanged({ Update-UpdateFit })
+    $S.ChooseScroll.Add_SizeChanged({ Update-UpdateFit })
+    $S.ChooseScroll.VerticalScrollBarVisibility = 'Disabled'
+    # In one column the lists inside would take the mouse wheel without scrolling (they show all of
+    # themselves), so the screen scrolls first.
+    $S.ChooseScroll.Add_PreviewMouseWheel({ param($s, $e) if ($script:UW.compact) { $s.ScrollToVerticalOffset($s.VerticalOffset - $e.Delta * 0.4); $e.Handled = $true } })
+    $S.SystemList.Add_SizeChanged({ Update-SystemListWidth })
     # Buttons give a little press (once for the whole program; nothing without motion).
     Register-QacPressFeedback
     $S.facts = $Facts
@@ -775,6 +785,72 @@ function Update-SuggestedCount {
     # A program ignored before (not suggested) that is switched back counts again.
     $n += @($S.rows | Where-Object { $_.data.action -ne 'ignore' -and -not $_.data.suggested -and $_.data.wasSuggested }).Count
     $S.TabSuggested.Content = New-TabLabel 'Suggested' $n
+}
+
+# Small screens (docs\DESIGN.md "Small screens"). The heading: in a narrow page its steps (Choose,
+# Update, Done) go above it, so the words keep the width; in a short one it is smaller. The choose
+# screen: when there is not room for both columns with a few programs showing (narrow, or short), it
+# becomes one column that scrolls as a whole, the Windows cards two to a row above the programs.
+function Update-UpdateFit {
+    $S = $script:UW
+    if (-not $S -or -not $S.win) { return }
+    $w = $S.win.ActualWidth; $h = $S.win.ActualHeight
+    if ($S.qac -and $S.HeadTitle -and $S.Stepper -and $w -gt 0 -and $h -gt 0) {
+        $narrow = $w -lt 800
+        $short = $h -lt 620
+        $key = "$narrow/$short"
+        if ($S.headFit -ne $key) {
+            $S.headFit = $key
+            $g = $S.Stepper.Parent
+            if ($g.RowDefinitions.Count -lt 2) { foreach ($i in 0..1) { $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = 'Auto'; $g.RowDefinitions.Add($rd) } }
+            $words = $S.HeadTitle.Parent
+            if ($narrow) {
+                [Windows.Controls.Grid]::SetColumn($S.Stepper, 1); [Windows.Controls.Grid]::SetRow($words, 1)
+                $S.Stepper.HorizontalAlignment = 'Left'; $S.Stepper.Margin = $(if ($short) { '0,0,0,8' } else { '0,0,0,14' })
+            } else {
+                [Windows.Controls.Grid]::SetColumn($S.Stepper, 2); [Windows.Controls.Grid]::SetRow($words, 0)
+                $S.Stepper.HorizontalAlignment = 'Stretch'; $S.Stepper.Margin = '16,10,0,0'
+            }
+            $S.HeadTitle.FontSize = $(if ($short) { 26 } else { 34 })
+            $S.HeadSub.FontSize = $(if ($short) { 14 } else { 16 })
+            $S.HeadSub.Margin = $(if ($short) { '0,4,0,0' } else { '0,8,0,0' })
+            if ($S.HeadBar) { $S.HeadBar.Padding = $(if ($short) { '40,16,40,0' } else { '40,30,40,4' }) }
+        }
+    }
+    if (-not $S.ChooseScroll -or -not $S.ProgramCard) { return }
+    $cw = $S.ChooseScroll.ActualWidth; $ch = $S.ChooseScroll.ActualHeight
+    if ($cw -le 0 -or $ch -le 0) { return }
+    $compact = ($cw -lt 760 -or $ch -lt 470)
+    if ($S.compact -eq $compact) { return }
+    $S.compact = $compact
+    $cs = $S.ChooseScreen
+    if ($compact) {
+        $cs.ColumnDefinitions[0].Width = '*'; $cs.ColumnDefinitions[1].Width = '0'; $cs.ColumnDefinitions[2].Width = '0'
+        $cs.RowDefinitions[1].Height = 'Auto'
+        [Windows.Controls.Grid]::SetRow($S.ProgramCard, 2); [Windows.Controls.Grid]::SetColumn($S.ProgramCard, 0)
+        $S.ProgramCard.Margin = '0,8,0,0'
+        $S.ChooseScroll.VerticalScrollBarVisibility = 'Auto'
+    } else {
+        $cs.ColumnDefinitions[0].Width = '300'; $cs.ColumnDefinitions[1].Width = '14'; $cs.ColumnDefinitions[2].Width = '*'
+        $cs.RowDefinitions[1].Height = '*'
+        [Windows.Controls.Grid]::SetRow($S.ProgramCard, 1); [Windows.Controls.Grid]::SetColumn($S.ProgramCard, 2)
+        $S.ProgramCard.Margin = '0'
+        $S.ChooseScroll.ScrollToTop()
+        # Two columns: each scrolls on its own (their scroll bars show when needed), so the
+        # screen as a whole does not.
+        $S.ChooseScroll.VerticalScrollBarVisibility = 'Disabled'
+    }
+    Update-SystemListWidth
+}
+
+# The Windows cards: as wide as the column, or two to a row in the one-column choose screen.
+function Update-SystemListWidth {
+    $S = $script:UW
+    $wp = $S.SystemList
+    if (-not ($wp -is [Windows.Controls.WrapPanel]) -or $wp.ActualWidth -le 0) { return }
+    $w = $wp.ActualWidth
+    $iw = $(if ($S.compact -and $w -ge 520) { [Math]::Floor($w / 2) } else { [Math]::Floor($w) })
+    if ([double]::IsNaN($wp.ItemWidth) -or [Math]::Abs($wp.ItemWidth - $iw) -ge 1) { $wp.ItemWidth = $iw }
 }
 
 # A card on the left: icon, title, description, switch, and room for more (extra).

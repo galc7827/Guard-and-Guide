@@ -440,6 +440,69 @@ function Add-QacColumns($Grid, [string[]]$Widths) {
     foreach ($w in $Widths) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $Grid.ColumnDefinitions.Add($cd) }
 }
 
+# Small screens (docs\DESIGN.md "Small screens"): items side by side while each still gets MinItem
+# wide, else fewer to a row. Counts: how many to a row, from the most (4, 2, 1 for four tiles, so
+# never three and one). Laid out again whenever its width changes.
+function New-QacFlowGrid($Items, [int[]]$Counts, [double]$MinItem, [double]$Gap = 16) {
+    $g = New-Object Windows.Controls.Grid
+    $g.Tag = @{ counts = $Counts; min = $MinItem; gap = $Gap; n = 0 }
+    foreach ($it in @($Items)) { [void]$g.Children.Add($it) }
+    Set-QacFlowColumns $g $Counts[0]
+    $g.Add_SizeChanged({ param($s, $e) if ($e.WidthChanged) { Update-QacFlowGrid $s } })
+    return $g
+}
+
+function Get-QacFlowCount([double]$Width, [int[]]$Counts, [double]$MinItem, [double]$Gap) {
+    foreach ($c in $Counts) { if ((($Width - $Gap * ($c - 1)) / $c) -ge $MinItem) { return $c } }
+    return $Counts[-1]
+}
+
+function Update-QacFlowGrid($Grid) {
+    $t = $Grid.Tag
+    if ($Grid.ActualWidth -le 0) { return }
+    Set-QacFlowColumns $Grid (Get-QacFlowCount $Grid.ActualWidth $t.counts $t.min $t.gap)
+}
+
+function Set-QacFlowColumns($Grid, [int]$N) {
+    $t = $Grid.Tag
+    if ($t.n -eq $N) { return }
+    $t.n = $N
+    $Grid.ColumnDefinitions.Clear(); $Grid.RowDefinitions.Clear()
+    for ($i = 0; $i -lt $N; $i++) {
+        if ($i) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = "$($t.gap)"; $Grid.ColumnDefinitions.Add($cd) }
+        $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = '*'; $Grid.ColumnDefinitions.Add($cd)
+    }
+    $kids = @($Grid.Children)
+    $rows = [int][Math]::Ceiling($kids.Count / $N)
+    for ($r = 0; $r -lt $rows; $r++) {
+        if ($r) { $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = "$($t.gap)"; $Grid.RowDefinitions.Add($rd) }
+        $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = 'Auto'; $Grid.RowDefinitions.Add($rd)
+    }
+    for ($i = 0; $i -lt $kids.Count; $i++) {
+        [Windows.Controls.Grid]::SetRow($kids[$i], [int]([Math]::Floor($i / $N) * 2))
+        [Windows.Controls.Grid]::SetColumn($kids[$i], [int](($i % $N) * 2))
+    }
+}
+
+# Two things on one line, the first at the left and the second at the right (a Grid with columns
+# * and Auto), or the second under the first when the line is too narrow for both.
+function Set-QacWrapRow($Grid) {
+    if (-not $Grid) { return }
+    if ($Grid.RowDefinitions.Count -lt 2) { foreach ($i in 0..1) { $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = 'Auto'; $Grid.RowDefinitions.Add($rd) } }
+    $Grid.Add_SizeChanged({ param($s, $e) if ($e.WidthChanged) { Update-QacWrapRow $s } })
+}
+
+function Update-QacWrapRow($Grid) {
+    if ($Grid.Children.Count -lt 2 -or $Grid.ActualWidth -le 0) { return }
+    $a = $Grid.Children[0]; $b = $Grid.Children[1]
+    $inf = New-Object Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)
+    $a.Measure($inf); $b.Measure($inf)
+    $need = $a.DesiredSize.Width + $b.DesiredSize.Width + 16
+    $a.InvalidateMeasure(); $b.InvalidateMeasure()
+    if ($need -le $Grid.ActualWidth) { [Windows.Controls.Grid]::SetRow($b, 0); [Windows.Controls.Grid]::SetColumn($b, 1); $b.Margin = '16,0,0,0' }
+    else { [Windows.Controls.Grid]::SetRow($b, 1); [Windows.Controls.Grid]::SetColumn($b, 0); $b.Margin = '0,8,0,0' }
+}
+
 # A card whose rows (hover colours) keep to its round corners.
 function Set-QacRoundClip($Card) {
     $Card.Add_SizeChanged({
@@ -585,9 +648,6 @@ function New-QacGlance([string]$Icon, [string]$Tile, [string]$Label, $Worst, [st
 
 # At a glance: Windows updates, programs, protection and storage, from the report's items.
 function Add-QacGlance($Panel, $Model) {
-    $g = New-Object Windows.Controls.Grid
-    $g.Margin = '0,28,0,0'
-    Add-QacColumns $g @('*', '16', '*', '16', '*', '16', '*')
     $tiles = New-Object System.Collections.ArrayList
     # Windows updates
     $its = @('os-support', 'updates-pending', 'updates-recent', 'updates-auto' | ForEach-Object { Get-QacItem $Model $_ })
@@ -639,10 +699,9 @@ function Add-QacGlance($Panel, $Model) {
         [void]$st.Child.Children.Add($bar)
     }
     [void]$tiles.Add($st)
-    for ($i = 0; $i -lt $tiles.Count; $i++) {
-        [Windows.Controls.Grid]::SetColumn($tiles[$i], $i * 2)
-        [void]$g.Children.Add($tiles[$i])
-    }
+    # Four to a row, or two when the page is narrow.
+    $g = New-QacFlowGrid $tiles @(4, 2, 1) 170
+    $g.Margin = '0,28,0,0'
     [void]$Panel.Children.Add($g)
 }
 
@@ -957,6 +1016,7 @@ function Add-QacFooter($Panel) {
     $g = New-Object Windows.Controls.Grid
     $g.Margin = '0,28,0,0'
     Add-QacColumns $g @('*', 'Auto')
+    Set-QacWrapRow $g
     $l = New-Object Windows.Controls.StackPanel
     $l.Orientation = 'Horizontal'
     $i = New-QacIcon 'lock' 16 '#5E6A62'
@@ -967,7 +1027,7 @@ function Add-QacFooter($Panel) {
     if ($script:QS -and $script:QS.settings) {
         $next = Get-QacNextReminder $script:QS.settings (Get-Date) (Get-QacLastCheckAt)
         $r = New-Object Windows.Controls.StackPanel
-        $r.Orientation = 'Horizontal'; $r.Margin = '16,0,0,0'
+        $r.Orientation = 'Horizontal'
         $b = New-QacIcon 'bell' 16 '#5E6A62'
         $b.Margin = '0,0,8,0'
         [void]$r.Children.Add($b)
@@ -1119,17 +1179,13 @@ function Show-QacHomePage($Panel, $Model) {
     [void]$Panel.Children.Add($hero)
     # Training.
     [void]$Panel.Children.Add((New-QacHeading 'Training'))
-    $tiles = New-Object Windows.Controls.Grid
-    Add-QacColumns $tiles @('*', '16', '*', '16', '*')
+    $items = New-Object System.Collections.ArrayList
     $list = @(@('lessons', 'shieldCheck', 'Scam safety', 'Short lessons on spotting scams by phone, email and text'),
               @('passwords', 'lock', 'Password strength', 'See how strong a password is, and how to make a better one'),
               @('ai', 'bulb', 'Learn about AI', 'What it is, what it is good for, and how to use it safely'))
-    for ($i = 0; $i -lt $list.Count; $i++) {
-        $t = New-QacHomeTile $list[$i][0] $list[$i][1] $list[$i][2] $list[$i][3]
-        [Windows.Controls.Grid]::SetColumn($t, $i * 2)
-        [void]$tiles.Children.Add($t)
-    }
-    [void]$Panel.Children.Add($tiles)
+    foreach ($it in $list) { [void]$items.Add((New-QacHomeTile $it[0] $it[1] $it[2] $it[3])) }
+    # Three to a row, or one under another when the page is narrow.
+    [void]$Panel.Children.Add((New-QacFlowGrid $items @(3, 1) 210))
     Add-QacFooter $Panel
 }
 

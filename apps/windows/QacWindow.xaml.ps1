@@ -6,7 +6,7 @@
 $script:QacXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="QAC Computer Guardian" Width="1180" Height="800" MinWidth="940" MinHeight="600"
+        Title="QAC Computer Guardian" Width="1180" Height="800" MinWidth="720" MinHeight="600"
         WindowStartupLocation="CenterScreen" Background="#F4F5F1"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="#15201A"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -462,18 +462,20 @@ $script:QacXaml = @'
           </Viewbox>
         </Canvas>
         <Grid x:Name="SidebarGrid" Margin="16,24,16,22">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <Grid Margin="6,0,6,0">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Grid x:Name="BrandRow" Margin="6,0,6,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Border BorderBrush="White" BorderThickness="2" CornerRadius="7" Padding="8,5,8,3" VerticalAlignment="Center">
               <TextBlock Text="QAC" FontFamily="{StaticResource Sign}" FontWeight="Bold" FontSize="22" Foreground="White"/>
             </Border>
-            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+            <StackPanel x:Name="BrandText" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
               <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="Computer Guardian" FontSize="15" FontWeight="SemiBold" Foreground="White"/></Viewbox>
               <TextBlock Text="Keeps this PC safer by keeping it up to date" FontSize="12" Foreground="#C4D8CC" TextWrapping="Wrap" Margin="0,2,0,0"/>
             </StackPanel>
           </Grid>
-          <StackPanel x:Name="NavList" Grid.Row="1" Margin="0,28,0,0">
+          <!-- In a short window the list scrolls, so the card and the version line below always show. -->
+          <ScrollViewer x:Name="NavScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+          <StackPanel x:Name="NavList" Margin="0,28,0,0">
             <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" GroupName="nav" Content="Home" IsChecked="True" Tag="M3 10.5 L12 3 L21 10.5 M5 9.5 V21 H19 V9.5 M10 21 V15 H14 V21"/>
             <RadioButton x:Name="NavOverview" Style="{StaticResource Nav}" GroupName="nav" Content="Last report" Tag="M7 3 H17 A2 2 0 0 1 19 5 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V5 A2 2 0 0 1 7 3 Z M9 8 H15 M9 12 H15 M9 16 H13"/>
             <RadioButton x:Name="NavUpdates" Style="{StaticResource Nav}" GroupName="nav" Content="Updates" Tag="M20 11 A8 8 0 0 0 5.1 7.5 M4 4 V8 H8 M4 13 A8 8 0 0 0 18.9 16.5 M20 20 V16 H16"/>
@@ -485,6 +487,7 @@ $script:QacXaml = @'
             <RadioButton x:Name="NavPasswords" Style="{StaticResource Nav}" GroupName="nav" Content="Password strength" Tag="M7 11 H17 A2 2 0 0 1 19 13 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V13 A2 2 0 0 1 7 11 Z M8 11 V8 A4 4 0 0 1 16 8 V11"/>
             <RadioButton x:Name="NavAi" Style="{StaticResource Nav}" GroupName="nav" Content="Learn about AI" Tag="M9 18 H15 M10 21 H14 M12 3 A6 6 0 0 0 8 13.5 C8.6 14.1 9 14.9 9 16 H15 C15 14.9 15.4 14.1 16 13.5 A6 6 0 0 0 12 3 Z"/>
           </StackPanel>
+          </ScrollViewer>
           <!-- "Need a hand?": who set the app up, from "QAC helper.json" (plain text, never a link). -->
           <Border x:Name="HelperCard" Grid.Row="3" Background="#0A4A2E" CornerRadius="12" Padding="16,14" Visibility="Collapsed" Margin="0,0,0,16">
             <StackPanel>
@@ -492,6 +495,10 @@ $script:QacXaml = @'
               <TextBlock x:Name="HelperName" FontSize="15" FontWeight="SemiBold" Foreground="White" Margin="0,6,0,0" TextWrapping="Wrap"/>
               <TextBlock x:Name="HelperContact" FontSize="14" Foreground="#DCE8E1" Margin="0,2,0,0" TextWrapping="Wrap"/>
             </StackPanel>
+          </Border>
+          <!-- In a narrow window (the sidebar a rail of icons): "Need a hand?" as a small sign, its words in a tooltip. -->
+          <Border x:Name="HelperMini" Grid.Row="3" Background="#0A4A2E" CornerRadius="10" Width="44" Height="44" HorizontalAlignment="Center" Margin="0,0,0,12" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{StaticResource RingLight}">
+            <TextBlock Text="?" FontFamily="{StaticResource Sign}" FontWeight="Bold" FontSize="20" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <TextBlock x:Name="RailVersion" Grid.Row="4" FontSize="12" Foreground="#BFD4C8" Margin="6,0,6,0"/>
         </Grid>
@@ -652,7 +659,7 @@ $script:QacXaml = @'
             </StackPanel>
           </Border>
 
-          <Grid Margin="4,20,4,0">
+          <Grid x:Name="AboutLine" Margin="4,20,4,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock x:Name="AboutName" FontSize="13" Foreground="#5E6A62"/>
             <TextBlock Grid.Column="1" Text="Made to help keep your computer safe and up to date" FontSize="13" Foreground="#5E6A62"/>

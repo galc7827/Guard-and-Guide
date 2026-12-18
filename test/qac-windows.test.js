@@ -706,7 +706,7 @@ test('Who to ask for help: a Settings card after "Save a report" with the exact 
   const tmp = tmpDir('qac-helper-ui-');
   try {
     const f = path.join(tmp, 'QAC helper.json');
-    const fns = ['Update-QacHelperCard', 'Update-QacHelperBoxes', 'Set-QacHelperNote', 'Save-QacHelperChoice', 'Remove-QacHelperChoice'];
+    const fns = ['Update-QacHelperCard', 'Update-QacSidebarFit', 'Update-QacHelperBoxes', 'Set-QacHelperNote', 'Save-QacHelperChoice', 'Remove-QacHelperChoice'];
     const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
       $ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(WIN, 'QacApp.ps1')}', [ref]$null, [ref]$null)
       $want = @(${fns.map((n) => "'" + n + "'").join(', ')})

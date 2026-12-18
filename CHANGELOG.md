@@ -3,6 +3,19 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.5.0 - 2026-12-18
+
+- **Windows: fits smaller screens.** Every page works from the smallest laptop screens up (1280 x 720
+  at 150% scaling), and the window can be made as narrow as 720, such as half a laptop screen.
+- **The sidebar:** in a narrow window it becomes a rail of icons, each name in a tooltip, with
+  "Need a hand?" as a small sign. In a short window its list scrolls, so the "Need a hand?" card is
+  never cut off.
+- **Updates:** when there is not room for both columns of the choose screen, it becomes one column
+  that scrolls (before, the programs could disappear on a small screen). In a narrow window the
+  steps go above the heading; in a short one the heading is smaller.
+- **Tiles and lines:** the report's four tiles go two to a row and Home's training tiles one under
+  another when narrow, and the page footer and Settings' last line wrap instead of cutting off.
+
 ## 2.4.0 - 2026-12-17
 
 - **Windows and Mac, Updates: nothing is removed unless you choose it.** Before, a program the app

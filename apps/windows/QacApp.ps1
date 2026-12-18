@@ -817,23 +817,57 @@ function Update-QacHelperCard {
         $S.HelperContact.Text = ''
         $S.HelperCard.Visibility = 'Collapsed'
     }
+    # The small sign the rail shows instead (Update-QacSidebarFit): the same words, in its tooltip.
+    if ($S.HelperMini) {
+        $tip = $(if ($helper) { 'Need a hand? ' + $helper.name + $(if ("$($helper.contact)") { ', ' + $helper.contact } else { '' }) } else { '' })
+        $tt = New-Object Windows.Controls.ToolTip
+        $tt.Content = $tip; $tt.PlacementTarget = $S.HelperMini; $tt.Placement = 'Right'
+        $S.HelperMini.ToolTip = $tt
+        [Windows.Automation.AutomationProperties]::SetName($S.HelperMini, $tip)
+    }
+    # In a narrow window the sign shows instead of the card: decided there.
+    $S.sidebarKey = $null
+    Update-QacSidebarFit
     return $helper
 }
 
-# In a window as short as the smallest one the sidebar's list is a little tighter, so it never runs
-# into the "Need a hand?" card or the version line.
+# The sidebar in a smaller window (docs\DESIGN.md "Small screens"). In a short window its list is a
+# little tighter, and it scrolls if it still does not fit, so the "Need a hand?" card and the version
+# line always show. In a narrow window (the page less than 960 wide) it becomes a rail of icons, each
+# page's name in a tooltip, and "Need a hand?" a small sign with its words in a tooltip.
 function Update-QacSidebarFit {
     $S = $script:QS
     if (-not $S -or -not $S.NavList -or -not $S.SidebarGrid) { return }
     $tight = ($S.win.ActualHeight -gt 0 -and $S.win.ActualHeight -lt 690)
-    if ($S.sidebarTight -eq $tight) { return }
-    $S.sidebarTight = $tight
-    $S.SidebarGrid.Margin = $(if ($tight) { '16,14,16,10' } else { '16,24,16,22' })
+    $lw = $(if ($S.Root) { $S.Root.ActualWidth } else { 0 })
+    $rail = ($lw -gt 0 -and $lw -lt 960)
+    $helper = [bool]"$($S.HelperName.Text)"
+    $key = "$tight/$rail/$helper"
+    if ($S.sidebarKey -eq $key) { return }
+    $S.sidebarKey = $key
+    if ($S.Root) { $S.Root.ColumnDefinitions[0].Width = $(if ($rail) { '76' } else { '248' }) }
+    $side = $(if ($rail) { '12' } else { '16' })
+    $S.SidebarGrid.Margin = $(if ($tight) { $side + ',14,' + $side + ',10' } else { $side + ',24,' + $side + ',22' })
+    if ($S.BrandText) { $S.BrandText.Visibility = $(if ($rail) { 'Collapsed' } else { 'Visible' }) }
+    if ($S.BrandRow) { $S.BrandRow.Margin = $(if ($rail) { '0' } else { '6,0,6,0' }); $S.BrandRow.HorizontalAlignment = $(if ($rail) { 'Center' } else { 'Stretch' }) }
     $S.HelperCard.Margin = $(if ($tight) { '0,0,0,10' } else { '0,0,0,16' })
+    $S.HelperCard.Visibility = $(if ($helper -and -not $rail) { 'Visible' } else { 'Collapsed' })
+    if ($S.HelperMini) { $S.HelperMini.Visibility = $(if ($helper -and $rail) { 'Visible' } else { 'Collapsed' }) }
     $S.NavList.Margin = $(if ($tight) { '0,14,0,0' } else { '0,28,0,0' })
     $S.NavTraining.Margin = $(if ($tight) { '14,10,0,2' } else { '14,22,0,6' })
+    $S.NavTraining.Visibility = $(if ($rail) { 'Collapsed' } else { 'Visible' })
     foreach ($c in @($S.NavList.Children)) {
-        if ($c -is [Windows.Controls.RadioButton]) { $c.MinHeight = $(if ($tight) { 36 } else { 44 }); $c.Margin = $(if ($tight) { '0,0,0,2' } else { '0,0,0,4' }) }
+        if ($c -isnot [Windows.Controls.RadioButton]) { continue }
+        $c.MinHeight = $(if ($tight) { 36 } else { 44 }); $c.Margin = $(if ($tight) { '0,0,0,2' } else { '0,0,0,4' })
+        if ($rail) { $c.Width = 48; $c.HorizontalAlignment = 'Center'; $c.ToolTip = "$($c.Content)" }
+        else { $c.Width = [double]::NaN; $c.HorizontalAlignment = 'Stretch'; $c.ClearValue([Windows.FrameworkElement]::ToolTipProperty) }
+    }
+    # Without the TRAINING label, a gap above the training pages.
+    if ($rail) { $S.NavLessons.Margin = $(if ($tight) { '0,10,0,2' } else { '0,18,0,4' }) }
+    if ($S.RailVersion) {
+        $S.RailVersion.Text = $(if ($rail) { $script:QacVersion } else { 'Version ' + $script:QacVersion })
+        $S.RailVersion.HorizontalAlignment = $(if ($rail) { 'Center' } else { 'Left' })
+        $S.RailVersion.Margin = $(if ($rail) { '0' } else { '6,0,6,0' })
     }
 }
 
@@ -976,7 +1010,7 @@ function Initialize-QacWindow {
             frame = $null; child = $null; dialogYes = $null; dialogMode = ''; autoOk = $false; autoClose = $false; previewHold = $false
             settings = (Read-QacSettings $paths) }
     $script:QS = $S
-    foreach ($n in @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'HelperCard', 'HelperName', 'HelperContact', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
+    foreach ($n in @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'HelperCard', 'HelperName', 'HelperContact', 'HelperMini', 'BrandRow', 'BrandText', 'NavScroll', 'AboutLine', 'Root', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
             'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder',
             'HelperNameBox', 'HelperContactBox', 'BtnHelperSave', 'BtnHelperRemove', 'HelperNote',
@@ -990,6 +1024,12 @@ function Initialize-QacWindow {
     [void](Update-QacHelperCard)
     $win.Add_SourceInitialized({ Set-QacTitleBar $script:QS.win })
     $win.Add_SizeChanged({ Update-QacSidebarFit })
+    # The page's width (its own units: on a short screen it is drawn a touch smaller) decides the rail.
+    $S.Root.Add_SizeChanged({ Update-QacSidebarFit })
+    # With the keyboard, the sign's words show while it has the focus.
+    $S.HelperMini.Add_GotKeyboardFocus({ param($s, $e) if ($s.ToolTip -is [Windows.Controls.ToolTip]) { $s.ToolTip.IsOpen = $true } })
+    $S.HelperMini.Add_LostKeyboardFocus({ param($s, $e) if ($s.ToolTip -is [Windows.Controls.ToolTip]) { $s.ToolTip.IsOpen = $false } })
+    Set-QacWrapRow $S.AboutLine
     $S.AboutName.Text = $script:QacAppName + ', version ' + $script:QacVersion
     $S.AboutFolder.Text = 'Saved checks: ' + $paths.DataDir
     foreach ($d in 1..28) { [void]$S.DayBox.Items.Add($d) }

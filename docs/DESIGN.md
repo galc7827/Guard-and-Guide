@@ -146,6 +146,21 @@ their own name:
     puts it in place (never half written; Mac: mode 600). Remove deletes the file. The sidebar card
     changes at once.
 
+**Small screens (Windows).** The app fits every window from the smallest laptop screen up (1280 x 720
+at 150% scaling) and can be made as narrow as 720 (half a laptop screen). On a short screen the
+whole page is drawn a touch smaller (down to 88%), as before. Then each part fits itself to its room:
+- The sidebar: in a short window its list is tighter and scrolls if it still does not fit, so the
+  "Need a hand?" card and the version line always show. When the page is less than 960 wide it
+  becomes a rail of icons (76 wide), each page's name in a tooltip, and "Need a hand?" a small "?"
+  sign with its words in a tooltip (also shown while it has the keyboard focus).
+- Updates: in a narrow page the steps (Choose, Update, Done) go above the heading; in a short one
+  the heading is smaller. When there is not room for both columns of the choose screen with a few
+  programs showing (less than 760 wide or 470 high), it becomes one column that scrolls as a whole:
+  the Windows cards two to a row, then the programs. Start stays at the bottom.
+- Rows of tiles go to fewer per row as the page narrows: the report's four tiles to two, Home's
+  three training tiles to one under another. A line with two things (the page footer, Settings'
+  last line) puts the second under the first rather than cutting it off.
+
 **Title bar.** Windows 11: deep green with white text (the system draws it; Windows 10 keeps its
 standard bar). Mac: the sidebar's green runs up under the window buttons.
 

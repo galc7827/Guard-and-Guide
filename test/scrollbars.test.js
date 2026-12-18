@@ -44,6 +44,10 @@ test('Windows windows: every page and list scroll area shows its scroll bar when
       assert.match(sv, /VerticalScrollBarVisibility="(Auto|Visible)"/, f + ': ' + sv);
     }
   }
+  // The update screens switch one off only on the choose screen's outer scroller, while its two
+  // columns each scroll on their own (docs\DESIGN.md "Small screens").
+  const upd = read('apps/core/collect/UpdateWindow.ps1');
+  for (const l of upd.split(/\r?\n/).filter((x) => /ScrollBarVisibility\s*=\s*'(Hidden|Disabled)'/.test(x))) assert.match(l, /\$S\.ChooseScroll\.VerticalScrollBarVisibility = 'Disabled'/, l);
   // The only code that hides them is for pictures taller than the screen (-Preview), where
   // nothing scrolls.
   const app = read('apps/windows/QacApp.ps1');

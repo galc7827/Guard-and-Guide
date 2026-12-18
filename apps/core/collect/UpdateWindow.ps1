@@ -75,9 +75,8 @@ $script:WindowXaml = @'
       </Setter>
     </Style>
     <Style x:Key="SegUpdate" TargetType="RadioButton" BasedOn="{StaticResource SegBase}"><Setter Property="BorderBrush" Value="#1D4ED8"/></Style>
-    <Style x:Key="SegRemove" TargetType="RadioButton" BasedOn="{StaticResource SegBase}"><Setter Property="BorderBrush" Value="#C01048"/></Style>
+    <Style x:Key="SegRemove" TargetType="RadioButton" BasedOn="{StaticResource SegBase}"><Setter Property="BorderBrush" Value="#B54708"/></Style>
     <Style x:Key="SegKeep" TargetType="RadioButton" BasedOn="{StaticResource SegBase}"><Setter Property="BorderBrush" Value="#101828"/></Style>
-    <Style x:Key="SegIgnore" TargetType="RadioButton" BasedOn="{StaticResource SegBase}"><Setter Property="BorderBrush" Value="#475467"/></Style>
     <Style x:Key="IconButton" TargetType="Button">
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
@@ -268,7 +267,7 @@ $script:WindowXaml = @'
     <Grid Grid.Row="1">
       <Grid x:Name="ChooseScreen" Margin="28,22,28,20">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="372"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="300"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <Border x:Name="NetBanner" Grid.ColumnSpan="3" Visibility="Collapsed" Background="#FFFAEB" BorderBrush="#FEDF89" BorderThickness="1" CornerRadius="10" Padding="16,10" Margin="0,0,0,14">
@@ -486,20 +485,21 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
 
     # ---- Windows and drivers
     # The restore point cannot be turned off: nothing changes until Windows has made one.
-    $S.sys.restore = Add-SystemCard 'E81C' '#475467' '#F2F4F7' 'Restore point first' 'Always made before anything changes, so system changes can be undone if something goes wrong. If it cannot be made, nothing is changed.' $true $false '' ''
+    $S.sys.restore = Add-SystemCard 'E81C' '#475467' '#F2F4F7' 'Restore point first' 'So changes can be undone if something goes wrong.' $true $false '' ''
+    $S.sys.restore.card.ToolTip = 'Always made before anything changes. If it cannot be made, nothing is changed.'
     $S.sys.restore.switch.Visibility = 'Collapsed'
     $always = New-Text 'Always' 12.5 '#027A48' 'SemiBold'
     $always.Margin = '0,8,0,0'; $always.VerticalAlignment = 'Top'
     [Windows.Controls.Grid]::SetColumn($always, 2)
     [void]$S.sys.restore.card.Child.Children.Add($always)
-    $wu = Add-SystemCard 'E895' '#1D4ED8' '#EFF4FF' 'Windows updates' 'Security and quality updates from Microsoft.' $true $true '' ''
+    $wu = Add-SystemCard 'E895' '#1D4ED8' '#EFF4FF' 'Windows updates' 'Security fixes from Microsoft.' $true $true '' ''
     $S.sys.windows = $wu
     $sub = New-Object Windows.Controls.Grid
     $sub.Margin = '0,10,0,0'
     $cd1 = New-Object Windows.Controls.ColumnDefinition; $cd1.Width = '*'
     $cd2 = New-Object Windows.Controls.ColumnDefinition; $cd2.Width = 'Auto'
     $sub.ColumnDefinitions.Add($cd1); $sub.ColumnDefinitions.Add($cd2)
-    $subText = New-Text 'Include driver updates' 12.5 '#344054' 'SemiBold'
+    $subText = New-Text 'Include drivers' 12.5 '#344054' 'SemiBold'
     $subText.VerticalAlignment = 'Center'
     [void]$sub.Children.Add($subText)
     $drv = New-Object Windows.Controls.CheckBox
@@ -516,14 +516,15 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     if ($Facts.office) { $S.sys.office = Add-SystemCard 'E8A5' '#C4320A' '#FEF6EE' 'Microsoft Office' 'Word, Excel, Outlook and the rest.' $true $true '' '' }
     if ($Facts.vendor) {
         $tool = $VendorTool[$Facts.vendor]
-        $S.sys.vendor = Add-SystemCard 'E7F8' '#5925DC' '#F4F3FF' ($Facts.vendor + ' drivers and BIOS') ('Uses ' + $tool + ', installed if needed. Keep the PC plugged in.') $true $true '' ''
+        $S.sys.vendor = Add-SystemCard 'E7F8' '#5925DC' '#F4F3FF' ($Facts.vendor + ' drivers and BIOS') 'Keep the PC plugged in.' $true $true '' ''
+        $S.sys.vendor.card.ToolTip = 'Uses ' + $tool + ', installed if needed.'
     } else {
         # No maker's tool for this PC: say so, and where its drivers and BIOS come from instead.
-        $wuNote = 'Most drivers come through Windows Update, with "Include driver updates" above.'
+        $wuNote = 'Most drivers come through Windows Update, with "Include drivers" above.'
         if ($Facts.virtual) {
             $mTitle = 'Drivers and BIOS'; $mDesc = 'Not needed: this is a virtual machine.'; $mNote = 'Its drivers come with the virtual machine program and through Windows Update.'
         } elseif ($Facts.maker -eq 'Microsoft') {
-            $mTitle = 'Surface drivers and firmware'; $mDesc = 'Microsoft sends these through Windows Update.'; $mNote = 'Keep "Include driver updates" above turned on.'
+            $mTitle = 'Surface drivers and firmware'; $mDesc = 'Microsoft sends these through Windows Update.'; $mNote = 'Keep "Include drivers" above turned on.'
         } elseif ($Facts.maker) {
             $mTitle = $Facts.maker + ' drivers and BIOS'; $mDesc = 'Not updated here: this app has the makers'' own update tools only for Dell, HP and Lenovo.'
             $mNote = $wuNote + ' For a BIOS update, use ' + $Facts.maker + '''s support website or app.'
@@ -824,7 +825,32 @@ function Add-SystemCard([string]$Glyph, [string]$Tint, [string]$TintBg, [string]
     return @{ card = $card; switch = $sw; extra = $extra }
 }
 
-# One program: icon, name, what is known about it, and Update / Remove / Keep.
+# A program's name without a language tag or a version at its end, as in "Microsoft Office Home
+# and Student 2021 - en-us" or "Microsoft Visual C++ v14 Redistributable (x64) - 14.50.35719".
+function Get-ShortName([string]$Name) {
+    $n = "$Name".Trim()
+    $n = $n -replace '\s+-\s+[a-z]{2,3}-[a-z]{2,4}$', ''
+    $n = $n -replace '\s+-\s+v?\d+(\.\d+)+$', ''
+    if (-not $n) { return "$Name" }
+    return $n
+}
+
+# The first sentence of a reason, cut at its first comma when it is long: one short line under a
+# program's name. The whole reason is in the row's tooltip.
+function Get-ShortLine([string]$Text) {
+    $t = "$Text".Trim()
+    if (-not $t) { return '' }
+    $m = [regex]::Match($t, '^.+?[.!?](?=\s|$)')
+    if ($m.Success) { $t = $m.Value }
+    if ($t.Length -gt 48) {
+        $c = $t.IndexOf(', ')
+        if ($c -ge 12) { $t = $t.Substring(0, $c) + '.' }
+    }
+    return $t
+}
+
+# One program: icon, name, a badge and one short line, and Update / Remove / Keep. The versions and
+# the whole reason are in its tooltip; "Don't suggest it again" is in its "..." menu.
 function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     $S = $script:UW
     $row = New-Object Windows.Controls.Border
@@ -833,7 +859,7 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     $row.CornerRadius = 8
     $row.Background = Get-Brush '#00FFFFFF'
     $g = New-Object Windows.Controls.Grid
-    foreach ($w in @('4', '14', 'Auto', '*', 'Auto')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
+    foreach ($w in @('4', '14', 'Auto', '*', 'Auto', 'Auto')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
     $bar = New-Object Windows.Controls.Border
     $bar.CornerRadius = 2
     $bar.Margin = '0,4'
@@ -847,44 +873,49 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     $sp.Margin = '14,0,14,0'
     $sp.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetColumn($sp, 3)
-    $name = New-Text $R.name 13.5 '#101828' 'SemiBold'
-    $name.TextWrapping = 'Wrap'
+    $name = New-Text (Get-ShortName $R.name) 13.5 '#101828' 'SemiBold'
+    # One line: a long name ends in ... and is shown whole when pointed at.
+    $name.TextTrimming = 'CharacterEllipsis'
     [void]$sp.Children.Add($name)
-    # The badge, then the versions or the reason: on the next line when they do not fit beside it.
+    # The badge, then one short line: on the next line when it does not fit beside the badge. Calm
+    # colours: amber asks for a look, grey is for information, blue is an update.
     $line = New-Object Windows.Controls.WrapPanel
     $line.Margin = '0,3,0,0'
     $badge = $null
     switch ($R.kind) {
-        'pup' { $badge = New-Badge 'Unwanted' '#FEF3F2' '#B42318' }
+        'pup' { $badge = New-Badge 'Unwanted' '#FFFAEB' '#B54708' }
         'remote' { $badge = New-Badge 'Remote access' '#FFFAEB' '#B54708' }
         'old' { $badge = New-Badge 'Outdated' '#FFFAEB' '#B54708' }
         'unknown' { $badge = New-Badge 'Unknown maker' '#F2F4F7' '#344054' }
         'needed' { $badge = New-Badge 'System' '#F2F4F7' '#344054' }
-        'flag' { if ($R.verdict -eq 'remove') { $badge = New-Badge 'Not needed' '#FEF3F2' '#B42318' } else { $badge = New-Badge 'Up to you' '#FFFAEB' '#B54708' } }
+        'flag' { if ($R.verdict -eq 'remove') { $badge = New-Badge 'Not needed' '#FFFAEB' '#B54708' } else { $badge = New-Badge 'Up to you' '#F2F4F7' '#344054' } }
     }
     if (-not $badge -and $R.canUpdate) { $badge = New-Badge 'Update available' '#EFF4FF' '#175CD3' }
     if ($badge) { $badge.VerticalAlignment = 'Top'; $badge.Margin = '0,1,8,2'; [void]$line.Children.Add($badge) }
-    $info = @()
-    if ($R.canUpdate -and $R.available) { $info += ("$($R.version)".Trim() + $script:Arrow + $R.available).Trim() }
-    elseif ($R.version) { $info += "$($R.version)" }
-    $tip = (("$($R.lock) " + "$($R.why)").Trim())
-    if ($R.lock) { $info += $R.lock } elseif ($R.why) { $info += $R.why }
-    $it = New-Text ($info -join $script:Dot) 12.5 '#667085'
+    # Why it cannot be changed here, or why it is suggested, in a few words.
+    $short = $(if ($R.lock) { Get-ShortLine $R.lock } elseif ($R.kind -ne 'unknown') { Get-ShortLine $R.why } else { '' })
+    $it = New-Text $short 12.5 '#667085'
     $it.TextWrapping = 'Wrap'
     $it.VerticalAlignment = 'Top'
-    if ($tip) { $it.ToolTip = $tip }
     [void]$line.Children.Add($it)
     [void]$sp.Children.Add($line)
+    # The details, for whoever points at the row: the full name, the versions and the whole reason.
+    $tip = @()
+    if ($name.Text -ne $R.name -or $R.name.Length -gt 28) { $tip += $R.name }
+    if ($R.canUpdate -and $R.available) { $tip += ('Version ' + ("$($R.version)".Trim() + $script:Arrow + $R.available).Trim()) }
+    elseif ($R.version) { $tip += ('Version ' + $R.version) }
+    if ($R.lock) { $tip += $R.lock }
+    if ($R.why) { $tip += $R.why }
+    if ($tip.Count) { $sp.ToolTip = ($tip -join [Environment]::NewLine) }
     [void]$g.Children.Add($sp)
 
-    $entry = @{ el = $row; data = $R; bar = $bar; search = ($R.name.ToLower()) }
+    $entry = @{ el = $row; data = $R; bar = $bar; search = ($R.name.ToLower()); info = $it; short = $short; line = $line; hasBadge = [bool]$badge }
     $opts = @()
     if ($R.canUpdate -and $HasWinget) { $opts += , @('update', 'Update', 'SegUpdate') }
     if ($R.canRemove) { $opts += , @('remove', 'Remove', 'SegRemove') }
     if ($opts.Count -eq 0) { $R.action = $(if ($R.action -eq 'ignore') { 'ignore' } else { 'keep' }) }
     $fixed = $R.system -and $opts.Count -eq 0
     $opts += , @('keep', 'Keep', 'SegKeep')
-    $opts += , @('ignore', 'Ignore', 'SegIgnore')
     $seg = New-Object Windows.Controls.Border
     $seg.CornerRadius = 8
     $seg.Background = Get-Brush '#F2F4F7'
@@ -899,9 +930,10 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
         $rb.Style = $S.win.FindResource($o[2])
         $rb.Content = $o[1]
         $rb.Tag = @{ entry = $entry; action = $o[0] }
-        if ($o[0] -eq 'ignore') { $rb.ToolTip = 'Leave it as it is and stop suggesting it' }
-        if ($o[0] -eq 'keep' -and $opts.Count -eq 2) { $rb.ToolTip = $(if ($R.lock) { $R.lock } else { 'This program cannot be changed here.' }) }
-        if ($R.action -eq $o[0]) { $rb.IsChecked = $true }
+        if ($o[0] -eq 'keep') { $entry.keepBtn = $rb }
+        if ($o[0] -eq 'keep' -and $opts.Count -eq 1) { $rb.ToolTip = $(if ($R.lock) { $R.lock } else { 'This program cannot be changed here.' }) }
+        # A program no longer suggested is kept as it is: Keep is the choice shown for it.
+        if ($R.action -eq $o[0] -or ($o[0] -eq 'keep' -and $R.action -eq 'ignore')) { $rb.IsChecked = $true }
         $rb.Add_Checked({
             param($sender, $e)
             $entry = $sender.Tag.entry
@@ -923,6 +955,17 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
         [Windows.Controls.Grid]::SetColumn($seg, 4)
     }
     [void]$g.Children.Add($seg)
+    if (-not $fixed) {
+        $more = New-Object Windows.Controls.Button
+        $more.Style = $S.win.FindResource('IconButton')
+        $more.ToolTip = 'More'
+        $more.VerticalAlignment = 'Center'
+        $more.Margin = '6,0,-10,0'
+        $more.Tag = $entry
+        $more.Add_Click({ param($sender, $e) Show-ProgramMenu $sender })
+        [Windows.Controls.Grid]::SetColumn($more, 5)
+        [void]$g.Children.Add($more)
+    }
     $row.Child = $g
     $row.Add_MouseEnter({ param($sender, $e) $sender.Background = Get-Brush '#F9FAFB' })
     $row.Add_MouseLeave({ param($sender, $e) $sender.Background = Get-Brush '#00FFFFFF' })
@@ -931,11 +974,40 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     return $entry
 }
 
+# A row's "..." menu: stop suggesting the program (it is kept as it is), or suggest it again.
+function Show-ProgramMenu($Button) {
+    $menu = New-Object Windows.Controls.ContextMenu
+    $mi = New-Object Windows.Controls.MenuItem
+    $mi.Header = $(if ($Button.Tag.data.action -eq 'ignore') { 'Suggest it again' } else { 'Don''t suggest it again' })
+    $mi.Tag = $Button.Tag
+    $mi.Add_Click({
+        param($sender, $e)
+        $entry = $sender.Tag
+        $ignore = $entry.data.action -ne 'ignore'
+        # Keep is shown either way; choosing it first, so its own handler does not undo this.
+        if ($entry.keepBtn) { $entry.keepBtn.IsChecked = $true }
+        $entry.data.action = $(if ($ignore) { 'ignore' } else { 'keep' })
+        $entry.touched = $true
+        Set-RowLook $entry
+        Update-SuggestedCount
+        Update-Summary
+    })
+    [void]$menu.Items.Add($mi)
+    $menu.PlacementTarget = $Button
+    $menu.Placement = 'Bottom'
+    $menu.IsOpen = $true
+}
+
 function Set-RowLook($Entry) {
     switch ($Entry.data.action) {
         'update' { $Entry.bar.Background = Get-Brush '#2563EB' }
-        'remove' { $Entry.bar.Background = Get-Brush '#E31B54' }
+        'remove' { $Entry.bar.Background = Get-Brush '#F79009' }
         default { $Entry.bar.Background = Get-Brush '#00FFFFFF' }
+    }
+    if ($Entry.info) {
+        $t = $(if ($Entry.data.action -eq 'ignore') { 'Won''t be suggested again.' } else { $Entry.short })
+        $Entry.info.Text = $t
+        $Entry.line.Visibility = $(if ($t -or $Entry.hasBadge) { 'Visible' } else { 'Collapsed' })
     }
 }
 
@@ -986,13 +1058,15 @@ function Update-Summary {
     $parts = @()
     if ($sel.updates.Count) { $parts += ('update ' + (Get-Plural $sel.updates.Count 'program' 'programs')) }
     if ($sel.removals.Count) { $parts += ('remove ' + (Get-Plural $sel.removals.Count 'program' 'programs')) }
-    if ($S.sys.office -and $S.sys.office.switch.IsChecked) { $parts += 'update Microsoft Office' }
-    if ($S.sys.windows.switch.IsChecked) { $parts += $(if ($S.sys.drivers.IsChecked) { 'install Windows and driver updates' } else { 'install Windows updates' }) }
-    if ($S.sys.vendor -and $S.sys.vendor.switch.IsChecked) { $parts += ('update the ' + $S.facts.vendor + ' drivers') }
-    if ($sel.ignores.Count) { $parts += ('stop suggesting ' + (Get-Plural $sel.ignores.Count 'program' 'programs')) }
+    $sys = @()
+    if ($S.sys.windows.switch.IsChecked) { $sys += 'Windows' }
+    if ($S.sys.office -and $S.sys.office.switch.IsChecked) { $sys += 'Office' }
+    if ($S.sys.vendor -and $S.sys.vendor.switch.IsChecked) { $sys += ($S.facts.vendor + ' drivers') }
+    if ($sys.Count) { $parts += ('update ' + (Join-Words $sys)) }
     if ($S.sys.win11 -and $S.sys.win11.switch.IsChecked) { $parts += 'start the Windows 11 upgrade' }
     $S.BtnMain.IsEnabled = $true
-    if ($parts.Count) { $S.Summary.Text = 'Start makes a restore point first, then will ' + (Join-Words $parts) + '.' }
+    # Short: the restore point has its own card, and programs no longer suggested change nothing.
+    if ($parts.Count) { $S.Summary.Text = 'Start will ' + (Join-Words $parts) + '.' }
     elseif (@($S.rows | Where-Object { $_.touched }).Count) { $S.Summary.Text = 'Start will change nothing on this PC.' }
     else { $S.Summary.Text = 'Nothing is chosen yet.'; $S.BtnMain.IsEnabled = $false }
     $S.Summary.ToolTip = $S.Summary.Text
@@ -1070,7 +1144,7 @@ function Show-StartDialog {
     $sel = Get-Selection
     $lines = @()
     $lines += (New-ConfirmLine '#667085' 'Make a restore point' 'first. If it cannot be made, nothing is changed.')
-    if ($sel.removals.Count) { $lines += (New-ConfirmLine '#E31B54' ('Remove ' + (Get-Plural $sel.removals.Count 'program:' 'programs:')) (Join-Words @($sel.removals | ForEach-Object { $_.name }))) }
+    if ($sel.removals.Count) { $lines += (New-ConfirmLine '#F79009' ('Remove ' + (Get-Plural $sel.removals.Count 'program:' 'programs:')) (Join-Words @($sel.removals | ForEach-Object { $_.name }))) }
     if ($sel.updates.Count) { $lines += (New-ConfirmLine '#2563EB' ('Update ' + (Get-Plural $sel.updates.Count 'program:' 'programs:')) (Join-Words @($sel.updates | ForEach-Object { $_.name }))) }
     if ($S.sys.office -and $S.sys.office.switch.IsChecked) { $lines += (New-ConfirmLine '#C4320A' 'Update Microsoft Office.' '') }
     if ($S.sys.windows.switch.IsChecked) { $lines += (New-ConfirmLine '#1D4ED8' 'Install Windows updates' $(if ($S.sys.drivers.IsChecked) { 'and driver updates.' } else { '(no drivers).' })) }

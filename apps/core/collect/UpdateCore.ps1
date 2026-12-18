@@ -363,6 +363,13 @@ function Get-ExitMeaning($Code) {
     if ("$c" -match $NetCodes -or ('0x{0:X8}' -f $c) -match $NetCodes) { return @{ kind = 'retry'; message = $NetLostWords } }
     if ($c -eq 3010 -or $c -eq 1641 -or $c -eq -1978334967) { return @{ kind = 'restart'; message = '' } }   # 0x8A150109
     if ($WG_NO_CHANGE.ContainsKey("$c")) { return @{ kind = 'nochange'; message = $WG_NO_CHANGE["$c"] } }
+    # A web error from its download: winget gives the web status as 0x8019xxxx (404 is 0x80190194).
+    if (('0x{0:X8}' -f $c) -match '^0x8019([0-9A-F]{4})$') {
+        $st = [Convert]::ToInt32($Matches[1], 16)
+        if ($st -eq 404 -or $st -eq 410) { return @{ kind = 'fail'; message = 'Its maker no longer offers this download. Update it from the maker''s website, or remove it.' } }
+        if ($st -eq 429 -or $st -ge 500) { return @{ kind = 'retry'; message = 'Its maker''s download site is busy. Try again later.' } }
+        return @{ kind = 'fail'; message = 'Its download could not be reached. Try again later.' }
+    }
     $m = $WG_MESSAGES["$c"]
     if (-not $m) { $m = ('It did not finish (code 0x{0:X8}).' -f $c) }
     if ($WG_RETRY -contains $c) { return @{ kind = 'retry'; message = $m } }
@@ -817,7 +824,9 @@ function Get-Choices($Apps, $Updates, $Review) {
         $r.id = $w.id
         $r.available = $w.available
         if ($w.version -and -not $r.version) { $r.version = $w.version }
-        $r.canUpdate = [bool](Get-SafeWingetId $w.id)
+        # A retired program (outdated, and no update fixes it) is not updated, even when winget's
+        # catalog still lists a version: its maker took the download away (the old Teams).
+        $r.canUpdate = [bool](Get-SafeWingetId $w.id) -and -not ($r.kind -eq 'old' -and $r.verdict -eq 'remove')
         $r.suggested = $true
         if ($r.canUpdate -and $r.action -ne 'remove') { $r.action = 'update' }
     }

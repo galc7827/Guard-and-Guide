@@ -1243,6 +1243,17 @@
    "why": "Microsoft shut Skype down in May 2025"
   },
   {
+   "name": "Teams Machine-Wide Installer",
+   "re": "^teams machine-wide installer$",
+   "why": "Microsoft retired the old Teams in 2025. This only installs the old Teams; the new Teams does not need it"
+  },
+  {
+   "name": "Microsoft Teams classic",
+   "re": "^microsoft teams( classic)?$",
+   "minVersion": "2",
+   "why": "Microsoft retired the old Teams in 2025. The new Teams is a separate app"
+  },
+  {
    "name": "Microsoft Office 2007",
    "re": "office.*2007",
    "why": "support ended in October 2017"

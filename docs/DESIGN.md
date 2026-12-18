@@ -52,7 +52,8 @@ strength**, **Learn about AI**. Right: the page.
   person can look at other pages meanwhile and stays there; on the Mac the sidebar waits until the
   check or update is done.
 - **Updates**: the update screens (choose, confirm, work, done):
-  programs Update/Remove/Keep/Ignore, Windows/macOS updates, Office, drivers, Windows 11,
+  programs Update/Remove/Keep (on Windows, "Don't suggest it again" is in each row's ... menu;
+  the Mac has an Ignore choice), Windows/macOS updates, Office, drivers, Windows 11,
   restore point, skip menu, "Close it for me", stages and time. When the updates finish, the app
   checks the computer again by itself ("Checking your computer again") and Overview then shows
   what changed (before and after).
@@ -240,7 +241,8 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   `$window` as the owner of its dialogs, calls `-OnBusy` when work starts and ends (the window then
   refuses to close), and calls `-OnFinished` with `@{ run = <the run object>; restart = [bool] }`
   when the done screen's main button is pressed (the window then checks the computer again).
-  Programs ignored in earlier runs in `$dataDir\update.json` are preselected as Ignore.
+  Programs ignored in earlier runs in `$dataDir\update.json` are shown as Keep, with "Won't be
+  suggested again." (the row's ... menu suggests it again).
 
 ### Mac host details
 

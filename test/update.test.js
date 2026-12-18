@@ -524,6 +524,24 @@ test('program check: a failed check is never "up to date"; parts of Windows are 
     'Some Fix|False|False|True|Windows and other programs need it.']);
 });
 
+// The old Teams: Microsoft took its downloads away, but winget's catalog still lists 1.8, so its
+// update can only fail (winget gives the web status, 404, as 0x80190194). It is suggested for
+// removal and never offered that update; the new Teams is left alone. Web errors are said in words.
+test('the old Teams: suggested for removal, never offered winget\'s dead update; web errors in words', win, () => {
+  const got = core([
+    "$apps = @(@{ name = 'Teams Machine-Wide Installer'; publisher = 'Microsoft Corporation'; version = '1.5.0.30767'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Microsoft Teams'; publisher = 'Microsoft Corporation'; version = '25290.205.4069.4894'; canRemove = $true; scope = 'machine' })",
+    "$upd = @(@{ name = 'Teams Machine-Wide Installer'; id = 'Microsoft.Teams.Classic'; version = '1.5.0.30767'; available = '1.8.00.27654' })",
+    "foreach ($r in (Get-Choices $apps $upd (Get-ProgramReview $apps))) { '{0}|{1}|{2}|{3}|{4}' -f $r.name, $r.kind, $r.canUpdate, $r.action, $r.why }",
+    "foreach ($c in '0x80190194', '0x801901F7', '0x80190193') { $m = Get-ExitMeaning ([int]$c); $m.kind + '|' + $m.message }"]);
+  assert.deepEqual(got, [
+    'Teams Machine-Wide Installer|old|False|remove|Microsoft retired the old Teams in 2025. This only installs the old Teams; the new Teams does not need it.',
+    'Microsoft Teams||False|keep|',
+    'fail|Its maker no longer offers this download. Update it from the maker\'s website, or remove it.',
+    'retry|Its maker\'s download site is busy. Try again later.',
+    'fail|Its download could not be reached. Try again later.']);
+});
+
 test('ignore: what an earlier run ignored is preselected, and not suggested', win, () => {
   const f = fixtures();
   try {

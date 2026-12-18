@@ -3,6 +3,27 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.3.0 - 2026-12-17
+
+- **Windows, Updates: simpler Programs list.** Each program shows its name, one label and a few
+  words; the versions and the whole reason show when you point at it. The choices are Update,
+  Remove and Keep; "Don't suggest it again" moved to the row's ... menu. Calmer colours (amber
+  instead of red), and a shorter line above Start ("Start will update 3 programs, remove 1 program
+  and update Windows, Office and Dell drivers.").
+- **Windows, Updates:** the Windows and drivers column is narrower and its cards say less, so the
+  Programs list has more room. Long program names end in ... instead of wrapping.
+- **Windows:** on a short laptop screen (such as 1366 x 768, or 1280 x 720 after Windows' scaling)
+  the app is drawn a touch smaller, so more fits.
+- **Windows:** the app and its installer draw sharp text on every screen. Before, their text could
+  look blurry when the screen's Scale setting had changed since Windows started, or on a second
+  screen with a different scale.
+- **Windows and Mac, the old Teams:** "Teams Machine-Wide Installer" and the old Microsoft Teams
+  (1.x) are now suggested for removal. Microsoft retired them in 2025 and took their downloads
+  away, so the Windows app no longer offers an update for them that could only fail. The new
+  Teams is not affected.
+- **Windows, Updates:** when a program's download is gone from its maker's site, the app says so
+  ("Its maker no longer offers this download.") instead of "It did not finish."
+
 ## 2.2.1 - 2026-12-17
 
 - **Mac, Updates and the check:** a fix release is now found when the app gives only two numbers,

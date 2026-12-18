@@ -20,6 +20,8 @@ everywhere (see "Build" in README.md).
   long, what each printed, and winget's own log of each winget command, such as the address a
   download failed at. History's update rows have a **Technical log** link that opens it in
   Notepad. The newest 30 are kept, in `C:\ProgramData\QAC Computer Guardian\logs`.
+- **Windows: the installer's name says its version**, such as `Install QAC Computer Guardian 2.4.0.exe`,
+  so a copy on a USB stick or in Downloads shows which one it is.
 
 ## 2.3.0 - 2026-12-17
 

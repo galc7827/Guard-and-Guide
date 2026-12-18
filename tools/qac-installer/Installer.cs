@@ -1,4 +1,4 @@
-// QAC Computer Guardian: "Install QAC Computer Guardian.exe", the double-click that installs the
+// QAC Computer Guardian: "Install QAC Computer Guardian <version>.exe", the double-click that installs the
 // app. It carries every file it installs inside itself (built in by build.ps1), so this one file
 // is all it needs: copied alone to another computer, it still works. It asks for administrator
 // permission, unpacks those files into a new folder that only Administrators and SYSTEM can
@@ -197,6 +197,7 @@ internal static class Installer
 
     private const string TempPrefix = "qac-uninstall-";
     private const string InstallPrefix = "qac-install-";
+    // The copy of itself it unpacks (installed as the uninstaller), whatever this file is called.
     private const string InstallerName = "Install QAC Computer Guardian.exe";
     private const string PayloadPrefix = "payload/";
 

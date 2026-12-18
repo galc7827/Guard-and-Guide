@@ -1330,7 +1330,7 @@ test('the whole flow by real clicks (UI Automation): Home, Start (check, then th
     const win = path.join(tmp, 'unpacked');
     const pay = ps(['-File', path.join(ROOT, 'tools', 'qac-build', 'windows-payload.ps1'), '-Out', win]);
     assert.equal(pay.status, 0, pay.stdout + pay.stderr);
-    fs.copyFileSync(path.join(ROOT, 'apps', 'install', 'Install QAC Computer Guardian.exe'), path.join(win, 'Install QAC Computer Guardian.exe'));
+    fs.copyFileSync(path.join(ROOT, 'apps', 'install', 'Install QAC Computer Guardian ' + fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim() + '.exe'), path.join(win, 'Install QAC Computer Guardian.exe'));
     const inst = ps(['-File', path.join(win, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'], { env, timeout: 200000 });
     assert.equal(inst.status, 0, inst.stdout + inst.stderr);
     const exe = path.join(env.QAC_INSTALL_DIR, 'QAC Computer Guardian.exe');

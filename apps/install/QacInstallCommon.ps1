@@ -117,7 +117,8 @@ function Get-QacSourceFiles([string]$Source) {
     $r = @{}
     $r.Exe = Find-QacFirst @((Join-Path $Source $script:QacExeName), (Join-Path $Source 'apps\windows\bin\QAC Computer Guardian.exe'))
     $r.Icon = Find-QacFirst @((Join-Path $Source 'qac.ico'), (Join-Path $Source 'apps\brand\qac.ico'))
-    $r.InstallerExe = Find-QacFirst @((Join-Path $Source 'Install QAC Computer Guardian.exe'), (Join-Path $Source 'apps\install\Install QAC Computer Guardian.exe'))
+    # The exe unpacks a copy of itself under the plain name; in the repository the name has the version.
+    $r.InstallerExe = Find-QacFirst @((Join-Path $Source 'Install QAC Computer Guardian.exe'), (Join-Path $Source ('apps\install\Install QAC Computer Guardian ' + $script:QacVersion + '.exe')))
     return $r
 }
 

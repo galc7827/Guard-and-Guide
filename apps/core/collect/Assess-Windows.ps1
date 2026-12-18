@@ -45,7 +45,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '2.3.0'
+$CollectorVersion = '2.4.0'
 # Saved with every check (the app's History reads it); there is only one kind of check.
 $Phase = 'pre'
 $ScriptPath = $MyInvocation.MyCommand.Definition

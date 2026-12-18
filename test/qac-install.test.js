@@ -20,6 +20,8 @@ const onWindows = process.platform === 'win32';
 const APP_VERSION = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
 const KV = APP_VERSION.split('.').map(Number);
 const KV_RX = APP_VERSION.replace(/\./g, '\\.');
+// The Windows installer's file name carries the version.
+const INSTALLER = 'Install QAC Computer Guardian ' + APP_VERSION + '.exe';
 const psRaw = (cmd) => spawnSync('powershell.exe', ['-NoProfile', '-Command', cmd], { encoding: 'utf8', timeout: 60000 });
 const isAdmin = onWindows && psRaw('([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)').stdout.trim() === 'True';
 // An elevated installer ignores every QAC_* test override (on purpose), so these tests would touch
@@ -80,7 +82,8 @@ test('the built installer matches its source: after a change, run tools/qac-inst
   const lines = read(path.join(ROOT, 'tools', 'qac-installer', 'built.sha256')).toString().trim().split(/\r?\n/);
   const files = lines.map((l) => l.slice(66));
   assert.deepEqual(files.slice(0, 3), ['tools/qac-installer/Installer.cs', 'tools/qac-installer/app.manifest', 'apps/brand/qac.ico']);
-  assert.equal(files[files.length - 1], 'apps/install/Install QAC Computer Guardian.exe');
+  assert.equal(files[files.length - 1], 'apps/install/' + INSTALLER);
+  assert.deepEqual(fs.readdirSync(INSTALL).filter((n) => /^Install QAC Computer Guardian.*\.exe$/i.test(n)), [INSTALLER], 'one Windows installer, named with this version');
   assert.ok(files.length >= 30, 'every file built into the installer is listed');
   for (const l of lines) {
     const file = l.slice(66);
@@ -98,7 +101,7 @@ test('the installer exe asks for permission, shows no console, and starts the in
   assert.match(cs, /Uninstall-QacWindows\.ps1/);
   assert.match(cs, /-STA/);
   assert.match(read(path.join(ROOT, 'tools', 'qac-installer', 'app.manifest')).toString(), /level="asInvoker"/);
-  const exe = read(path.join(INSTALL, 'Install QAC Computer Guardian.exe'));
+  const exe = read(path.join(INSTALL, INSTALLER));
   assert.equal(exe.slice(0, 2).toString(), 'MZ');
   const pe = exe.readUInt32LE(0x3c);
   assert.equal(exe.readUInt16LE(pe + 24 + 68), 2, 'Windows GUI subsystem: no console window');
@@ -122,7 +125,7 @@ function built() {
   const p = ps(['-File', PAYLOAD, '-Out', win]);
   assert.equal(p.status, 0, p.stdout + p.stderr);
   // The exe puts a copy of itself there too: the installer installs it as the uninstaller.
-  fs.copyFileSync(path.join(INSTALL, 'Install QAC Computer Guardian.exe'), path.join(win, 'Install QAC Computer Guardian.exe'));
+  fs.copyFileSync(path.join(INSTALL, INSTALLER), path.join(win, 'Install QAC Computer Guardian.exe'));
   builtCache = { out, win, mac: path.join(out, 'QAC Guardian'), log: r.stdout };
   return builtCache;
 }
@@ -132,8 +135,8 @@ test('the build puts the two installers in its QAC Guardian folder, each one who
   const s = built();
   assert.match(s.log, /every copy matches its source/);
   const has = (base, rels) => { for (const r of rels) assert.ok(fs.existsSync(path.join(base, r)), 'missing ' + r); };
-  assert.deepEqual(fs.readdirSync(s.mac).sort(), ['Install QAC Computer Guardian.exe', 'Install QAC Mac Guardian.app']);
-  assert.equal(sha(read(path.join(s.mac, 'Install QAC Computer Guardian.exe'))), sha(read(path.join(INSTALL, 'Install QAC Computer Guardian.exe'))));
+  assert.deepEqual(fs.readdirSync(s.mac).sort(), [INSTALLER, 'Install QAC Mac Guardian.app']);
+  assert.equal(sha(read(path.join(s.mac, INSTALLER))), sha(read(path.join(INSTALL, INSTALLER))));
   // The Mac installer app holds its scripts and the prebuilt app, so it can be copied on its own.
   const macApp = path.join(s.mac, 'Install QAC Mac Guardian.app');
   has(macApp, ['Contents/MacOS/Install QAC Mac Guardian', 'Contents/Info.plist', 'Contents/Resources/AppIcon.icns',
@@ -153,7 +156,7 @@ test('the build puts the two installers in its QAC Guardian folder, each one who
 });
 
 test('the Windows installer exe carries every file it installs', () => {
-  const exe = read(path.join(INSTALL, 'Install QAC Computer Guardian.exe'));
+  const exe = read(path.join(INSTALL, INSTALLER));
   for (const r of ['QAC Computer Guardian.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/update/windows_update.ps1', 'qac/shared/kb.json', 'qac/shared/password.json',
     'qac/shared/lessons.json', 'qac/windows/QacApp.ps1', 'qac/install/Install-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1', 'qac/install/Uninstall-QacWindows.ps1']) {
     assert.ok(exe.includes(Buffer.from('payload/' + r)), 'not inside the installer: ' + r);
@@ -178,6 +181,8 @@ test('the build leaves files it does not make (such as a note) alone and replace
     fs.mkdirSync(path.join(q, 'qac', 'shared'), { recursive: true });
     fs.mkdirSync(path.join(q, 'collect'), { recursive: true });
     for (const f of ['qac/shared/kb.json', 'collect/Assess-Windows.ps1', 'qac.ico', 'QAC Computer Guardian.exe']) fs.writeFileSync(path.join(q, f), 'old');
+    // Windows installers an earlier build put there: before 2.4.0 (no version in the name), and another version.
+    for (const f of ['Install QAC Computer Guardian.exe', 'Install QAC Computer Guardian 2.3.9.exe']) fs.writeFileSync(path.join(q, f), 'old');
     // A "Need a hand?" file, at the top of the folder and in the installers' folder: left alone.
     fs.writeFileSync(path.join(out, 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
     fs.writeFileSync(path.join(q, 'QAC helper.json'), '{"name":"Sam","contact":"sam@example.com"}');
@@ -186,14 +191,14 @@ test('the build leaves files it does not make (such as a note) alone and replace
     assert.equal(fs.readFileSync(path.join(q, 'note.txt'), 'utf8'), 'stand-in');
     assert.equal(fs.readFileSync(path.join(out, 'QAC helper.json'), 'utf8'), '{"name":"Alex Example","contact":"alex@example.com"}');
     assert.equal(fs.readFileSync(path.join(q, 'QAC helper.json'), 'utf8'), '{"name":"Sam","contact":"sam@example.com"}');
-    assert.deepEqual(fs.readdirSync(q).sort(), ['Install QAC Computer Guardian.exe', 'Install QAC Mac Guardian.app', 'QAC helper.json', 'note.txt']);
+    assert.deepEqual(fs.readdirSync(q).sort(), [INSTALLER, 'Install QAC Mac Guardian.app', 'QAC helper.json', 'note.txt']);
     // -Apps: only that installer; the other one goes, the note and the helper stay.
     const r2 = ps(['-File', BUILD, '-Out', out, '-Apps', 'Mac', '-AllowMissingApp']);
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
     assert.deepEqual(fs.readdirSync(q).sort(), ['Install QAC Mac Guardian.app', 'QAC helper.json', 'note.txt']);
     const r3 = ps(['-File', BUILD, '-Out', out, '-Apps', 'Windows', '-AllowMissingApp']);
     assert.equal(r3.status, 0, r3.stdout + r3.stderr);
-    assert.deepEqual(fs.readdirSync(q).sort(), ['Install QAC Computer Guardian.exe', 'QAC helper.json', 'note.txt']);
+    assert.deepEqual(fs.readdirSync(q).sort(), [INSTALLER, 'QAC helper.json', 'note.txt']);
     assert.ok(s);
   } finally { rm(out); }
 });
@@ -573,7 +578,7 @@ test('Windows: the installer exe copied on its own (renamed, nothing beside it) 
   try {
     fs.mkdirSync(lone, { recursive: true });
     const exe = path.join(lone, 'setup copy.exe');
-    fs.copyFileSync(path.join(INSTALL, 'Install QAC Computer Guardian.exe'), exe);
+    fs.copyFileSync(path.join(INSTALL, INSTALLER), exe);
     fs.writeFileSync(path.join(lone, 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
     // C:\Windows\Temp cannot be listed by an ordinary user: the folder is read from the running
     // install script's command line, then checked by its exact path.

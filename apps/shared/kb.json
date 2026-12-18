@@ -1256,39 +1256,39 @@
   {
    "name": "Microsoft Office 2007",
    "re": "office.*2007",
-   "why": "support ended in October 2017"
+   "why": "support ended in October 2017, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
   },
   {
    "name": "Microsoft Office 2010",
    "re": "office.*2010",
-   "why": "support ended in October 2020"
+   "why": "support ended in October 2020, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
   },
   {
    "name": "Microsoft Office 2013",
    "re": "office.*2013",
-   "why": "support ended in April 2023"
+   "why": "support ended in April 2023, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
   },
   {
    "name": "Microsoft Office 2016",
    "re": "office.*2016",
-   "why": "support ended in October 2025"
+   "why": "support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
   },
   {
    "name": "Microsoft Office 2019",
    "re": "office.*2019",
-   "why": "support ended in October 2025"
+   "why": "support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
   },
   {
    "name": "Microsoft Office 2021",
    "re": "office.*2021",
-   "why": "support ended in October 2026"
+   "why": "support ended in October 2026, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
   },
   {
    "name": "Microsoft Office 2011 for Mac",
    "re": "^microsoft (word|excel|powerpoint|outlook)$",
    "platform": "macos",
    "minVersion": "15",
-   "why": "support ended in 2017"
+   "why": "support ended in 2017, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
   },
   {
    "name": "Adobe Reader (old)",

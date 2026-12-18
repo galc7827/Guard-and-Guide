@@ -14,7 +14,7 @@
 		</data>
 		<key>Resources/app/kb.js</key>
 		<data>
-		6sbFE7Jj58yspmlzGd/c6eQ2NsU=
+		SDcHGIWFmnq+8PxRWMcG2qd1xz0=
 		</data>
 		<key>Resources/app/password.js</key>
 		<data>
@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/collect/assess-mac.sh</key>
 		<data>
-		NI5ZrSV+4ZjnMC1yV90r/aQEKcQ=
+		0Z4LUnJTFZMp3b+Ovv+CeLVur6Q=
 		</data>
 		<key>Resources/collect/mac-update/extensions.js</key>
 		<data>
@@ -30,7 +30,7 @@
 		</data>
 		<key>Resources/collect/mac-update/helper.js</key>
 		<data>
-		z4EhlNzNaU1ACBja/feUr7wDju4=
+		yE7p07RJbmxWTQDDh3r+gtN5NlA=
 		</data>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
 		<data>
@@ -38,7 +38,7 @@
 		</data>
 		<key>Resources/collect/rules.json</key>
 		<data>
-		Kkd4Pw1nVMAtl6IIh0E2uNKR6HM=
+		dozU0Frf2OnfKDPslG52Y/cdmEg=
 		</data>
 		<key>Resources/collect/update-mac.sh</key>
 		<data>
@@ -81,7 +81,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			NEIYkh2yac+7sfkRWL0zVxydhPnX+n0BLpmUZ3qRuFs=
+			3W9lO6w8PzHbtpszrHN/YeJFdMFH/rXvM+slc9WngXs=
 			</data>
 		</dict>
 		<key>Resources/app/password.js</key>
@@ -95,7 +95,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			hcpei5VSsTsus+Qso9kkznFBmPx2SFlk35No02Ukm94=
+			nfFW3fGy5WnKKCYFLTWPj9iBAn1flBM8qkv0Pajbf4Y=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/extensions.js</key>
@@ -109,7 +109,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			mY6R9M2xy3UXIWw4KbnLbw3HP5qk7WX1OOr2LcBGocs=
+			PvW3408tWWYEP1LDkJLnfMVkvG5sTiyRdKc/DYld19c=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
@@ -123,7 +123,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			FGuLiY4rwX1hDZxcdQN+QZAv7GSuYfEX/opT48wFsOs=
+			ffhzf15hk54wTHV2Crce2h24vlC9XGsk+JVhKkQHjvw=
 			</data>
 		</dict>
 		<key>Resources/collect/update-mac.sh</key>

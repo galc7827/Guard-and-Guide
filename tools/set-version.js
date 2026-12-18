@@ -41,7 +41,9 @@ const PLACES = [
   ['tools/qac-installer/Installer.cs', /^\[assembly: AssemblyFileVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-launcher/QacLauncher.cs', /^\[assembly: AssemblyVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-launcher/QacLauncher.cs', /^\[assembly: AssemblyFileVersion\("([^"]*)"\)\]/m, four],
-  ['tools/qac-launcher/QacLauncher.cs', /^\[assembly: AssemblyInformationalVersion\("([^"]*)"\)\]/m]
+  ['tools/qac-launcher/QacLauncher.cs', /^\[assembly: AssemblyInformationalVersion\("([^"]*)"\)\]/m],
+  ['README.md', /\*\*Install QAC Computer Guardian ([0-9.]+)\.exe\*\*/],
+  ['README.md', /\*\*Install QAC Mac Guardian ([0-9.]+)\.zip\*\*/]
 ];
 
 function readVersion() {

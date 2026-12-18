@@ -631,11 +631,13 @@ function choices(argv) {
     var k = '$' + lc(a.name);
     if (byName[k]) return;
     var r = rvBy[k] && rvBy[k].app ? rvBy[k] : null;
+    // Never set to Remove for the person, whatever the rules say: the reason shows, and only they
+    // choose Remove.
     byName[k] = newRow({
       name: clean(a.name, 200), version: clean(plistVersion(root + p + '/Contents/Info.plist') || a.version, 60), icon: safeIcon(a.icon),
       kind: r ? r.kind : null, verdict: r ? r.verdict : null, why: r ? sentence(r.why) : '',
       id: clean(a.bundleId, 200) || null, bundleId: clean(a.bundleId, 200) || null, path: p, store: a.signer === 'App Store',
-      canRemove: true, action: r && r.verdict === 'remove' ? 'remove' : 'keep', suggested: !!r
+      canRemove: true, action: 'keep', suggested: !!r
     });
   });
   // An app's own uninstaller is shown with that app, not as an app of its own; removing the app

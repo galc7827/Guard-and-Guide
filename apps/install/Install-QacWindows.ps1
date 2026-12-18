@@ -1,5 +1,5 @@
 # QAC Computer Guardian (Windows): the installer window. Started by
-# "Install QAC Computer Guardian.exe" (no console window), as administrator.
+# "Install QAC Computer Guardian <version>.exe" (no console window), as administrator.
 # It installs or upgrades the app into C:\Program Files\QAC Computer Guardian, keeping the
 # person's settings and past checks. The steps themselves are in QacInstallCommon.ps1.
 #

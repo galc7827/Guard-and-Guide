@@ -308,7 +308,7 @@ test('update-mac.sh --list-only: the suggestions use the report\'s rules and eve
     const report = Engine.appReview(Engine.prepare(scan())).filter((x) => x.name !== 'Ghost');
     assert.deepEqual(out.programs.filter((p) => p.kind).map((p) => [p.name, p.kind, p.verdict]).sort(),
       report.map((x) => [x.name, x.kind, x.verdict]).sort());
-    assert.deepEqual([by.MacKeeper.action, by.MacKeeper.path, by.MacKeeper.canRemove], ['remove', '/Applications/MacKeeper.app', true]);
+    assert.deepEqual([by.MacKeeper.verdict, by.MacKeeper.action, by.MacKeeper.path, by.MacKeeper.canRemove], ['remove', 'keep', '/Applications/MacKeeper.app', true], 'suggested for removal, but Remove is never set for the person');
     assert.deepEqual([by.TeamViewer.verdict, by.TeamViewer.action], ['ask', 'keep'], 'remote tools are asked about, not removed');
     assert.equal(by['Adobe Flash Player'].source, 'none');
     assert.match(by['Adobe Flash Player'].why, /remove it by hand/);
@@ -924,7 +924,7 @@ test('helper: Homebrew can be installed on Apple silicon with macOS 15 or later,
     for (const n of ['TeamViewer', 'Pat\'s Tool & Co', 'zoom.us', 'Adobe Acrobat', 'MacKeeper']) {
       assert.deepEqual([by[n].newer, by[n].canUpdate, !!by[n].handover], [true, false, false], n);
     }
-    assert.equal(by.MacKeeper.action, 'remove');
+    assert.equal(by.MacKeeper.action, 'keep', 'suggested for removal, but Remove is never set for the person');
     assert.equal(by.Spotify.canUpdate, false);
 
     // An Intel Mac, or one older than macOS 15: nothing to install, and nothing handed over.

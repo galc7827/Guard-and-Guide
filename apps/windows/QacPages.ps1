@@ -1325,6 +1325,22 @@ function Show-QacHistoryPage($Panel, $Model) {
             $btn.Add_Click({ param($s, $e) Invoke-QacAction $s.Tag.action $s.Tag.arg })
             [void]$sp.Children.Add($btn)
         } else {
+            # An update run: its technical log, for whoever helps with the PC, while it is kept.
+            $log = $null
+            if (Get-Command Get-QacUpdateLogPath -ErrorAction SilentlyContinue) { $log = Get-QacUpdateLogPath "$($h.at)" }
+            if ($log) {
+                $lt = New-Object Windows.Controls.TextBlock
+                $lt.FontSize = 14; $lt.VerticalAlignment = 'Center'; $lt.Margin = '12,0,0,0'
+                $hl = New-Object Windows.Documents.Hyperlink
+                [void]$hl.Inlines.Add('Technical log')
+                $hl.Foreground = Get-Brush '#36413A'
+                $hl.Tag = "$($h.at)"
+                [Windows.Automation.AutomationProperties]::SetAutomationId($hl, ('Log-' + "$($h.at)"))
+                $hl.Add_Click({ param($s, $e) Invoke-QacAction 'openLog' $s.Tag })
+                [void]$lt.Inlines.Add($hl)
+                [Windows.Controls.Grid]::SetColumn($lt, 3)
+                [void]$g.Children.Add($lt)
+            }
             $b = New-Object Windows.Controls.Border
             $b.Padding = '22,14,22,14'; $b.MinHeight = 84
             $b.Background = Get-Brush '#FFFFFF'

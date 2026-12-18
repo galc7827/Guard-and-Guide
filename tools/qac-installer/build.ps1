@@ -1,4 +1,4 @@
-# QAC Computer Guardian, for development: builds "Install QAC Computer Guardian.exe" (into
+# QAC Computer Guardian, for development: builds "Install QAC Computer Guardian <version>.exe" (into
 # apps\install) from Installer.cs, with the .NET Framework 4 compiler that Windows includes. Every
 # file it installs (tools\qac-build\windows-payload.ps1 lists them) is built into it, so the exe
 # works on its own: build the app (tools\qac-launcher\build.ps1) first. It writes built.sha256, which
@@ -8,7 +8,12 @@
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $here)
-$exe = Join-Path $repo 'apps\install\Install QAC Computer Guardian.exe'
+# Its name carries the version (VERSION), such as "Install QAC Computer Guardian 2.4.0.exe", so a
+# copy says which one it is. Installers of other versions in apps\install are removed once it is built.
+$version = ([IO.File]::ReadAllText((Join-Path $repo 'VERSION'))).Trim()
+if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'VERSION is not a version such as 2.4.0.' }
+$name = 'Install QAC Computer Guardian ' + $version + '.exe'
+$exe = Join-Path $repo ('apps\install\' + $name)
 $ico = Join-Path $repo 'apps\brand\qac.ico'
 if (-not (Test-Path $ico)) { throw 'apps\brand\qac.ico is missing: run apps\brand\make-icon.ps1 first.' }
 
@@ -21,6 +26,10 @@ $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$exe" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll @res (Join-Path $here 'Installer.cs')
 if ($LASTEXITCODE) { throw "csc failed ($LASTEXITCODE)." }
+foreach ($old in [IO.Directory]::GetFiles((Join-Path $repo 'apps\install'), 'Install QAC Computer Guardian*.exe')) {
+    $n = [IO.Path]::GetFileName($old)
+    if ($n -ne $name -and $n -match '^Install QAC Computer Guardian( [0-9.]+)?\.exe$') { Remove-Item -LiteralPath $old -Force }
+}
 
 # Text files are hashed without carriage returns, so line endings do not matter.
 $sha = [Security.Cryptography.SHA256]::Create()
@@ -34,7 +43,7 @@ $lines = @(
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-installer/app.manifest'
     (Get-Sha $ico $false) + '  apps/brand/qac.ico'
     foreach ($p in $payload) { (Get-Sha $p.Repo ($p.Repo -match '\.(ps1|json)$')) + '  ' + $p.RepoRel }
-    (Get-Sha $exe $false) + '  apps/install/Install QAC Computer Guardian.exe'
+    (Get-Sha $exe $false) + '  apps/install/' + $name
 )
 [IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")
 Write-Host "Built $exe"

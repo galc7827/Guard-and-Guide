@@ -373,6 +373,25 @@ function Update-QacData {
 }
 
 # The model for one past check (the checks up to it), by its time.
+# The technical log of the update run History shows at this time (its finish, or its start when it
+# has none), while it is still kept: UpdateCore.ps1 writes one for each run and keeps the newest 30.
+function Get-QacUpdateLogPath([string]$At) {
+    $S = $script:QS
+    if (-not $At -or -not $S.paths -or -not $S.data) { return $null }
+    foreach ($r in @($S.data.updates)) {
+        if (-not $r) { continue }
+        $t = "$($r.finishedAt)"
+        if (-not $t) { $t = "$($r.startedAt)" }
+        if ($t -ne $At) { continue }
+        $name = "$($r.log)"
+        if ($name -cnotmatch '^update [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{6}\.log$') { return $null }
+        $p = [IO.Path]::Combine($S.paths.DataDir, 'logs', $name)
+        if ([IO.File]::Exists($p)) { return $p }
+        return $null
+    }
+    return $null
+}
+
 function Get-QacModelAt([string]$At) {
     $S = $script:QS
     $upTo = @()
@@ -393,6 +412,12 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
         'openCheck' {
             $m = Get-QacModelAt $Arg
             if ($m) { Show-QacCheckDetail $S.ReportPanel $m; $S.detailModel = $m; $S.historyDetail = $true; $S.ReportScroll.ScrollToTop(); Invoke-QacStagger $S.ReportPanel }
+        }
+        'openLog' {
+            # Notepad from Windows' own folder. It runs as administrator, as this window does: the
+            # log is in the data folder, which only administrators can read.
+            $p = Get-QacUpdateLogPath $Arg
+            if ($p) { try { Start-Process -FilePath ([IO.Path]::Combine([Environment]::SystemDirectory, 'notepad.exe')) -ArgumentList ('"' + $p + '"') } catch {} }
         }
         'saveReport' {
             $m = $S.model

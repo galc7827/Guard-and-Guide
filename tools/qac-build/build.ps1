@@ -1,7 +1,7 @@
 # QAC, for development: puts the two installers in a folder, from the repository.
 #   powershell -ExecutionPolicy Bypass -File tools\qac-build\build.ps1 -Out Release
 # Into <Out>\QAC Guardian\ go the two installers, each one whole, so either can be copied on its
-# own: "Install QAC Computer Guardian.exe" carries the files it installs inside itself
+# own: "Install QAC Computer Guardian <version>.exe" carries the files it installs inside itself
 # (tools\qac-installer\build.ps1), and "Install QAC Mac Guardian.app" gets its install scripts and
 # the prebuilt app in its Contents/Resources/qac. What this build made there before is cleared
 # first (also the files that versions before 1.9.1 kept beside the installers); other files are
@@ -64,11 +64,16 @@ $qac = Join-Path $Out 'QAC Guardian'
 # 'qac.ico', 'QAC Computer Guardian.exe'; 'app', 'lib' and 'WebView2' before that), so no old file
 # stays behind and a kind that is not wanted is gone.
 Clear-Managed $qac @('app', 'collect', 'qac', 'lib', 'WebView2', 'qac.ico', 'QAC Computer Guardian.exe', 'Install QAC Computer Guardian.exe', 'Install QAC Mac Guardian.app')
+# The Windows installer's name carries its version (since 2.4.0): installers of other versions go too.
+foreach ($old in [IO.Directory]::GetFiles($qac, 'Install QAC Computer Guardian *.exe')) {
+    if ([IO.Path]::GetFileName($old) -match '^Install QAC Computer Guardian [0-9.]+\.exe$') { Remove-Item -LiteralPath $old -Force }
+}
 
 # --- Windows -----------------------------------------------------------------------------------
 # One file: the files it installs are built into it (tools\qac-installer\build.ps1).
 if ($Apps -ne 'Mac') {
-    Copy-One (K 'apps\install\Install QAC Computer Guardian.exe') (Join-Path $qac 'Install QAC Computer Guardian.exe')
+    $winName = 'Install QAC Computer Guardian ' + ([IO.File]::ReadAllText((K 'VERSION'))).Trim() + '.exe'
+    Copy-One (K ('apps\install\' + $winName)) (Join-Path $qac $winName)
 }
 
 # --- Mac ---------------------------------------------------------------------------------------

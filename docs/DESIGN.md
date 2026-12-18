@@ -146,8 +146,8 @@ their own name:
     puts it in place (never half written; Mac: mode 600). Remove deletes the file. The sidebar card
     changes at once.
 
-**Small screens (Windows).** The app fits every window from the smallest laptop screen up (1280 x 720
-at 150% scaling) and can be made as narrow as 720 (half a laptop screen). On a short screen the
+**Small screens.** Both apps fit every window from the smallest laptop screen up and can be made as
+narrow as 720 (half a laptop screen). Windows: from 1280 x 720 at 150% scaling. On a short screen the
 whole page is drawn a touch smaller (down to 88%), as before. Then each part fits itself to its room:
 - The sidebar: in a short window its list is tighter and scrolls if it still does not fit, so the
   "Need a hand?" card and the version line always show. When the page is less than 960 wide it
@@ -160,6 +160,13 @@ whole page is drawn a touch smaller (down to 88%), as before. Then each part fit
 - Rows of tiles go to fewer per row as the page narrows: the report's four tiles to two, Home's
   three training tiles to one under another. A line with two things (the page footer, Settings'
   last line) puts the second under the first rather than cutting it off.
+- Mac: the window can be as small as 720 x 560. The page column is 820 wide when there is room and
+  narrows to 560; the sidebar is a rail of icons when the window is less than 960 wide and its list
+  is tighter when it is less than 700 high, with "Need a hand?" as the small sign when the card has
+  no room. Tiles go fewer to a row as on Windows; in a narrow column an app's choices go under its
+  name, the search box under the tabs, and a report row's detail under its title. While the window
+  is resized by hand the page keeps its width (scrolling sideways if it must) and is drawn again
+  when the resize ends.
 
 **Title bar.** Windows 11: deep green with white text (the system draws it; Windows 10 keeps its
 standard bar). Mac: the sidebar's green runs up under the window buttons.

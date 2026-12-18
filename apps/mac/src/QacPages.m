@@ -322,22 +322,23 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   NSArray *tiles = @[@[@"shieldCheck", @"Scam safety", @"Short lessons on spotting scams by phone, email and text"],
                      @[@"lock", @"Password strength", @"See how strong a password is, and how to make a better one"],
                      @[@"bulb", @"Learn about AI", @"What it is, what it is good for, and how to use it safely"]];
-  CGFloat gw = floor((QW - 32) / 3), maxH = 0;
-  NSMutableArray *rows = [NSMutableArray array];
+  // three side by side, or one under another in a narrow column
+  NSInteger per = QFlowCount(QW, @[@3, @1], 210, 16);
+  CGFloat gw = floor((QW - 16 * (per - 1)) / per);
+  NSMutableArray *rows = [NSMutableArray array], *hs = [NSMutableArray array];
   for (NSInteger i = 0; i < 3; i++) {
     QRow *r = QMakeRow(col, y, 10, NO, self, @selector(homeTile:), i);
     r.radius = 16;
     r.border = QC(kQLine);
-    r.frame = NSMakeRect(i * (gw + 16), y, gw, 10);
+    r.frame = NSMakeRect((i % per) * (gw + 16), y, gw, 10);
     QMakeTile(r, tiles[i][0], @"good", 20, 18, 40);
     QMakeLineIcon(r, @"arrow", kQText3, gw - 20 - 18, 22, 18);
     NSTextField *t = QLine(r, tiles[i][1], QSignFont(18), QC(kQInk), 20, 18 + 40 + 14, gw - 40, NSTextAlignmentLeft);
     NSTextField *d = QText(r, tiles[i][2], QF(14, NO), QC(kQText3), 20, NSMaxY(t.frame) + 6, gw - 40);
-    maxH = MAX(maxH, NSMaxY(d.frame) + 20);
+    [hs addObject:@(NSMaxY(d.frame) + 20)];
     [rows addObject:r];
   }
-  for (QRow *r in rows) r.frame = NSMakeRect(r.frame.origin.x, y, gw, maxH);
-  y += maxH + 28;
+  y = QFlowRows(rows, hs, per, y, 16) + 28;
   y = [self footer:y];
   [self endColumn:y];
 }
@@ -467,12 +468,14 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       freePct = -1;
     }
     NSArray *tiles = @[@[@"monitor", @"macOS updates", sysV, sysW], @[@"grid", @"Apps", swV, swW], @[@"shield", @"Protection", secV, secW], @[@"drive", @"Storage", stV, stW]];
-    CGFloat tw = floor((QW - 3 * 16) / 4), th = 0;
-    NSMutableArray *cards = [NSMutableArray array];
+    // four side by side, or two to a row in a narrow column
+    NSInteger per = QFlowCount(QW, @[@4, @2, @1], 170, 16);
+    CGFloat tw = floor((QW - 16 * (per - 1)) / per);
+    NSMutableArray *cards = [NSMutableArray array], *hs = [NSMutableArray array];
     for (NSInteger i = 0; i < 4; i++) {
       NSArray *t = tiles[i];
       QCard *c = QMakeCard(col, y, tw, 0xFFFFFF, kQLine);
-      c.frame = NSMakeRect(i * (tw + 16), y, tw, 100);
+      c.frame = NSMakeRect((i % per) * (tw + 16), y, tw, 100);
       QMakeTile(c, t[0], @"green", 18, 18, 40);
       QMakeIcon(c, t[3], tw - 18 - 20, 28, 20);
       NSTextField *lab = QLine(c, t[1], QF(13, NO), QC(kQText4), 18, 72, tw - 36, NSTextAlignmentLeft);
@@ -485,11 +488,10 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
         [c addSubview:bar];
         b += 16;
       }
-      th = MAX(th, b + 18);
+      [hs addObject:@(b + 18)];
       [cards addObject:c];
     }
-    for (QCard *c in cards) c.frame = NSMakeRect(c.frame.origin.x, y, tw, th);
-    y += th + 28;
+    y = QFlowRows(cards, hs, per, y, 16) + 28;
   }
 
   // ---- before and after
@@ -646,8 +648,10 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
         for (NSDictionary *it in items) {
           NSString *st = QStr(it[@"status"]);
           QMakeIcon(box, [st isEqualToString:@"unknown"] ? @"pending" : st, 78, by + 10, 20);
-          NSTextField *t = QText(box, QStr(it[@"title"]), QF(15, YES), QC(kQInk), 110, by + 9, 300);
-          NSTextField *d = QText(box, QStr(it[@"detail"]), QF(14, NO), QC(kQText4), 424, by + 10, QW - 424 - 22);
+          // (in a narrow column the detail goes under the title)
+          BOOL under = QW < 760;
+          NSTextField *t = QText(box, QStr(it[@"title"]), QF(15, YES), QC(kQInk), 110, by + 9, under ? QW - 110 - 22 : 300);
+          NSTextField *d = QText(box, QStr(it[@"detail"]), QF(14, NO), QC(kQText4), under ? 110 : 424, under ? NSMaxY(t.frame) + 2 : by + 10, under ? QW - 110 - 22 : QW - 424 - 22);
           by = MAX(NSMaxY(t.frame), NSMaxY(d.frame)) + 10;
         }
         box.frame = NSMakeRect(0, cy, QW, by + 8);
@@ -688,7 +692,9 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
                 : last < first ? [NSString stringWithFormat:@"Down %@ since this app was set up", QPlural(first - last, @"point", @"points")]
                 : @"The same as when this app was set up";
     QText(c, t, QF(15, NO), QC(kQText3), 28, 54, 300);
-    NSArray *shown = checks.count > 4 ? [checks subarrayWithRange:NSMakeRange(checks.count - 4, 4)] : checks;
+    // the last scores, as many as fit beside the words (four in a full column, two at the least)
+    NSInteger fit = MAX(2, MIN(4, (NSInteger)floor((QW - 312) / 126)));
+    NSArray *shown = checks.count > fit ? [checks subarrayWithRange:NSMakeRange(checks.count - fit, fit)] : checks;
     CGFloat sw = 56 + 2 * (3 + 2), x = QW - 28 - shown.count * sw - (shown.count - 1) * (12 + 36 + 12);
     for (NSInteger i = 0; i < (NSInteger)shown.count; i++) {
       NSDictionary *e = shown[i];

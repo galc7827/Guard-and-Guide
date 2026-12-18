@@ -63,10 +63,14 @@ test('QAC Mac Guardian: the page keeps the classic scroll bar (never the kind th
     'set when the window is made, and again whenever macOS changes its scroll bar style');
   assert.match(m, /- \(void\)scrollerStyleChanged:[\s\S]*?\[self keepScrollBars\];[\s\S]*?\[self layoutContent\];/);
   assert.match(m, /self\.scroll\.autohidesScrollers = YES;/, 'hidden only while everything fits');
-  // The page leaves room for the bar (it is beside the page, not over it), and the narrowest
-  // window still has room for the column, its margins and the bar, so no sideways scroll bar.
+  // The page leaves room for the bar (it is beside the page, not over it), and the column is as
+  // wide as the room beside the sidebar less its margins and the bar; the narrowest window (720,
+  // with the rail of icons) still has room for the narrowest column, so no sideways scroll bar.
   assert.match(m, /contentSizeForFrameSize:self\.scroll\.frame\.size horizontalScrollerClass:nil\s*verticalScrollerClass:\(dh > clipH \+ 0\.5 \? \[NSScroller class\] : nil\)/);
-  assert.match(m, /scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy\];\s*self\.win\.contentMinSize = NSMakeSize\(MIN\(kQRailW \+ QW \+ 2 \* 20 \+ sbw, w\)/);
+  assert.match(m, /CGFloat sbw = \[NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy\];\s*return MAX\(kQColMin, MIN\(kQColMax, floor\(\(width - rail - sbw - 2 \* 20\) \/ 10\) \* 10\)\);/);
+  assert.match(m, /self\.win\.contentMinSize = NSMakeSize\(MIN\(720, w\), MIN\(560, h\)\);/);
+  const h = read('apps/mac/src/Qac.h'), num = (k) => Number((h.match(new RegExp('#define ' + k + ' ([0-9.]+)')) || [])[1]);
+  assert.ok(720 - num('kQRailNarrow') - 16 - 2 * 20 >= num('kQColMin'), 'the narrowest window has room for the narrowest column');
   assert.match(m, /- \(void\)endColumn:\(CGFloat\)y \{\s*self\.col\.frame = [^\n]*\n\s*\[self placeColumn\];\s*\}/, 'one place sizes the page');
   // No other scroll view in the app that could fade its scroll bar.
   for (const f of fs.readdirSync(path.join(ROOT, 'apps/mac/src')).filter((x) => x.endsWith('.m'))) {

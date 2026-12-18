@@ -5,6 +5,10 @@ everywhere (see "Build" in README.md).
 
 ## 2.5.0 - 2026-12-18
 
+- **Mac: fits smaller screens too.** The window can be made as small as 720 x 560 (it could not be
+  narrower than about 1120 before, so on a small screen the page scrolled sideways). The page narrows
+  to fit, the sidebar becomes a rail of icons in a narrow window, and "Need a hand?" no longer
+  disappears on a 13-inch screen: in a short window it is a small sign with its words in a tooltip.
 - **Windows: fits smaller screens.** Every page works from the smallest laptop screens up (1280 x 720
   at 150% scaling), and the window can be made as narrow as 720, such as half a laptop screen.
 - **The sidebar:** in a narrow window it becomes a rail of icons, each name in a tooltip, with

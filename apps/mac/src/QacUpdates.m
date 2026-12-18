@@ -321,14 +321,16 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   self.tabs.target = self;
   self.tabs.action = @selector(tabChanged:);
   [self.col addSubview:self.tabs];
-  self.search = [[NSSearchField alloc] initWithFrame:NSMakeRect(QW - 260, y + 1, 260, 28)];
+  // the search box at the right of the tabs, or under them when the column is too narrow for both
+  BOOL searchUnder = NSMaxX(tabs.frame) + 16 > QW - 260;
+  self.search = [[NSSearchField alloc] initWithFrame:searchUnder ? NSMakeRect(0, y + 46, MIN(QW, 320), 28) : NSMakeRect(QW - 260, y + 1, 260, 28)];
   self.search.placeholderString = @"Search apps";
   self.search.centersPlaceholder = NO;   // at the left, as on newer macOS (macOS 10.13 and older centre it)
   self.search.font = QF(14, NO);
   self.search.stringValue = self.query ?: @"";
   self.search.delegate = self;
   [self.col addSubview:self.search];
-  y += 46;
+  y += searchUnder ? 46 + 42 : 46;
   NSArray *notes2 = [self programNotes];
   if (notes2.count) {
     NSTextField *n = QText(self.col, [notes2 componentsJoinedByString:@" "], QF(14, NO), QC(0x8A4500), 0, y, QW);
@@ -404,12 +406,15 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     if (![self rowShown:r]) continue;
     NSArray *opts = OptionsFor(r);
     CGFloat segW = opts.count ? opts.count * 76 + 6 : 80, textW = QW - 76 - segW - 44;
+    // In a narrow column the choices go under the words, so that a name is not cut short.
+    BOOL under = opts.count && textW < 300;
+    if (under) textW = QW - 76 - 24;
     NSString *meta = MetaText(r);
     if (Truthy(r[@"ignored"])) meta = meta.length ? [meta stringByAppendingString:@" \u00B7 ignored before"] : @"Ignored before";
     // The whole line is shown, on two lines or more when it needs them: a reason cut off in the
     // middle ("so the Mac cannot che...") tells a person nothing.
     CGFloat mh = ceil([meta boundingRectWithSize:NSMakeSize(textW, 1000) options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName: QF(14, NO)}].size.height);
-    CGFloat h = MAX(76, 40 + mh + 16);
+    CGFloat h = under ? 40 + mh + 10 + 32 + 16 : MAX(76, 40 + mh + 16);
     QRow *c = QMakeRow(list, y, h, shown > 0, nil, NULL, i);
     shown++;
     self.rowSegs[@(i)] = c;
@@ -429,7 +434,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     NSTextField *mt = QText(c, meta, QF(14, NO), QC(kQText4), 76, 40, textW);
     mt.toolTip = meta;
     if (opts.count) {
-      QChoices *seg = [[QChoices alloc] initWithFrame:NSMakeRect(QW - segW - 20, floor((h - 32) / 2), segW, 32)];
+      QChoices *seg = [[QChoices alloc] initWithFrame:under ? NSMakeRect(76, 40 + mh + 10, segW, 32) : NSMakeRect(QW - segW - 20, floor((h - 32) / 2), segW, 32)];
       seg.segmentCount = opts.count;
       NSMutableArray *names = [NSMutableArray array], *tints = [NSMutableArray array];
       NSDictionary *tint = @{@"update": QC(kQDeep), @"remove": QC(0x9F1F14), @"keep": QC(kQInk), @"ignore": QC(kQText3)};
@@ -442,6 +447,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
       seg.names = names;
       seg.tints = tints;
       [seg fit];
+      if (under) [seg setFrameOrigin:NSMakePoint(76, seg.frame.origin.y)];
       seg.tag = i;
       seg.target = self;
       seg.action = @selector(rowAction:);

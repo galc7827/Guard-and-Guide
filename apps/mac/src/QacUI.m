@@ -907,7 +907,10 @@ static NSString *NavIcon(NSString *page) {
   }
   NSColor *c = _selected ? QC(kQGreen) : (_hover && self.isEnabled) ? [NSColor whiteColor] : QC(0xE2ECE6);
   if (!self.isEnabled && !_selected) c = [c colorWithAlphaComponent:0.45];
-  QStrokeIcon(NavIcon(self.identifier), NSMakeRect(14, (b.size.height - 20) / 2, 20, 20), c, 2);
+  // In the rail of a narrow window: the icon alone (its name is in the tooltip).
+  BOOL iconOnly = b.size.width < 60;
+  QStrokeIcon(NavIcon(self.identifier), NSMakeRect(iconOnly ? floor((b.size.width - 20) / 2) : 14, (b.size.height - 20) / 2, 20, 20), c, 2);
+  if (iconOnly) return;
   NSDictionary *at = @{NSFontAttributeName: _selected ? QF(15, YES) : QFM(15), NSForegroundColorAttributeName: c};
   NSSize ts = [self.title sizeWithAttributes:at];
   [self.title drawAtPoint:NSMakePoint(46, (b.size.height - ts.height) / 2) withAttributes:at];
@@ -1129,6 +1132,22 @@ void QSetText(NSTextField *t, NSString *s, NSColor *c) {
   QSignLines(ps, f);
   t.attributedStringValue = [[NSAttributedString alloc] initWithString:s ?: @""
     attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: t.textColor ?: QC(kQInk), NSParagraphStyleAttributeName: ps}];
+}
+
+NSInteger QFlowCount(CGFloat w, NSArray *counts, CGFloat minW, CGFloat gap) {
+  for (NSNumber *c in counts) { NSInteger n = c.integerValue; if (n > 0 && (w - gap * (n - 1)) / n >= minW) return n; }
+  return [counts.lastObject integerValue];
+}
+
+CGFloat QFlowRows(NSArray *views, NSArray *heights, NSInteger per, CGFloat y, CGFloat gap) {
+  for (NSInteger s = 0; s < (NSInteger)views.count; s += per) {
+    CGFloat lh = 0;
+    NSInteger e = MIN((NSInteger)views.count, s + per);
+    for (NSInteger i = s; i < e; i++) lh = MAX(lh, [heights[i] doubleValue]);
+    for (NSInteger i = s; i < e; i++) { NSView *v = views[i]; v.frame = NSMakeRect(v.frame.origin.x, y, v.frame.size.width, lh); }
+    y += lh + (e < (NSInteger)views.count ? gap : 0);
+  }
+  return y;
 }
 
 CGFloat QLabelW(NSString *s, NSFont *f) {

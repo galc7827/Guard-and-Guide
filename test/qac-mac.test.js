@@ -1116,10 +1116,23 @@ test('apps/mac: a failed check shows only the plain error of the last line, neve
 test('apps/mac: small screens, the Updates item, the report, Uninstall and clicked text (audit)', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
-  // a 1024-point screen: the page scrolls sideways instead of being cut off; the help card never covers the pages
+  // Small screens (docs/DESIGN.md): the window can be as small as 720 x 560; the column narrows
+  // (560 to 820) and the sidebar becomes a rail of icons under 960 wide, tighter under 700 high.
+  // While a page is wider than the room (a hand resize under way) it scrolls sideways, never cut off.
   assert.match(main, /self\.scroll\.hasHorizontalScroller = YES;/);
   assert.match(main, /CGFloat dw = MAX\(floor\(cs\.width\), QW \+ 2 \* 20\);/);
-  assert.match(main, /self\.win\.contentMinSize = NSMakeSize\(MIN\(kQRailW \+ QW \+ 2 \* 20 \+ sbw, w\), MIN\(700, h\)\);/);
+  assert.match(main, /self\.win\.contentMinSize = NSMakeSize\(MIN\(720, w\), MIN\(560, h\)\);/);
+  const h = read(path.join(SRC, 'Qac.h'));
+  assert.match(h, /#define kQColMax 820\.0\s*#define kQColMin 560\.0\s*#define kQRailWide 248\.0\s*#define kQRailNarrow 76\.0/);
+  assert.match(main, /return MAX\(kQColMin, MIN\(kQColMax, floor\(\(width - rail - sbw - 2 \* 20\) \/ 10\) \* 10\)\);/);
+  const fit = between(main, '- (void)fitWindow {', '- (void)layoutContent {');
+  assert.match(fit, /CGFloat rw = s\.width < 960 \? kQRailNarrow : kQRailWide;\s*BOOL tight = s\.height < 700;/);
+  assert.match(fit, /if \(col != QW && !self\.win\.inLiveResize\) \{\s*QW = col;\s*if \(self\.curPage\.length\) \[self rebuild\];/, 'the page is drawn again at its new width, once a hand resize ends');
+  assert.match(fit, /- \(void\)windowDidResize:\(NSNotification \*\)n \{ \[self fitWindow\]; \}\s*- \(void\)windowDidEndLiveResize:\(NSNotification \*\)n \{ \[self fitWindow\]; \}/);
+  // in the rail, each page's name is its tooltip and "Need a hand?" a small sign with its words
+  assert.match(main, /if \(narrow\) b\.toolTip = it\[1\];/);
+  assert.match(main, /card\.toolTip = tip;\s*\[card setAccessibilityElement:YES\];/);
+  assert.match(ui, /BOOL iconOnly = b\.size\.width < 60;/);
   const card = between(main, '- (void)layoutHelpCard {', '- (void)navClicked:');
   assert.match(card, /BOOL room = top >= navBottom \+ 12;/);
   assert.match(card, /card\.hidden = !room \|\| busyText;/);
@@ -1147,7 +1160,7 @@ test('apps/mac: the sidebar is Home, Last report, Updates, History, Settings, a 
   const ui = read(path.join(SRC, 'QacUI.m'));
   assert.match(main, /@\[@"home", @"Home"\], @\[@"overview", @"Last report"\], @\[@"updates", @"Updates"\], @\[@"history", @"History"\], @\[@"settings", @"Settings"\],\s*@\[@"-", @"Training"\], @\[@"lessons", @"Scam safety"\], @\[@"passwords", @"Password strength"\], @\[@"ai", @"Learn about AI"\]\];/);
   // the label is plain text like "Need a hand?": 12 point semibold, the same pale green, in line with the icons, never a button
-  assert.match(main, /if \(\[it\[0\] isEqualToString:@"-"\]\) \{[\s\S]*?uppercaseString[\s\S]*?QF\(12, YES\), NSForegroundColorAttributeName: QC\(0xBFD4C8\)[\s\S]*?NSTextField \*tl = \[NSTextField labelWithAttributedString:cap\];\s*tl\.frame = NSMakeRect\(30, y \+ 18,[\s\S]*?y = NSMaxY\(tl\.frame\) \+ 6;\s*continue;/);
+  assert.match(main, /if \(\[it\[0\] isEqualToString:@"-"\]\) \{[\s\S]*?uppercaseString[\s\S]*?QF\(12, YES\), NSForegroundColorAttributeName: QC\(0xBFD4C8\)[\s\S]*?NSTextField \*tl = \[NSTextField labelWithAttributedString:cap\];\s*tl\.frame = NSMakeRect\(30, y \+ \(tight \? 10 : 18\),[\s\S]*?y = NSMaxY\(tl\.frame\) \+ \(tight \? 4 : 6\);\s*continue;/);
   assert.match(main, /else if \(\[p isEqualToString:@"ai"\]\) \[self buildAi\];/, 'the page is drawn by buildAi');
   assert.match(main, /goto home\|overview\|history\|passwords\|ai\|settings/, 'the test control opens it with goto ai');
   assert.match(ui, /@"home": @"home", @"overview": @"report", @"updates": @"refresh"/, 'Home has the house; Last report a page of lines');

@@ -21,6 +21,15 @@
 
 static NSString *const kName = @"QAC Mac Guardian";
 static NSString *const kVersion = QAC_VERSION;
+CGFloat QW = kQColMax, kQRailW = kQRailWide;
+
+// The page column for a window WIDTH wide whose sidebar is RAIL wide: as wide as the room beside
+// the sidebar allows (with margins and the scroll bar's room), from kQColMin to kQColMax, in
+// steps of 10 so that a small change of size does not draw the page again.
+static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
+  CGFloat sbw = [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
+  return MAX(kQColMin, MIN(kQColMax, floor((width - rail - sbw - 2 * 20) / 10) * 10));
+}
 
 @implementation QApp {
   NSTask *_lastTask;
@@ -95,16 +104,23 @@ static NSString *JSONString(NSString *t) {
 // The sidebar: the street sign's green from the top of the window (under its buttons) to the
 // bottom, the faded Q of the street, the QAC badge, the pages, and at the foot who to ask.
 - (void)makeRail:(CGFloat)h {
+  // In a narrow window a rail of icons (each page's name in its tooltip); in a short one the list
+  // is tighter, so that "Need a hand?" and the version line keep their room (docs/DESIGN.md
+  // "Small screens").
+  BOOL narrow = kQRailW < kQRailWide, tight = self.railTight;
   QRail *rail = [[QRail alloc] initWithFrame:NSMakeRect(0, 0, kQRailW, h)];
   rail.autoresizingMask = NSViewHeightSizable;
   __weak QApp *me = self;
   rail.onLayout = ^{ [me layoutHelpCard]; };
   self.railView = rail;
   // the badge and the app's name, under the window's buttons
-  NSSize bs = [QBadge sizeFor:22];
-  QBadge *badge = [[QBadge alloc] initWithFrame:NSMakeRect(20, 54, bs.width, bs.height)];
-  badge.fontSize = 22;
+  CGFloat fs = narrow ? 18 : 22;
+  NSSize bs = [QBadge sizeFor:fs];
+  QBadge *badge = [[QBadge alloc] initWithFrame:NSMakeRect(narrow ? floor((kQRailW - bs.width) / 2) : 20, 54, bs.width, bs.height)];
+  badge.fontSize = fs;
   [rail addSubview:badge];
+  CGFloat y = 54 + bs.height + (tight ? 14 : 24);
+  if (!narrow) {
   // the name, and under it the tagline in two short lines
   CGFloat tx = 20 + bs.width + 10, tw = kQRailW - tx - 10;
   NSTextField *n = QLine(rail, @"Mac Guardian", QF(15, YES), [NSColor whiteColor], tx, 48, tw, NSTextAlignmentLeft);
@@ -115,40 +131,47 @@ static NSString *JSONString(NSString *t) {
   tag.selectable = NO;
   tag.frame = NSMakeRect(tx, NSMaxY(n.frame) + 1, tw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
   [rail addSubview:tag];
-  CGFloat y = MAX(54 + bs.height, NSMaxY(tag.frame)) + 24;
+  y = MAX(54 + bs.height, NSMaxY(tag.frame)) + (tight ? 14 : 24);
+  }
+  CGFloat bh = tight ? 36 : 44;
+  self.railTraining = nil;
   self.navButtons = [NSMutableDictionary dictionary];
   // The pages that keep the Mac up to date; under the small label "TRAINING", the lessons.
   NSArray *items = @[@[@"home", @"Home"], @[@"overview", @"Last report"], @[@"updates", @"Updates"], @[@"history", @"History"], @[@"settings", @"Settings"],
                      @[@"-", @"Training"], @[@"lessons", @"Scam safety"], @[@"passwords", @"Password strength"], @[@"ai", @"Learn about AI"]];
   for (NSArray *it in items) {
     if ([it[0] isEqualToString:@"-"]) {
+      if (narrow) { y += tight ? 8 : 14; continue; }   // the rail: a gap instead of the label
       // a plain label, like "Need a hand?": it cannot be clicked or reached with the keyboard
       NSMutableAttributedString *cap = [[NSMutableAttributedString alloc] initWithString:[it[1] uppercaseString]
         attributes:@{NSFontAttributeName: QF(12, YES), NSForegroundColorAttributeName: QC(0xBFD4C8), NSKernAttributeName: @(0.7)}];
       NSTextField *tl = [NSTextField labelWithAttributedString:cap];
-      tl.frame = NSMakeRect(30, y + 18, kQRailW - 60, 16);
+      tl.frame = NSMakeRect(30, y + (tight ? 10 : 18), kQRailW - 60, 16);
       [rail addSubview:tl];
       self.railTraining = tl;
-      y = NSMaxY(tl.frame) + 6;
+      y = NSMaxY(tl.frame) + (tight ? 4 : 6);
       continue;
     }
-    QNav *b = [[QNav alloc] initWithFrame:NSMakeRect(16, y, kQRailW - 32, 44)];
+    QNav *b = [[QNav alloc] initWithFrame:narrow ? NSMakeRect(floor((kQRailW - 48) / 2), y, 48, bh) : NSMakeRect(16, y, kQRailW - 32, bh)];
     b.title = it[1];
+    if (narrow) b.toolTip = it[1];
     b.identifier = it[0];
     b.target = self;
     b.action = @selector(navClicked:);
     [rail addSubview:b];
     self.navButtons[it[0]] = b;
-    y += 48;
+    y += bh + (tight ? 2 : 4);
   }
   self.railBusy = [NSTextField wrappingLabelWithString:@""];
   self.railBusy.font = QF(13, NO);
   self.railBusy.textColor = QC(0xC4D8CC);
   self.railBusy.selectable = NO;
   self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
+  self.railBusy.hidden = narrow;   // (no room for its words: the pages' buttons are greyed)
   [rail addSubview:self.railBusy];
-  // at the foot: the version, and above it who to ask
-  NSTextField *v = QLine(rail, @"Version " QAC_VERSION, QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
+  // at the foot: the version (the number alone in the rail), and above it who to ask
+  NSTextField *v = narrow ? QLine(rail, QAC_VERSION, QF(11, NO), QC(0xBFD4C8), 4, h - 24 - 16, kQRailW - 8, NSTextAlignmentCenter)
+                          : QLine(rail, @"Version " QAC_VERSION, QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
   self.railVersion = v;
   [self placeHelpCard];
@@ -162,6 +185,7 @@ static NSString *JSONString(NSString *t) {
   self.helpName = nil;
   self.helpContact = nil;
   NSDictionary *hp = [self helperInfo];
+  if (hp && self.railView && self.railVersion && (kQRailW < kQRailWide || self.helpSmall)) { [self placeHelpSign:hp]; return; }
   if (hp && self.railView && self.railVersion) {
     QCard *card = [[QCard alloc] initWithFrame:NSMakeRect(16, 0, kQRailW - 32, 90)];
     card.fill = QC(kQDeep);
@@ -180,8 +204,32 @@ static NSString *JSONString(NSString *t) {
     card.frame = NSMakeRect(16, self.railVersion.frame.origin.y - 24 - ch, kQRailW - 32, ch);
     [self.railView addSubview:card];
     self.helpCard = card;
+    self.helpCardH = ch;
     [self layoutHelpCard];
   }
+}
+
+// "Need a hand?" as a small sign, its words in the tooltip (and read out by VoiceOver): in the rail
+// of a narrow window, and in a window too short for the card.
+- (void)placeHelpSign:(NSDictionary *)hp {
+  QCard *card = [[QCard alloc] initWithFrame:NSMakeRect(0, 0, 44, 44)];
+  card.fill = QC(kQDeep);
+  card.border = nil;
+  card.radius = 10;
+  NSTextField *q = QLine(card, @"?", QSignFont(20), [NSColor whiteColor], 0, 0, 44, NSTextAlignmentCenter);
+  q.frame = NSMakeRect(0, floor((44 - q.frame.size.height) / 2), 44, q.frame.size.height);
+  // (the same words as the card, kept for the state a test reads)
+  self.helpName = QText(card, hp[@"name"], QF(15, YES), [NSColor whiteColor], 0, 0, 44);
+  self.helpContact = QText(card, hp[@"contact"], QF(14, NO), QC(0xDCE8E1), 0, 0, 44);
+  self.helpName.hidden = self.helpContact.hidden = YES;
+  NSString *tip = [NSString stringWithFormat:@"Need a hand? %@, %@", hp[@"name"], hp[@"contact"]];
+  card.toolTip = tip;
+  [card setAccessibilityElement:YES];
+  [card setAccessibilityRole:NSAccessibilityStaticTextRole];
+  [card setAccessibilityLabel:tip];
+  [self.railView addSubview:card];
+  self.helpCard = card;
+  [self layoutHelpCard];
 }
 
 // The card sits above the version, but never over the pages' buttons: on a short window it moves
@@ -192,11 +240,16 @@ static NSString *JSONString(NSString *t) {
   if (!card || !self.railVersion) return;
   CGFloat ch = card.frame.size.height, navBottom = 0;
   for (NSString *k in self.navButtons) navBottom = MAX(navBottom, NSMaxY([self.navButtons[k] frame]));
-  CGFloat top = self.railVersion.frame.origin.y - 24 - ch;
+  // In the wide sidebar: the card when there is room for it, else the small sign.
+  if (kQRailW >= kQRailWide && self.helpCardH > 0) {
+    BOOL small = navBottom + 12 + self.helpCardH > self.railVersion.frame.origin.y - 8;
+    if (small != self.helpSmall) { self.helpSmall = small; [self placeHelpCard]; return; }
+  }
+  CGFloat top = self.railVersion.frame.origin.y - (ch < 60 ? 12 : 24) - ch;
   BOOL room = top >= navBottom + 12;
   if (!room && navBottom + 12 + ch <= self.railVersion.frame.origin.y - 8) { top = navBottom + 12; room = YES; }
-  [card setFrameOrigin:NSMakePoint(16, top)];
-  BOOL busyText = self.railBusy.stringValue.length > 0 && NSIntersectsRect(card.frame, self.railBusy.frame);
+  [card setFrameOrigin:NSMakePoint(ch < 60 && kQRailW < kQRailWide ? floor((kQRailW - card.frame.size.width) / 2) : 16, top)];
+  BOOL busyText = !self.railBusy.hidden && self.railBusy.stringValue.length > 0 && NSIntersectsRect(card.frame, self.railBusy.frame);
   card.hidden = !room || busyText;
 }
 
@@ -263,11 +316,12 @@ static NSString *JSONString(NSString *t) {
   self.win.releasedWhenClosed = NO;
   // Never brought back by macOS on the next start (with whatever page was showing).
   self.win.restorable = NO;
-  // (On a small screen, such as a 13-inch MacBook set to larger text, the window is as big as the
-  // screen allows: the page then scrolls sideways too, see layoutContent.)
-  // (The narrowest window still has room for the column, its margins and the scroll bar.)
-  CGFloat sbw = [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
-  self.win.contentMinSize = NSMakeSize(MIN(kQRailW + QW + 2 * 20 + sbw, w), MIN(700, h));
+  // It can be made as small as 720 x 560 (half of a laptop's screen): the sidebar and the page fit
+  // themselves to the room (fitWindow).
+  self.win.contentMinSize = NSMakeSize(MIN(720, w), MIN(560, h));
+  kQRailW = w < 960 ? kQRailNarrow : kQRailWide;
+  self.railTight = h < 700;
+  QW = ColumnFor(w, kQRailW);
   self.win.delegate = self;
   self.win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
   self.win.backgroundColor = QC(kQPaper);
@@ -319,7 +373,11 @@ static NSString *JSONString(NSString *t) {
   self.barText = [NSTextField labelWithString:@""];
   self.barText.font = QF(14, NO);
   self.barText.textColor = QC(kQText2);
-  self.barText.lineBreakMode = NSLineBreakByTruncatingTail;
+  // (on two lines when the bar is narrow, rather than cut short)
+  self.barText.cell.wraps = YES;
+  self.barText.lineBreakMode = NSLineBreakByWordWrapping;
+  self.barText.maximumNumberOfLines = 2;
+  self.barText.cell.truncatesLastVisibleLine = YES;
   [bar addSubview:self.barText];
   self.b1 = QBtn(bar, @"OK", 0, self, @selector(mainPressed:), 0, 0);
   self.b2 = QBtn(bar, @"Stop", 1, self, @selector(secondPressed:), 0, 0);
@@ -353,6 +411,35 @@ static NSString *JSONString(NSString *t) {
   [self layoutContent];
 }
 
+// Small screens (docs/DESIGN.md "Small screens"): after the window changes size, the sidebar is
+// made again when it should now be the rail of icons (or no longer) or tighter, and the page is
+// drawn again when its column should be a different width. While the window is being resized by
+// hand the page waits (it scrolls sideways if it must) and is drawn when the resize ends.
+- (void)fitWindow {
+  if (!self.win || !self.railView) return;
+  NSSize s = self.win.contentView.bounds.size;
+  CGFloat rw = s.width < 960 ? kQRailNarrow : kQRailWide;
+  BOOL tight = s.height < 700;
+  if (rw != kQRailW || tight != self.railTight) {
+    kQRailW = rw;
+    self.railTight = tight;
+    self.helpSmall = NO;
+    self.helpCardH = 0;
+    NSView *old = self.railView;
+    [self makeRail:s.height];
+    [old.superview replaceSubview:old with:self.railView];
+    self.content.frame = NSMakeRect(kQRailW, 0, s.width - kQRailW, s.height);
+    [self updateRail];
+  }
+  CGFloat col = ColumnFor(s.width, kQRailW);
+  if (col != QW && !self.win.inLiveResize) {
+    QW = col;
+    if (self.curPage.length) [self rebuild];
+  }
+}
+- (void)windowDidResize:(NSNotification *)n { [self fitWindow]; }
+- (void)windowDidEndLiveResize:(NSNotification *)n { [self fitWindow]; }
+
 - (void)layoutContent {
   NSRect b = self.content.bounds;
   CGFloat bh = self.bar.hidden ? 0 : kQBarH;
@@ -365,7 +452,8 @@ static NSString *JSONString(NSString *t) {
     btn.frame = NSMakeRect(x - w, (kQBarH - kQBtnH) / 2, w, kQBtnH);
     x -= w + 12;
   }
-  self.barText.frame = NSMakeRect(32, (kQBarH - 20) / 2, MAX(100, x - 44), 20);
+  CGFloat tw = MAX(100, x - 44), th = MIN(40, ceil([self.barText.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
+  self.barText.frame = NSMakeRect(32, floor((kQBarH - th) / 2), tw, th);
   [self.bar.superview addSubview:self.bar positioned:NSWindowAbove relativeTo:nil];
   [self placeColumn];
 }
@@ -925,6 +1013,7 @@ static NSString *JSONString(NSString *t) {
       NSMutableString *o = [NSMutableString string];
       [o appendFormat:@"win=%ld\npage=%@\nbusy=%d\ncheck=%d\nupd=%d working=%d ended=%d saved=%d dry=%d\nscreen=%@\nrun=%@\n",
         (long)self.win.windowNumber, self.curPage, [self isBusy], self.checkRunning, self.updActive, self.updWorking, self.updEnded, self.updSaved, self.updDry, self.updScreen ?: @"", self.runDir ?: @""];
+      [o appendFormat:@"col=%.0f rail=%.0f\n", QW, kQRailW];
       [o appendFormat:@"score=%@\nprograms=%lu tasks=%lu\nbar=%@ | %@ | %@\n", QStr(self.model[@"score"]), (unsigned long)self.programs.count, (unsigned long)self.tasks.count,
         self.barText.stringValue, self.b1.hidden ? @"-" : self.b1.title, self.b2.hidden ? @"-" : self.b2.title];
       for (NSDictionary *k in self.tasks) [o appendFormat:@"task %@ [%@] %@\n", k[@"title"], k[@"state"], k[@"detail"] ?: @""];

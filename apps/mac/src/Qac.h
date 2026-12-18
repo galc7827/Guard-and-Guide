@@ -13,9 +13,17 @@ int QRunJsHost(int argc, const char *argv[]);
 // The version of the whole product (VERSION; written here by tools/set-version.js).
 #define QAC_VERSION @"2.5.0"
 
-#define QW 820.0      // the width of the page column
-#define kQTop 32.0    // the space above it
-#define kQRailW 248.0 // the width of the green sidebar
+// Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
+// room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
+// in a narrow one. fitWindow (QacMain.m) sets both before a page is drawn; every page lays itself
+// out to QW.
+extern CGFloat QW;          // the width of the page column
+extern CGFloat kQRailW;     // the width of the green sidebar: 248, or kQRailNarrow
+#define kQColMax 820.0
+#define kQColMin 560.0
+#define kQRailWide 248.0
+#define kQRailNarrow 76.0
+#define kQTop 32.0    // the space above the column
 #define kQBarH 76.0   // the bar under a page, when it has one
 
 // ================================================================ THE QAC LOOK: shared pieces
@@ -181,6 +189,12 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 NSTextField *QText(NSView *parent, NSString *s, NSFont *f, NSColor *c, CGFloat x, CGFloat y, CGFloat w);
 NSTextField *QLine(NSView *parent, NSString *s, NSFont *f, NSColor *c, CGFloat x, CGFloat y, CGFloat w, NSTextAlignment a);
 CGFloat QLabelW(NSString *s, NSFont *f);   // the width a QLine needs to show S whole
+// How many items fit side by side in W, each at least MINW wide with GAP between them, from COUNTS
+// (the most first, such as @[@4, @2, @1]); the last of them when none does.
+NSInteger QFlowCount(CGFloat w, NSArray *counts, CGFloat minW, CGFloat gap);
+// Puts VIEWS (already placed across) in lines of PER from Y down, each line as tall as its tallest
+// (HEIGHTS), GAP between the lines; returns the bottom of the last.
+CGFloat QFlowRows(NSArray *views, NSArray *heights, NSInteger per, CGFloat y, CGFloat gap);
 // New words for a label made earlier (never set stringValue on one): its font, colour (C, or
 // the one it has) and line style stay, the road-sign typeface keeps its fixed line height.
 void QSetText(NSTextField *t, NSString *s, NSColor *c);
@@ -227,6 +241,9 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSTextField *railBusy, *helpName, *helpContact, *railVersion, *railTraining;
 @property (strong) NSMutableSet *openRows;          // the Full report rows that are open
 @property (strong) QCard *helpCard;
+@property BOOL railTight;   // a short window: the sidebar's list is tighter (fitWindow)
+@property BOOL helpSmall;   // "Need a hand?" as the small sign: the window is too short for the card
+@property CGFloat helpCardH;   // the card's height (0 until it has been made)
 // the report
 @property (strong) JSContext *ctx;
 @property (strong) NSDictionary *model;

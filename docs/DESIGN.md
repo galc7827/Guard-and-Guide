@@ -9,6 +9,8 @@ Names, exactly: **QAC Computer Guardian** (Windows), **QAC Mac Guardian** (Mac).
 ## Decisions
 
 - Installed with a downloaded installer: one file on Windows, a zipped installer app on the Mac.
+  Both are named with the version (`Install QAC Computer Guardian 2.4.0.exe`, `Install QAC Mac
+  Guardian 2.4.0.zip`) and attached to the GitHub release of that version.
 - A reminder to check the computer: every day, every week or every month (the default).
 - Nothing about the computer or the person leaves it. No sending, no telemetry. Checking and
   updating reach Microsoft, Apple, winget and Homebrew the way updating by hand does. "Save report"

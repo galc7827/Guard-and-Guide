@@ -13,9 +13,9 @@ Both apps have the same pages and do the same things.
 
 ## What it does
 
-- **Check and update.** One button checks the computer and gives it a score out of 100. Then it shows the updates you can install.
+- **Check and update.** One button checks the computer and gives it a score out of 100. Then it shows the updates you can install. Nothing is removed unless you choose it.
 - **Last report.** What needs your attention, in plain words, and how the score has changed.
-- **History.** Every check and update.
+- **History.** Every check and update. On Windows, each update run also has a technical log for whoever helps with the computer.
 - **Reminder.** A reminder to check, every month, week or day.
 - **Training.** Short lessons on scams, a password checker, and a free course on AI.
 
@@ -60,10 +60,10 @@ The lessons and pages are the same on Windows and Mac.
 
 ## Install
 
-Download the installer from [Releases](../../releases/latest).
+Download the installer from [Releases](../../releases/latest). Its name ends with the version.
 
-- **Windows:** open **Install QAC Computer Guardian 2.4.0.exe** (the number is its version) and click **Yes** when Windows asks. If Windows says it protected your PC, click **More info**, then **Run anyway**.
-- **Mac:** unzip **Install QAC Mac Guardian.zip** and open the installer. If the Mac won't open it, go to **System Settings > Privacy & Security** and click **Open Anyway**.
+- **Windows:** open **Install QAC Computer Guardian 2.4.0.exe** and click **Yes** when Windows asks. If Windows says it protected your PC, click **More info**, then **Run anyway**.
+- **Mac:** unzip **Install QAC Mac Guardian 2.4.0.zip** and open the installer. If the Mac won't open it, go to **System Settings > Privacy & Security** and click **Open Anyway**.
 
 Installing again updates the app and keeps the checks and settings. It also replaces **QAC Computer Updater** and **QAC Mac Updater**, the apps' names before 2.0.0.
 
@@ -88,3 +88,4 @@ To show who helps with the computer in the app's **Need a hand?** box, type it i
 - **Both installers in one folder:** `tools\qac-build\build.ps1 -Out Release`.
 - **Tests:** `npm test` (Node.js 18 or newer).
 - **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`.
+- **A release:** make a GitHub release for the tag with `Install QAC Computer Guardian X.Y.Z.exe` (from `apps/install`) and `Install QAC Mac Guardian X.Y.Z.zip`. Make the zip on a Mac from the Mac installer that `tools\qac-build\build.ps1` puts in `QAC Guardian`: git keeps no executable bits, so make its programs and scripts executable first, then zip it with `ditto -c -k --keepParent`.

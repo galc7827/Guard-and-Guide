@@ -63,7 +63,7 @@ The lessons and pages are the same on Windows and Mac.
 Download the installer from [Releases](../../releases/latest). Its name ends with the version.
 
 - **Windows:** open **Install QAC Computer Guardian 2.6.0.exe** and click **Yes** when Windows asks. If Windows says it protected your PC, click **More info**, then **Run anyway**.
-- **Mac:** unzip **Install QAC Mac Guardian 2.6.0.zip** and open the installer. If the Mac won't open it, go to **System Settings > Privacy & Security** and click **Open Anyway**.
+- **Mac:** unzip **Install QAC Mac Guardian 2.6.0.zip** and open the installer. Click **Open** when the Mac asks.
 
 Installing again updates the app and keeps the checks and settings. It also replaces **QAC Computer Updater** and **QAC Mac Updater**, the apps' names before 2.0.0.
 
@@ -88,4 +88,7 @@ To show who helps with the computer in the app's **Need a hand?** box, type it i
 - **Both installers in one folder:** `tools\qac-build\build.ps1 -Out Release`.
 - **Tests:** `npm test` (Node.js 18 or newer).
 - **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`.
-- **A release:** make a GitHub release for the tag with `Install QAC Computer Guardian X.Y.Z.exe` (from `apps/install`) and `Install QAC Mac Guardian X.Y.Z.zip`. Make the zip on a Mac from the Mac installer that `tools\qac-build\build.ps1` puts in `QAC Guardian`: git keeps no executable bits, so make its programs and scripts executable first, then zip it with `ditto -c -k --keepParent`.
+- **A release:** make a GitHub release for the tag with the two signed installers, which these make from the last commit (commit first) into `Release`:
+  - `tools\qac-build\release-windows.ps1` makes `Install QAC Computer Guardian X.Y.Z.exe`, app and installer signed with Microsoft Artifact Signing. Sign in first: see `tools\signing\sign-windows.ps1`.
+  - `tools\qac-build\release-mac.ps1` makes `Install QAC Mac Guardian X.Y.Z.zip` on the build Mac (ssh host `mac`), signed with the Developer ID and notarized by Apple. The Mac asks for its password once: see `apps/mac/sign-release.sh`.
+  - A signed program names its signer, so it is never committed: the tests refuse one.

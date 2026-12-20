@@ -16,6 +16,10 @@ everywhere (see "Build" in README.md).
 - **A new icon:** a teal plate with QAC in white, for the apps, the installers and the launcher.
   It shows QAC at every size, with bold letters that stay sharp even at the smallest, and the logo
   in the apps' sidebars is the same picture as the icon.
+- **Signed installers.** The Windows installer and app are signed with Microsoft Artifact Signing, so
+  Windows shows who made them. The Mac installer and app are signed with a Developer ID and notarized
+  by Apple, so the Mac opens them without Open Anyway. `tools\qac-build\release-windows.ps1` and
+  `release-mac.ps1` make them.
 
 ## 2.5.0 - 2026-12-18
 

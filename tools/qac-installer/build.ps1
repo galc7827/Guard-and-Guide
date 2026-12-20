@@ -4,10 +4,16 @@
 # works on its own: build the app (tools\qac-launcher\build.ps1) first. It writes built.sha256, which
 # the tests check, so a changed source or installed file cannot be left with an old program. The
 # icon is apps\brand\qac.ico (redraw it with apps\brand\make-icon.ps1).
-#   powershell -ExecutionPolicy Bypass -File tools\qac-installer\build.ps1
+#   powershell -ExecutionPolicy Bypass -File tools\qac-installer\build.ps1 [-Sign]
+# -Sign: signs the installer (tools\signing\sign-windows.ps1) before built.sha256 is written, and
+# refuses to sign around an unsigned app (build that with -Sign first). For a release only, in the
+# temporary copy tools\qac-build\release-windows.ps1 makes: a signed program names its signer, so it
+# is never committed (the tests refuse it), and -Sign refuses to run in the repository itself.
+param([switch]$Sign)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $here)
+if ($Sign -and (Test-Path -LiteralPath (Join-Path $repo '.git'))) { throw '-Sign is only for the copy tools\qac-build\release-windows.ps1 makes (a signed program is never committed): run that.' }
 # Its name carries the version (VERSION), such as "Install QAC Computer Guardian 2.4.0.exe", so a
 # copy says which one it is. Installers of other versions in apps\install are removed once it is built.
 $version = ([IO.File]::ReadAllText((Join-Path $repo 'VERSION'))).Trim()
@@ -21,11 +27,19 @@ if (-not (Test-Path $ico)) { throw 'apps\brand\qac.ico is missing: run apps\bran
 $payload = @(& (Join-Path $repo 'tools\qac-build\windows-payload.ps1'))
 if ($payload.Count -lt 20) { throw 'The list of files to install is too short.' }
 $res = @($payload | ForEach-Object { '/resource:' + $_.Repo + ',payload/' + ($_.Rel -replace '\\', '/') })
+if ($Sign) {
+    foreach ($p in $payload) {
+        if ($p.Repo -match '\.exe$' -and (Get-AuthenticodeSignature -LiteralPath $p.Repo).Status -ne 'Valid') {
+            throw "$($p.RepoRel) is not signed: run tools\qac-launcher\build.ps1 -Sign first."
+        }
+    }
+}
 
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$exe" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll @res (Join-Path $here 'Installer.cs')
 if ($LASTEXITCODE) { throw "csc failed ($LASTEXITCODE)." }
+if ($Sign) { & (Join-Path $repo 'tools\signing\sign-windows.ps1') -Files $exe }
 foreach ($old in [IO.Directory]::GetFiles((Join-Path $repo 'apps\install'), 'Install QAC Computer Guardian*.exe')) {
     $n = [IO.Path]::GetFileName($old)
     if ($n -ne $name -and $n -match '^Install QAC Computer Guardian( [0-9.]+)?\.exe$') { Remove-Item -LiteralPath $old -Force }

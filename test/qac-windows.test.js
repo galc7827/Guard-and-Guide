@@ -764,7 +764,7 @@ test('Home: one Start button for checking and then updating, the two steps joine
     ConvertTo-Json -Compress -Depth 4 -InputObject @{ with = $with; none = $none; unknown = $unk; pending = [string](Get-QacItem $m 'updates-pending').status }`);
   const t = out.with.texts;
   for (const want of ['Check and update this computer', 'Start', 'Check my computer', 'Update it', 'Training', 'Scam safety', 'Password strength', 'Learn about AI', 'Your checks stay on this computer. They are never sent anywhere.']) assert.ok(t.includes(want), want + ': ' + t.join(' | '));
-  assert.ok(t.some((x) => /^One button does both, in order: it checks the computer first, then opens the updates/.test(x)), 'it says the check comes first');
+  assert.ok(t.some((x) => /^One button does both, in order: it checks the computer first and shows your score, then opens the updates/.test(x)), 'it says the check (and the score) come first');
   assert.ok(t.some((x) => /^Last checked (today|yesterday|\d+ days ago) . score \d+, (Great|Good|Fair|Needs work)$/.test(x)), 'step 1: when, and the score');
   assert.ok(['Updates were waiting at the last check', 'Some updates could not be checked last time', 'Nothing was waiting at the last check'].some((x) => t.includes(x)), 'step 2: how the updates stood');
   if (out.pending === 'warn' || out.pending === 'fail') assert.ok(t.includes('Updates were waiting at the last check'));
@@ -773,7 +773,7 @@ test('Home: one Start button for checking and then updating, the two steps joine
   assert.ok(t.indexOf('Check my computer') < t.indexOf('Update it'), 'checking is step 1, updating step 2');
   // Never checked: no last report to open; the steps say so.
   assert.ok(!out.none.ids.includes('Btn-report'), 'no "See the last report" before the first check');
-  assert.ok(out.none.texts.includes('Not checked yet') && out.none.texts.includes('Opens when the check is done'), out.none.texts.join(' | '));
+  assert.ok(out.none.texts.includes('Not checked yet') && out.none.texts.includes('Opens after you see your score'), out.none.texts.join(' | '));
   assert.ok(out.none.ids.includes('Btn-start') && out.none.ids.includes('Btn-check'));
 });
 
@@ -958,7 +958,7 @@ test('the window: a finished check moves on to the report only from the check pa
   assert.deepEqual(out.unlock, [true, 'Collapsed']);
 });
 
-test('the window: checking always comes before updating (Start, Update now and Updates check first, unless checked in the last hour); a check started that way goes on to the updates; stopped, it goes back to Home', { skip, timeout: 120000 }, () => {
+test('the window: checking always comes before updating (Start, Update now and Updates check first, unless checked in the last hour); after Start the report comes first, with "Your check is done" and Continue to updates; after Update now or Updates, straight on to the updates; stopped, it goes back to Home', { skip, timeout: 120000 }, () => {
   const out = helpers(appFns(['Start-QacCheckThenUpdate', 'Test-QacCheckedLately', 'Invoke-QacNav', 'Invoke-QacAction', 'Complete-QacCheck', 'Show-QacDialog', 'Close-QacDialog', 'Set-QacUpdatesLock']) + `
     $script:shown = New-Object System.Collections.ArrayList
     function Show-Page([string]$Name) { $script:QS.page = $Name; [void]$script:shown.Add($Name) }
@@ -977,8 +977,12 @@ test('the window: checking always comes before updating (Start, Update now and U
     $r = @{}
     # Start on Home, last check 3 days ago: the check first, marked to go on to the updates.
     $S = New-S 'home' (Get-Date).AddDays(-3); Invoke-QacAction 'start' ''; $r.start = @($script:shown); $r.startThen = @($S.thenUpdate, $S.thenUpdateNav)
-    # It ends on the check page: straight to the updates.
-    $S.page = 'checking'; $script:shown.Clear(); Complete-QacCheck; $r.after = @($script:shown); $r.afterThen = $S.thenUpdate
+    # It ends on the check page: the report first (the score), with "Your check is done".
+    $S.page = 'checking'; $script:shown.Clear(); Complete-QacCheck; $r.after = @($script:shown); $r.afterThen = $S.thenUpdate; $r.afterNext = [bool]$S.nextUpdates
+    # Continue to updates on it, the check just saved: straight to the updates, no second check.
+    $script:lastAt = (Get-Date).AddMinutes(-1); $script:shown.Clear(); Invoke-QacAction 'next' ''; $r.next = @($script:shown)
+    # A check started by Update now (or Updates) that ends on the check page: straight on to the updates.
+    $S = New-S 'checking' $null; $S.thenUpdate = $true; $S.thenUpdateNav = 'updates'; $S.checking = $true; Complete-QacCheck; $r.afterUpd = @($script:shown); $r.afterUpdNext = [bool]$S.nextUpdates
     # Updates in the sidebar, never checked: the check first.
     $S = New-S 'home' $null; Invoke-QacNav 'updates'; $r.nav = @($script:shown)
     # Update now on the report, checked 20 minutes ago: straight to the updates.
@@ -996,8 +1000,12 @@ test('the window: checking always comes before updating (Start, Update now and U
     ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
   assert.deepEqual(out.start, ['check:home']);
   assert.deepEqual(out.startThen, [true, 'home']);
-  assert.deepEqual(out.after, ['updates'], 'after the check, straight on to the updates');
+  assert.deepEqual(out.after, ['overview'], 'after the check started by Start, the report first: the score');
   assert.equal(out.afterThen, false);
+  assert.equal(out.afterNext, true, 'with "Your check is done" and Continue to updates on it');
+  assert.deepEqual(out.next, ['updates'], 'Continue to updates: straight to the updates, no second check');
+  assert.deepEqual(out.afterUpd, ['updates'], 'after Update now or Updates, straight on to the updates');
+  assert.equal(out.afterUpdNext, false);
   assert.deepEqual(out.nav, ['check:updates'], 'Updates checks first');
   assert.deepEqual(out.lately, ['updates'], 'checked in the last hour: no second check');
   assert.deepEqual(out.older, ['check:updates']);
@@ -1008,6 +1016,13 @@ test('the window: checking always comes before updating (Start, Update now and U
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   assert.match(app, /\$script:QacOnDone = \{[\s\S]*?Start-QacCheck \$true\s*\}/, 'the updates end with another check');
   assert.match(app, /page = 'home'/, 'the window opens on Home');
+  assert.match(app, /if \(\$Name -ne 'overview'\) \{ \$S\.nextUpdates = \$false \}/, 'the card is on that report only: any other page clears it');
+  assert.match(app, /Show-QacOverviewPage \$S\.ReportPanel \$S\.model \(\[bool\]\$S\.nextUpdates\)/);
+  assert.match(app, /if \(\$S\.thenUpdate -and \$S\.thenUpdateNav -eq 'home'\) \{ \$S\.ChkSub\.Text = 'Step 1 of 2: when the check is done, you see your score, then the updates\. '/, 'after Start: the score, then the updates');
+  assert.match(app, /elseif \(\$S\.thenUpdate\) \{ \$S\.ChkSub\.Text = 'Step 1 of 2: when the check is done, the updates open\. '/, 'Update now and Updates: straight on');
+  const pages = fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8');
+  assert.match(pages, /function Add-QacNextStep\(\$Panel\) \{[\s\S]*?'Your check is done'[\s\S]*?'Step 2 of 2: choose your updates\. Nothing is changed until you choose\.'[\s\S]*?New-QacButton 'Continue to updates' \$true 'next'/);
+  assert.match(pages, /if \(\$Next\) \{ Add-QacNextStep \$Panel \}\s*Add-QacHero/, 'above the score card');
 });
 
 test('the window: each past check is worked out once (the model cache), the window shows before the report is made, a reminder day is saved once the choosing stops, and a saved report says so', () => {

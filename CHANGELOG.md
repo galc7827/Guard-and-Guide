@@ -3,6 +3,12 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.6.1 - 2026-12-20
+
+- **Start shows the score before the updates.** When the check that Start runs is done, the report
+  opens with the score and a card at the top, "Your check is done", with **Continue to updates**.
+  Before, it went straight to the updates.
+
 ## 2.6.0 - 2026-12-20
 
 - **A new look for both apps: Clear.** The green street-sign look is replaced by a calmer, lighter

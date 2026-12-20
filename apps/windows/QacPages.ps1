@@ -1095,15 +1095,42 @@ function Add-QacBigCard($Panel, $Lead, [string]$Title, [string]$Text, [string]$M
     [void]$Panel.Children.Add($card)
 }
 
+# Right after a check started by Home's Start: the check is done, the score is under this card, and
+# the updates come next, when the person is ready (Continue to updates, as Update now: no second
+# check, the first is under an hour old).
+function Add-QacNextStep($Panel) {
+    $card = New-QacCard '28,24,28,26'
+    $card.Margin = '0,0,0,24'
+    $g = New-Object Windows.Controls.Grid
+    Add-QacColumns $g @('Auto', '*')
+    $dot = New-QacDot 'good' 32
+    $dot.VerticalAlignment = 'Top'; $dot.Margin = '0,2,18,0'
+    [void]$g.Children.Add($dot)
+    $sp = New-Object Windows.Controls.StackPanel
+    [Windows.Controls.Grid]::SetColumn($sp, 1)
+    [void]$sp.Children.Add((New-QacSignText 'Your check is done' 24 '#101828'))
+    $t = New-QacWrapText 'Step 2 of 2: choose your updates. Nothing is changed until you choose.' 16 '#475467'
+    $t.Margin = '0,6,0,0'
+    [void]$sp.Children.Add($t)
+    $b = New-QacButton 'Continue to updates' $true 'next' '' 'updates'
+    $b.HorizontalAlignment = 'Left'; $b.Margin = '0,18,0,0'
+    [void]$sp.Children.Add($b)
+    [void]$g.Children.Add($sp)
+    $card.Child = $g
+    [void]$Panel.Children.Add($card)
+}
+
 # Overview: with a report, the score, at a glance, what changed, what needs attention, optional
-# steps and the full report; with none, a welcome.
-function Show-QacOverviewPage($Panel, $Model) {
+# steps and the full report; with none, a welcome. Next: right after Home's Start, "Your check is
+# done" first (Add-QacNextStep).
+function Show-QacOverviewPage($Panel, $Model, [bool]$Next = $false) {
     $Panel.Children.Clear()
     if (-not $Model) {
         Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Welcome to QAC Computer Guardian' 'This app looks over your computer, tells you in plain words how it is doing, and helps keep it up to date.' 'A check usually takes a few minutes. It only looks: it does not change your programs, files or settings, and the results stay on this computer.' (New-QacButton 'Check my computer' $true 'check')
         Add-QacFooter $Panel
         return
     }
+    if ($Next) { Add-QacNextStep $Panel }
     Add-QacHero $Panel $Model $true
     Add-QacGlance $Panel $Model
     Add-QacChanges $Panel $Model
@@ -1135,7 +1162,7 @@ function Show-QacHomePage($Panel, $Model) {
     $h = New-QacSignText 'Check and update this computer' 32 '#101828'
     $h.TextWrapping = 'Wrap'
     [void]$left.Children.Add($h)
-    $sub = New-QacWrapText 'One button does both, in order: it checks the computer first, then opens the updates for you to choose.' 16 '#475467'
+    $sub = New-QacWrapText 'One button does both, in order: it checks the computer first and shows your score, then opens the updates for you to choose.' 16 '#475467'
     $sub.Margin = '0,10,0,0'
     [void]$left.Children.Add($sub)
     $start = New-QacHomeButton 'Start' 'OnGreen' 'start' 'updates'
@@ -1150,7 +1177,7 @@ function Show-QacHomePage($Panel, $Model) {
     [void]$g.Children.Add($right)
     # The two steps, joined, and how they stood at the last check.
     $s1 = 'Not checked yet'
-    $s2 = 'Opens when the check is done'
+    $s2 = 'Opens after you see your score'
     if ($Model) {
         $at = ConvertTo-QacLocal "$($Model.lastChecked)"
         if ($at) { $s1 = 'Last checked ' + (Format-QacAgo $at) }

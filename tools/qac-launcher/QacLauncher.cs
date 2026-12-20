@@ -29,9 +29,9 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("QAC Computer Guardian")]
 [assembly: AssemblyDescription("QAC Computer Guardian")]
 [assembly: AssemblyProduct("QAC Computer Guardian")]
-[assembly: AssemblyVersion("2.6.0.0")]
-[assembly: AssemblyFileVersion("2.6.0.0")]
-[assembly: AssemblyInformationalVersion("2.6.0")]
+[assembly: AssemblyVersion("2.6.1.0")]
+[assembly: AssemblyFileVersion("2.6.1.0")]
+[assembly: AssemblyInformationalVersion("2.6.1")]
 
 internal static class QacLauncher
 {

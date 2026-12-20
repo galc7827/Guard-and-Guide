@@ -1074,18 +1074,54 @@ test('apps/mac: the Overview says what the model says: its titles, "New: " probl
   const tiles = between(pages, '// ---- at a glance: four tiles', '// ---- before and after');
   // what is wrong: the item's own title (already the problem, by status), never a word list by id
   for (const w of ['No longer gets security fixes', 'Automatic updates are off', 'The firewall is off']) assert.ok(!pages.includes(w), w);
-  assert.match(tiles, /if \(!\[sysW isEqualToString:@"pass"\]\) sysV = WorstTitle\(sys, sysW\);/);
-  assert.match(tiles, /\} else secV = WorstTitle\(sec, secW\);/);
+  // (the problem in the tile's own words, as Windows: its title, or "3 updates waiting")
+  assert.match(tiles, /if \(!\[sysW isEqualToString:@"pass"\]\) \{\s*NSDictionary \*sh = FirstWith\(sys, sysW\);\s*sysV = sh \? TileWords\(sh\) : WorstTitle\(sys, sysW\);/);
+  assert.match(tiles, /\} else \{\s*NSDictionary \*sh = FirstWith\(sec, secW\);\s*secV = sh \? TileWords\(sh\) : WorstTitle\(sec, secW\);/);
   // not checked is not fine: a grey mark and words that say so
   for (const [part, w] of [['sys', 'Could not check for updates'], ['sw', 'Updates not checked'], ['sec', 'Some settings not checked']]) {
     assert.ok(tiles.includes('HasUnknown(' + part + ')'), part);
     assert.ok(tiles.includes('@"' + w + '"'), w);
   }
   assert.equal((tiles.match(/W = @"unknown";/g) || []).length, 3);
+  // program updates that were not looked for (no Program updates item) are not "All up to date"
+  assert.match(tiles, /if \(!swN && \(HasUnknown\(sw\) \|\| !au\)\) \{/);
+  assert.match(tiles, /swV = !au \|\| \[QStr\(au\[@"status"\]\) isEqualToString:@"unknown"\] \? @"Updates not checked" : @"Some apps not checked";/);
+  // no free space in the report: "Not known" with the grey mark, never a green "Good" beside it
+  assert.match(tiles, /NSString \*stW = disk \? QStr\(disk\[@"status"\]\) : @"unknown";/);
+  assert.ok(!tiles.includes(': @"info";'), 'a missing item is never shown as fine');
+  // the hero counts the things as the list below shows them, one card each
+  const hero = between(pages, '- (void)buildOverview', '// ---- at a glance: four tiles');
+  assert.match(hero, /NSInteger toLook = \[m\[@"attention"\] isKindOfClass:\[NSArray class\]\] \? \(NSInteger\)\[m\[@"attention"\] count\] : 0;/);
+  assert.ok(!hero.includes('@"counts"'), 'not from counts, which could differ from the list');
   // storage: a failing drive comes before the free space
   assert.match(tiles, /ItemOf\(m, @"health", @"disk-health"\)/);
-  // ...but only when it is bad (warn/fail): "not reported by this drive" keeps the free space and its bar
-  assert.match(tiles, /if \(StatusRank\(dhW\) >= 2 && StatusRank\(dhW\) > StatusRank\(stW\)\) \{/);
+  // ...but only when it is bad (warn/fail): "not reported by this drive" keeps the free space and its bar.
+  // Every storage item counts, as on Windows: the free space, the drive's health and a slow
+  // spinning drive; the worst wins (the space first at the same level) and the others are named
+  // under it ("Also: Low on disk space").
+  assert.match(tiles, /\*stt = ItemOf\(m, @"health", @"storage-type"\);/);
+  assert.match(tiles, /for \(NSDictionary \*it in @\[disk \?: @\{\}, dh \?: @\{\}, stt \?: @\{\}\]\) if \(StatusRank\(QStr\(it\[@"status"\]\)\) >= 2\) \[stBad addObject:it\];/);
+  assert.match(tiles, /if \(!stWorst \|\| StatusRank\(QStr\(it\[@"status"\]\)\) > StatusRank\(QStr\(stWorst\[@"status"\]\)\)\) stWorst = it;/);
+  assert.match(tiles, /if \(stWorst != disk\) stV = TileWords\(stWorst\);/);
+  assert.match(tiles, /if \(stWorst == dh\) freePct = -1;\s*stMore = AlsoText\(stBad, stWorst\);/);
+  assert.match(tiles, /@\[@"drive", @"Storage", stV, stW, stMore\]/);
+  assert.match(tiles, /if \(more\.length && StatusRank\(t\[3\]\) >= 2\) b = NSMaxY\(QText\(c, more,/, 'the other problems shown under a problem only');
+  const also = between(pages, 'static NSString *AlsoText(', 'static NSArray *ItemsOf(');
+  assert.match(also, /if \(rest\.count == 1\) return \[@"Also: " stringByAppendingString:TileWords\(rest\[0\]\)\];/);
+  assert.match(also, /\[NSString stringWithFormat:@"Also: %@ and %lu more", TileWords\(rest\[0\]\)/);
+  const win = read(path.join(ROOT, 'apps', 'windows', 'QacPages.ps1'));
+  assert.ok(win.includes("if ($rest.Count -eq 1) { return 'Also: ' + $first }") && win.includes("return 'Also: ' + $first + ' and ' + ($rest.Count - 1) + ' more'"), 'the Windows words');
+  // The model's words for them, on a Mac: a failing drive, low on space and a spinning drive.
+  {
+    const Engine = require('../apps/core/app/engine.js');
+    const s = JSON.parse(read(path.join(ROOT, 'test', 'fixtures', 'samples', 'mac-2011-pre.json')));
+    Object.assign(s.storage.system, { health: 'Failing', type: 'hdd', freeGB: 20, sizeGB: 500 });
+    const m = Engine.reportModel([{ at: s.collectedAt, scan: s }], []);
+    const h = m.sections.find((x) => x.key === 'health').items;
+    const by = Object.fromEntries(h.map((x) => [x.id, x]));
+    assert.deepEqual(['disk-space', 'disk-health', 'storage-type'].map((k) => by[k] && [by[k].status, by[k].title]),
+      [['warn', 'Low on disk space'], ['fail', by['disk-health'].title], ['warn', 'Slow spinning hard drive']]);
+  }
   assert.ok(!/if \(StatusRank\(dhW\) > StatusRank\(stW\)\)/.test(tiles));
   // the grade's word follows the grade (as the condition and its headline do), with the same words as Windows
   assert.match(pages, /GradeWords\(grade\)/);
@@ -1175,6 +1211,42 @@ test('apps/mac: the sidebar is Home, Last report, Updates, History, Settings, a 
   assert.ok(ui.includes('@"bulb": @[@"' + bulb + '"]'), 'the bulb is the path of AI.md');
 });
 
+test('apps/mac: the words match the Windows app: section counts, an app\'s advice, each fix by name, old versions, and nothing to suggest', () => {
+  const pages = read(path.join(SRC, 'QacPages.m'));
+  const upd = read(path.join(SRC, 'QacUpdates.m'));
+  const win = read(path.join(ROOT, 'apps', 'windows', 'QacPages.ps1'));
+  // The full report's rows: the Windows app's counts ("All good" only when every check passed).
+  const row = between(pages, '// Its counts, in the Windows app\'s words', 'QMakeLineIcon(r, open');
+  assert.match(row, /if \(items\.count && nPass == \(NSInteger\)items\.count\) \[pills addObject:@\[@"All good", @"good"\]\];/);
+  assert.match(row, /if \(nFail\) \[pills addObject:@\[nFail == 1 \? @"1 problem" : \[NSString stringWithFormat:@"%ld problems", \(long\)nFail\], @"problem"\]\];/);
+  for (const [w, k] of [['good', 'good'], ['to look at', 'attention'], ['to note', 'neutral'], ['not known', 'neutral']]) {
+    assert.ok(row.includes('@"%ld ' + w + '"') && row.includes(', @"' + k + '"]'), w);
+    assert.ok(win.includes(') ' + w + '"), \'' + k + '\''), 'Windows: ' + w);
+  }
+  assert.ok(win.includes("[void]$pills.Add(@('All good', 'good'))"));
+  assert.ok(!pages.includes('@"Not all checked"'), 'not a word of its own');
+  // A flagged app: the verdict's advice, then why, as Windows (Get-QacProgramWhy).
+  assert.match(pages, /@\{@"remove": @"Consider removing it", @"ask": @"Check that you want it", @"update": @"Update it"\}\[QStr\(p\[@"verdict"\]\)\]/);
+  assert.ok(win.includes("$say = @{ remove = 'Consider removing it'; ask = 'Check that you want it'; update = 'Update it' }"));
+  // What changed: each fix by name ("Fixed: Firewall"), as Windows; never "3 things fixed".
+  assert.match(pages, /for \(id fx in fixed\) if \(QStr\(fx\)\.length\) \[items addObject:@\[@"pass", \[@"Fixed: " stringByAppendingString:QStr\(fx\)\]\]\];/);
+  assert.ok(!pages.includes('things fixed'));
+  assert.ok(win.includes("[void]$rows.Add(@('good', ('Fixed: ' + $x)))"));
+  // An old version that a free update fixes (the report: old, update) is "Old version", never the
+  // "Outdated" of a retired app that gets no more fixes, on the report and on the Updates page.
+  assert.match(pages, /if \(\[k isEqualToString:@"old"\]\) return \[verdict isEqualToString:@"update"\] \? @"Old version" : @"Outdated";/);
+  assert.match(upd, /if \(\[k isEqualToString:@"old"\]\) return \[Str\(r\[@"verdict"\]\) isEqualToString:@"update"\] \? @\[@"Old version", @"attention"\] : @\[@"Outdated", @"attention"\];/);
+  // Nothing to suggest, but apps with a newer version under Updates (ignored before): never
+  // "Every app is up to date" beside them.
+  const empty = between(upd, 'NSString *t = @"Nothing to suggest"', '}');
+  assert.match(upd, /for \(NSDictionary \*r in self\.programs\) if \(\[r isKindOfClass:\[NSDictionary class\]\] && HasUpdate\(r\)\) upd\+\+;\s*if \(upd\) x = @"Nothing new to suggest\. The apps with a newer version are under Updates\.";/);
+  assert.ok(empty.includes('Every app is up to date'));
+  // A new macOS: optional while this one still gets security fixes; when the report says this one
+  // gets no more (Newest system: warn), it says to install it (still never part of this step).
+  assert.match(upd, /\[Str\(it\[@"id"\]\) isEqualToString:@"os-latest"\] && \[@\[@"warn", @"fail"\] containsObject:Str\(it\[@"status"\]\)\]\) advised = YES;/);
+  assert.match(upd, /advised \? \[what stringByAppendingString:@"\. This macOS no longer gets security fixes, so install it when there is time: it takes a while and restarts the Mac, so it is not part of this step\."\]\s*: \[what stringByAppendingString:@": optional, only if you want it\."\]/);
+});
+
 test('apps/mac: Home: one Start button checks the Mac first, shows the score, then opens the updates (a check in the last hour is enough); the two steps joined; the three training pages', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const pages = read(path.join(SRC, 'QacPages.m'));
@@ -1197,7 +1269,10 @@ test('apps/mac: Home: one Start button checks the Mac first, shows the score, th
   assert.match(pages, /if \(!detail && self\.nextUpdates\) y = \[self nextStepCard:y\];/, 'the card sits above the score, not on a History report');
   const card = between(pages, '- (CGFloat)nextStepCard:(CGFloat)y {', '\n}');
   for (const s of ['Your check is done', 'Step 2 of 2: choose your updates. Nothing is changed until you choose.', 'Continue to updates']) assert.ok(card.includes('@"' + s + '"'), s);
-  assert.match(pages, /- \(void\)ovContinue:\(id\)s \{ self\.nextUpdates = NO; \[self checkThenUpdates:@"updates"\]; \}/, 'Continue to updates opens them as Update now does (just checked: no new check)');
+  // Continue to updates opens them: the check was just made, so never a new check, however long
+  // the card waited (before, after an hour it started a whole check again).
+  assert.match(pages, /- \(void\)ovContinue:\(id\)s \{ self\.nextUpdates = NO; \[self goUpdates\]; \}/, 'Continue to updates opens the updates, never a new check');
+  assert.ok(!/- \(void\)ovContinue:[^\n]*checkThenUpdates/.test(pages));
   assert.match(main, /if \(again\) \[self startCheck:YES thenUpdates:NO\];/, 'the updates end with a check');
   assert.match(main, /self\.curPage = then \? @"home" : @"overview";/, 'stopped: back to Home');
   assert.match(pages, /if \(self\.thenUpdates\) sub = \[\(\[self\.thenNav isEqualToString:@"home"\] \? @"Step 1 of 2: when the check is done, you see your score, then the updates\. " : @"Step 1 of 2: when the check is done, the updates open\. "\)/);
@@ -1205,6 +1280,56 @@ test('apps/mac: Home: one Start button checks the Mac first, shows the score, th
   assert.match(main, /self\.curPage = @"loading";\s*\[self rebuild\];\s*\[self\.win displayIfNeeded\];/, 'the window shows Getting your report ready at once');
   assert.match(main, /else \{ if \(\[self\.curPage isEqualToString:@"loading"\]\) self\.curPage = @"home"; \[self rebuild\]; \}/, 'then it opens on Home');
   assert.match(main, /if \(\[p isEqualToString:@"home"\]\) \[self buildHome\];/);
+});
+
+test('apps/mac: Home\'s "Update it" line says what the report says: a browser that can no longer be updated is not an update waiting, an old app a free update fixes is, and updates not looked for are not "nothing"', () => {
+  const Engine = require('../apps/core/app/engine.js');
+  const pages = read(path.join(SRC, 'QacPages.m'));
+  const home = between(pages, '- (void)buildHome {', '// ------------------------------------------------------------------ Overview');
+  // the parts the update step does: macOS updates, program updates, browsers, and a newer macOS
+  // when the report says to install it (this one gets no more security fixes)...
+  assert.match(home, /if \(!\[@\[@"updates-pending", @"app-updates", @"browsers", @"os-latest"\] containsObject:iid\]\) continue;/);
+  assert.match(home, /if \(\[iid isEqualToString:@"os-latest"\] && !\[@\[@"warn", @"fail"\] containsObject:st\]\) continue;/, 'a newer macOS only worth knowing about says nothing either way');
+  // ...but a frozen browser only when another one in the list can still be updated
+  assert.match(home, /BOOL frozen = \[iid isEqualToString:@"browsers"\] && \[QStr\(it\[@"variant"\]\) isEqualToString:@"frozen"\]\s*&& \[dt rangeOfString:@"\(out of date\)"\]\.location == NSNotFound && \[dt rangeOfString:@"\(update available\)"\]\.location == NSNotFound;/);
+  assert.match(home, /if \(\[@\[@"warn", @"fail"\] containsObject:st\]\) \{ if \(!frozen\) waiting = YES; \}/);
+  // an old app that a free update fixes (WinRAR, 7-Zip) is an update waiting
+  assert.match(home, /\[QStr\(f\[@"kind"\]\) isEqualToString:@"old"\] && \[QStr\(f\[@"verdict"\]\) isEqualToString:@"update"\]\) waiting = YES;/);
+  // nothing to install, but never "nothing" as if all were well beside "no longer gets security
+  // fixes" (the Windows app's words)
+  assert.match(home, /BOOL unsupported = \[QStr\(ItemOf\(m, @"system", @"os-support"\)\[@"status"\]\) isEqualToString:@"fail"\];/);
+  assert.match(home, /: unsupported \? @"Nothing was waiting, but this Mac's macOS no longer gets security fixes" : @"Nothing was waiting at the last check";/);
+  assert.ok(read(path.join(ROOT, 'apps', 'windows', 'QacPages.ps1')).includes("'Nothing was waiting, but this Windows no longer gets security fixes'"));
+  // program updates that were not looked for (no Program updates item) are not "nothing"
+  assert.match(home, /if \(\[iid isEqualToString:@"app-updates"\]\) appsChecked = YES;/);
+  assert.match(home, /if \(!appsChecked\) unknown = YES;/);
+
+  // The model gives the page what it reads (apps/shared/MODEL.md): the browsers item's variant and
+  // the words beside each browser, and an old app's verdict.
+  const sample = (f) => JSON.parse(read(path.join(ROOT, 'test', 'fixtures', 'samples', f)));
+  const model = (scan) => Engine.reportModel([{ at: scan.collectedAt, scan }], []);
+  const itemOf = (m, id) => m.sections.reduce((a, s) => a.concat(s.items), []).find((x) => x.id === id);
+  const m11 = model(sample('mac-2011-pre.json'));
+  assert.equal(m11.sections.find((x) => x.key === 'system').items.find((x) => x.id === 'os-support').status, 'fail', 'macOS 10.12: no more security fixes');
+  const frozen = itemOf(m11, 'browsers');
+  assert.deepEqual([frozen.status, frozen.variant], ['fail', 'frozen'], 'Safari and Chrome on macOS 10.12: no longer updated');
+  assert.ok(!/\((out of date|update available)\)/.test(frozen.detail), frozen.detail);
+  const mixed = sample('mac-2011-pre.json');
+  mixed.software.browsers.push({ name: 'Firefox', version: '100.0' });
+  const mb = itemOf(model(mixed), 'browsers');
+  assert.equal(mb.variant, 'mixed', 'a frozen browser beside one that can be updated: an update is waiting');
+  assert.match(mb.detail, /Firefox 100\.0 \(out of date\)/, 'another browser that can still be updated is named so');
+  assert.match(read(path.join(ROOT, 'apps', 'core', 'app', 'engine.js')), /b\.state === 'update' \? 'update available' : 'out of date'/, 'the engine\'s words for a browser with an update');
+  const old = sample('mac-2011-pre.json');
+  old.software.apps.push({ name: '7-Zip', version: '24.00', signer: 'Developer ID: Example' });
+  const om = model(old);
+  assert.ok(om.programs.flagged.some((f) => f.name === '7-Zip' && f.kind === 'old' && f.verdict === 'update'));
+  assert.match(itemOf(om, 'old-software').detail, /7-Zip/);
+  // A check made with --quick (the app passes it only for the QAC_QUICK test hook) does not look
+  // for program updates: no Program updates item at all.
+  const quick = sample('mac-2011-pre.json');
+  quick.software.appUpdates = { tool: 'index', checked: false, reason: 'skipped', detail: '', list: [] };
+  assert.equal(itemOf(model(quick), 'app-updates'), undefined);
 });
 
 // On some older Macs JavaScript for Automation cannot start at all (a newer iPhone and iPad support
@@ -1304,4 +1429,37 @@ test('apps/mac: --run-js gives the same answers as node, writes files, and refus
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// Every change of the score has a named cause on the Mac's changes card, with the Windows words; and
+// every tile names a second problem in its part ("Also: ..."), as the Windows tiles do.
+test('apps/mac: the changes card names every cause of a score change, and every tile names a second problem', () => {
+  const pages = read(path.join(SRC, 'QacPages.m'));
+  const ba = between(pages, '// ---- before and after', '// ---- what needs your attention');
+  for (const [key, dot, words] of [['better', 'pass', 'Better: '], ['nowCounted', 'pass', 'Now in the score: '], ['worse', 'fail', 'Worse: '],
+    ['leftAlone', 'info', 'Left as they are, by choice: '], ['notCounted', 'info', 'Not in the score this time: ']]) {
+    assert.ok(ba.includes('for (id x in list(@"' + key + '")) if (QStr(x).length) [items addObject:@[@"' + dot + '", [@"' + words + '" stringByAppendingString:QStr(x)]]];'), key);
+  }
+  assert.ok(ba.includes('if (!items.count && sa == sb) [items addObject:@[@"info", @"Nothing changed"]];'), '"Nothing changed" never beside a score change');
+  const win = read(path.join(ROOT, 'apps', 'windows', 'QacPages.ps1'));
+  for (const w of ['Better: ', 'Now in the score: ', 'Worse: ', 'Left as they are, by choice: ', 'Not in the score this time: ']) assert.ok(win.includes("'" + w + "'"), 'the Windows words: ' + w);
+  // The model has a cause for every change: a drop with only a worse problem and checks not counted.
+  const Engine = require('../apps/core/app/engine.js');
+  const base = JSON.parse(read(path.join(ROOT, 'test', 'fixtures', 'samples', 'mac-2011-post.json')));
+  const a = JSON.parse(JSON.stringify(base)), b = JSON.parse(JSON.stringify(base));
+  b.collectedAt = '2026-12-20T10:00:00Z'; b.security.firewall = { enabled: false };
+  const ch = Engine.reportModel([{ at: a.collectedAt, scan: a }, { at: b.collectedAt, scan: b }], []).changes;
+  for (const k of ['fixed', 'newProblems', 'worse', 'better', 'leftAlone', 'notCounted', 'nowCounted']) assert.ok(Array.isArray(ch[k]), k);
+  if (ch.scoreAfter !== ch.scoreBefore) assert.ok(['fixed', 'newProblems', 'worse', 'better', 'leftAlone', 'notCounted', 'nowCounted'].some((k) => ch[k].length), JSON.stringify(ch));
+  // Tiles: the macOS and Protection tiles name the other problems too, as Storage does.
+  const tiles = between(pages, '// ---- at a glance: four tiles', '// ---- before and after');
+  assert.match(tiles, /sysMore = AlsoText\(BadOf\(sys\), sh\);/);
+  assert.match(tiles, /secMore = AlsoText\(BadOf\(sec\), sh\);/);
+  assert.match(tiles, /@\[@"monitor", @"macOS updates", sysV, sysW, sysMore\]/);
+  assert.match(tiles, /@\[@"shield", @"Protection", secV, secW, secMore\]/);
+  // A newer macOS the report calls good to know is not "Up to date" (as Windows: "Newer version available").
+  assert.match(tiles, /\[QStr\(ol\[@"status"\]\) isEqualToString:@"info"\] && \[QStr\(ol\[@"detail"\]\) hasPrefix:@"Can upgrade to"\]\) \{ sysW = @"info"; sysV = @"Newer version available"; \}/);
+  const s = JSON.parse(JSON.stringify(base)); Object.assign(s.os, { version: '15.1', productVersion: '15.1', build: '24B83' }); s.device.modelId = 'Mac15,3';
+  const ol = Engine.reportModel([{ at: s.collectedAt, scan: s }], []).sections.find((x) => x.key === 'system').items.find((x) => x.id === 'os-latest');
+  assert.deepEqual([ol.status, /^Can upgrade to/.test(ol.detail)], ['info', true], 'the engine\'s words the tile looks for: ' + ol.detail);
 });

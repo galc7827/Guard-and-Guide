@@ -10,11 +10,11 @@
 		</data>
 		<key>Resources/app/engine.js</key>
 		<data>
-		8sk/7Rysu1wWCwk7JJZkAlO8o/U=
+		4Ap4Cdk/A87A19MaVsGrU9eHShk=
 		</data>
 		<key>Resources/app/kb.js</key>
 		<data>
-		SDcHGIWFmnq+8PxRWMcG2qd1xz0=
+		rX6mxuW2ZO0wSk77iL0eNMvr4sM=
 		</data>
 		<key>Resources/app/password.js</key>
 		<data>
@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/collect/assess-mac.sh</key>
 		<data>
-		faZzuhR0YgdPP7kIAqzffXVxhRo=
+		ARDPvI4DoWEF7H1Y3lcu2Zfd0II=
 		</data>
 		<key>Resources/collect/mac-update/extensions.js</key>
 		<data>
@@ -30,7 +30,7 @@
 		</data>
 		<key>Resources/collect/mac-update/helper.js</key>
 		<data>
-		yE7p07RJbmxWTQDDh3r+gtN5NlA=
+		CWQBUHCBkGxC8P0AYEaGUC7bMtc=
 		</data>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
 		<data>
@@ -38,7 +38,7 @@
 		</data>
 		<key>Resources/collect/rules.json</key>
 		<data>
-		dozU0Frf2OnfKDPslG52Y/cdmEg=
+		RadwU9ruQdV90AbqXjCfdEWU9/Q=
 		</data>
 		<key>Resources/collect/update-mac.sh</key>
 		<data>
@@ -74,14 +74,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			5uPiryDlnVjGm/YHq7f7KgsE27RZnVQZD9x1rBAL/vw=
+			6YDTAH3TADNYr3o0GszJhkfJ3ayH1oDbEtVkS1wLjHQ=
 			</data>
 		</dict>
 		<key>Resources/app/kb.js</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			3W9lO6w8PzHbtpszrHN/YeJFdMFH/rXvM+slc9WngXs=
+			5skE6tWF+blKfAgeuW1TOAK75jq9vxFVvp7QXlRQgxE=
 			</data>
 		</dict>
 		<key>Resources/app/password.js</key>
@@ -95,7 +95,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			E4E2H4p+uDWXJc5GpplY/EcTOFq8S4AwAhibDsEC6Hg=
+			hjeFdcCULQwPtmp9gW9INFFK+Cd6pscsDcA9A7LQsqo=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/extensions.js</key>
@@ -109,7 +109,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			PvW3408tWWYEP1LDkJLnfMVkvG5sTiyRdKc/DYld19c=
+			uKwX78o9LGno4mGMMcZYO78PA8pd13PsGeOVzGqTVWA=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
@@ -123,7 +123,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			ffhzf15hk54wTHV2Crce2h24vlC9XGsk+JVhKkQHjvw=
+			F2P0YBvhuuY72dAIHCLn/3iIUHrFONoc/nFWvEP2n+s=
 			</data>
 		</dict>
 		<key>Resources/collect/update-mac.sh</key>

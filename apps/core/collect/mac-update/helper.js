@@ -191,22 +191,27 @@ function review(before, rules) {
     .concat(arr(sw.startup).filter(function (x) { return x !== null && x !== undefined; }).map(function (x) { return x.name || ''; }))
     .filter(Boolean);
   var items = [], taken = {};
-  function push(a, name, kind, verdict, why) {
+  // APPS: every app the item stands for (each copy the rule matched); the first is the one named.
+  // An old app is only the copy that was found old: Office 2011's Excel beside a current Excel of
+  // the same name is not the current one.
+  function push(a, name, kind, verdict, why, all) {
     var key = '$' + lc(a ? a.name : name);
     if (taken[key]) return;
     taken[key] = true;
-    items.push({ app: a || null, name: a ? String(a.name) : String(name), kind: kind, verdict: verdict, why: why });
+    items.push({ app: a || null, apps: all || (a ? [a] : []), name: a ? String(a.name) : String(name), kind: kind, verdict: verdict, why: why });
   }
   function appFor(re) { var rx = new RegExp(re, 'i'); return find(apps, function (a) { return rx.test(a.name); }); }
-  arr(rules.pups).forEach(function (d) { if (anyMatch(names, d.re)) push(appFor(d.re), d.name, 'pup', 'remove', 'slows the computer down, shows ads or pushes paid upgrades'); });
-  arr(rules.remoteTools).forEach(function (d) { if (anyMatch(names, d.re)) push(appFor(d.re), d.name, 'remote', 'ask', 'lets someone control the computer from far away. Scammers use these'); });
+  function appsFor(re) { var rx = new RegExp(re, 'i'); return apps.filter(function (a) { return rx.test(a.name); }); }
+  arr(rules.pups).forEach(function (d) { if (anyMatch(names, d.re)) push(appFor(d.re), d.name, 'pup', 'remove', 'slows the computer down, shows ads or pushes paid upgrades', appsFor(d.re)); });
+  arr(rules.remoteTools).forEach(function (d) { if (anyMatch(names, d.re)) push(appFor(d.re), d.name, 'remote', 'ask', 'lets someone control the computer from far away. Scammers use these', appsFor(d.re)); });
   // engine oldSoftware()
   var old = [];
   arr(rules.oldSoftware).forEach(function (def) {
     if (def.platform && def.platform !== platform) return;
     var rx = new RegExp(def.re, 'i');
-    var app = find(apps, function (a) { return rx.test(a.name) && (!def.minVersion || (a.version && cmpVer(a.version, def.minVersion) < 0)); });
-    if (app) old.push({ name: def.name, app: app.name, why: def.why });
+    var isOld = function (a) { return rx.test(a.name) && (!def.minVersion || (a.version && cmpVer(a.version, def.minVersion) < 0)); };
+    var app = find(apps, isOld);
+    if (app) old.push({ name: def.name, app: app.name, why: def.why, found: app, apps: apps.filter(isOld) });
   });
   var plug = arr(sw.plugins).map(String);
   if (anyMatch(plug, /flash player/i) && !find(old, function (f) { return /flash/i.test(f.name); })) old.push({ name: 'Adobe Flash Player', app: 'Flash Player browser plug-in', why: 'discontinued in 2020 and no longer safe' });
@@ -214,7 +219,7 @@ function review(before, rules) {
   if (anyMatch(plug, /javaappletplugin/i)) old.push({ name: 'Java browser plug-in', app: 'JavaAppletPlugin', why: 'browser Java plug-ins are a common attack route and no browser supports them' });
   old.forEach(function (o) {
     var def = find(arr(rules.oldSoftware), function (d) { return d.name === o.name; });
-    push(find(apps, function (a) { return a.name === o.app; }) || null, o.name, 'old', def && def.update ? 'update' : 'remove', o.why);
+    push(o.found || find(apps, function (a) { return a.name === o.app; }) || null, o.name, 'old', def && def.update ? 'update' : 'remove', o.why, o.apps);
   });
   var flags = arr(rules.appFlags).map(function (d) { return { rx: new RegExp(d.re, 'i'), verdict: d.verdict, why: d.why }; });
   apps.forEach(function (a) {
@@ -226,6 +231,48 @@ function review(before, rules) {
     else if (!isMac && !String(a.publisher || '').trim() && !/^microsoft\b/i.test(a.name)) push(a, a.name, 'unknown', 'ask', 'no maker is listed, so it is not clear where it came from');
   });
   return items;
+}
+
+// ------------------------------------------------------------- browsers
+// A browser that gets no more updates on this macOS (app/engine.js browserStatus: the report says
+// "no longer updated"): Homebrew or the public list may still name a newer version, which does not
+// run here. The limits come from app/kb.js (browserLimits, chromiumBrowsers) by way of rules.json.
+function browserName(n) {
+  var s = lc(n);
+  if (/safari/.test(s)) return 'Safari';
+  if (/chrome/.test(s)) return 'Google Chrome';
+  if (/edge/.test(s)) return 'Microsoft Edge';
+  if (/firefox/.test(s)) return 'Mozilla Firefox';
+  if (/brave/.test(s)) return 'Brave';
+  if (/opera/.test(s)) return 'Opera';
+  if (/vivaldi/.test(s)) return 'Vivaldi';
+  return String(n);
+}
+// An app that is that browser itself ("Google Chrome", "Firefox", "Brave Browser"), as engine.js
+// isBrowserEntry: not another app with the word in its name ("Chrome Remote Desktop Host").
+function isBrowserApp(name, full) {
+  var n = lc(name), f = lc(full), s = lc(String(full).replace(/^(Google|Microsoft|Mozilla) /, ''));
+  return n === f || n === s || n === s + ' browser' || (n.indexOf(f) === 0 && /^[^a-z0-9]/.test(n.slice(f.length)));
+}
+function macKey(ver) { var p = String(ver || '').split('.'); if (!p[0]) return null; return p[0] === '10' ? '10.' + (p[1] || '0') : p[0]; }
+function endOf(spec) {
+  var m = /^(\d{4})-(\d{2})$/.exec(String(spec || ''));
+  if (m) return Date.UTC(+m[1], +m[2], 0, 23, 59, 59);
+  var t = Date.parse(String(spec || '') + 'T23:59:59Z');
+  return isNaN(t) ? null : t;
+}
+function frozenBrowser(appName, rules, osVersion, ref) {
+  var full = browserName(appName);
+  if (full === 'Safari' || !isBrowserApp(appName, full)) return false;
+  var lims = obj(obj(rules.browserLimits).macos), osv = macKey(osVersion), list = lims[full], i, lim = null, extra;
+  if (!list && arr(rules.chromiumBrowsers).indexOf(full) >= 0) list = lims['Google Chrome'];
+  if (!isArr(list) || osv === null) return false;
+  for (i = 0; i < list.length; i++) if (isArr(list[i]) && cmpVer(osv, list[i][0]) <= 0) { lim = list[i]; break; }
+  if (!lim) return false;
+  extra = obj(lim[3]);
+  // Firefox ESR: still updated (to its ESR line) until the date the KB gives.
+  if (extra.esr && ref !== null && endOf(extra.until) !== null && ref <= endOf(extra.until)) return false;
+  return true;
 }
 
 // ------------------------------------------------------------- app paths
@@ -472,7 +519,7 @@ var MAU_APPS = {
   PPT32019: ['Microsoft PowerPoint'], PPT315: ['Microsoft PowerPoint'],
   OPIM2019: ['Microsoft Outlook'], OPIM15: ['Microsoft Outlook'],
   ONMC2019: ['Microsoft OneNote'], ONMC15: ['Microsoft OneNote'],
-  TEAMS21: ['Microsoft Teams', 'Microsoft Teams (work or school)'], TEAMS10: ['Microsoft Teams classic', 'Microsoft Teams'],
+  TEAMS21: ['Microsoft Teams', 'Microsoft Teams (work or school)'], TEAMS10: ['Microsoft Teams classic'],
   EDGE01: ['Microsoft Edge'], ONDR18: ['OneDrive'], WDAV00: ['Microsoft Defender', 'Microsoft Defender ATP'],
   MSRD10: ['Windows App', 'Microsoft Remote Desktop'], IMCP01: ['Company Portal']
 };
@@ -546,21 +593,60 @@ function selfHow(row) {
 }
 
 // ------------------------------------------------------------- ignored
-// FILES: the update.json files of earlier runs, oldest first (the arguments
-// after INDEX). A program is ignored when the latest thing done about it was "ignore".
+// The report's rules, as they are (app/engine.js appKey, baseName, sameProgram, verMajor, isIgnored,
+// qacIgnored): names are compared without "(64-bit)" and version numbers, a Homebrew name such as
+// google-chrome matches Google Chrome, and "Python 2" left alone says nothing about "Python 3".
+function appKey(name) { return lc(name).replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim(); }
+function baseName(name) {
+  return String(name || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\b(version\s+)?v?\d+(\.\d+)+\b/ig, ' ')
+    .replace(/\s+\d+\s*$/, ' ').replace(/\s+-\s*$/, ' ').replace(/\s+/g, ' ').trim();
+}
+function alnum(s) { return lc(s).replace(/[^a-z0-9]+/g, ''); }
+function sameProgram(a, p) {
+  if (!a || !p || !a.name || !p.name) return false;
+  var k = appKey(a.name);
+  if (k && k === appKey(p.name)) return true;
+  var b = lc(baseName(a.name));
+  if (b.length >= 3 && b === lc(baseName(p.name))) return true;
+  var n = alnum(a.name);
+  if (n.length >= 3 && (n === alnum(p.name) || (p.id && n === alnum(p.id)))) return true;
+  return !!(a.id && p.id && lc(a.id) === lc(p.id));
+}
+function verMajor(name) {
+  var t = String(name || '').replace(/\s*\(.*?\)\s*/g, ' ');
+  var m = /\b(?:version\s+)?v?(\d+)(?:\.\d+)+\b/i.exec(t) || /\s(\d+)\s*$/.exec(t);
+  return m ? m[1] : null;
+}
+// Whether the program X ({name}) is one of IGNORED.
+function isIgnored(ignored, x) {
+  return ignored.some(function (i) {
+    if (!sameProgram(x, i)) return false;
+    if (x.id && i.id && lc(x.id) === lc(i.id)) return true;
+    var a = verMajor(x.name), b = verMajor(i.name);
+    return a === null || b === null || a === b;
+  });
+}
+// FILES: the update.json files of earlier runs (the arguments after INDEX). Their runs in time order
+// (finished, else started); "ignore" done leaves a program alone until a later run does something
+// else with it (an update or removal, done or failed; one that was skipped changes nothing). Dry runs
+// count for nothing. [{name, id}]
 function ignoredPrograms(files) {
-  var out = {};
+  var runs = [], out = [];
   files.forEach(function (file) {
     if (!file) return;
     var d = parseJson(readText(file, 33554432));
-    arr(obj(d).runs).forEach(function (run) {
-      arr(obj(run).programs).forEach(function (p) {
-        if (!isObj(p)) return;
-        var on = p.action === 'ignore';
-        if (!on && p.result !== 'done') return;
-        if (p.name) out['n:' + lc(p.name)] = on;
-        if (p.id) out['i:' + lc(p.id)] = on;
-      });
+    arr(obj(d).runs).forEach(function (run) { if (isObj(run) && run.dryRun !== true) runs.push(run); });
+  });
+  var when = function (r) { return Date.parse(str(r.finishedAt)) || Date.parse(str(r.startedAt)) || 0; };
+  runs.map(function (r, i) { return [when(r), i, r]; }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).forEach(function (x) {
+    arr(x[2].programs).forEach(function (p) {
+      if (!isObj(p) || !p.name) return;
+      var item = { name: String(p.name), id: p.id ? String(p.id) : '' };
+      var at = -1;
+      out.forEach(function (q, i) { if (at < 0 && sameProgram(q, item)) at = i; });
+      if (p.action === 'ignore') { if (p.result === 'done' && at < 0) out.push(item); return; }
+      if (p.result === 'skipped') return;
+      if (at >= 0) out.splice(at, 1);
     });
   });
   return out;
@@ -599,8 +685,15 @@ function choices(argv) {
   var apps = arr(sw.apps).filter(function (a) { return isObj(a) && a.name; });
   var rows = [], byName = {}, i;
 
-  var rv = review(before, rules), rvBy = {};
-  rv.forEach(function (x) { rvBy['$' + lc(x.name)] = x; });
+  var rv = review(before, rules);
+  // What the report says of this app: the item that stands for this very app (an old copy is only
+  // the copy found old), else one for an app of the same name that is not about its version.
+  function reviewOf(a) {
+    return find(rv, function (x) { return arr(x.apps).indexOf(a) >= 0; }) ||
+      find(rv, function (x) { return x.app && x.kind !== 'old' && lc(x.app.name) === lc(a.name); }) || null;
+  }
+  var checkedAt = Date.parse(str(before.collectedAt));
+  if (isNaN(checkedAt)) checkedAt = null;
 
   function newRow(o) {
     var row = {
@@ -613,32 +706,45 @@ function choices(argv) {
     rows.push(row);
     return row;
   }
+  // Update is ticked only for what the report says to update (as UpdateCore.ps1 Get-Choices). One
+  // the report says to remove is left as it is (Keep) until the person chooses, and so is one it
+  // says to ask about (a remote-control app, an unusual one, one from an unknown developer): the
+  // report says to remove it if nobody knows it, so updating it is the person's choice too.
   function offerUpdate(row, updater, available) {
     row.updater = updater;
     row.available = available;
     row.newer = true;
     row.canUpdate = true;
     row.suggested = true;
-    if (row.verdict !== 'remove') row.action = 'update';
+    if (row.verdict !== 'remove' && row.verdict !== 'ask') row.action = 'update';
   }
+  // An app the report says to remove (unwanted, not needed, or retired: the old Teams, Office 2011)
+  // is never offered Update, nor said to update itself, even when Homebrew, Microsoft AutoUpdate or
+  // the public index still list a version. Nor is a browser that gets no more updates on this macOS
+  // (the report: "no longer updated"): the newer version does not run here.
+  function noUpdate(row) { return row.verdict === 'remove' || row.frozen === true; }
 
   // Every app from the check that is not Apple's own and is still there, with the version it
   // has now (it may have changed since the check).
+  // Two apps of the same name in different places (Office 2011's Excel in its own folder beside a
+  // current Excel) are two rows: each its own version, verdict and updates.
+  var paths = {};
   apps.forEach(function (a) {
     if (isSystemApp(a)) return;
     var p = appPath(a, user);
-    if (!p || !safePath(p, user) || !exists(root + p)) return;
+    if (!p || !safePath(p, user) || !exists(root + p) || paths['$' + p]) return;
+    paths['$' + p] = true;
     var k = '$' + lc(a.name);
-    if (byName[k]) return;
-    var r = rvBy[k] && rvBy[k].app ? rvBy[k] : null;
+    var r = reviewOf(a);
     // Never set to Remove for the person, whatever the rules say: the reason shows, and only they
     // choose Remove.
-    byName[k] = newRow({
+    var row = newRow({
       name: clean(a.name, 200), version: clean(plistVersion(root + p + '/Contents/Info.plist') || a.version, 60), icon: safeIcon(a.icon),
       kind: r ? r.kind : null, verdict: r ? r.verdict : null, why: r ? sentence(r.why) : '',
       id: clean(a.bundleId, 200) || null, bundleId: clean(a.bundleId, 200) || null, path: p, store: a.signer === 'App Store',
-      canRemove: true, action: 'keep', suggested: !!r
+      canRemove: true, action: 'keep', suggested: !!r, frozen: frozenBrowser(a.name, rules, os.version, checkedAt)
     });
+    if (!byName[k]) byName[k] = row;
   });
   // An app's own uninstaller is shown with that app, not as an app of its own; removing the app
   // removes it too.
@@ -650,14 +756,17 @@ function choices(argv) {
     m.why = (m.why ? m.why + ' ' : '') + 'Its uninstaller, ' + r.name + ', goes with it.';
     rows.splice(rows.indexOf(r), 1);
   });
-  // Flagged programs with no app to remove (found as a launch item or a browser plug-in).
+  // Flagged programs with no app to remove (found as a launch item or a browser plug-in): what can
+  // be done about it, as it cannot be done here.
   rv.forEach(function (x) {
     if (x.app) return;
     var k = '$' + lc(x.name);
     if (byName[k]) return;
     byName[k] = newRow({
       name: clean(x.name, 200), kind: x.kind, verdict: x.verdict, source: 'none', suggested: true,
-      why: sentence(x.why) + ' It is not in the Applications folder, so remove it by hand.'
+      why: sentence(x.why) + (x.kind === 'old'
+        ? ' It is a browser plug-in, not an app, so it cannot be removed here. Ask someone who knows Macs to remove it.'
+        : ' Only a part of it that starts with the Mac was found, not the app itself, so it cannot be removed here. Ask someone who knows Macs to remove it.')
     });
   });
 
@@ -669,9 +778,11 @@ function choices(argv) {
       casks[c.token] = { title: clean(arr(c.name)[0], 200), files: caskAppFiles(c), apps: caskAppFiles(c).map(function (f) { return lc(f.replace(/\.app$/i, '')); }) };
     });
   }
+  // (one that can be updated before one that cannot, when two apps have the cask's app name)
   function rowForCask(token) {
     var c = casks[token];
-    return find(rows, function (r) { return r.source === 'app' && ((c && c.apps.indexOf(lc(r.name)) >= 0) || slug(r.name) === token); });
+    var hit = function (r) { return r.source === 'app' && ((c && c.apps.indexOf(lc(r.name)) >= 0) || slug(r.name) === token); };
+    return find(rows, function (r) { return hit(r) && !noUpdate(r); }) || find(rows, hit);
   }
   Object.keys(casks).forEach(function (t) { var r = rowForCask(t); if (r && !r.caskId) r.caskId = t; });
 
@@ -685,6 +796,7 @@ function choices(argv) {
         // `brew outdated --greedy` also lists apps that update themselves, from the version
         // Homebrew installed; the app may already be newer.
         if (row && row.version && !newerThanInstalled(avail, row.version)) return;
+        if (row && noUpdate(row)) return;
         if (!row) {
           row = newRow({
             name: clean(pair[0] === 'cask' && casks[token] && casks[token].title ? casks[token].title : token, 200),
@@ -705,7 +817,12 @@ function choices(argv) {
   var mau = mauState === 'ok' ? parseMau(mauText) : null;
   if (mau) {
     mau.ids.forEach(function (u) {
-      var row = find(rows, function (r) { return r.source === 'app' && !r.store && !r.updater && MAU_APPS[u.id].indexOf(r.name) >= 0; });
+      // By its names in order, never to an app the report says to remove: the old Teams' id
+      // (TEAMS10) is only "Microsoft Teams classic", so it is never given to the new Teams; and the
+      // new Teams' id passes over an old Teams named "Microsoft Teams" to "Microsoft Teams (work or
+      // school)".
+      var row = null;
+      MAU_APPS[u.id].some(function (n) { row = find(rows, function (r) { return r.source === 'app' && !r.store && !r.updater && !noUpdate(r) && r.name === n; }); return !!row; });
       if (row) { row.mauId = u.id; offerUpdate(row, 'msupdate', clean(u.version, 60)); }
     });
   }
@@ -721,13 +838,15 @@ function choices(argv) {
   if (indexChecked) {
     var mine = [];
     rows.forEach(function (r) {
-      if (r.source === 'app' && r.path && r.version && !r.updater && !r.caskId && !r.store) mine.push({ row: r, file: r.path.replace(/^.*\//, ''), version: r.version, bundleId: r.bundleId });
+      if (r.source === 'app' && r.path && r.version && !r.updater && !r.caskId && !r.store && !noUpdate(r)) mine.push({ row: r, file: r.path.replace(/^.*\//, ''), version: r.version, bundleId: r.bundleId });
     });
     indexMatches(mine, index, os.version).forEach(function (m) {
       if (m.blocked) { m.app.row.how = 'The newest version (' + m.version + ') needs ' + (m.floor ? 'macOS ' + m.floor + ' or later.' : 'a newer macOS than this Mac has.'); return; }
       var row = m.app.row;
       row.available = m.version;
       row.newer = true;
+      // The report names it under Program updates: suggested here too, with how it is updated.
+      row.suggested = true;
       // Only where Homebrew puts the new version exactly where the old one is, under a name of
       // Homebrew's own casks (not another source's, owner/repo/name), and not when the cask says it
       // is another app (quits other bundle ids): an app of the same name is not always the same app.
@@ -773,13 +892,14 @@ function choices(argv) {
     }
   });
   rows.forEach(function (r) {
-    if (r.source === 'app' && !r.canUpdate && !r.how && (r.newer || r.store)) r.how = selfHow(r);
+    if (r.source === 'app' && !r.canUpdate && !r.how && (r.newer || r.store) && !noUpdate(r)) r.how = selfHow(r);
+    if (r.frozen && !r.how) r.how = 'No newer version of it runs on this version of macOS.';
     if (r.verdict === 'update' && !r.canUpdate) r.why = r.why + ' Update it from the maker\'s website.';
   });
   // Programs an earlier UPDATE of this computer was told to ignore: not suggested again.
   rows.forEach(function (r) {
-    var ids = [r.bundleId, r.brewId, r.caskId, r.mauId].filter(Boolean);
-    if (!ignored['n:' + lc(r.name)] && !ids.some(function (id) { return ignored['i:' + lc(id)]; })) return;
+    // (by its name, as the report: app/engine.js isIgnored)
+    if (!isIgnored(ignored, { name: r.name })) return;
     r.action = 'ignore';
     r.ignored = true;
     r.suggested = false;

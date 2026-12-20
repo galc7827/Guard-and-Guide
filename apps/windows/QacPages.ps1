@@ -583,6 +583,143 @@ function Get-QacUnreadText($Items) {
     return 'Could not be checked'
 }
 
+# The Programs tile's words when nothing there needs a look, as the report's Program updates says
+# it: "All up to date" only when that is what it says ("No updates found" when some programs could
+# not be checked, "No other programs to update" when the others are named by other items, nothing
+# to do when updates are left as they are by choice).
+function Get-QacProgramsGood($Au) {
+    $d = "$($Au.detail)".Trim()
+    if (-not $Au -or "$($Au.status)" -ne 'pass' -or -not $d) { return 'All up to date' }
+    if ($d -like 'Nothing to do (left as they are*') { return 'Nothing to do (some left as they are, by choice)' }
+    if ($d -match '^(All up to date|No updates found|No other programs to update)') { return $Matches[1] }
+    return 'All up to date'
+}
+
+# A tile's items: a whole part of the report (as the list below shows it), plus these checks by id
+# wherever they are. A tile then never says "Good" while the list has a problem in its part.
+function Get-QacTileItems($Model, [string]$Key, [string[]]$Ids) {
+    $out = New-Object System.Collections.ArrayList
+    foreach ($s in @($Model.sections)) { if ("$($s.key)" -eq $Key) { foreach ($i in @($s.items)) { if ($i) { [void]$out.Add($i) } } } }
+    foreach ($id in @($Ids)) {
+        if (@($out | Where-Object { "$($_.id)" -eq $id }).Count -gt 0) { continue }
+        $i = Get-QacItem $Model $id
+        if ($i) { [void]$out.Add($i) }
+    }
+    return ,$out.ToArray()
+}
+function Get-QacBadItems($Items) { return ,@(@($Items) | Where-Object { $_ -and ("$($_.status)" -eq 'warn' -or "$($_.status)" -eq 'fail') }) }
+# A problem in a tile's own words: its heading ("Firewall is off"), or for waiting updates how many
+# ("3 updates waiting"). Never a vaguer word than the chip beside it.
+function Get-QacTileWords($Item) {
+    if ("$($Item.id)" -eq 'updates-pending' -and "$($Item.detail)".Trim()) { return "$($Item.detail)".Trim() }
+    $t = "$($Item.title)".Trim()
+    if ($t) { return $t }
+    if ("$($Item.status)" -eq 'fail') { return 'Problem found' }
+    return 'Needs a look'
+}
+# The other problems in a tile, so none hides behind the one it names: "Also: 3 updates waiting",
+# "Also: Firewall is off and 2 more". Waiting updates come first.
+function Get-QacAlsoText($Bad, $Shown) {
+    $rest = @(@($Bad) | Where-Object { $_ -and "$($_.id)" -ne "$($Shown.id)" })
+    $rest = @(@($rest | Where-Object { "$($_.id)" -eq 'updates-pending' }) + @($rest | Where-Object { "$($_.id)" -ne 'updates-pending' }))
+    if ($rest.Count -eq 0) { return '' }
+    $first = Get-QacTileWords $rest[0]
+    if ($rest.Count -eq 1) { return 'Also: ' + $first }
+    return 'Also: ' + $first + ' and ' + ($rest.Count - 1) + ' more'
+}
+# "a", "a and b", "a, b and c".
+function Join-QacList($Words) {
+    $w = @(@($Words) | Where-Object { $_ } | ForEach-Object { "$_" })
+    if ($w.Count -le 1) { return ($w -join '') }
+    return ($w[0..($w.Count - 2)] -join ', ') + ' and ' + $w[$w.Count - 1]
+}
+# The sentence under the headline (as the Mac app says it): how many things the list below shows,
+# then what holds the score back.
+function Get-QacHeroSentence([int]$Count, $Held) {
+    $held = @(@($Held) | Where-Object { $_ } | ForEach-Object { "$_" })
+    $s = $(if ($Count -le 0) { 'Nothing needs your attention. Everything that was checked looks fine.' } elseif ($Count -eq 1) { '1 thing needs your attention.' } else { "$Count things need your attention." })
+    if ($held.Count -gt 0) { $s += ' The score is held back most by this: ' + (Join-QacList $held) + '.' }
+    return $s
+}
+# A flagged program's advice for its verdict, then why: the screen and the saved report say the same.
+function Get-QacProgramWhy($P) {
+    $say = @{ remove = 'Consider removing it'; ask = 'Check that you want it'; update = 'Update it' }
+    $why = "$($P.why)"; $v = $say["$($P.verdict)"]
+    if ($v) { $why = ($v + '. ' + $why).Trim() }
+    return $why
+}
+# The report's check "System still gets security fixes", for the Updates page's Windows 11 card:
+# 'no', 'esu|<until>', 'ending|<date>', 'yes', or '' when it is not known (no check yet).
+function Get-QacWindowsSupport($Model) {
+    if (-not $Model) { return '' }
+    $it = Get-QacItem $Model 'os-support'
+    if (-not $it) { return '' }
+    $d = "$($it.detail)"
+    switch ("$($it.status)") {
+        'fail' { return 'no' }
+        'pass' { return 'yes' }
+        'warn' {
+            # The kind of problem is the report's variant ('esu'); the date is read from its detail.
+            if ("$($it.variant)" -eq 'esu' -or $d -match 'extended updates until') {
+                if ($d -match 'extended updates until (.+?)\s*$') { return 'esu|' + $Matches[1] }
+                return 'esu'
+            }
+            if ($d -match 'support ends (.+?)\s*$') { return 'ending|' + $Matches[1] }
+            return 'ending'
+        }
+    }
+    return ''
+}
+# The report's Windows 11 verdict (its check "Newest system this computer can run" on Windows 10),
+# for the Updates page's Windows 11 card: 'yes', 'fixable|<what to change>', 'no|<why not>',
+# 'unknown', or '' when the report has no such verdict (no check yet, or not Windows 10).
+function Get-QacWindows11($Model) {
+    if (-not $Model) { return '' }
+    $it = Get-QacItem $Model 'os-latest'
+    if (-not $it) { return '' }
+    $d = "$($it.detail)".Trim()
+    if ($d -like 'Windows 11 upgrade available*') { return 'yes' }
+    if ("$($it.variant)" -eq 'fixable') {
+        if ($d -match 'after a settings change: (.+)$') { return 'fixable|' + $Matches[1] }
+        return 'fixable|running in legacy BIOS mode (UEFI with Secure Boot needed)'
+    }
+    if ($d -match '^Windows 11 not (supported|possible yet): (.+)$') { return 'no|' + $Matches[2] }
+    if ($d -like 'Windows 11 support unclear*') { return 'unknown' }
+    return ''
+}
+# Home's step 2: how the updates stood at the last check, in the report's terms. A browser that can
+# no longer be updated is not an update waiting; a waiting restart, old software an update fixes or
+# a newer Windows the report says to install is never "nothing". Never "nothing" when a part of it
+# could not be checked or was not looked for, nor as if all were well when Windows gets no fixes.
+function Get-QacUpdatesStep($Model) {
+    $bad = { param($i) $i -and ("$($i.status)" -eq 'warn' -or "$($i.status)" -eq 'fail') }
+    $waiting = $false; $unknown = $false
+    foreach ($id in 'updates-pending', 'app-updates') {
+        $it = Get-QacItem $Model $id
+        if (& $bad $it) { $waiting = $true } elseif ($it -and "$($it.status)" -eq 'unknown') { $unknown = $true }
+    }
+    # The report's kind of problem (variant) decides: a browser 'frozen' has no update to wait for;
+    # old software 'update' (or 'mixed': some an update fixes) does.
+    $br = Get-QacItem $Model 'browsers'
+    if (& $bad $br) { if ("$($br.variant)" -ne 'frozen') { $waiting = $true } }
+    elseif ($br -and "$($br.status)" -eq 'unknown') { $unknown = $true }
+    $old = Get-QacItem $Model 'old-software'
+    if ((& $bad $old) -and ("$($old.variant)" -eq 'update' -or "$($old.variant)" -eq 'mixed')) { $waiting = $true }
+    # A newer Windows the report says to install ("Windows 11 upgrade available", a newer version
+    # on one that no longer gets fixes) is an update waiting too.
+    if (& $bad (Get-QacItem $Model 'os-latest')) { $waiting = $true }
+    # Program updates not looked for (no Program updates in the report: winget was missing).
+    if (-not (Get-QacItem $Model 'app-updates')) { $unknown = $true }
+    $restart = & $bad (Get-QacItem $Model 'reboot')
+    if ($waiting) { return 'Updates were waiting at the last check' }
+    if ($restart) { return 'A restart was waiting at the last check' }
+    if ($unknown) { return 'Some updates could not be checked last time' }
+    # Nothing to install, but never "nothing" as if all were well beside "no longer gets security fixes".
+    $sup = Get-QacItem $Model 'os-support'
+    if ($sup -and "$($sup.status)" -eq 'fail') { return 'Nothing was waiting, but this Windows no longer gets security fixes' }
+    return 'Nothing was waiting at the last check'
+}
+
 # ------------------------------------------------------------------ report --
 
 # The top card: the score sign and grade, which computer, the headline, what holds the score down,
@@ -622,17 +759,10 @@ function Add-QacHero($Panel, $Model, [bool]$Buttons) {
     $h = New-QacSignText "$($Model.headline)" 32 '#101828'
     $h.Margin = '0,8,0,0'
     [void]$sp.Children.Add($h)
-    $held = @($Model.heldDownBy | Where-Object { $_ } | ForEach-Object { "$_" })
-    if ($held.Count -gt 0) {
-        $num = @('One thing is', 'Two things are', 'Three things are', 'Four things are', 'Five things are')
-        $lead = $(if ($held.Count -le 5) { $num[$held.Count - 1] } else { "$($held.Count) things are" })
-        $list = $held[0]
-        if ($held.Count -eq 2) { $list = $held[0] + ' and ' + $held[1] }
-        elseif ($held.Count -gt 2) { $list = ($held[0..($held.Count - 2)] -join ', ') + ' and ' + $held[$held.Count - 1] }
-        $ht = New-QacWrapText ($lead + ' holding your score down: ' + $list + '.') 17 '#344054'
-        $ht.Margin = '0,10,0,0'
-        [void]$sp.Children.Add($ht)
-    }
+    # How many things the list below shows (the same count), then what holds the score back.
+    $ht = New-QacWrapText (Get-QacHeroSentence (@($Model.attention | Where-Object { $_ }).Count) $Model.heldDownBy) 17 '#344054'
+    $ht.Margin = '0,10,0,0'
+    [void]$sp.Children.Add($ht)
     $when = Format-QacLastChecked "$($Model.lastChecked)"
     if ($when) { $w = New-QacWrapText $when 13 '#667085'; $w.Margin = '0,10,0,0'; [void]$sp.Children.Add($w) }
     if ($Buttons) {
@@ -648,8 +778,8 @@ function Add-QacHero($Panel, $Model, [bool]$Buttons) {
 }
 
 # One "at a glance" tile: an icon, its status in words, what it is and how it is (Unread: when something
-# in it could not be checked and nothing else is wrong).
-function New-QacGlance([string]$Icon, [string]$Tile, [string]$Label, $Worst, [string]$Good, [string]$Bad, [string]$Unread = 'Could not check everything') {
+# in it could not be checked and nothing else is wrong; More: the other problems in it, under a problem).
+function New-QacGlance([string]$Icon, [string]$Tile, [string]$Label, $Worst, [string]$Good, [string]$Bad, [string]$Unread = 'Could not check everything', [string]$More = '') {
     $card = New-QacCard '18,18,18,18'
     $sp = New-Object Windows.Controls.StackPanel
     $top = New-Object Windows.Controls.Grid
@@ -660,6 +790,7 @@ function New-QacGlance([string]$Icon, [string]$Tile, [string]$Label, $Worst, [st
         elseif ("$($Worst.status)" -eq 'unknown') { $Tile = 'grey'; $value = $Unread }
         else { $dot = Get-QacDotKind "$($Worst.status)"; $value = $Bad }
     } else { $Tile = 'grey' }
+    if ($dot -ne 'attention' -and $dot -ne 'problem') { $More = '' }
     $t = New-QacTile $Icon $Tile 40
     $t.HorizontalAlignment = 'Left'
     [void]$top.Children.Add($t)
@@ -674,47 +805,90 @@ function New-QacGlance([string]$Icon, [string]$Tile, [string]$Label, $Worst, [st
     $v = New-QacWrapText $value 16 '#101828' 'SemiBold'
     $v.Margin = '0,3,0,0'
     [void]$sp.Children.Add($v)
+    if ($More) { $mo = New-QacWrapText $More 13 '#475467'; $mo.Margin = '0,4,0,0'; [void]$sp.Children.Add($mo); $value += '. ' + $More }
     $card.Child = $sp
     [Windows.Automation.AutomationProperties]::SetName($card, ($Label + ': ' + $value))
     return $card
 }
 
-# At a glance: Windows updates, programs, protection and storage, from the report's items.
+# At a glance: Windows updates, programs, protection and storage, from the report's items. Each
+# tile takes in its whole part of the report, so it never says "Good" while the list below has a
+# problem there; under a problem it names it (the chip's one word and the words agree), and any
+# other problem in it is named too ("Also: 3 updates waiting").
 function Add-QacGlance($Panel, $Model) {
     $tiles = New-Object System.Collections.ArrayList
-    # Windows updates
-    $its = @('os-support', 'updates-pending', 'updates-recent', 'updates-auto' | ForEach-Object { Get-QacItem $Model $_ })
+    $isBad = { param($i) $i -and ("$($i.status)" -eq 'warn' -or "$($i.status)" -eq 'fail') }
+    # Windows updates: the whole "system" part (support, updates, restart, version, activation).
+    $its = Get-QacTileItems $Model 'system' @('os-support', 'updates-pending', 'updates-recent', 'updates-auto', 'reboot', 'os-latest', 'activation')
     $w = Get-QacGlanceWorst $its
-    $bad = 'Needs a look'
-    if ($w -and "$($w.id)" -eq 'updates-pending' -and "$($w.detail)") { $bad = "$($w.detail)" }
-    [void]$tiles.Add((New-QacGlance 'monitor' 'green' 'Windows updates' $w 'Up to date' $bad (Get-QacUnreadText $its)))
-    # Programs
-    $sw = @(); foreach ($s in @($Model.sections)) { if ("$($s.key)" -eq 'software') { $sw = @($s.items) } }
+    $bad = ''; $more = ''
+    if (& $isBad $w) { $bad = Get-QacTileWords $w; $more = Get-QacAlsoText (Get-QacBadItems $its) $w }
+    elseif ($w -and "$($w.status)" -eq 'pass') {
+        # A newer version the report names as good to know (this one still gets fixes) is not "Up to date".
+        $ol = Get-QacItem $Model 'os-latest'
+        if ($ol -and "$($ol.status)" -eq 'info' -and "$($ol.detail)" -match '^(Newer version available|Windows 11 upgrade available)') { $w = $ol; $bad = 'Newer version available' }
+    }
+    [void]$tiles.Add((New-QacGlance 'monitor' 'green' 'Windows updates' $w 'Up to date' $bad (Get-QacUnreadText $its) $more))
+    # Programs: how many things in that part need a look (as the Mac app says it). Program updates
+    # that were not looked for (no Program updates in the report: winget was missing) or could not
+    # be checked are never "All up to date", nor are updates left as they are by choice.
+    $sw = Get-QacTileItems $Model 'software' @()
     $w = Get-QacGlanceWorst $sw
-    [void]$tiles.Add((New-QacGlance 'apps' 'blue' 'Programs' $w 'All good' 'Needs a look' (Get-QacUnreadText $sw)))
-    # Protection. A problem's title is already a whole sentence ("Firewall is off").
+    $n = (Get-QacBadItems $sw).Count
+    $bad = $(if ($n -eq 1) { '1 thing to look at' } else { "$n things to look at" })
+    $au = Get-QacItem $Model 'app-updates'
+    $swUnread = Get-QacUnreadText $sw
+    # Programs were read but their updates were not looked for (no winget) or could not be: not "All up to date".
+    if ($n -eq 0 -and @($sw).Count -gt 0 -and (-not $au -or "$($au.status)" -eq 'unknown')) { $w = @{ id = 'app-updates'; status = 'unknown' }; $swUnread = 'Updates not checked' }
+    elseif ($n -eq 0 -and $w -and "$($w.status)" -eq 'unknown') { $swUnread = 'Some programs not checked' }
+    [void]$tiles.Add((New-QacGlance 'apps' 'blue' 'Programs' $w (Get-QacProgramsGood $au) $bad $swUnread))
+    # Protection: the whole "security" part. A problem's title is already a whole sentence ("Firewall is off").
+    $sec = Get-QacTileItems $Model 'security' @('antivirus', 'firewall')
     $av = Get-QacItem $Model 'antivirus'; $fw = Get-QacItem $Model 'firewall'
-    $w = Get-QacGlanceWorst @($av, $fw)
-    $bad = 'Needs a look'; if ($w -and "$($w.title)".Trim()) { $bad = "$($w.title)".Trim() }
+    $w = Get-QacGlanceWorst $sec
+    $bad = ''; $more = ''
+    if (& $isBad $w) { $bad = Get-QacTileWords $w; $more = Get-QacAlsoText (Get-QacBadItems $sec) $w }
     $avOk = ($av -and "$($av.status)" -eq 'pass'); $fwOk = ($fw -and "$($fw.status)" -eq 'pass')
-    $unread = $(if ($avOk) { 'Antivirus on. The firewall could not be checked' } elseif ($fwOk) { 'Firewall on. Antivirus could not be checked' } else { 'Could not be checked' })
-    [void]$tiles.Add((New-QacGlance 'shield' 'green' 'Protection' $w 'Antivirus and firewall on' $bad $unread))
-    # Storage: "14 GB free of 476 GB", with a bar of how full the drive is.
+    $good = $(if ($avOk -and $fwOk) { 'Antivirus and firewall on' } else { 'Turned on' })
+    $unk = @($sec | Where-Object { "$($_.status)" -eq 'unknown' })
+    $unread = 'Could not check everything'
+    if (@($sec | Where-Object { "$($_.status)" -eq 'pass' }).Count -eq 0) { $unread = 'Could not be checked' }
+    elseif ($unk.Count -eq 1 -and "$($unk[0].id)" -eq 'firewall' -and $avOk) { $unread = 'Antivirus on. The firewall could not be checked' }
+    elseif ($unk.Count -eq 1 -and "$($unk[0].id)" -eq 'antivirus' -and $fwOk) { $unread = 'Firewall on. Antivirus could not be checked' }
+    elseif ($unk.Count -eq 1 -and "$($unk[0].title)".Trim()) { $unread = 'Not checked: ' + "$($unk[0].title)".Trim() }
+    [void]$tiles.Add((New-QacGlance 'shield' 'green' 'Protection' $w $good $bad $unread $more))
+    # Storage: "14 GB free of 476 GB", with a bar of how full the drive is. It takes in every storage
+    # item (free space, the drive's health, a slow spinning drive): a problem worse than the space is
+    # what it says then (a failing drive, as the Mac app does), and any other problem is named too
+    # ("Also: Low on disk space"). Health not read keeps the space.
     $space = Get-QacItem $Model 'disk-space'
-    $its = @($space, (Get-QacItem $Model 'disk-health'))
-    $w = Get-QacGlanceWorst $its
+    $its = @(@($space, (Get-QacItem $Model 'disk-health'), (Get-QacItem $Model 'storage-type')) | Where-Object { $_ })
     $free = $null; $size = $null; $spaceText = ''
     if ($space -and "$($space.detail)" -match '^([\d.,]+) GB free of ([\d.,]+) GB') {
         $spaceText = $Matches[1] + ' GB free of ' + $Matches[2] + ' GB'
         try { $free = [double]::Parse(($Matches[1] -replace ',', ''), [Globalization.CultureInfo]::InvariantCulture); $size = [double]::Parse(($Matches[2] -replace ',', ''), [Globalization.CultureInfo]::InvariantCulture) } catch { $free = $null }
     }
-    $good = $(if ($spaceText) { $spaceText } else { 'Plenty of space' })
-    $bad = 'Drive needs a look'
-    if ($space -and "$($space.status)" -ne 'pass' -and "$($space.status)" -ne 'unknown' -and $spaceText) { $bad = $spaceText }
+    $rank = @{ fail = 3; warn = 2; pass = 1 }
+    $good = $(if ($spaceText) { $spaceText } elseif ($space) { 'Plenty of space' } else { 'Drive is healthy' })
     $unread = Get-QacUnreadText $its
-    if ($space -and "$($space.status)" -eq 'pass' -and $spaceText) { $unread = $spaceText }
-    $st = New-QacGlance 'drive' 'green' 'Storage' $w $good $bad $unread
-    if ($null -ne $free -and $size -gt 0 -and $free -le $size) {
+    $more = ''; $bad = ''
+    $showBar = $true
+    # The worst problem; at the same level the space comes first, then the drive's health.
+    $badIts = Get-QacBadItems $its
+    $worst = $null
+    foreach ($i in $badIts) { if (-not $worst -or [int]$rank["$($i.status)"] -gt [int]$rank["$($worst.status)"]) { $worst = $i } }
+    if ($worst) {
+        $w = $worst
+        if ("$($w.id)" -eq 'disk-space' -and $spaceText) { $bad = $spaceText } else { $bad = Get-QacTileWords $w }
+        if ("$($w.id)" -eq 'disk-health') { $showBar = $false }
+        $more = Get-QacAlsoText $badIts $w
+    } elseif ($space -and "$($space.status)" -eq 'pass') {
+        $w = $space
+    } else {
+        $w = Get-QacGlanceWorst $its
+    }
+    $st = New-QacGlance 'drive' 'green' 'Storage' $w $good $bad $unread $more
+    if ($showBar -and $null -ne $free -and $size -gt 0 -and $free -le $size) {
         $used = [Math]::Max(0.0, [Math]::Min(1.0, 1 - $free / $size))
         $bar = New-Object Windows.Controls.Grid
         $bar.Height = 6; $bar.Margin = '0,10,0,0'
@@ -740,11 +914,12 @@ function Add-QacGlance($Panel, $Model) {
 
 # What the update runs between two checks did, for the "what changed" card. Each line is already a
 # sentence ("Updated Zoom", "Removed CCleaner", "Made a restore point", "Installed Windows updates"):
-# up to three are shown as they are; with more, the programs updated and removed are counted.
+# up to three are shown as they are; with more, the programs updated and removed are counted (the
+# Office and drivers steps, "Updated Microsoft Office" and "Updated drivers", are not programs).
 function Get-QacUpdatedRows($Lines) {
     $up = @(@($Lines) | Where-Object { $_ } | ForEach-Object { "$_" })
     if ($up.Count -le 3) { return $up }
-    $prog = @($up | Where-Object { $_ -like 'Updated *' -and $_ -ne 'Updated drivers' })
+    $prog = @($up | Where-Object { $_ -like 'Updated *' -and $_ -ne 'Updated drivers' -and $_ -ne 'Updated Microsoft Office' })
     $rem = @($up | Where-Object { $_ -like 'Removed *' })
     $out = New-Object System.Collections.ArrayList
     if ($prog.Count -gt 1) { [void]$out.Add(("$($prog.Count) programs updated")) } else { foreach ($x in $prog) { [void]$out.Add($x) } }
@@ -776,12 +951,19 @@ function Add-QacChanges($Panel, $Model) {
     [Windows.Controls.Grid]::SetColumn($sp, 1)
     $delta = [int]$ch.scoreAfter - [int]$ch.scoreBefore
     $since = ' since your check on ' + (Format-QacDay (ConvertTo-QacLocal "$($ch.from)") $true)
-    $line = $(if ($delta -gt 0) { 'Better by ' + $delta + $since } elseif ($delta -lt 0) { 'Lower by ' + (-$delta) + $since } else { 'No change' + $since })
+    $line = $(if ($delta -gt 0) { 'Better by ' + $delta + $since } elseif ($delta -lt 0) { 'Down by ' + (-$delta) + $since } else { 'The same score' + $since })
     [void]$sp.Children.Add((New-QacSignText $line 20 '#101828'))
     $rows = New-Object System.Collections.ArrayList
-    foreach ($x in @($ch.fixed | Where-Object { $_ })) { [void]$rows.Add(@('good', "$x")) }
+    foreach ($x in @($ch.fixed | Where-Object { $_ })) { [void]$rows.Add(@('good', ('Fixed: ' + $x))) }
+    # Every change of the score has its cause here (the same words as the Mac app): a problem that got
+    # better or worse, a check counted again, one left as it is by choice, one not counted this time.
+    foreach ($x in @($ch.better | Where-Object { $_ })) { [void]$rows.Add(@('good', ('Better: ' + $x))) }
+    foreach ($x in @($ch.nowCounted | Where-Object { $_ })) { [void]$rows.Add(@('good', ('Now in the score: ' + $x))) }
     # A new problem's title is a whole sentence ("Firewall is off").
     foreach ($x in @($ch.newProblems | Where-Object { $_ })) { [void]$rows.Add(@('attention', ('New: ' + $x))) }
+    foreach ($x in @($ch.worse | Where-Object { $_ })) { [void]$rows.Add(@('attention', ('Worse: ' + $x))) }
+    foreach ($x in @($ch.leftAlone | Where-Object { $_ })) { [void]$rows.Add(@('info', ('Left as they are, by choice: ' + $x))) }
+    foreach ($x in @($ch.notCounted | Where-Object { $_ })) { [void]$rows.Add(@('info', ('Not in the score this time: ' + $x))) }
     foreach ($x in @(Get-QacUpdatedRows $ch.updated)) { [void]$rows.Add(@('good', "$x")) }
     foreach ($r in $rows) {
         $rg = New-Object Windows.Controls.Grid
@@ -1006,7 +1188,6 @@ function Add-QacSections($Panel, $Model, [string]$SaveArg = '') {
         [void]$Panel.Children.Add((New-QacSectionHead 'Programs to look at' '' '0,28,0,14'))
         $card = New-QacCard '0'
         $sp = New-Object Windows.Controls.StackPanel
-        $say = @{ remove = 'Consider removing it'; ask = 'Check that you want it'; update = 'Update it' }
         $first = $true
         foreach ($p in $fl) {
             $b = New-Object Windows.Controls.Border
@@ -1022,8 +1203,7 @@ function Add-QacSections($Panel, $Model, [string]$SaveArg = '') {
             [Windows.Controls.Grid]::SetColumn($ps, 1)
             $nm = "$($p.name)"; if ($p.version) { $nm += ' ' + $p.version }
             [void]$ps.Children.Add((New-QacWrapText $nm 15 '#101828' 'SemiBold'))
-            $why = "$($p.why)"; $v = $say["$($p.verdict)"]
-            if ($v) { $why = ($v + '. ' + $why).Trim() }
+            $why = Get-QacProgramWhy $p
             if ($why) { $w = New-QacWrapText $why 14 '#667085'; $w.Margin = '0,2,0,0'; [void]$ps.Children.Add($w) }
             [void]$pg.Children.Add($ps)
             $b.Child = $pg
@@ -1186,14 +1366,7 @@ function Show-QacHomePage($Panel, $Model) {
             $s1 += $script:QacMid + 'score ' + $Model.score
             if ($word) { $s1 += ', ' + $word }
         }
-        # Never "nothing" when a part of it could not be checked.
-        $waiting = $false; $unknown = $false
-        foreach ($id in 'updates-pending', 'app-updates', 'browsers') {
-            $it = Get-QacItem $Model $id
-            if ($it -and ("$($it.status)" -eq 'warn' -or "$($it.status)" -eq 'fail')) { $waiting = $true }
-            elseif ($it -and "$($it.status)" -eq 'unknown') { $unknown = $true }
-        }
-        $s2 = $(if ($waiting) { 'Updates were waiting at the last check' } elseif ($unknown) { 'Some updates could not be checked last time' } else { 'Nothing was waiting at the last check' })
+        $s2 = Get-QacUpdatesStep $Model
     }
     $track = New-Object Windows.Controls.Border
     $track.Background = Get-Brush '#F7F8FA'
@@ -1499,7 +1672,7 @@ function ConvertTo-QacReportText($Model) {
     $nl = "`r`n"
     $L = New-Object System.Collections.ArrayList
     $rule = '-' * 78
-    [void]$L.Add('QAC COMPUTER UPDATER')
+    [void]$L.Add('QAC COMPUTER GUARDIAN')
     [void]$L.Add('Computer report')
     [void]$L.Add($rule)
     if ($Model.computer -and $Model.computer.name) { [void]$L.Add("Computer:      $($Model.computer.name)") }
@@ -1510,15 +1683,15 @@ function ConvertTo-QacReportText($Model) {
     [void]$L.Add('')
     [void]$L.Add("SCORE: $($Model.score) out of 100 (grade $($Model.grade))")
     foreach ($x in (ConvertTo-QacWrapped "$($Model.headline)" 76 '')) { [void]$L.Add($x) }
-    $held = @($Model.heldDownBy | Where-Object { $_ })
-    if ($held.Count -gt 0) { foreach ($x in (ConvertTo-QacWrapped ('Held down by: ' + ($held -join '; ')) 76 '')) { [void]$L.Add($x) } }
+    # The same sentence as the screen: how many things need attention, then what holds the score back.
+    foreach ($x in (ConvertTo-QacWrapped (Get-QacHeroSentence (@($Model.attention | Where-Object { $_ }).Count) $Model.heldDownBy) 76 '')) { [void]$L.Add($x) }
     [void]$L.Add('')
     $ch = $Model.changes
     if ($ch) {
         [void]$L.Add('WHAT CHANGED SINCE ' + (Format-QacShort "$($ch.from)").ToUpper())
         [void]$L.Add("  Score: $($ch.scoreBefore) -> $($ch.scoreAfter)")
         # Each is a whole sentence: "Fixed: Firewall", "New: Firewall is off", "Done: Removed CCleaner".
-        foreach ($grp in @(@('fixed', 'Fixed'), @('newProblems', 'New'), @('updated', 'Done'))) {
+        foreach ($grp in @(@('fixed', 'Fixed'), @('better', 'Better'), @('nowCounted', 'Now in the score'), @('newProblems', 'New'), @('worse', 'Worse'), @('leftAlone', 'Left as they are, by choice'), @('notCounted', 'Not in the score this time'), @('updated', 'Done'))) {
             foreach ($it in @($ch.($grp[0]) | Where-Object { $_ })) { foreach ($x in (ConvertTo-QacWrapped ($grp[1] + ': ' + $it) 74 '  ')) { [void]$L.Add($x) } }
         }
         [void]$L.Add('')
@@ -1557,8 +1730,9 @@ function ConvertTo-QacReportText($Model) {
         [void]$L.Add('')
         [void]$L.Add("$($s.title)".ToUpper())
         foreach ($it in @($s.items)) {
+            # As the screen says it: good, needs a look, problem, good to know, not known.
             $mark = @{ pass = '[OK]'; warn = '[!] '; fail = '[X] '; info = '[i] ' }["$($it.status)"]
-            if (-not $mark) { $mark = '[i] ' }
+            if (-not $mark) { $mark = '[?] ' }
             $tl = @(ConvertTo-QacWrapped ("$($it.title)") 70 '       ')
             if ($tl.Count -gt 0) { $tl[0] = '  ' + $mark + ' ' + $tl[0].Substring(7) }
             foreach ($x in $tl) { [void]$L.Add($x) }
@@ -1573,7 +1747,9 @@ function ConvertTo-QacReportText($Model) {
         foreach ($p in $fl) {
             $nm = "$($p.name)"; if ($p.version) { $nm += ' ' + $p.version }
             foreach ($x in (ConvertTo-QacWrapped $nm 70 '       ')) { [void]$L.Add('  ' + $x.Substring(2)) }
-            if ($p.why) { foreach ($x in (ConvertTo-QacWrapped "$($p.why)" 70 '       ')) { [void]$L.Add($x) } }
+            # The verdict's advice as the screen shows it ("Consider removing it. ..."), then why.
+            $why = Get-QacProgramWhy $p
+            if ($why) { foreach ($x in (ConvertTo-QacWrapped $why 70 '       ')) { [void]$L.Add($x) } }
         }
     }
     [void]$L.Add('')

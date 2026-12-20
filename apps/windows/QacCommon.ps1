@@ -2,7 +2,7 @@
 # be tested. No window code here. Pure ASCII. Dot-sourced by QacApp.ps1.
 
 $script:QacAppName = 'QAC Computer Guardian'
-$script:QacVersion = '2.6.1'
+$script:QacVersion = '2.6.2'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'QAC Computer Guardian reminder'
 

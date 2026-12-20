@@ -3,6 +3,30 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.6.2 - 2026-12-20
+
+- **The report never says two things about one program.** A program the report calls outdated
+  and unsafe (like the old Teams installer), unwanted, a remote-control tool, unusual or a web browser
+  is no longer also listed under "Programs can be updated". Each program is named once, with advice
+  that fits it. A test now checks this for every program the app knows.
+- **Advice that fits the computer.** Old programs that a free update fixes say "update", retired ones
+  say "uninstall or replace"; paused updates say "resume"; paused disk encryption says "resume" and
+  is an optional step; Time Machine that is set up but not backing up says "connect the drive"; a Mac
+  already on its newest macOS is not told to install a newer one; a PC with the old BIOS start-up is
+  not told to change start-up settings. "The updater can do it for you" only where it can.
+- **The Updates page agrees with the report.** Only programs the report says to update start ticked;
+  ones to ask about start on Keep; retired and unwanted programs are never offered an update (on the
+  Mac too: the old Teams, Office 2011, MacKeeper). The Office step is off when Office is retired, the
+  Windows 10 and Windows 11 lines say what the report says, and a modern Excel is never mistaken for
+  Office 2011.
+- **Screens agree with the list.** A tile never says Good while the list names a problem there, the
+  count beside the score is the count of the list, Home's lines match the report, and the before and
+  after card names what was fixed, what got worse and what could not be checked, so a score change
+  always has a reason. Ignoring a program is never counted as a fix.
+- **Missing information is "not known", never good.** A check that could not be made (no winget, an
+  unreadable program list, a part of the update check that failed) is not shown as all up to date.
+- **Faster on Windows:** a computer with 200 programs gets its report in about a second, not three.
+
 ## 2.6.1 - 2026-12-20
 
 - **Start shows the score before the updates.** When the check that Start runs is done, the report

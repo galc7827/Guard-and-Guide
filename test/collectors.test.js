@@ -540,7 +540,7 @@ test('Mac collector: without Homebrew, newer versions come from Homebrew\'s publ
     assert.deepEqual(j.software.appUpdates, { tool: 'index', checked: true, reason: null, detail: null, list: [
       { name: 'Google Chrome', id: 'google-chrome', version: '103.0.5060.134', available: '131.0.6778.86', kind: 'app' },
       { name: 'Spotify', id: 'spotify', version: '1.1.10.546', available: '1.2.50.335', kind: 'app' }] });
-    assert.equal(checksOf(j).find((c) => c.id === 'app-updates').value, '2 programs can be updated: Google Chrome and Spotify');
+    assert.equal(checksOf(j).find((c) => c.id === 'app-updates').value, 'No other programs to update (checked with Homebrew\'s public app list)', 'Chrome is named under Web browsers and Spotify (a developer build) under Unusual programs');
 
     // Offline: the list cannot be downloaded, and the report says the check could not be made.
     const off = mac.scan({ QAC_INDEX_FILE: posix(path.join(mac.dir, 'no-such-file.json')) });

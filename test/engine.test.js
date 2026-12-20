@@ -333,7 +333,8 @@ test('program updates: listed from winget', () => {
   const m = view(sample('windows10-pre.json'), sample('windows10-post.json'));
   const pre = m.checksPre.find((c) => c.id === 'app-updates');
   const post = m.checksPost.find((c) => c.id === 'app-updates');
-  assert.deepEqual([pre.area, pre.status, pre.value], ['software', 'warn', '5 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes, Spotify, WinRAR 6.02 (64-bit) and Zoom Workplace']);
+  // WinRAR 6.02 is an old version with security holes: under Outdated, unsafe software, not here as well.
+  assert.deepEqual([pre.area, pre.status, pre.value], ['software', 'warn', '4 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes, Spotify and Zoom Workplace']);
   assert.equal(post.value, '3 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes and WinRAR 7.13 (64-bit)');
   // Up to date, not checked, and older files.
   const s = clone(sample('windows10-post.json'));
@@ -364,7 +365,9 @@ test('program updates on a Mac: Homebrew\'s public app list, never winget', () =
   const app = (name, id, version, available) => ({ name, id, version, available, kind: 'app' });
   pre.software.appUpdates = { tool: 'index', checked: true, reason: null, detail: null, list: [
     app('Google Chrome', 'google-chrome', '103.0.5060.134', '131.0.6778.86'), app('VLC', 'vlc', '3.0.18', '3.0.21'), app('Spotify', 'spotify', '1.1.10.546', '1.2.50.335')] };
-  assert.equal(view(pre).checksPre.find((c) => c.id === 'app-updates').value, '3 programs can be updated: Google Chrome, VLC and Spotify');
+  // Chrome can no longer be updated on this macOS: it is under Web browsers, not here as well.
+  assert.equal(view(pre).checksPre.find((c) => c.id === 'app-updates').value, '2 programs can be updated: VLC and Spotify');
+  assert.match(view(pre).checksPre.find((c) => c.id === 'browsers').value, /Chrome 103\.0\.5060\.134 \(no longer updated\)/);
   // Homebrew answered too.
   const both = clone(pre);
   both.software.appUpdates.tool = 'homebrew';
@@ -386,12 +389,13 @@ test('program updates on a Mac: Homebrew\'s public app list, never winget', () =
 
 test('program updates: what a partly answered check left out is shown; a Windows scan reads as before', () => {
   const row = (s) => view(s).checksPre.find((c) => c.id === 'app-updates');
-  // A Mac where only Homebrew answered: "All up to date" says what was not checked.
+  // A Mac where only Homebrew answered: not "all up to date", and it says what was not checked. With
+  // nothing found, part of it unchecked is not "fine" either: not known.
   const mac = clone(sample('mac-2011-pre.json'));
   mac.software.appUpdates = { tool: 'homebrew', checked: true, reason: null,
     detail: 'Homebrew\'s public app list could not be downloaded, so only Homebrew\'s programs were checked', list: [] };
-  assert.deepEqual([row(mac).status, row(mac).value], ['pass',
-    'All up to date (checked with Homebrew). Homebrew\'s public app list could not be downloaded, so only Homebrew\'s programs were checked.']);
+  assert.deepEqual([row(mac).status, row(mac).value], ['unknown',
+    'No updates found (checked with Homebrew). Homebrew\'s public app list could not be downloaded, so only Homebrew\'s programs were checked.']);
   mac.software.appUpdates = { tool: 'index', checked: true, reason: null, detail: 'Homebrew did not answer in time',
     list: [{ name: 'VLC', id: 'vlc', version: '3.0.18', available: '3.0.21', kind: 'app' }] };
   assert.equal(row(mac).value, '1 program can be updated: VLC. Homebrew did not answer in time.');
@@ -405,7 +409,7 @@ test('program updates: what a partly answered check left out is shown; a Windows
   // Windows: no detail, so the same words as before.
   const win = sample('windows10-pre.json');
   assert.equal(win.software.appUpdates.detail, null);
-  assert.equal(row(win).value, '5 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes, Spotify, WinRAR 6.02 (64-bit) and Zoom Workplace');
+  assert.equal(row(win).value, '4 programs can be updated: Adobe Acrobat Reader DC (64-bit), iTunes, Spotify and Zoom Workplace');
   const upToDate = clone(win);
   upToDate.software.appUpdates = { tool: 'winget', checked: true, reason: null, detail: null, list: [] };
   assert.equal(row(upToDate).value, 'All up to date');
@@ -664,4 +668,12 @@ test('scam routes weigh more: remote-control apps and websites allowed to show n
   assert.equal(with1('browser-notifications'), Math.round((10 + 1) / 12 * 100));
   assert.equal(with1('defender-extras'), Math.round((10 + 1) / 12 * 100));
   assert.equal(with1('smartscreen'), Math.round((10 + 1) / 12 * 100));
+});
+
+// The Windows engine (QacEngine.ps1) joins each list of the knowledge base's patterns into one
+// (QacAnyRx) to find the few programs worth testing one by one. That gives the same answer only while
+// no pattern refers back to a group of its own (\\1, \\k<name>): joined, the group numbers change.
+test('knowledge base: no pattern uses a back-reference (the Windows engine joins them into one)', () => {
+  const kb = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps', 'shared', 'kb.json'), 'utf8');
+  assert.ok(!/\\\\[1-9]|\\\\k</.test(kb), 'a pattern with a back-reference: QacAnyRx would join it wrongly');
 });

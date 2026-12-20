@@ -25,8 +25,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("QAC Computer Guardian setup")]
 [assembly: AssemblyDescription("QAC Computer Guardian setup")]
 [assembly: AssemblyProduct("QAC Computer Guardian")]
-[assembly: AssemblyVersion("2.6.0.0")]
-[assembly: AssemblyFileVersion("2.6.0.0")]
+[assembly: AssemblyVersion("2.6.1.0")]
+[assembly: AssemblyFileVersion("2.6.1.0")]
 
 internal static class Installer
 {

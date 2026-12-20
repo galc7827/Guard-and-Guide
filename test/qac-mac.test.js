@@ -1175,12 +1175,12 @@ test('apps/mac: the sidebar is Home, Last report, Updates, History, Settings, a 
   assert.ok(ui.includes('@"bulb": @[@"' + bulb + '"]'), 'the bulb is the path of AI.md');
 });
 
-test('apps/mac: Home: one Start button checks the Mac first, then opens the updates (a check in the last hour is enough); the two steps joined; the three training pages', () => {
+test('apps/mac: Home: one Start button checks the Mac first, shows the score, then opens the updates (a check in the last hour is enough); the two steps joined; the three training pages', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const pages = read(path.join(SRC, 'QacPages.m'));
   const home = between(pages, '- (void)buildHome {', '// ------------------------------------------------------------------ Overview');
-  for (const t of ['Check and update this Mac', 'One button does both, in order: it checks the Mac first, then opens the updates for you to choose.', 'Start', 'See the last report', 'Only check',
-    'Check my Mac', 'Update it', 'Not checked yet', 'Opens when the check is done', 'Updates were waiting at the last check', 'Some updates could not be checked last time', 'Nothing was waiting at the last check',
+  for (const t of ['Check and update this Mac', 'One button does both, in order: it checks the Mac first and shows your score, then opens the updates for you to choose.', 'Start', 'See the last report', 'Only check',
+    'Check my Mac', 'Update it', 'Not checked yet', 'Opens after you see your score', 'Updates were waiting at the last check', 'Some updates could not be checked last time', 'Nothing was waiting at the last check',
     'Training', 'Scam safety', 'Password strength', 'Learn about AI']) assert.ok(home.includes('@"' + t + '"'), t);
   assert.match(home, /if \(has\) \[side addObject:@\[@"See the last report"/, 'no last report before the first check');
   assert.match(pages, /- \(void\)homeStart:\(id\)s \{ \[self checkThenUpdates:@"home"\]; \}/);
@@ -1189,10 +1189,19 @@ test('apps/mac: Home: one Start button checks the Mac first, then opens the upda
   const flow = between(main, '- (void)checkThenUpdates:(NSString *)nav {', '- (void)finishCheckAfter {');
   assert.match(flow, /if \(\[self checkedLately\]\) \{ \[self goUpdates\]; return; \}\s*\[self startCheck:NO thenUpdates:YES\];/);
   assert.match(flow, /return m >= -5 && m < 60;/, 'a check in the last hour is enough');
-  assert.match(main, /if \(self\.thenUpdates\) \{ self\.thenUpdates = NO; self\.thenNav = nil; self\.curPage = @"overview"; \[self goUpdates\]; return; \}/, 'after the check, on to the updates');
+  const finish = between(main, '- (void)finishCheckAfter {', '- (void)goUpdates {');
+  assert.match(finish, /BOOL fromHome = \[self\.thenNav isEqualToString:@"home"\];/, 'it knows the check came from Home\'s Start');
+  assert.match(finish, /if \(!fromHome\) \{ self\.curPage = @"overview"; \[self goUpdates\]; return; \}/, 'Update now and Updates: after the check, straight on to the updates');
+  assert.match(finish, /self\.nextUpdates = YES;\s*\}\s*self\.curPage = @"overview";\s*\[self rebuild\];/, 'Start: after the check, the report (the score) first');
+  assert.match(main, /if \(!\[p isEqualToString:@"overview"\]\) self\.nextUpdates = NO;/, 'the next-step card goes once another page opens');
+  assert.match(pages, /if \(!detail && self\.nextUpdates\) y = \[self nextStepCard:y\];/, 'the card sits above the score, not on a History report');
+  const card = between(pages, '- (CGFloat)nextStepCard:(CGFloat)y {', '\n}');
+  for (const s of ['Your check is done', 'Step 2 of 2: choose your updates. Nothing is changed until you choose.', 'Continue to updates']) assert.ok(card.includes('@"' + s + '"'), s);
+  assert.match(pages, /- \(void\)ovContinue:\(id\)s \{ self\.nextUpdates = NO; \[self checkThenUpdates:@"updates"\]; \}/, 'Continue to updates opens them as Update now does (just checked: no new check)');
   assert.match(main, /if \(again\) \[self startCheck:YES thenUpdates:NO\];/, 'the updates end with a check');
   assert.match(main, /self\.curPage = then \? @"home" : @"overview";/, 'stopped: back to Home');
-  assert.match(pages, /if \(self\.thenUpdates\) sub = \[@"Step 1 of 2: when the check is done, the updates open\. "/);
+  assert.match(pages, /if \(self\.thenUpdates\) sub = \[\(\[self\.thenNav isEqualToString:@"home"\] \? @"Step 1 of 2: when the check is done, you see your score, then the updates\. " : @"Step 1 of 2: when the check is done, the updates open\. "\)/);
+  assert.match(flow, /self\.thenNav = nav;\s*\[self rebuild\];/, 'the checking page is drawn again once it knows where the check came from');
   assert.match(main, /self\.curPage = @"loading";\s*\[self rebuild\];\s*\[self\.win displayIfNeeded\];/, 'the window shows Getting your report ready at once');
   assert.match(main, /else \{ if \(\[self\.curPage isEqualToString:@"loading"\]\) self\.curPage = @"home"; \[self rebuild\]; \}/, 'then it opens on Home');
   assert.match(main, /if \(\[p isEqualToString:@"home"\]\) \[self buildHome\];/);

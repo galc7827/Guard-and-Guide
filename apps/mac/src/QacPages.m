@@ -167,6 +167,30 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
 
 - (void)ovCheck:(id)s { [self startCheck:[self.model[@"score"] isKindOfClass:[NSNumber class]] thenUpdates:NO]; }
 - (void)ovUpdate:(id)s { [self checkThenUpdates:@"updates"]; }
+- (void)ovContinue:(id)s { self.nextUpdates = NO; [self checkThenUpdates:@"updates"]; }
+
+// After Home's Start the report opens first, with this card above the score: the check is done,
+// and Continue to updates opens them (the check was just made, so not again).
+- (CGFloat)nextStepCard:(CGFloat)y {
+  QCard *c = QMakeCard(self.col, y, QW, 0xFFFFFF, kQLine);
+  NSString *bt = @"Continue to updates";
+  CGFloat px = 28, x0 = px + 28 + 16, bw = QBtnWidth(bt);
+  BOOL side = QW - x0 - px - bw - 24 >= 300;
+  CGFloat tw = side ? QW - x0 - px - bw - 24 : QW - x0 - px;
+  NSTextField *h = QText(c, @"Your check is done", QSignFont(21), QC(kQInk), x0, 24, tw);
+  NSTextField *t = QText(c, @"Step 2 of 2: choose your updates. Nothing is changed until you choose.", QF(15, NO), QC(kQText2), x0, NSMaxY(h.frame) + 4, tw);
+  QMakeIcon(c, @"pass", px, 24 + floor((h.frame.size.height - 28) / 2), 28);
+  CGFloat hgt;
+  if (side) {
+    hgt = MAX(NSMaxY(t.frame), 24 + kQBtnH) + 24;
+    QBtn(c, bt, 0, self, @selector(ovContinue:), QW - px - bw, floor((hgt - kQBtnH) / 2));
+  } else {
+    QBtn(c, bt, 0, self, @selector(ovContinue:), x0, NSMaxY(t.frame) + 16);
+    hgt = NSMaxY(t.frame) + 16 + kQBtnH + 24;
+  }
+  c.frame = NSMakeRect(0, y, QW, hgt);
+  return NSMaxY(c.frame) + 20;
+}
 - (void)ovSave:(id)s { [self saveReportNow]; }
 
 // A page's title (in the sign's typeface) and the sentence under it.
@@ -242,13 +266,13 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   if (QStr(cmp[@"os"]).length) [who addObject:QStr(cmp[@"os"])];
   if (who.count) { NSTextField *l = QText(hero, [who componentsJoinedByString:@" \u00B7 "], QF(14, NO), QC(0x667085), px, y, lw); y = NSMaxY(l.frame) + 6; }
   NSTextField *h = QText(hero, @"Check and update this Mac", QSignFont(32), QC(kQInk), px, y, lw);
-  NSTextField *sub = QText(hero, @"One button does both, in order: it checks the Mac first, then opens the updates for you to choose.", QF(16, NO), QC(kQText3), px, NSMaxY(h.frame) + 10, lw);
+  NSTextField *sub = QText(hero, @"One button does both, in order: it checks the Mac first and shows your score, then opens the updates for you to choose.", QF(16, NO), QC(kQText3), px, NSMaxY(h.frame) + 10, lw);
   QButton *start = QBtn(hero, @"Start", 3, self, @selector(homeStart:), px, NSMaxY(sub.frame) + 22);
   start.icon = @"refresh";
   start.frame = NSMakeRect(px, NSMaxY(sub.frame) + 22, MAX(140, QBtnWidth(@"Start") + 30 + 40), 52);
   y = MAX(NSMaxY(start.frame), ry - 10) + 22;
   // the two steps, joined
-  NSString *s1 = @"Not checked yet", *s2 = @"Opens when the check is done";
+  NSString *s1 = @"Not checked yet", *s2 = @"Opens after you see your score";
   if (has) {
     NSString *ago = QAgo(QStr(m[@"lastChecked"]));
     s1 = ago.length ? [@"Last checked " stringByAppendingString:ago] : @"Checked";
@@ -350,6 +374,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     [self endColumn:y];
     return;
   }
+  // ---- after Home's Start: the check is done, the updates next
+  if (!detail && self.nextUpdates) y = [self nextStepCard:y];
   // ---- the score, and what it means
   NSDictionary *cmp = [m[@"computer"] isKindOfClass:[NSDictionary class]] ? m[@"computer"] : @{};
   NSInteger score = [m[@"score"] integerValue];
@@ -996,7 +1022,8 @@ static void RowStatus(NSView *r, NSString *state, CGFloat rightX, CGFloat midY) 
     y = NSMaxY(c.frame) + 24;
   } else {
     NSString *sub = @"Please leave this window open. This only looks: nothing on your Mac is changed.";
-    if (self.thenUpdates) sub = [@"Step 1 of 2: when the check is done, the updates open. " stringByAppendingString:sub];
+    // (Home's Start shows the score first; Update now and the sidebar's Updates go straight on)
+    if (self.thenUpdates) sub = [([self.thenNav isEqualToString:@"home"] ? @"Step 1 of 2: when the check is done, you see your score, then the updates. " : @"Step 1 of 2: when the check is done, the updates open. ") stringByAppendingString:sub];
     y = [self heading:self.checkAgain ? @"Checking your Mac again" : @"Checking your Mac" sub:stopped ? @"Stopping..." : sub y:0] + 24;
     // how far it is
     QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);

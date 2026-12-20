@@ -11,7 +11,7 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.6.0"
+#define QAC_VERSION @"2.6.1"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
@@ -269,6 +269,7 @@ NSColor *QStatusColor(NSString *s);
 // a check
 @property BOOL checkRunning, checkAgain, thenUpdates, checkEnded, checkFailed, checkStopping;
 @property (copy) NSString *thenNav;   // the sidebar item shown while a check that goes on to the updates runs
+@property BOOL nextUpdates;   // the report shows "Your check is done" and Continue to updates (after Home's Start), until another page opens
 @property (strong) NSMutableArray *groupStates, *groupDetails, *warns;
 @property NSInteger groupIndex, stepCount, stepTotal;
 @property double checkStarted;

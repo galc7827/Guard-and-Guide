@@ -45,8 +45,11 @@ strength**, **Learn about AI**. Right: the page.
   whether updates were waiting, could not all be checked, or nothing was waiting at the last
   check. Below, the heading **Training** and three tiles (icon, name, one line, an arrow), each
   opening its page. Checking always comes first: Start, Update now and Updates check the computer
-  first unless it was checked in the last hour; that check says "Step 1 of 2: when the check is
-  done, the updates open." and ends on the updates. Stopped, it goes back to Home.
+  first unless it was checked in the last hour. Start's check says "Step 1 of 2: when the check is
+  done, you see your score, then the updates." and ends on the report with a card at the top ("Your
+  check is done", "Step 2 of 2: choose your updates.", **Continue to updates**), so the score is
+  seen before the updates; the check from Update now or Updates ends on the updates. Stopped, it
+  goes back to Home.
 - **Last report** (the Overview): big status (score ring and grade, one-line plain headline, "Last
   checked 3 days ago"), what needs attention (each with what to do, plain), two buttons:
   **Update now** and **Check again**. Below: the full report for the latest check.

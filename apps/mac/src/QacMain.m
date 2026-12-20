@@ -531,6 +531,8 @@ static NSString *JSONString(NSString *t) {
 - (void)rebuild {
   CGFloat keep = 0;
   NSString *p = self.curPage;
+  // "Your check is done" (after Home's Start) is only for the report it opened with.
+  if (![p isEqualToString:@"overview"]) self.nextUpdates = NO;
   // (a lesson's next step is a new screen: it opens at the top, and comes in with a little motion)
   NSString *key = [p isEqualToString:@"updates"] ? [@"updates/" stringByAppendingString:self.updScreen ?: @""]
                 : [p isEqualToString:@"lessons"] ? [self lessonsKey] : p;
@@ -645,7 +647,7 @@ static NSString *JSONString(NSString *t) {
   if ([self checkedLately]) { [self goUpdates]; return; }
   [self startCheck:NO thenUpdates:YES];
   self.thenNav = nav;
-  [self updateRail];
+  [self rebuild];   // (the step line says what comes after the check)
 }
 - (BOOL)checkedLately {
   NSDate *at = [self lastCheckDate];
@@ -658,7 +660,15 @@ static NSString *JSONString(NSString *t) {
   self.gotoAt = 0;
   [self setClosable:YES];
   [self loadModel];
-  if (self.thenUpdates) { self.thenUpdates = NO; self.thenNav = nil; self.curPage = @"overview"; [self goUpdates]; return; }
+  if (self.thenUpdates) {
+    BOOL fromHome = [self.thenNav isEqualToString:@"home"];
+    self.thenUpdates = NO;
+    self.thenNav = nil;
+    // Update now and the sidebar's Updates: straight on to the updates. Home's Start: the score
+    // first, on the report, with "Your check is done" and Continue to updates above it.
+    if (!fromHome) { self.curPage = @"overview"; [self goUpdates]; return; }
+    self.nextUpdates = YES;
+  }
   self.curPage = @"overview";
   [self rebuild];
 }
@@ -942,6 +952,7 @@ static NSString *JSONString(NSString *t) {
 
 // One command a line in controlDir/cmd.txt (only when QAC_TEST_CONTROL is set):
 //   goto home|overview|history|passwords|ai|settings|updates|start|check|checkagain   open a page, start a check (start: Home's Start)
+//   goto scorefirst   the report as a check started by Home's Start ends on it ("Your check is done" above the score)
 //   pw TEXT | pwshow | pwhide | pwexample N | pwclear   the Passwords page (never logged)
 //   main | second                  press the bar's buttons      yes   answer a question "Start" / "OK"
 //   answer N   press the Nth button of the question on show    winsize W H   the window's content size
@@ -967,6 +978,7 @@ static NSString *JSONString(NSString *t) {
       else if ([n isEqualToString:@"start"]) [self checkThenUpdates:@"home"];   // as Home's Start
       else if ([n isEqualToString:@"check"]) [self startCheck:NO thenUpdates:NO];
       else if ([n isEqualToString:@"checkagain"]) [self startCheck:YES thenUpdates:NO];
+      else if ([n isEqualToString:@"scorefirst"]) { [self show:@"overview"]; self.nextUpdates = YES; [self rebuild]; }
       else [self show:n];
     } else if ([s isEqualToString:@"main"]) [self mainPressed:nil];
     else if ([s isEqualToString:@"second"]) [self secondPressed:nil];

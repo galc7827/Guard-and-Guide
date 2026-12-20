@@ -68,6 +68,24 @@ test('privacy: nothing names this computer, its user or their home folder', (t) 
   }
 });
 
+// A release signature names the person it was issued to (Windows Artifact Signing, Apple Developer
+// ID), so signed programs go only into releases (tools/qac-build/release-windows.ps1 and
+// release-mac.ps1 build them in temporary folders), never into git.
+test('privacy: no tracked program carries a release signature', () => {
+  for (const f of publicFiles()) {
+    const b = fs.readFileSync(path.join(ROOT, f));
+    if (/\.(exe|dll)$/i.test(f) && b.length > 0x40 && b.readUInt16LE(0) === 0x5a4d) {
+      const pe = b.readUInt32LE(0x3c);
+      assert.equal(b.toString('latin1', pe, pe + 4), 'PE\0\0', f + ' is a Windows program');
+      const opt = pe + 24;
+      const dirs = opt + (b.readUInt16LE(opt) === 0x20b ? 112 : 96);
+      assert.equal(b.readUInt32LE(dirs + 4 * 8 + 4), 0, f + ' is signed: build releases with tools/qac-build/release-windows.ps1, not in the repository');
+    }
+    const macho = b.length > 4 && [0xfeedfacf, 0xcffaedfe, 0xcafebabe, 0xbebafeca].includes(b.readUInt32BE(0));
+    if (macho) assert.ok(!b.includes('Developer ID'), f + ' is signed with a Developer ID: build releases with tools/qac-build/release-mac.ps1');
+  }
+});
+
 test('privacy: no file names a word from the private list (names, streets, private projects)', (t) => {
   const words = privateWords();
   if (!words) return t.skip('no private word list on this computer');

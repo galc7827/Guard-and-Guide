@@ -8,11 +8,12 @@
 # -Sign: signs the installer (tools\signing\sign-windows.ps1) before built.sha256 is written, and
 # refuses to sign around an unsigned app (build that with -Sign first). For a release only, in the
 # temporary copy tools\qac-build\release-windows.ps1 makes: a signed program names its signer, so it
-# is never committed (the tests refuse it).
+# is never committed (the tests refuse it), and -Sign refuses to run in the repository itself.
 param([switch]$Sign)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $here)
+if ($Sign -and (Test-Path -LiteralPath (Join-Path $repo '.git'))) { throw '-Sign is only for the copy tools\qac-build\release-windows.ps1 makes (a signed program is never committed): run that.' }
 # Its name carries the version (VERSION), such as "Install QAC Computer Guardian 2.4.0.exe", so a
 # copy says which one it is. Installers of other versions in apps\install are removed once it is built.
 $version = ([IO.File]::ReadAllText((Join-Path $repo 'VERSION'))).Trim()

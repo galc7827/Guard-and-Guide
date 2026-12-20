@@ -88,7 +88,7 @@ To show who helps with the computer in the app's **Need a hand?** box, type it i
 - **Both installers in one folder:** `tools\qac-build\build.ps1 -Out Release`.
 - **Tests:** `npm test` (Node.js 18 or newer).
 - **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`.
-- **A release:** make a GitHub release for the tag with the two signed installers, which these put in `Release`:
-  - `tools\qac-build\release-windows.ps1` makes `Install QAC Computer Guardian X.Y.Z.exe` from the last commit, app and installer signed with Microsoft Artifact Signing. Sign in first: see `tools\signing\sign-windows.ps1`.
+- **A release:** make a GitHub release for the tag with the two signed installers, which these make from the last commit (commit first) into `Release`:
+  - `tools\qac-build\release-windows.ps1` makes `Install QAC Computer Guardian X.Y.Z.exe`, app and installer signed with Microsoft Artifact Signing. Sign in first: see `tools\signing\sign-windows.ps1`.
   - `tools\qac-build\release-mac.ps1` makes `Install QAC Mac Guardian X.Y.Z.zip` on the build Mac (ssh host `mac`), signed with the Developer ID and notarized by Apple. The Mac asks for its password once: see `apps/mac/sign-release.sh`.
   - A signed program names its signer, so it is never committed: the tests refuse one.

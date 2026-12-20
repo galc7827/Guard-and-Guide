@@ -5,15 +5,19 @@
 # repository: a signature names the person it was issued to, and the tests refuse a signed program
 # in git. It refuses to run while tracked files have changes that are not committed, so what it signs
 # is what the commit holds. Sign in first (see tools\signing\sign-windows.ps1).
+# <Out> is taken from the repository folder when it is not a full path; inside the repository only
+# Release (which git ignores) may hold it.
 # Pure ASCII.
 param(
     [string]$Out = 'Release'
 )
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not [IO.Path]::IsPathRooted($Out)) { $Out = Join-Path (Get-Location) $Out }
-$Out = [IO.Path]::GetFullPath($Out)
-if ($Out.TrimEnd('\') -ieq $repo.TrimEnd('\')) { throw 'Out must not be the repository folder itself.' }
+$repo = [IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent $PSScriptRoot))).TrimEnd('\')
+if (-not [IO.Path]::IsPathRooted($Out)) { $Out = Join-Path $repo $Out }
+$Out = [IO.Path]::GetFullPath($Out).TrimEnd('\')
+$inRepo = ($Out -ieq $repo) -or $Out.StartsWith($repo + '\', [StringComparison]::OrdinalIgnoreCase)
+$inRelease = ($Out -ieq "$repo\Release") -or $Out.StartsWith("$repo\Release\", [StringComparison]::OrdinalIgnoreCase)
+if ($inRepo -and -not $inRelease) { throw 'Out must be outside the repository, or in its Release folder (which git ignores).' }
 
 $changed = @(git -C $repo status --porcelain --untracked-files=no)
 if ($LASTEXITCODE) { throw 'git status failed.' }

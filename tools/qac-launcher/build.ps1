@@ -5,11 +5,13 @@
 #   powershell -ExecutionPolicy Bypass -File tools\qac-launcher\build.ps1 [-Sign]
 # -Sign: signs the program (tools\signing\sign-windows.ps1) before built.sha256 is written. For a
 # release only, in the temporary copy tools\qac-build\release-windows.ps1 makes: a signed program
-# names its signer, so it is never committed (the tests refuse it).
+# names its signer, so it is never committed (the tests refuse it), and -Sign refuses to run in the
+# repository itself.
 param([switch]$Sign)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $here)
+if ($Sign -and (Test-Path -LiteralPath (Join-Path $repo '.git'))) { throw '-Sign is only for the copy tools\qac-build\release-windows.ps1 makes (a signed program is never committed): run that.' }
 $bin = Join-Path $repo 'apps\windows\bin'
 [void][IO.Directory]::CreateDirectory($bin)
 $exe = Join-Path $bin 'QAC Computer Guardian.exe'

@@ -73,10 +73,11 @@ test('privacy: nothing names this computer, its user or their home folder', (t) 
 // release-mac.ps1 build them in temporary folders), never into git.
 test('privacy: no tracked program carries a release signature', () => {
   for (const f of publicFiles()) {
+    assert.ok(!/(^|\/)Install QAC[^/]*\.zip$/i.test(f), f + ' is a release zip: release-mac.ps1 puts it in Release, which git ignores');
     const b = fs.readFileSync(path.join(ROOT, f));
-    if (/\.(exe|dll)$/i.test(f) && b.length > 0x40 && b.readUInt16LE(0) === 0x5a4d) {
-      const pe = b.readUInt32LE(0x3c);
-      assert.equal(b.toString('latin1', pe, pe + 4), 'PE\0\0', f + ' is a Windows program');
+    // Every Windows program, whatever its name: it starts with MZ and says where its PE header is.
+    const pe = b.length > 0x40 && b.readUInt16LE(0) === 0x5a4d ? b.readUInt32LE(0x3c) : -1;
+    if (pe > 0 && pe + 24 + 112 + 40 <= b.length && b.toString('latin1', pe, pe + 4) === 'PE\0\0') {
       const opt = pe + 24;
       const dirs = opt + (b.readUInt16LE(opt) === 0x20b ? 112 : 96);
       assert.equal(b.readUInt32LE(dirs + 4 * 8 + 4), 0, f + ' is signed: build releases with tools/qac-build/release-windows.ps1, not in the repository');

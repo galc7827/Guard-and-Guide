@@ -8,7 +8,8 @@
 #
 # The installer app is the one tools\qac-build\build.ps1 puts together (the prebuilt QAC Mac Guardian
 # app is inside it, in Contents/Resources/qac/mac/bin). Both apps are signed, the inner one first,
-# with the hardened runtime and a secure timestamp, as notarizing requires.
+# with the hardened runtime and a secure timestamp, as notarizing requires, and the entitlements in
+# QAC.entitlements (beside this script, or QAC_ENTITLEMENTS): their scripts send Apple Events.
 #
 # Needs, on this Mac:
 #   - a "Developer ID Application" certificate in the login keychain (QAC_MAC_SIGN_ID picks one by
@@ -28,6 +29,9 @@ INNER="$INST/Contents/Resources/qac/mac/bin/QAC Mac Guardian.app"
 WORK="$(cd "$(dirname "$OUTZIP")" && pwd)"
 OUTZIP="$WORK/$(basename "$OUTZIP")"
 KC="$HOME/Library/Keychains/login.keychain-db"
+ENT="${QAC_ENTITLEMENTS:-$(cd "$(dirname "$0")" && pwd)/QAC.entitlements}"
+[ -f "$ENT" ] || { echo "No entitlements file at: $ENT" >&2; exit 1; }
+plutil -lint "$ENT" > /dev/null || { echo "The entitlements file is not a valid plist: $ENT" >&2; exit 1; }
 
 echo "Unlocking this Mac's keychain for signing. Type the Mac's login password (nothing shows as you type):"
 security unlock-keychain "$KC"
@@ -81,7 +85,7 @@ echo "Notarizing with the profile $PROFILE"
 chmod 755 "$INST"/Contents/MacOS/* "$INNER"/Contents/MacOS/*
 find "$INST" -type f -name '*.sh' -exec chmod 755 {} +
 xattr -cr "$INST"
-SIGN=(codesign --force --timestamp --options runtime --sign "$ID")
+SIGN=(codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$ID")
 "${SIGN[@]}" "$INNER"
 "${SIGN[@]}" "$INST"
 codesign --verify --deep --strict --verbose=1 "$INST"

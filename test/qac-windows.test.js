@@ -92,7 +92,7 @@ test('the model stand-in gives the report model shape for every sample (the real
     for (const k of ['pass', 'warn', 'fail', 'info', 'unknown']) assert.ok(Number.isInteger(x.counts[k]), 'counts.' + k);
     assert.ok(Array.isArray(x.programs.flagged) && Array.isArray(x.programs.leftAlone));
     assert.match(x.grade, /^[A-F]$/);
-    assert.ok(['good', 'fair', 'poor'].includes(x.condition));
+    assert.equal(x.condition, ({ A: 'good', B: 'good', C: 'fair', D: 'poor', F: 'poor' })[x.grade], 'the condition follows the grade');
     assert.match(x.lastChecked, /^\d{4}-\d\d-\d\dT/);
     assert.ok(x.computer && x.computer.name);
     assert.ok(Array.isArray(x.attention) && Array.isArray(x.sections) && Array.isArray(x.history));
@@ -757,7 +757,7 @@ test('Home: one Start button for checking and then updating, the two steps joine
     # One part not checked, then one waiting as well.
     $unk = @()
     foreach ($st in @(@('unknown', 'pass'), @('unknown', 'warn'))) {
-      $mm = @{ score = 80; condition = 'good'; lastChecked = $m.lastChecked; computer = $m.computer; sections = @(@{ key = 'system'; items = @(@{ id = 'updates-pending'; status = $st[0] }) }, @{ key = 'software'; items = @(@{ id = 'app-updates'; status = $st[1] }) }) }
+      $mm = @{ score = 80; grade = 'B'; condition = 'good'; lastChecked = $m.lastChecked; computer = $m.computer; sections = @(@{ key = 'system'; items = @(@{ id = 'updates-pending'; status = $st[0] }) }, @{ key = 'software'; items = @(@{ id = 'app-updates'; status = $st[1] }) }) }
       $script:texts.Clear(); $r = New-Object Windows.Controls.StackPanel; Show-QacHomePage $r $mm; Read-QacPage $r
       $unk += @($script:texts | Where-Object { $_ -match '(at the last check|last time)$' })
     }
@@ -765,7 +765,7 @@ test('Home: one Start button for checking and then updating, the two steps joine
   const t = out.with.texts;
   for (const want of ['Check and update this computer', 'Start', 'Check my computer', 'Update it', 'Training', 'Scam safety', 'Password strength', 'Learn about AI', 'Your checks stay on this computer. They are never sent anywhere.']) assert.ok(t.includes(want), want + ': ' + t.join(' | '));
   assert.ok(t.some((x) => /^One button does both, in order: it checks the computer first, then opens the updates/.test(x)), 'it says the check comes first');
-  assert.ok(t.some((x) => /^Last checked (today|yesterday|\d+ days ago) . score \d+, (Good|Fair|Needs work)$/.test(x)), 'step 1: when, and the score');
+  assert.ok(t.some((x) => /^Last checked (today|yesterday|\d+ days ago) . score \d+, (Great|Good|Fair|Needs work)$/.test(x)), 'step 1: when, and the score');
   assert.ok(['Updates were waiting at the last check', 'Some updates could not be checked last time', 'Nothing was waiting at the last check'].some((x) => t.includes(x)), 'step 2: how the updates stood');
   if (out.pending === 'warn' || out.pending === 'fail') assert.ok(t.includes('Updates were waiting at the last check'));
   assert.deepEqual(out.unknown, ['Some updates could not be checked last time', 'Updates were waiting at the last check'], 'never "nothing" when it could not be checked');
@@ -800,7 +800,7 @@ test('Overview: score sign and grade, who and when, at a glance, what changed, w
       before = $before; after = $after; glance = $glance; bar = ($bar -is [Windows.Controls.Grid]); barUsed = $bar.ColumnDefinitions[0].Width.Value }`);
   const t = out.texts;
   for (const want of [out.score, 'out of 100', out.head, 'Windows updates', 'Programs', 'Protection', 'Storage', 'What needs your attention', 'Full report', 'Your checks stay on this computer. They are never sent anywhere.']) assert.ok(t.includes(want), 'shows ' + want + ': ' + t.join(' | '));
-  assert.ok(t.some((x) => new RegExp('^Grade ' + out.grade + ' . (Good|Fair|Needs work)$').test(x)), 'the grade pill');
+  assert.ok(t.some((x) => new RegExp('^Grade ' + out.grade + ' . ' + ({ A: 'Great', B: 'Good', C: 'Fair', D: 'Needs work', F: 'Needs work' })[out.grade] + '$').test(x)), 'the grade pill: its word follows the grade');
   assert.ok(t.some((x) => /^Last checked \d+ days ago, on \d{1,2} [A-Z][a-z]+ \d{4}$/.test(x)), 'when it was checked');
   assert.ok(t.some((x) => /^(One thing is|Two things are|\w+ things are) holding your score down: /.test(x)), 'what holds the score down');
   assert.ok(t.some((x) => /^(Better|Lower) by \d+ since your check on \d{1,2} [A-Z][a-z]+/.test(x) || /^No change since/.test(x)), 'what changed since the check before');

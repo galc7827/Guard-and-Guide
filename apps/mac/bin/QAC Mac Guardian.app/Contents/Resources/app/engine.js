@@ -1392,7 +1392,13 @@
   // checks: [{ at, scan }] oldest first (the scan JSON as saved by the collectors);
   // updates: the update runs ([run, ...] or { runs: [...] }), oldest first.
 
-  const QAC_HEADLINE = { good: 'Your computer is in good shape', fair: 'Your computer is in fair shape: a few things need attention', poor: 'Your computer has some important problems' };
+  // The headline, by grade (great for A, good for B, else the condition) and, for A and B, whether
+  // anything is left to do.
+  const QAC_HEADLINE = {
+    great: 'Your computer is in great shape', greatLeft: 'Your computer is in great shape: a few things can make it even better',
+    good: 'Your computer is in good shape', goodLeft: 'Your computer is in good shape: a few things can make it better',
+    fair: 'Your computer is in fair shape: a few things need attention', poor: 'Your computer has some important problems'
+  };
   const QAC_BAD = (st) => st === 'warn' || st === 'fail';
   // The QAC model's words for a check come from KB.qacProblems (heading) and KB.qacActions (what to
   // do). An entry is found under "id/variant" when the check has a variant (a kind of problem with
@@ -1512,8 +1518,10 @@
     const s = cur.s;
     const t = { two: false, left: cur.cks.filter((k) => QAC_BAD(k.status)).length };
     const g = cur.sc.grade;
-    const poor = g === 'D' || g === 'F' || (g !== 'A' && g !== 'B' && cur.cks.some((k) => k.status === 'fail'));
-    const condition = poor ? 'poor' : t.left ? 'fair' : 'good';
+    // The condition (its headline and the word beside the score) follows the grade: A or B good,
+    // C fair, D or F poor. Without a score, fair while something is left to do.
+    const condition = g === 'A' || g === 'B' ? 'good' : g === 'C' ? 'fair' : g === 'D' || g === 'F' ? 'poor' : t.left ? 'fair' : 'good';
+    const headKey = condition === 'good' ? (g === 'A' ? 'great' : 'good') + (t.left ? 'Left' : '') : condition;
     const os = osInfo(s, cur.ref);
     const dev = deviceSummary(s, cur.ref);
     const where = qacWhere(s);
@@ -1555,7 +1563,7 @@
     }
     return {
       version: 1, platform: s.isMac ? 'mac' : 'windows',
-      score: cur.sc.pct, grade: g, headline: QAC_HEADLINE[condition], condition,
+      score: cur.sc.pct, grade: g, headline: QAC_HEADLINE[headKey], condition,
       heldDownBy: cur.sc.holds, lastChecked: cur.at,
       computer: { name: dev.name, model: dev.modelId, os: os.label },
       counts: { pass: cur.sc.pass, warn: cur.sc.warn, fail: cur.sc.fail, info: cur.sc.info, unknown: cur.sc.unknown },

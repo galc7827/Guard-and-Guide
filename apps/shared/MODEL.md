@@ -15,9 +15,13 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
 { version: 1,
   platform: 'windows' | 'mac',
   score: 0-100, grade: 'A'|'B'|'C'|'D'|'F',
-  headline: 'Your computer is in good shape' | '... is in fair shape: a few things need attention'
-          | 'Your computer has some important problems',
-  condition: 'good' | 'fair' | 'poor',
+  headline: 'Your computer is in great shape'                                       // A
+          | 'Your computer is in great shape: a few things can make it even better' // A, something left
+          | 'Your computer is in good shape'                                        // B
+          | 'Your computer is in good shape: a few things can make it better'       // B, something left
+          | 'Your computer is in fair shape: a few things need attention'           // C
+          | 'Your computer has some important problems',                            // D, F
+  condition: 'good' | 'fair' | 'poor',     // from the grade: A, B good; C fair; D, F poor
   heldDownBy: [ text ],                    // what limits the score, plain words (all of them)
   lastChecked: ISO,                        // `at` of the newest check
   computer: { name, model, os },           // "Dell Inspiron 5559", model id ('' on Windows), "Windows 10 Home 22H2"
@@ -46,4 +50,8 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
 - `changes`: newest check against the one before; `afterUpdate` when an update run finished
   between them (`updated` then lists what it did). `null` with only one check.
 - `history`: every check (score, grade) and update run, newest first; ties: check before update.
+- `condition` and `headline` follow the grade (grade A is 90 and up, B 80, C 65, D 50), never only
+  whether something is left to do: "something left" is any item at warn or fail. With no score,
+  `condition` is fair when something is left, else good. The apps show the grade's word beside it:
+  A Great, B Good, C Fair, D or F Needs work.
 - Dates stay ISO strings; the apps format them ("5 days ago") themselves.

@@ -4,6 +4,8 @@
 // when permission is refused (Try again / Close), when the app's files are missing, and the
 // reminder notice (--reminder, which runs WITHOUT administrator rights and only opens
 // the app, through this same program, when the person presses Check now).
+// While PowerShell loads the app (a few seconds), a small "starting" window shows, so opening the
+// app never looks as if nothing happened; it closes once the app's own window is on screen.
 // Built with the .NET Framework 4 compiler that Windows 10 and 11 include: run build.ps1.
 // Development and tests: QAC_NO_ELEVATE=1 does not ask for permission and passes its own
 // arguments on to the app (only when it is not already running as administrator).
@@ -47,6 +49,8 @@ internal static class QacLauncher
     private static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int pid);
 
     [STAThread]
     private static int Main(string[] args)
@@ -137,6 +141,8 @@ internal static class QacLauncher
             else if (Environment.GetEnvironmentVariable("QAC_CLEAN_ENV") == "1") { CleanEnvironment(psi.EnvironmentVariables, true); }
             using (Process p = Process.Start(psi))
             {
+                // (not for a development run that passes arguments on: those may never show a window)
+                if (!test || args.Length == 0) { ShowStarting(p); }
                 p.WaitForExit();
                 if (p.ExitCode != 0)
                 {
@@ -526,11 +532,124 @@ internal static class QacLauncher
         }
     }
 
-    // --preview reminder|permission|missing <png>: a picture of one message, for development.
+    // ---------------------------------------------------------------- starting --
+
+    // The "starting" window: the app's icon and name, "Starting", and a moving teal bar.
+    private static Form MakeStarting()
+    {
+        Form f = new Form();
+        f.Text = Title;
+        f.FormBorderStyle = FormBorderStyle.None;
+        f.ShowInTaskbar = true;
+        f.BackColor = Color.White;
+        f.Font = new Font("Segoe UI", 10f);
+        f.AutoScaleMode = AutoScaleMode.Dpi;
+        f.StartPosition = FormStartPosition.CenterScreen;
+        Icon ico = AppIcon();
+        if (ico != null) { f.Icon = ico; }
+
+        PictureBox pic = new PictureBox();
+        pic.SizeMode = PictureBoxSizeMode.Zoom;
+        pic.Location = new Point(28, 28);
+        pic.Size = new Size(48, 48);
+        if (ico != null)
+        {
+            try { pic.Image = new Icon(ico, 48, 48).ToBitmap(); } catch (Exception) { pic.Image = ico.ToBitmap(); }
+        }
+        f.Controls.Add(pic);
+
+        Label head = new Label();
+        head.Text = Title;
+        head.Font = new Font("Segoe UI Semibold", 13f);
+        head.ForeColor = Color.FromArgb(16, 24, 40);
+        head.AutoSize = true;
+        head.Location = new Point(92, 28);
+        f.Controls.Add(head);
+        Size hs = head.PreferredSize;
+
+        Label body = new Label();
+        body.Text = "Starting. This takes a few seconds.";
+        body.ForeColor = Color.FromArgb(71, 84, 103);
+        body.AutoSize = true;
+        body.Location = new Point(92, 28 + hs.Height + 4);
+        f.Controls.Add(body);
+        Size bs = body.PreferredSize;
+
+        int width = Math.Max(92 + Math.Max(hs.Width, bs.Width) + 28, 400);
+        int y = Math.Max(28 + hs.Height + 4 + bs.Height, 76) + 20;
+        Panel track = new Panel();
+        track.BackColor = Color.FromArgb(234, 236, 240);
+        track.Location = new Point(28, y);
+        track.Size = new Size(width - 56, 6);
+        Panel bar = new Panel();
+        bar.BackColor = Color.FromArgb(15, 118, 110);    // teal #0F766E, as in the app
+        bar.Size = new Size(track.Width / 3, 6);
+        bar.Location = new Point(-bar.Width, 0);
+        track.Controls.Add(bar);
+        f.Controls.Add(track);
+        f.ClientSize = new Size(width, y + 6 + 28);
+
+        System.Windows.Forms.Timer move = new System.Windows.Forms.Timer();
+        move.Interval = 15;
+        move.Tick += delegate
+        {
+            int x = bar.Left + Math.Max(2, track.Width / 90);
+            bar.Left = x > track.Width ? -bar.Width : x;
+        };
+        f.Shown += delegate { move.Start(); };
+        f.FormClosed += delegate { move.Stop(); move.Dispose(); };
+        f.Paint += delegate(object s, PaintEventArgs e)
+        {
+            using (Pen line = new Pen(Color.FromArgb(208, 213, 221)))
+            {
+                e.Graphics.DrawRectangle(line, 0, 0, f.ClientSize.Width - 1, f.ClientSize.Height - 1);
+            }
+        };
+        return f;
+    }
+
+    // Shows the "starting" window until the app's window is on screen, then brings that window to
+    // the front, or until the app has ended (its own messages follow).
+    private static void ShowStarting(Process p)
+    {
+        try { AllowSetForegroundWindow(p.Id); } catch (Exception) { }
+        using (Form f = MakeStarting())
+        {
+            System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
+            watch.Interval = 100;
+            IntPtr shown = IntPtr.Zero;
+            int wait = 0;
+            watch.Tick += delegate
+            {
+                try
+                {
+                    if (p.HasExited) { f.Close(); return; }
+                    if (shown == IntPtr.Zero)
+                    {
+                        p.Refresh();
+                        shown = p.MainWindowHandle;
+                        return;
+                    }
+                    // a moment for the app's window to draw its first page
+                    if (++wait < 4) { return; }
+                    SetForegroundWindow(shown);
+                    f.Close();
+                }
+                catch (Exception) { f.Close(); }
+            };
+            f.Shown += delegate { watch.Start(); };
+            f.FormClosed += delegate { watch.Stop(); };
+            Application.Run(f);
+            watch.Dispose();
+        }
+    }
+
+    // --preview reminder|permission|missing|starting <png>: a picture of one message, for development.
     private static int Preview(string which, string png)
     {
         Form f;
-        if (which == "reminder") { f = MakeDialog("Time to check your computer", ReminderText(31), "Check now", "Not now", true); }
+        if (which == "starting") { f = MakeStarting(); }
+        else if (which == "reminder") { f = MakeDialog("Time to check your computer", ReminderText(31), "Check now", "Not now", true); }
         else if (which == "permission") { f = MakeDialog("Permission needed", "QAC Computer Guardian needs your permission to check and update this computer.\n\nWhen Windows asks, choose Yes. Nothing is changed until you press a button.", "Try again", "Close", false); }
         else { f = MakeDialog("Some of the app's files are missing, so it cannot start.", "Install QAC Computer Guardian again, then open it from the Start menu.", "OK", null, false); }
         using (f)

@@ -1087,13 +1087,16 @@ test('apps/mac: the Overview says what the model says: its titles, "New: " probl
   // ...but only when it is bad (warn/fail): "not reported by this drive" keeps the free space and its bar
   assert.match(tiles, /if \(StatusRank\(dhW\) >= 2 && StatusRank\(dhW\) > StatusRank\(stW\)\) \{/);
   assert.ok(!/if \(StatusRank\(dhW\) > StatusRank\(stW\)\)/.test(tiles));
-  // the grade's word is the condition's, as the headline's is, with the same words as Windows
-  assert.match(pages, /GradeWords\(grade, cond\)/);
+  // the grade's word follows the grade (as the condition and its headline do), with the same words as Windows
+  assert.match(pages, /GradeWords\(grade\)/);
   const gw = between(pages, 'static NSString *GradeWords(', 'static NSString *GradeKind(');
-  assert.match(gw, /if \(\[condition isEqualToString:@"good"\]\) return @"Good";/);
-  assert.match(gw, /if \(\[condition isEqualToString:@"fair"\]\) return @"Fair";/);
-  assert.match(gw, /if \(\[condition isEqualToString:@"poor"\]\) return @"Needs work";/);
-  assert.match(pages, /GradeKind\(grade, cond\)/);
+  assert.match(gw, /if \(\[g isEqualToString:@"A"\]\) return @"Great";/);
+  assert.match(gw, /if \(\[g isEqualToString:@"B"\]\) return @"Good";/);
+  assert.match(gw, /if \(\[g isEqualToString:@"C"\]\) return @"Fair";/);
+  assert.match(gw, /if \(\[g isEqualToString:@"D"\] \|\| \[g isEqualToString:@"F"\]\) return @"Needs work";/);
+  assert.ok(!gw.includes('condition'), 'never from the condition');
+  assert.match(pages, /GradeKind\(grade\)/);
+  assert.match(pages, /NSString \*word = GradeWords\(QStr\(m\[@"grade"\]\)\);/);
   // before and after: the model's lines as they are, never "X updated" or "N apps updated"
   const ba = between(pages, '// ---- before and after', '// ---- what needs your attention');
   assert.ok(!ba.includes('@" updated"') && !ba.includes('apps updated'));
@@ -1190,7 +1193,8 @@ test('apps/mac: Home: one Start button checks the Mac first, then opens the upda
   assert.match(main, /if \(again\) \[self startCheck:YES thenUpdates:NO\];/, 'the updates end with a check');
   assert.match(main, /self\.curPage = then \? @"home" : @"overview";/, 'stopped: back to Home');
   assert.match(pages, /if \(self\.thenUpdates\) sub = \[@"Step 1 of 2: when the check is done, the updates open\. "/);
-  assert.match(main, /else \{ self\.curPage = @"home"; \[self rebuild\]; \}/, 'the window opens on Home');
+  assert.match(main, /self\.curPage = @"loading";\s*\[self rebuild\];\s*\[self\.win displayIfNeeded\];/, 'the window shows Getting your report ready at once');
+  assert.match(main, /else \{ if \(\[self\.curPage isEqualToString:@"loading"\]\) self\.curPage = @"home"; \[self rebuild\]; \}/, 'then it opens on Home');
   assert.match(main, /if \(\[p isEqualToString:@"home"\]\) \[self buildHome\];/);
 });
 

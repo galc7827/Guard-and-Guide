@@ -40,6 +40,17 @@ function NO_WORDS(s) {
   s.network.wifi.security = 'Open'; s.security.antivirus = []; s.security.defender = { antivirusEnabled: false, realtime: false };
   s.backup = { oneDriveSignedIn: false, oneDriveFolderBackup: false, fileHistoryConfigured: false };
 }
+// The Windows 10 sample on a current Windows 11; clean: with nothing left to do.
+function WIN11(scan, clean) {
+  return mutate(scan, (s) => {
+    Object.assign(s.os, { name: 'Windows 11 Home', version: '10.0.26200', build: 26200, displayVersion: '25H2', ubr: 7000 });
+    if (!clean) return;
+    s.battery.fullChargeCapacity = s.battery.designCapacity; s.network.wifi.signal = 90;
+    s.accounts = s.accounts.filter((a) => a.name !== 'Mike');
+    s.storage.disks[0].type = 'SSD'; s.storage.system.type = 'SSD';
+    s.software.apps = s.software.apps.filter((a) => !/uTorrent|Office/i.test(a.name)); s.software.appUpdates.list = [];
+  });
+}
 function scenarios() {
   const wPre = sample('windows10-pre.json');
   const wPost = sample('windows10-post.json');
@@ -78,6 +89,10 @@ function scenarios() {
     ['dry run only is ignored', [check(wPre.collectedAt, wPre)], [{ startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T16:20:00Z', dryRun: true, steps: [], programs: [{ name: 'X', action: 'remove', result: 'done' }] }]],
     ['failing disk', [check(wPre.collectedAt, mutate(wPre, (s) => { s.storage.system.health = 'Unhealthy'; s.storage.system.predictFailure = true; s.storage.system.freeGB = 3; }))], []],
     ['windows 10 with extended security updates', [check(wPost.collectedAt, wPost)], []],
+    // High scores (the condition and headline follow the grade): A with nothing left, A and B with something left.
+    ['windows 11, grade A, nothing left', [check(wPost.collectedAt, WIN11(wPost, true))], []],
+    ['windows 11, grade A, things left', [check(wPost.collectedAt, WIN11(wPost, false))], []],
+    ['windows 11, grade B, things left', [check(wPost.collectedAt, mutate(WIN11(wPost, false), (s) => { s.network.wifi.security = 'Open'; s.backup = { oneDriveSignedIn: true, oneDriveFolderBackup: false, fileHistoryConfigured: false }; s.updates.pausedUntil = '2027-02-01T00:00:00Z'; }))], []],
     ['unreadable check is left out', [check('not a date', wPre), { at: wPre.collectedAt, scan: null }, check(wPost.collectedAt, wPost)], []],
     ['encryption off on a laptop (an optional step)', [check(wPost.collectedAt, mutate(wPost, (s) => { s.device.chassis = 'laptop'; s.security.encryption = { enabled: false, shellValue: 1 }; }))], []],
     ['mac with FileVault off', [check(mPost.collectedAt, mutate(mPost, (s) => { s.security.encryption = { enabled: false }; }))], []],
@@ -229,6 +244,33 @@ test('JS report model: an update run stopped for want of a restore point says no
   const m = Engine.reportModel([check(w.collectedAt, w)], [{ startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T16:13:00Z', steps: [{ key: 'restore-point', state: 'failed', message: 'x' }],
     programs: [{ name: 'Zoom Workplace', action: 'update', result: 'skipped', message: 'Not started: no restore point could be made' }] }]);
   assert.equal(m.history.find((h) => h.kind === 'update').summary, 'Nothing was updated: no restore point could be made');
+});
+
+test('JS report model: the condition and the headline follow the grade, never only what is left', () => {
+  const HEAD = {
+    A: ['Your computer is in great shape', 'Your computer is in great shape: a few things can make it even better'],
+    B: ['Your computer is in good shape', 'Your computer is in good shape: a few things can make it better'],
+    C: ['Your computer is in fair shape: a few things need attention', 'Your computer is in fair shape: a few things need attention'],
+    D: ['Your computer has some important problems', 'Your computer has some important problems'],
+    F: ['Your computer has some important problems', 'Your computer has some important problems']
+  };
+  const COND = { A: 'good', B: 'good', C: 'fair', D: 'poor', F: 'poor' };
+  const seen = new Set();
+  for (const [name, checks, updates] of scenarios()) {
+    const m = Engine.reportModel(checks, updates);
+    if (!/^[A-F]$/.test(m.grade || '')) continue;
+    const left = m.counts.warn + m.counts.fail > 0;
+    seen.add(m.grade + (left ? '+' : ''));
+    assert.equal(m.condition, COND[m.grade], name + ': condition for grade ' + m.grade);
+    assert.equal(m.headline, HEAD[m.grade][left ? 1 : 0], name + ': headline for grade ' + m.grade + (left ? ' with something left' : ''));
+  }
+  for (const want of ['A', 'A+', 'B+', 'C+', 'F+']) assert.ok(seen.has(want), want + ' is among the scenarios: ' + [...seen].join(' '));
+  // A score in the 90s with things left: great, never fair (as it was when anything left made it fair).
+  const w = sample('windows10-post.json');
+  const m = Engine.reportModel([check(w.collectedAt, WIN11(w, false))], []);
+  assert.ok(m.score >= 90 && m.score < 100 && m.attention.length, m.score + ' ' + m.attention.length);
+  assert.equal(m.condition, 'good');
+  assert.equal(m.headline, 'Your computer is in great shape: a few things can make it even better');
 });
 
 test('JS report model: first run, one check, ignored programs', () => {

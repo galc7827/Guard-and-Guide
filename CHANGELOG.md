@@ -16,6 +16,12 @@ everywhere (see "Build" in README.md).
 - **A new icon:** a teal plate with QAC in white, for the apps, the installers and the launcher.
   It shows QAC at every size, with bold letters that stay sharp even at the smallest, and the logo
   in the apps' sidebars is the same picture as the icon.
+- **Opening the app shows something at once.** On Windows a small "Starting" window appears while
+  the app loads, and closes when the app is on screen; on the Mac the window opens with "Getting your
+  report ready" until the report is drawn.
+- **The word beside the score follows the score.** 90 and up says Great, 80 Good, 65 Fair, below
+  that Needs work, and the headline says the same ("in great shape: a few things can make it even
+  better" when something is still left to do). Before, one small item left turned 93 into "Fair".
 - **Signed installers.** The Windows installer and app are signed with Microsoft Artifact Signing, so
   Windows shows who made them. The Mac installer and app are signed with a Developer ID and notarized
   by Apple, so the Mac opens them without Open Anyway. `tools\qac-build\release-windows.ps1` and

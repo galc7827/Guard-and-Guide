@@ -65,6 +65,11 @@ $modules = Join-Path $tools 'psmodules'
 $azAccounts = Join-Path $modules 'Az.Accounts\2.16.0\Az.Accounts.psd1'
 if (-not (Test-Path -LiteralPath $azAccounts)) {
     Write-Host 'Getting Az.Accounts 2.16.0 from the PowerShell Gallery...'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    # Save-Module needs the NuGet provider; installed for this user only, without asking.
+    if (-not (Get-PackageProvider -ListAvailable -Name NuGet -ErrorAction SilentlyContinue | Where-Object { $_.Version -ge [version]'2.8.5.201' })) {
+        Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force | Out-Null
+    }
     Save-Module -Name Az.Accounts -RequiredVersion 2.16.0 -Repository PSGallery -Path $modules -Force
 }
 foreach ($t in $dlib, $signtool, $azAccounts) {

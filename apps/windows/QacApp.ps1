@@ -1019,6 +1019,9 @@ function Initialize-QacWindow {
     }
     $icon = Get-QacFrame $paths.Icon 32
     if ($icon) { try { $win.Icon = $icon } catch {} }
+    # The sidebar logo: the icon's 128 px picture, drawn smaller (sharp at any display scaling).
+    $logo = Get-QacFrame $paths.Icon 128
+    if ($logo) { try { $win.FindName('BrandLogo').Source = $logo } catch {} }
     $S.RailVersion.Text = 'Version ' + $script:QacVersion
     # "Need a hand?": plain text only (never a link), and only when the helper file is valid.
     [void](Update-QacHelperCard)

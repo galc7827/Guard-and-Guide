@@ -156,7 +156,7 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @property NSInteger rowTag;
 @property BOOL topRule;
 @end
-// The sidebar (a soft grey, a line at its right edge), and the QAC badge (the app icon's teal square).
+// The sidebar (a soft grey, a line at its right edge), and the QAC badge (the app icon's own plate).
 @interface QRail : QFlip
 @property (copy) void (^onLayout)(void);   // after its height changed
 @end

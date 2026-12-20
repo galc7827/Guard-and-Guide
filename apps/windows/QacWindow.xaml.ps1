@@ -457,9 +457,8 @@ $script:QacXaml = @'
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid x:Name="BrandRow" Margin="6,0,6,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Border Background="#0F766E" CornerRadius="10" Width="40" Height="40" VerticalAlignment="Center">
-              <TextBlock Text="QAC" FontFamily="{StaticResource Sign}" FontWeight="Bold" FontSize="12.5" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
+            <!-- The app icon itself (qac.ico), so the logo here is the same picture as everywhere else. -->
+            <Image x:Name="BrandLogo" Width="40" Height="40" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
             <StackPanel x:Name="BrandText" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
               <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="Computer Guardian" FontSize="15" FontWeight="SemiBold" Foreground="#101828"/></Viewbox>
               <TextBlock Text="Keeps this PC safer by keeping it up to date" FontSize="12" Foreground="#667085" TextWrapping="Wrap" Margin="0,2,0,0"/>

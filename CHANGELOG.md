@@ -14,6 +14,8 @@ everywhere (see "Build" in README.md).
   instead of only a coloured dot.
 - **Home:** the big card is white, with Start in teal and the two steps under it.
 - **A new icon:** a teal plate with QAC in white, for the apps, the installers and the launcher.
+  It shows QAC at every size, with bold letters that stay sharp even at the smallest, and the logo
+  in the apps' sidebars is the same picture as the icon.
 
 ## 2.5.0 - 2026-12-18
 

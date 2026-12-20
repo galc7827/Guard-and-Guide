@@ -956,8 +956,9 @@ static NSString *NavIcon(NSString *page) {
 - (BOOL)mouseDownCanMoveWindow { return YES; }
 @end
 
-// The QAC badge, as the app icon: "QAC" in white on a teal square with rounded corners (40 points
-// for a size of 22, the sidebar's).
+// The QAC badge: the app icon's own plate (AppIcon.icns, cut to the plate, without the Mac icon
+// grid's margin and shadow), so it is the very picture of the icon (40 points for a size of 22, the
+// sidebar's). Without the icon: "QAC" in white on a teal square with rounded corners.
 @implementation QBadge
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)p { return nil; }
@@ -965,8 +966,42 @@ static NSString *NavIcon(NSString *page) {
   CGFloat s = round(fs * 1.82);
   return NSMakeSize(s, s);
 }
+// The icon's sizes (16 to 1024 pixels), smallest first.
++ (NSArray<NSBitmapImageRep *> *)iconReps {
+  static NSArray *reps;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSString *p = [[NSBundle mainBundle] pathForResource:@"AppIcon" ofType:@"icns"];
+    NSMutableArray *a = [NSMutableArray array];
+    for (id x in (p ? [NSBitmapImageRep imageRepsWithContentsOfFile:p] : @[])) if ([x isKindOfClass:[NSBitmapImageRep class]] && ((NSBitmapImageRep *)x).pixelsWide > 0) [a addObject:x];
+    [a sortUsingComparator:^NSComparisonResult(NSBitmapImageRep *x, NSBitmapImageRep *y) { return [@(x.pixelsWide) compare:@(y.pixelsWide)]; }];
+    reps = a;
+  });
+  return reps;
+}
 - (void)drawRect:(NSRect)r {
   CGFloat fs = _fontSize > 0 ? _fontSize : 22, s = MIN(self.bounds.size.width, self.bounds.size.height);
+  // A size of the icon at least four times as big as it is drawn here (on this screen's pixels), or
+  // the biggest: made much smaller with high interpolation it stays sharp at 1x and 2x (a size only a
+  // little bigger comes out soft).
+  CGFloat need = [self convertSizeToBacking:NSMakeSize(s, s)].width * 1024.0 / 824;
+  NSBitmapImageRep *rep = nil;
+  for (NSBitmapImageRep *x in [QBadge iconReps]) { rep = x; if (x.pixelsWide >= need * 4) break; }
+  NSSize is = rep.size;
+  if (rep && is.width > 0 && is.height > 0) {
+    // The plate on the icon's 1024 grid (apps/brand/make-icon.ps1): 824 square, 100 from the left
+    // and 91.808 from the top (108.192 from the bottom), its corners 22/88 of its side. Cut to its
+    // rounded outline, so none of the shadow round it shows at the corners.
+    NSRect from = NSMakeRect(is.width * 100.0 / 1024, is.height * 108.192 / 1024, is.width * 824.0 / 1024, is.height * 824.0 / 1024);
+    NSRect to = NSMakeRect(0, 0, s, s);
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext currentContext].imageInterpolation = NSImageInterpolationHigh;
+    [[NSBezierPath bezierPathWithRoundedRect:to xRadius:s * 22 / 88 yRadius:s * 22 / 88] addClip];
+    [rep drawInRect:to fromRect:from operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES
+              hints:@{NSImageHintInterpolation: @(NSImageInterpolationHigh)}];
+    [NSGraphicsContext restoreGraphicsState];
+    return;
+  }
   [(_color ?: QC(kQGreen)) setFill];
   [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, s, s) xRadius:s / 4 yRadius:s / 4] fill];
   NSFont *f = [NSFont systemFontOfSize:round(fs * 1.14) / 2 weight:NSFontWeightBold];

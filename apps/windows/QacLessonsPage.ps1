@@ -117,7 +117,7 @@ function New-QacLsShadow([double]$Blur = 22, [double]$Depth = 5, [double]$Opacit
 }
 
 # Body text with room between the lines (easier to read).
-function New-QacLsBody([string]$Text, [double]$Size = 17, [string]$Color = '#36413A', [string]$Weight = 'Normal') {
+function New-QacLsBody([string]$Text, [double]$Size = 17, [string]$Color = '#344054', [string]$Weight = 'Normal') {
     $t = New-QacWrapText $Text $Size $Color $Weight
     $t.LineHeight = [Math]::Round($Size * 1.45)
     $t.LineStackingStrategy = 'BlockLineHeight'
@@ -133,7 +133,7 @@ function New-QacLsMeter([bool[]]$On, [double]$Height, [string]$Color, [double]$G
         Add-QacColumns $g @('*')
         $s = New-Object Windows.Controls.Border
         $s.CornerRadius = [Math]::Round($Height / 2, 1)
-        $s.Background = Get-Brush $(if ($On[$i]) { $Color } else { '#E8EBE5' })
+        $s.Background = Get-Brush $(if ($On[$i]) { $Color } else { '#EAECF0' })
         [Windows.Controls.Grid]::SetColumn($s, $i * 2)
         [void]$g.Children.Add($s)
     }
@@ -214,10 +214,10 @@ function New-QacLessonCard($Lesson, [int]$Index) {
     Add-QacColumns $g @('Auto', 'Auto', '*')
     $num = New-Object Windows.Controls.Border
     $num.Width = 32; $num.Height = 32; $num.CornerRadius = 16
-    $num.Background = Get-Brush $(if ($done) { '#15803D' } else { '#E6F0EA' })
+    $num.Background = Get-Brush $(if ($done) { '#15803D' } else { '#E6F4F1' })
     $num.VerticalAlignment = 'Top'; $num.Margin = '0,4,14,0'
     if ($done) { $ni = New-QacIcon 'tick' 18 '#FFFFFF' 3; $ni.HorizontalAlignment = 'Center'; $ni.VerticalAlignment = 'Center'; $num.Child = $ni }
-    else { $nt = New-QacSignText ([string]($Index + 1)) 15 '#0E5C3A'; $nt.HorizontalAlignment = 'Center'; $nt.VerticalAlignment = 'Center'; $num.Child = $nt }
+    else { $nt = New-QacSignText ([string]($Index + 1)) 15 '#0F766E'; $nt.HorizontalAlignment = 'Center'; $nt.VerticalAlignment = 'Center'; $num.Child = $nt }
     [void]$g.Children.Add($num)
     $icon = Get-QacLsText $Lesson 'icon'
     $tile = New-QacTile $(if ($script:QacIconPaths.ContainsKey($icon)) { $icon } else { 'shieldCheck' }) 'green' 40
@@ -227,13 +227,13 @@ function New-QacLessonCard($Lesson, [int]$Index) {
     $tx = New-Object Windows.Controls.StackPanel
     [Windows.Controls.Grid]::SetColumn($tx, 2)
     $title = Get-QacLsText $Lesson 'title'
-    [void]$tx.Children.Add((New-QacSignText $title 18 '#15201A'))
-    $sm = New-QacWrapText (Get-QacLsText $Lesson 'summary') 14.5 '#4F5B53'
+    [void]$tx.Children.Add((New-QacSignText $title 18 '#101828'))
+    $sm = New-QacWrapText (Get-QacLsText $Lesson 'summary') 14.5 '#475467'
     $sm.Margin = '0,5,0,0'
     [void]$tx.Children.Add($sm)
     $meta = New-Object Windows.Controls.StackPanel
     $meta.Orientation = 'Horizontal'; $meta.Margin = '0,12,0,0'
-    $mn = New-Text ((Get-QacLsText $Lesson 'minutes') + ' min') 13 '#5E6A62'
+    $mn = New-Text ((Get-QacLsText $Lesson 'minutes') + ' min') 13 '#667085'
     $mn.VerticalAlignment = 'Center'
     [void]$meta.Children.Add($mn)
     if ($done) { $pl = New-QacPill 'Done' 'good'; $pl.Margin = '10,0,0,0'; [void]$meta.Children.Add($pl) }
@@ -280,14 +280,14 @@ function Show-QacLessonHome {
     $P.Children.Clear()
     $title = Get-QacLsText $file 'title'
     if (-not $title) { $title = 'Scam safety' }
-    [void]$P.Children.Add((New-QacSignText $title 34 '#15201A'))
+    [void]$P.Children.Add((New-QacSignText $title 34 '#101828'))
     if ($less.Count -eq 0) {
-        $s = New-QacWrapText 'The lessons could not be opened. Close the app and open it again.' 16 '#4F5B53'
+        $s = New-QacWrapText 'The lessons could not be opened. Close the app and open it again.' 16 '#475467'
         $s.Margin = '0,6,0,20'
         [void]$P.Children.Add($s)
         return
     }
-    $s = New-QacWrapText (Get-QacLsText $file 'intro') 16 '#4F5B53'
+    $s = New-QacWrapText (Get-QacLsText $file 'intro') 16 '#475467'
     $s.Margin = '0,6,0,20'
     [void]$P.Children.Add($s)
 
@@ -307,7 +307,7 @@ function Show-QacLessonHome {
     if ($doneCount -eq 0) { $words = Get-QacLsText $file 'startLine' }
     elseif ($next -lt 0) { $words = Get-QacLsText $file 'allDoneLine' }
     else { $words = [string]$doneCount + ' of ' + [string]$less.Count + ' lessons done' }
-    $wt = New-QacSignText $words 21 '#15201A'
+    $wt = New-QacSignText $words 21 '#101828'
     $wt.Margin = '0,2,0,0'
     [void]$sp.Children.Add($wt)
     $mt = New-QacLsMeter $on.ToArray([bool]) 10 '#15803D'
@@ -340,8 +340,8 @@ function Show-QacLessonHome {
     # Your safety habits: one sentence from each lesson, ticked when that lesson is done.
     $hc = New-QacCard '28,24,28,12'
     $hs = New-Object Windows.Controls.StackPanel
-    [void]$hs.Children.Add((New-QacSignText (Get-QacLsText $file 'habitsTitle') 22 '#15201A'))
-    $hn = New-QacWrapText (Get-QacLsText $file 'habitsNote') 15 '#4F5B53'
+    [void]$hs.Children.Add((New-QacSignText (Get-QacLsText $file 'habitsTitle') 22 '#101828'))
+    $hn = New-QacWrapText (Get-QacLsText $file 'habitsNote') 15 '#475467'
     $hn.Margin = '0,6,0,18'
     [void]$hs.Children.Add($hn)
     for ($i = 0; $i -lt $less.Count; $i++) {
@@ -353,11 +353,11 @@ function Show-QacLessonHome {
         $dot.VerticalAlignment = 'Top'; $dot.Margin = '0,1,14,0'
         if (-not $isDone) { [Windows.Automation.AutomationProperties]::SetName($dot, 'Not done yet') }
         [void]$row.Children.Add($dot)
-        $nn = New-Text (([string]($i + 1)) + '.') 15.5 '#0E5C3A' 'SemiBold'
+        $nn = New-Text (([string]($i + 1)) + '.') 15.5 '#0F766E' 'SemiBold'
         $nn.VerticalAlignment = 'Top'; $nn.Margin = '0,1,10,0'; $nn.MinWidth = 20
         [Windows.Controls.Grid]::SetColumn($nn, 1)
         [void]$row.Children.Add($nn)
-        $ht = New-QacWrapText (Get-QacLsText $less[$i] 'habit') 15.5 '#36413A'
+        $ht = New-QacWrapText (Get-QacLsText $less[$i] 'habit') 15.5 '#344054'
         $ht.Margin = '0,1,0,0'
         [Windows.Controls.Grid]::SetColumn($ht, 2)
         [void]$row.Children.Add($ht)
@@ -371,10 +371,10 @@ function Show-QacLessonHome {
     $pg = New-Object Windows.Controls.Grid
     $pg.Margin = '2,22,0,0'
     Add-QacColumns $pg @('Auto', '*')
-    $li = New-QacIcon 'lock' 16 '#5E6A62'
+    $li = New-QacIcon 'lock' 16 '#667085'
     $li.Margin = '0,1,8,0'; $li.VerticalAlignment = 'Top'
     [void]$pg.Children.Add($li)
-    $pt = New-QacWrapText (Get-QacLsText $file 'privacyLine') 13 '#5E6A62'
+    $pt = New-QacWrapText (Get-QacLsText $file 'privacyLine') 13 '#667085'
     [Windows.Controls.Grid]::SetColumn($pt, 1)
     [void]$pg.Children.Add($pt)
     [void]$P.Children.Add($pg)
@@ -396,10 +396,10 @@ function New-QacLessonsBack {
     if ($st) { $b.Style = $st }
     $sp = New-Object Windows.Controls.StackPanel
     $sp.Orientation = 'Horizontal'
-    $ic = New-QacIcon 'back' 18 '#0E5C3A' 2.5
+    $ic = New-QacIcon 'back' 18 '#0F766E' 2.5
     $ic.Margin = '0,0,6,0'; $ic.VerticalAlignment = 'Center'
     [void]$sp.Children.Add($ic)
-    $t = New-Text 'All lessons' 15 '#0E5C3A' 'SemiBold'
+    $t = New-Text 'All lessons' 15 '#0F766E' 'SemiBold'
     $t.VerticalAlignment = 'Center'
     [void]$sp.Children.Add($t)
     $b.Content = $sp
@@ -415,10 +415,10 @@ function New-QacLessonsBack {
 function Add-QacLessonHead($Lesson, [int]$Index, [int]$Count, [int]$Step, [int]$Steps) {
     $P = $script:QacLs.panel
     [void]$P.Children.Add((New-QacLessonsBack))
-    $cap = New-Text ('LESSON ' + ($Index + 1) + ' OF ' + $Count) 12.5 '#0E5C3A' 'Bold'
+    $cap = New-Text ('LESSON ' + ($Index + 1) + ' OF ' + $Count) 12.5 '#0F766E' 'Bold'
     $cap.Margin = '0,14,0,0'
     [void]$P.Children.Add($cap)
-    $t = New-QacSignText (Get-QacLsText $Lesson 'title') 28 '#15201A'
+    $t = New-QacSignText (Get-QacLsText $Lesson 'title') 28 '#101828'
     $t.Margin = '0,4,0,0'
     [void]$P.Children.Add($t)
     if ($Steps -gt 0) {
@@ -427,10 +427,10 @@ function Add-QacLessonHead($Lesson, [int]$Index, [int]$Count, [int]$Step, [int]$
         Add-QacColumns $row @('*', 'Auto')
         $on = New-Object System.Collections.ArrayList
         for ($i = 0; $i -lt $Steps; $i++) { [void]$on.Add([bool]($i -le $Step)) }
-        $m = New-QacLsMeter $on.ToArray([bool]) 6 '#0E5C3A' 4
+        $m = New-QacLsMeter $on.ToArray([bool]) 6 '#0F766E' 4
         $m.VerticalAlignment = 'Center'; $m.Margin = '0,0,18,0'
         [void]$row.Children.Add($m)
-        $sl = New-Text ('Step ' + ($Step + 1) + ' of ' + $Steps) 14 '#5E6A62'
+        $sl = New-Text ('Step ' + ($Step + 1) + ' of ' + $Steps) 14 '#667085'
         $sl.VerticalAlignment = 'Center'
         [Windows.Controls.Grid]::SetColumn($sl, 1)
         [void]$row.Children.Add($sl)
@@ -498,7 +498,7 @@ function New-QacLsPoints($Points) {
         $d = New-QacDot 'good' 22
         $d.VerticalAlignment = 'Top'; $d.Margin = '0,2,13,0'
         [void]$g.Children.Add($d)
-        $t = New-QacLsBody ([string]$p) 16.5 '#36413A'
+        $t = New-QacLsBody ([string]$p) 16.5 '#344054'
         [Windows.Controls.Grid]::SetColumn($t, 1)
         [void]$g.Children.Add($t)
         [void]$sp.Children.Add($g)
@@ -527,7 +527,7 @@ function New-QacLsChoice([string]$Text, [int]$Index) {
     $b.Margin = '0,0,0,10'
     $g = New-Object Windows.Controls.Grid
     Add-QacColumns $g @('*', 'Auto')
-    $t = New-QacWrapText $Text 16.5 '#15201A'
+    $t = New-QacWrapText $Text 16.5 '#101828'
     $t.VerticalAlignment = 'Center'
     [void]$g.Children.Add($t)
     $mark = New-Object Windows.Controls.ContentControl
@@ -553,12 +553,12 @@ function Select-QacLessonChoice([int]$N) {
     for ($i = 0; $i -lt $L.choices.Count; $i++) {
         $b = $L.choices[$i]
         if ($i -eq $answer) {
-            $b.Background = Get-Brush '#E7F3EB'; $b.BorderBrush = Get-Brush '#15803D'
+            $b.Background = Get-Brush '#ECFDF3'; $b.BorderBrush = Get-Brush '#15803D'
             $dot = New-QacDot 'good' 24
             $b.Tag.mark.Content = $dot
             Invoke-QacPop $dot 0 300 0.6
         } elseif ($i -eq $N) {
-            $b.Background = Get-Brush '#FBE4E1'; $b.BorderBrush = Get-Brush '#B42318'
+            $b.Background = Get-Brush '#FEE4E2'; $b.BorderBrush = Get-Brush '#B42318'
             $dot = New-QacDot 'problem' 24
             $b.Tag.mark.Content = $dot
             Invoke-QacPop $dot 0 300 0.6
@@ -568,7 +568,7 @@ function Select-QacLessonChoice([int]$N) {
     $right = ($N -eq $answer)
     $box = $L.quizBox
     $box.Tag.label.Text = $(if ($right) { 'Right. ' } else { 'Not quite. ' })
-    $box.Tag.label.Foreground = Get-Brush $(if ($right) { '#0E5C3A' } else { '#8A4500' })
+    $box.Tag.label.Foreground = Get-Brush $(if ($right) { '#0F766E' } else { '#93370D' })
     $box.Tag.text.Text = Get-QacLsText $step $(if ($right) { 'right' } else { 'wrong' })
     $box.Visibility = 'Visible'
     Invoke-QacFadeIn $box 0 6 240
@@ -582,11 +582,11 @@ function New-QacLsStepText($Step, [string]$Kind, $Marks) {
     $sp.MaxWidth = 700; $sp.HorizontalAlignment = 'Left'
     $text = Get-QacLsText $Step 'text'
     if ($Kind -eq 'quiz') {
-        [void]$sp.Children.Add((New-QacSignText (Get-QacLsText $Step 'question') 24 '#15201A'))
+        [void]$sp.Children.Add((New-QacSignText (Get-QacLsText $Step 'question') 24 '#101828'))
     } else {
-        [void]$sp.Children.Add((New-QacSignText (Get-QacLsText $Step 'title') 24 '#15201A'))
+        [void]$sp.Children.Add((New-QacSignText (Get-QacLsText $Step 'title') 24 '#101828'))
     }
-    if ($text) { $t = New-QacLsBody $text 17 '#36413A'; $t.Margin = '0,12,0,0'; [void]$sp.Children.Add($t) }
+    if ($text) { $t = New-QacLsBody $text 17 '#344054'; $t.Margin = '0,12,0,0'; [void]$sp.Children.Add($t) }
     switch ($Kind) {
         'learn' {
             $pts = @(@(Get-QacLsList $Step 'points')[0])
@@ -607,8 +607,8 @@ function New-QacLsStepText($Step, [string]$Kind, $Marks) {
                 [void]$row.Children.Add($mk)
                 $col = New-Object Windows.Controls.StackPanel
                 [Windows.Controls.Grid]::SetColumn($col, 1)
-                [void]$col.Children.Add((New-QacLsBody (Get-QacLsText $f 'title') 16.5 '#15201A' 'SemiBold'))
-                $ft = New-QacLsBody (Get-QacLsText $f 'text') 15.5 '#4F5B53'
+                [void]$col.Children.Add((New-QacLsBody (Get-QacLsText $f 'title') 16.5 '#101828' 'SemiBold'))
+                $ft = New-QacLsBody (Get-QacLsText $f 'text') 15.5 '#475467'
                 $ft.Margin = '0,2,0,0'
                 [void]$col.Children.Add($ft)
                 [void]$row.Children.Add($col)
@@ -648,17 +648,17 @@ function New-QacLsStepText($Step, [string]$Kind, $Marks) {
                 Add-QacColumns $row @('Auto', '*')
                 $num = New-Object Windows.Controls.Border
                 $num.Width = 32; $num.Height = 32; $num.CornerRadius = 16
-                $num.Background = Get-Brush '#E6F0EA'
+                $num.Background = Get-Brush '#E6F4F1'
                 $num.VerticalAlignment = 'Top'; $num.Margin = '0,0,16,0'
-                $nt = New-QacSignText ([string]$n) 15 '#0E5C3A'
+                $nt = New-QacSignText ([string]$n) 15 '#0F766E'
                 $nt.HorizontalAlignment = 'Center'; $nt.VerticalAlignment = 'Center'
                 $num.Child = $nt
                 [void]$row.Children.Add($num)
                 $col = New-Object Windows.Controls.StackPanel
                 $col.Margin = '0,3,0,0'
                 [Windows.Controls.Grid]::SetColumn($col, 1)
-                [void]$col.Children.Add((New-QacLsBody (Get-QacLsText $a 'title') 16.5 '#15201A' 'SemiBold'))
-                $at = New-QacLsBody (Get-QacLsText $a 'text') 15.5 '#4F5B53'
+                [void]$col.Children.Add((New-QacLsBody (Get-QacLsText $a 'title') 16.5 '#101828' 'SemiBold'))
+                $at = New-QacLsBody (Get-QacLsText $a 'text') 15.5 '#475467'
                 $at.Margin = '0,2,0,0'
                 [void]$col.Children.Add($at)
                 [void]$row.Children.Add($col)
@@ -670,7 +670,7 @@ function New-QacLsStepText($Step, [string]$Kind, $Marks) {
     return $sp
 }
 
-# The phone number of an "act" step: a white sign in the sign typeface, plain text (never a link).
+# The phone number of an "act" step: a white plate in the heading typeface, plain text (never a link).
 function New-QacLsPhoneSign([string]$Number, [string]$Label) {
     $wrap = New-Object Windows.Controls.StackPanel
     $wrap.Width = 330
@@ -678,14 +678,14 @@ function New-QacLsPhoneSign([string]$Number, [string]$Label) {
     $plate.Background = Get-Brush '#FFFFFF'; $plate.CornerRadius = 14; $plate.Padding = 5
     $plate.Effect = New-QacLsShadow 18 4 0.16
     $in = New-Object Windows.Controls.Border
-    $in.BorderBrush = Get-Brush '#15201A'; $in.BorderThickness = 3; $in.CornerRadius = 10; $in.Padding = '10,20,10,18'
-    $t = New-QacSignText $Number 34 '#15201A'
+    $in.BorderBrush = Get-Brush '#101828'; $in.BorderThickness = 3; $in.CornerRadius = 10; $in.Padding = '10,20,10,18'
+    $t = New-QacSignText $Number 34 '#101828'
     $t.HorizontalAlignment = 'Center'; $t.TextAlignment = 'Center'
     $in.Child = $t
     $plate.Child = $in
     [void]$wrap.Children.Add($plate)
     if ($Label) {
-        $lt = New-QacWrapText $Label 14.5 '#4F5B53'
+        $lt = New-QacWrapText $Label 14.5 '#475467'
         $lt.TextAlignment = 'Center'; $lt.Margin = '0,14,0,0'
         [void]$wrap.Children.Add($lt)
     }
@@ -793,7 +793,7 @@ function Show-QacLessonFinish([int]$Index) {
     $tk.HorizontalAlignment = 'Center'; $tk.VerticalAlignment = 'Center'
     [void]$circle.Children.Add($tk)
     [void]$col.Children.Add($circle)
-    $h = New-QacSignText 'Lesson complete' 32 '#15201A'
+    $h = New-QacSignText 'Lesson complete' 32 '#101828'
     $h.HorizontalAlignment = 'Center'; $h.TextAlignment = 'Center'; $h.Margin = '0,22,0,0'
     [void]$col.Children.Add($h)
     # The habit, on a white sign (as the password page's "Time to guess" sign).
@@ -802,20 +802,20 @@ function Show-QacLessonFinish([int]$Index) {
     $plate.Margin = '0,26,0,0'
     $plate.Effect = New-QacLsShadow 18 4 0.16
     $in = New-Object Windows.Controls.Border
-    $in.BorderBrush = Get-Brush '#15201A'; $in.BorderThickness = 2; $in.CornerRadius = 10; $in.Padding = '30,24,30,24'
-    $ht = New-QacSignText (Get-QacLsText $lesson 'habit') 23 '#15201A'
+    $in.BorderBrush = Get-Brush '#101828'; $in.BorderThickness = 2; $in.CornerRadius = 10; $in.Padding = '30,24,30,24'
+    $ht = New-QacSignText (Get-QacLsText $lesson 'habit') 23 '#101828'
     $ht.TextAlignment = 'Center'; $ht.LineHeight = 32; $ht.LineStackingStrategy = 'BlockLineHeight'
     $in.Child = $ht
     $plate.Child = $in
     [void]$col.Children.Add($plate)
     $allDone = ((Get-QacLessonNext) -lt 0)
     if ($allDone) {
-        $ad = New-QacLsBody (Get-QacLsText (Get-QacLessons).file 'allDoneLine') 16.5 '#36413A'
+        $ad = New-QacLsBody (Get-QacLsText (Get-QacLessons).file 'allDoneLine') 16.5 '#344054'
         $ad.TextAlignment = 'Center'; $ad.Margin = '0,22,0,0'
         [void]$col.Children.Add($ad)
     }
     if ($L.saveFailed) {
-        $sf = New-QacWrapText 'Your progress could not be saved on this computer.' 13.5 '#8A4500'
+        $sf = New-QacWrapText 'Your progress could not be saved on this computer.' 13.5 '#93370D'
         $sf.TextAlignment = 'Center'; $sf.Margin = '0,14,0,0'
         [void]$col.Children.Add($sf)
     }
@@ -867,7 +867,7 @@ function Show-QacLessonPreview($Panel, [string]$Spec) {
 # from the lesson file (no image files). Items come in one after another (40 ms apart); a numbered
 # marker sits beside each flagged item and pops in with its explanation.
 
-$script:QacSceneInk = '#15201A'
+$script:QacSceneInk = '#101828'
 
 function New-QacSceneText([string]$Text, [double]$Size, [string]$Color, [string]$Weight = 'Normal') {
     $t = New-QacWrapText $Text $Size $Color $Weight
@@ -883,15 +883,15 @@ function New-QacBubble([string]$Text, [bool]$Mine, [double]$MaxWidth, [bool]$Dar
     $b.Padding = '13,9,13,10'
     $b.MaxWidth = $MaxWidth
     $b.HorizontalAlignment = $(if ($Mine) { 'Right' } else { 'Left' })
-    $b.Background = Get-Brush $(if ($Mine) { '#0E5C3A' } elseif ($Dark) { '#2F4038' } else { '#E9ECE7' })
-    $b.Child = New-QacSceneText $Text 14 $(if ($Mine -or $Dark) { '#FFFFFF' } else { '#15201A' })
+    $b.Background = Get-Brush $(if ($Mine) { '#0F766E' } elseif ($Dark) { '#344054' } else { '#EAECF0' })
+    $b.Child = New-QacSceneText $Text 14 $(if ($Mine -or $Dark) { '#FFFFFF' } else { '#101828' })
     return $b
 }
 
 # A video tile: a dark panel with a head-and-shoulders outline and the name.
 function New-QacFaceTile([string]$Name, [double]$Height, [double]$LabelHeight = 30) {
     $b = New-Object Windows.Controls.Border
-    $b.Background = Get-Brush '#2B3832'; $b.CornerRadius = 10; $b.Height = $Height
+    $b.Background = Get-Brush '#344054'; $b.CornerRadius = 10; $b.Height = $Height
     $g = New-Object Windows.Controls.Grid
     $r0 = New-Object Windows.Controls.RowDefinition; $r0.Height = '*'
     $r1 = New-Object Windows.Controls.RowDefinition; $r1.Height = 'Auto'
@@ -901,18 +901,18 @@ function New-QacFaceTile([string]$Name, [double]$Height, [double]$LabelHeight = 
     $cv = New-Object Windows.Controls.Canvas
     $cv.Width = 100; $cv.Height = 75
     $head = New-Object Windows.Shapes.Ellipse
-    $head.Width = 28; $head.Height = 28; $head.Fill = Get-Brush '#5B6C63'
+    $head.Width = 28; $head.Height = 28; $head.Fill = Get-Brush '#667085'
     [Windows.Controls.Canvas]::SetLeft($head, 36); [Windows.Controls.Canvas]::SetTop($head, 8)
     [void]$cv.Children.Add($head)
     $sh = New-Object Windows.Shapes.Path
     $sh.Data = [Windows.Media.Geometry]::Parse('M 18 75 C 18 50 34 42 50 42 C 66 42 82 50 82 75 Z')
-    $sh.Fill = Get-Brush '#5B6C63'
+    $sh.Fill = Get-Brush '#667085'
     [void]$cv.Children.Add($sh)
     $vb.Child = $cv
     [void]$g.Children.Add($vb)
     $lb = New-Object Windows.Controls.Border
     $lb.MinHeight = $LabelHeight; $lb.CornerRadius = '0,0,10,10'; $lb.Padding = '9,5,9,6'
-    $lb.Background = Get-Brush '#1C2621'
+    $lb.Background = Get-Brush '#1D2939'
     $lb.Child = New-QacWrapText $Name 12 '#FFFFFF' 'SemiBold'
     $lb.Child.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetRow($lb, 1)
@@ -931,7 +931,7 @@ function New-QacWave([bool]$Dark) {
         $b = New-Object Windows.Controls.Border
         $b.Width = 4; $b.Height = $h; $b.CornerRadius = 2; $b.VerticalAlignment = 'Center'
         $b.Margin = $(if ($i -eq 0) { '0' } else { '3,0,0,0' })
-        $b.Background = Get-Brush $(if ($Dark) { '#7FD1A0' } else { '#0E5C3A' })
+        $b.Background = Get-Brush $(if ($Dark) { '#5FD3C4' } else { '#0F766E' })
         $b.Tag = $h
         [void]$row.Children.Add($b)
         [void]$bars.Add($b)
@@ -967,25 +967,25 @@ function New-QacSceneItem($Item, [string]$Frame, $Out) {
     $text = Get-QacLsText $Item 'text'
     $dark = ($Frame -eq 'call')
     $phone = ($Frame -ne 'window')
-    $ink = $(if ($dark) { '#FFFFFF' } else { '#15201A' })
+    $ink = $(if ($dark) { '#FFFFFF' } else { '#101828' })
     switch ($kind) {
         'from' {
             $t = New-Object Windows.Controls.TextBlock
             $t.TextWrapping = 'Wrap'; $t.FontSize = 13.5
-            $r1 = New-Object Windows.Documents.Run('From  '); $r1.Foreground = Get-Brush '#7A857D'; $r1.FontSize = 12.5
+            $r1 = New-Object Windows.Documents.Run('From  '); $r1.Foreground = Get-Brush '#7D8796'; $r1.FontSize = 12.5
             $r2 = New-Object Windows.Documents.Run($text); $r2.Foreground = Get-Brush $ink; $r2.FontWeight = 'SemiBold'
             $t.Inlines.Add($r1); $t.Inlines.Add($r2)
             return $t
         }
         'subject' { return (New-QacSceneText $text 15.5 $ink 'Bold') }
         'time' {
-            $t = New-Text $text 12 $(if ($dark) { '#B9C9BF' } else { '#7A857D' })
+            $t = New-Text $text 12 $(if ($dark) { '#C2C8D0' } else { '#7D8796' })
             if ($phone) { $t.HorizontalAlignment = 'Center' }
             return $t
         }
         'text' {
-            if ($dark) { $t = New-QacSceneText $text 16 '#F2F6F3'; $t.TextAlignment = 'Center'; return $t }
-            return (New-QacSceneText $text 14 '#36413A')
+            if ($dark) { $t = New-QacSceneText $text 16 '#F5F7FA'; $t.TextAlignment = 'Center'; return $t }
+            return (New-QacSceneText $text 14 '#344054')
         }
         'in' { return (New-QacBubble $text $false $(if ($phone) { 190 } else { 290 }) $dark) }
         'out' { return (New-QacBubble $text $true $(if ($phone) { 190 } else { 290 }) $dark) }
@@ -1020,7 +1020,7 @@ function New-QacSceneItem($Item, [string]$Frame, $Out) {
         }
         'steps' {
             $b = New-Object Windows.Controls.Border
-            $b.Background = Get-Brush '#F4F5F1'; $b.BorderBrush = Get-Brush '#E2E5DE'; $b.BorderThickness = 1; $b.CornerRadius = 8; $b.Padding = '12,11,12,3'
+            $b.Background = Get-Brush '#F7F8FA'; $b.BorderBrush = Get-Brush '#E4E7EC'; $b.BorderThickness = 1; $b.CornerRadius = 8; $b.Padding = '12,11,12,3'
             $sp = New-Object Windows.Controls.StackPanel
             $n = 0
             foreach ($line in $text.Split('|')) {
@@ -1029,12 +1029,12 @@ function New-QacSceneItem($Item, [string]$Frame, $Out) {
                 $g.Margin = '0,0,0,8'
                 Add-QacColumns $g @('Auto', '*')
                 $c = New-Object Windows.Controls.Border
-                $c.Width = 20; $c.Height = 20; $c.CornerRadius = 10; $c.Background = Get-Brush '#4F5B53'; $c.VerticalAlignment = 'Top'; $c.Margin = '0,1,10,0'
+                $c.Width = 20; $c.Height = 20; $c.CornerRadius = 10; $c.Background = Get-Brush '#475467'; $c.VerticalAlignment = 'Top'; $c.Margin = '0,1,10,0'
                 $nt = New-Text ([string]$n) 11.5 '#FFFFFF' 'Bold'
                 $nt.HorizontalAlignment = 'Center'; $nt.VerticalAlignment = 'Center'
                 $c.Child = $nt
                 [void]$g.Children.Add($c)
-                $lt = New-QacSceneText $line 13.5 '#15201A'
+                $lt = New-QacSceneText $line 13.5 '#101828'
                 [Windows.Controls.Grid]::SetColumn($lt, 1)
                 [void]$g.Children.Add($lt)
                 [void]$sp.Children.Add($g)
@@ -1050,12 +1050,12 @@ function New-QacSceneItem($Item, [string]$Frame, $Out) {
         'face' { return (New-QacFaceTile $text 150) }
         'code' {
             $b = New-Object Windows.Controls.Border
-            $b.Background = Get-Brush $(if ($dark) { '#2F4038' } else { '#F4F5F1' }); $b.CornerRadius = 10; $b.Padding = '16,10,16,10'; $b.HorizontalAlignment = 'Center'
+            $b.Background = Get-Brush $(if ($dark) { '#344054' } else { '#F7F8FA' }); $b.CornerRadius = 10; $b.Padding = '16,10,16,10'; $b.HorizontalAlignment = 'Center'
             $b.Child = New-QacSignText $text 34 $ink
             return $b
         }
     }
-    return (New-QacSceneText $text 14 '#36413A')
+    return (New-QacSceneText $text 14 '#344054')
 }
 
 # The items of a scene as a column. A flagged item has its marker in the gutter at the right (in a
@@ -1124,7 +1124,7 @@ function New-QacSceneBody($Items, [string]$Frame, $Out) {
 
 # The dark rounded phone around a screen (radius 36, 10 px bezel). The shadow is on its own shape
 # behind, so the screen's words stay crisp.
-function New-QacPhoneShell($Screen, [double]$Width, [string]$Bezel = '#1E2522') {
+function New-QacPhoneShell($Screen, [double]$Width, [string]$Bezel = '#1D2939') {
     $root = New-Object Windows.Controls.Grid
     $root.Width = $Width
     $sh = New-Object Windows.Controls.Border
@@ -1167,18 +1167,18 @@ function New-QacScene($Scene) {
         $screen.Background = Get-Brush '#FFFFFF'; $screen.CornerRadius = 27; $screen.MinHeight = 410
         $dock = New-Object Windows.Controls.DockPanel
         $dock.LastChildFill = $true
-        $hb = New-QacHomeBar '#C5CCC3'
+        $hb = New-QacHomeBar '#D0D5DD'
         [Windows.Controls.DockPanel]::SetDock($hb, 'Bottom')
         [void]$dock.Children.Add($hb)
         $top = New-Object Windows.Controls.Border
-        $top.Background = Get-Brush '#F4F5F1'; $top.BorderBrush = Get-Brush '#E2E5DE'; $top.BorderThickness = '0,0,0,1'; $top.CornerRadius = '27,27,0,0'
+        $top.Background = Get-Brush '#F7F8FA'; $top.BorderBrush = Get-Brush '#E4E7EC'; $top.BorderThickness = '0,0,0,1'; $top.CornerRadius = '27,27,0,0'
         $top.Padding = '16,10,16,12'
         $ts = New-Object Windows.Controls.StackPanel
-        [void]$ts.Children.Add((New-QacPhoneDot '#1E2522'))
-        $tt = New-Text $title 15.5 '#15201A' 'SemiBold'
+        [void]$ts.Children.Add((New-QacPhoneDot '#1D2939'))
+        $tt = New-Text $title 15.5 '#101828' 'SemiBold'
         $tt.HorizontalAlignment = 'Center'; $tt.Margin = '0,12,0,0'
         [void]$ts.Children.Add($tt)
-        if ($subtitle) { $st = New-Text $subtitle 12.5 '#5E6A62'; $st.HorizontalAlignment = 'Center'; $st.Margin = '0,1,0,0'; [void]$ts.Children.Add($st) }
+        if ($subtitle) { $st = New-Text $subtitle 12.5 '#667085'; $st.HorizontalAlignment = 'Center'; $st.Margin = '0,1,0,0'; [void]$ts.Children.Add($st) }
         $top.Child = $ts
         [Windows.Controls.DockPanel]::SetDock($top, 'Top')
         [void]$dock.Children.Add($top)
@@ -1188,16 +1188,16 @@ function New-QacScene($Scene) {
         $out.element = New-QacPhoneShell $screen 300
     } elseif ($frame -eq 'call') {
         $screen = New-Object Windows.Controls.Border
-        $screen.Background = Get-Brush '#1E2B25'; $screen.CornerRadius = 27; $screen.MinHeight = 560
+        $screen.Background = Get-Brush '#1D2939'; $screen.CornerRadius = 27; $screen.MinHeight = 560
         $g = New-Object Windows.Controls.Grid
         foreach ($h in @('Auto', 'Auto', '*', 'Auto', 'Auto')) { $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = $h; $g.RowDefinitions.Add($rd) }
         $head = New-Object Windows.Controls.StackPanel
         $head.Margin = '16,12,16,0'
-        [void]$head.Children.Add((New-QacPhoneDot '#0F1512'))
+        [void]$head.Children.Add((New-QacPhoneDot '#0C111D'))
         $av = New-Object Windows.Controls.Grid
         $av.Width = 84; $av.Height = 84; $av.Margin = '0,34,0,0'
         $ae = New-Object Windows.Shapes.Ellipse
-        $ae.Width = 84; $ae.Height = 84; $ae.Fill = Get-Brush '#3B4D44'
+        $ae.Width = 84; $ae.Height = 84; $ae.Fill = Get-Brush '#344054'
         [void]$av.Children.Add($ae)
         if ($title -match '^\p{L}') { $ai = New-QacSignText ($title.Substring(0, 1).ToUpperInvariant()) 38 '#FFFFFF'; $ai.HorizontalAlignment = 'Center'; $ai.VerticalAlignment = 'Center'; [void]$av.Children.Add($ai) }
         else { $ai = New-QacIcon 'user' 42 '#FFFFFF' 2; $ai.HorizontalAlignment = 'Center'; $ai.VerticalAlignment = 'Center'; [void]$av.Children.Add($ai) }
@@ -1205,7 +1205,7 @@ function New-QacScene($Scene) {
         $ct = New-QacSignText $title 27 '#FFFFFF'
         $ct.HorizontalAlignment = 'Center'; $ct.TextAlignment = 'Center'; $ct.Margin = '0,16,0,0'
         [void]$head.Children.Add($ct)
-        if ($subtitle) { $cs = New-Text $subtitle 15 '#B9C9BF'; $cs.HorizontalAlignment = 'Center'; $cs.Margin = '0,4,0,0'; [void]$head.Children.Add($cs) }
+        if ($subtitle) { $cs = New-Text $subtitle 15 '#C2C8D0'; $cs.HorizontalAlignment = 'Center'; $cs.Margin = '0,4,0,0'; [void]$head.Children.Add($cs) }
         [void]$g.Children.Add($head)
         $body.Margin = '14,26,14,0'
         [Windows.Controls.Grid]::SetRow($body, 1)
@@ -1226,11 +1226,11 @@ function New-QacScene($Scene) {
         }
         [Windows.Controls.Grid]::SetRow($btns, 3)
         [void]$g.Children.Add($btns)
-        $hb = New-QacHomeBar '#5E6A62'
+        $hb = New-QacHomeBar '#667085'
         [Windows.Controls.Grid]::SetRow($hb, 4)
         [void]$g.Children.Add($hb)
         $screen.Child = $g
-        $out.element = New-QacPhoneShell $screen 300 '#0B100E'
+        $out.element = New-QacPhoneShell $screen 300 '#0C111D'
     } else {
         $root = New-Object Windows.Controls.Grid
         $root.Width = 360
@@ -1239,18 +1239,18 @@ function New-QacScene($Scene) {
         $sh.Effect = New-QacLsShadow 18 3 0.18
         [void]$root.Children.Add($sh)
         $win = New-Object Windows.Controls.Border
-        $win.Background = Get-Brush '#FFFFFF'; $win.CornerRadius = 12; $win.BorderBrush = Get-Brush '#D5DAD2'; $win.BorderThickness = 1
+        $win.Background = Get-Brush '#FFFFFF'; $win.CornerRadius = 12; $win.BorderBrush = Get-Brush '#D0D5DD'; $win.BorderThickness = 1
         $dock = New-Object Windows.Controls.DockPanel
         $dock.LastChildFill = $true
         $bar = New-Object Windows.Controls.Border
-        $bar.Background = Get-Brush '#EEF0EB'; $bar.BorderBrush = Get-Brush '#D5DAD2'; $bar.BorderThickness = '0,0,0,1'; $bar.CornerRadius = '11,11,0,0'; $bar.Padding = '13,10,13,10'
+        $bar.Background = Get-Brush '#EAECF0'; $bar.BorderBrush = Get-Brush '#D0D5DD'; $bar.BorderThickness = '0,0,0,1'; $bar.CornerRadius = '11,11,0,0'; $bar.Padding = '13,10,13,10'
         $bg = New-Object Windows.Controls.Grid
         Add-QacColumns $bg @('Auto', '*', 'Auto')
         $dots = New-Object Windows.Controls.StackPanel
         $dots.Orientation = 'Horizontal'; $dots.VerticalAlignment = 'Center'
-        for ($i = 0; $i -lt 3; $i++) { $dt = New-Object Windows.Shapes.Ellipse; $dt.Width = 10; $dt.Height = 10; $dt.Fill = Get-Brush '#B5BDB3'; $dt.Margin = $(if ($i -eq 0) { '0' } else { '6,0,0,0' }); [void]$dots.Children.Add($dt) }
+        for ($i = 0; $i -lt 3; $i++) { $dt = New-Object Windows.Shapes.Ellipse; $dt.Width = 10; $dt.Height = 10; $dt.Fill = Get-Brush '#C2C8D0'; $dt.Margin = $(if ($i -eq 0) { '0' } else { '6,0,0,0' }); [void]$dots.Children.Add($dt) }
         [void]$bg.Children.Add($dots)
-        $wt = New-Text $title 13 '#4F5B53' 'SemiBold'
+        $wt = New-Text $title 13 '#475467' 'SemiBold'
         $wt.HorizontalAlignment = 'Center'; $wt.VerticalAlignment = 'Center'; $wt.TextTrimming = 'CharacterEllipsis'; $wt.Margin = '10,0,10,0'
         [Windows.Controls.Grid]::SetColumn($wt, 1)
         [void]$bg.Children.Add($wt)
@@ -1264,15 +1264,15 @@ function New-QacScene($Scene) {
         $address = Get-QacLsText $Scene 'address'
         if ($address) {
             $ab = New-Object Windows.Controls.Border
-            $ab.Padding = '12,9,12,9'; $ab.BorderBrush = Get-Brush '#E2E5DE'; $ab.BorderThickness = '0,0,0,1'
+            $ab.Padding = '12,9,12,9'; $ab.BorderBrush = Get-Brush '#E4E7EC'; $ab.BorderThickness = '0,0,0,1'
             $pill = New-Object Windows.Controls.Border
-            $pill.Background = Get-Brush '#F4F5F1'; $pill.CornerRadius = 8; $pill.Padding = '10,6,10,6'
+            $pill.Background = Get-Brush '#F7F8FA'; $pill.CornerRadius = 8; $pill.Padding = '10,6,10,6'
             $ag = New-Object Windows.Controls.Grid
             Add-QacColumns $ag @('Auto', '*')
-            $li = New-QacIcon 'lock' 15 '#5E6A62' 2
+            $li = New-QacIcon 'lock' 15 '#667085' 2
             $li.Margin = '0,0,8,0'; $li.VerticalAlignment = 'Center'
             [void]$ag.Children.Add($li)
-            $at = New-Text $address 13 '#36413A'
+            $at = New-Text $address 13 '#344054'
             $at.TextWrapping = 'Wrap'; $at.VerticalAlignment = 'Center'
             [Windows.Controls.Grid]::SetColumn($at, 1)
             [void]$ag.Children.Add($at)

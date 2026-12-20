@@ -1,4 +1,4 @@
-# QAC Computer Guardian (Windows): the one window, in the QAC street-sign look (docs\DESIGN.md "The
+# QAC Computer Guardian (Windows): the one window, in the QAC look (docs\DESIGN.md "The
 # QAC look"). "QAC Computer Guardian.exe" starts this (as administrator, with no console window).
 # A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Scam safety, Learn about AI,
 # Settings, and "Need a hand?" when someone to ask is set) and the page on the right:
@@ -84,15 +84,15 @@ function Set-QacTaskbarId {
 }
 Set-QacTaskbarId
 
-# Windows 11 draws the title bar deep green with white text (caption colour 35, text colour 36, as
-# 0x00BBGGRR). Windows 10 does not know these and keeps its own bar: nothing to do then.
+# Windows 11 draws the title bar in the sidebar's light grey with dark text (caption colour 35, text
+# colour 36, as 0x00BBGGRR). Windows 10 does not know these and keeps its own bar: nothing to do then.
 function Set-QacTitleBar($Win) {
     try {
         $h = (New-Object Windows.Interop.WindowInteropHelper($Win)).Handle
         if ($h -eq [IntPtr]::Zero -or -not ('QacApp.Taskbar' -as [type])) { return }
-        $green = 0x002E4A0A; $white = 0x00FFFFFF
-        [void][QacApp.Taskbar]::DwmSetWindowAttribute($h, 35, [ref]$green, 4)
-        [void][QacApp.Taskbar]::DwmSetWindowAttribute($h, 36, [ref]$white, 4)
+        $bar = 0x00F5F2F0; $ink = 0x00281810
+        [void][QacApp.Taskbar]::DwmSetWindowAttribute($h, 35, [ref]$bar, 4)
+        [void][QacApp.Taskbar]::DwmSetWindowAttribute($h, 36, [ref]$ink, 4)
     } catch {}
 }
 
@@ -149,7 +149,7 @@ function Format-QacElapsed([TimeSpan]$T) {
 function New-ListRow([string]$State, [string]$Title, [string]$Detail, [bool]$First, [bool]$Pop = $false) {
     $row = New-Object Windows.Controls.Border
     $row.Padding = '20,13,20,13'
-    if (-not $First) { $row.BorderBrush = Get-Brush '#EEF0EB'; $row.BorderThickness = '0,1,0,0' }
+    if (-not $First) { $row.BorderBrush = Get-Brush '#EAECF0'; $row.BorderThickness = '0,1,0,0' }
     $g = New-Object Windows.Controls.Grid
     $c0 = New-Object Windows.Controls.ColumnDefinition; $c0.Width = 'Auto'
     $c1 = New-Object Windows.Controls.ColumnDefinition; $c1.Width = '*'
@@ -164,12 +164,12 @@ function New-ListRow([string]$State, [string]$Title, [string]$Detail, [bool]$Fir
     $text = New-Object Windows.Controls.StackPanel
     $text.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetColumn($text, 1)
-    $t = New-Text $Title 15 '#15201A' 'SemiBold'
+    $t = New-Text $Title 15 '#101828' 'SemiBold'
     $t.TextWrapping = 'Wrap'
     [void]$text.Children.Add($t)
     if ($Detail) {
-        $color = '#5E6A62'
-        if ($State -eq 'running') { $color = '#0E5C3A' }
+        $color = '#667085'
+        if ($State -eq 'running') { $color = '#0F766E' }
         $d = New-Text $Detail 13.5 $color
         $d.TextWrapping = 'Wrap'
         $d.Margin = '0,2,0,0'
@@ -202,9 +202,9 @@ function Set-BigIcon($Panel, [string]$State, [string]$Glyph = '') {
     if ($Glyph) {
         $e = New-Object Windows.Shapes.Ellipse
         $e.Width = 54; $e.Height = 54
-        $e.Fill = Get-Brush '#E6F0EA'
+        $e.Fill = Get-Brush '#E6F4F1'
         [void]$Panel.Children.Add($e)
-        [void]$Panel.Children.Add((New-Glyph $Glyph 22 '#0E5C3A'))
+        [void]$Panel.Children.Add((New-Glyph $Glyph 22 '#0F766E'))
         return
     }
     if ($State -eq 'running') { $pulse = New-QacPulse 54; if ($pulse) { [void]$Panel.Children.Add($pulse) } }
@@ -449,7 +449,7 @@ function Save-QacReportFile($Model) {
         # Said where the button was pressed: on Settings under its button, elsewhere in a notice.
         if ($S.page -eq 'settings') {
             $S.SaveNote.Text = 'Saved: ' + $dlg.FileName
-            $S.SaveNote.Foreground = Get-Brush '#166534'
+            $S.SaveNote.Foreground = Get-Brush '#067647'
             $S.SaveNote.Visibility = 'Visible'
         } else {
             Show-QacDialog 'Report saved' ('It is saved as "' + [IO.Path]::GetFileName($dlg.FileName) + '" in ' + [IO.Path]::GetDirectoryName($dlg.FileName) + '.') 'OK' ''
@@ -894,9 +894,9 @@ function Save-QacHelperChoice {
     if ($r -eq 'saved') {
         [void](Update-QacHelperCard)
         Update-QacHelperBoxes
-        Set-QacHelperNote 'Saved. The sidebar now shows it.' '#166534'
+        Set-QacHelperNote 'Saved. The sidebar now shows it.' '#067647'
     } elseif ($r -eq 'missing') {
-        Set-QacHelperNote 'Fill in both the name and the phone or email.' '#8A4500'
+        Set-QacHelperNote 'Fill in both the name and the phone or email.' '#93370D'
     } else {
         Set-QacHelperNote 'It could not be saved. Please try again.' '#B42318'
     }
@@ -907,7 +907,7 @@ function Remove-QacHelperChoice {
     $r = Remove-QacHelperCard $script:QS.paths.HelperFile
     [void](Update-QacHelperCard)
     Update-QacHelperBoxes
-    if ($r -eq 'removed') { Set-QacHelperNote 'Removed. The sidebar no longer shows anyone to ask.' '#166534' }
+    if ($r -eq 'removed') { Set-QacHelperNote 'Removed. The sidebar no longer shows anyone to ask.' '#067647' }
     else { Set-QacHelperNote 'It could not be saved. Please try again.' '#B42318' }
 }
 
@@ -934,7 +934,7 @@ function Request-QacReminderSave {
     $S.dayTimer.Stop()
     $S.dayTimer.Start()
     $S.ReminderNote.Text = 'Saving...'
-    $S.ReminderNote.Foreground = Get-Brush '#5E6A62'
+    $S.ReminderNote.Foreground = Get-Brush '#667085'
     $S.ReminderNote.Visibility = 'Visible'
 }
 
@@ -963,10 +963,10 @@ function Save-QacReminderChoice {
         elseif ($every -eq 'day') { $S.ReminderNote.Text = 'Saved. Every day at 10:00 AM, you will be reminded if your computer has not been checked that day.' }
         elseif ($every -eq 'week') { $S.ReminderNote.Text = 'Saved. Every ' + $wdName + ' at 10:00 AM, you will be reminded if your last check is 6 days old or more.' }
         else { $S.ReminderNote.Text = 'Saved. On day ' + $day + ' of each month, you will be reminded if your last check is 25 days old or more.' }
-        $S.ReminderNote.Foreground = Get-Brush '#166534'
+        $S.ReminderNote.Foreground = Get-Brush '#067647'
         if (-not $r.ok) {
             $S.ReminderNote.Text = 'Saved, but Windows would not change the scheduled reminder. Close the app, open it again and choose Yes when Windows asks. (' + ($r.error -replace '\s+', ' ').Trim() + ')'
-            $S.ReminderNote.Foreground = Get-Brush '#8A4500'
+            $S.ReminderNote.Foreground = Get-Brush '#93370D'
         }
     }
     $S.ReminderNote.Visibility = 'Visible'
@@ -978,7 +978,7 @@ function Invoke-QacSaveLatest {
     $S.SaveNote.Visibility = 'Collapsed'
     if (-not $S.model) {
         $S.SaveNote.Text = 'There is no report yet. Check your computer first.'
-        $S.SaveNote.Foreground = Get-Brush '#8A4500'
+        $S.SaveNote.Foreground = Get-Brush '#93370D'
         $S.SaveNote.Visibility = 'Visible'
         return
     }

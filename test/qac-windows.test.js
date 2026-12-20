@@ -574,7 +574,7 @@ const readPage = `
 `;
 const lookLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacEngine.ps1')}'` + readPage;
 
-test('the QAC look: green sidebar with the QAC badge and line icons, the sign typeface, every named part of the window there, and a green Windows 11 title bar', { skip, timeout: 120000 }, () => {
+test('the QAC look: light Clear sidebar with the QAC badge and line icons, the Segoe UI Variable heading face, every named part of the window there, and a light Windows 11 title bar', { skip, timeout: 120000 }, () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   const names = app.match(/foreach \(\$n in @\(([\s\S]*?)\)\) \{\s*\$S\[\$n\] = \$win\.FindName\(\$n\)/)[1].match(/'[A-Za-z]+'/g).map((s) => s.slice(1, -1));
   assert.ok(names.includes('HelperCard') && names.includes('NavOverview') && !names.includes('RailScore'), names.join(' '));
@@ -591,16 +591,17 @@ test('the QAC look: green sidebar with the QAC badge and line icons, the sign ty
   assert.deepEqual([out.nameType, out.contactType], ['TextBlock', 'TextBlock'], 'the helper is plain text');
   for (const t of out.nav) assert.match(t, /^M[\d .,A-Za-z-]+$/, 'each page has a line icon');
   const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
-  assert.match(xaml, /#0E5C3A/, 'sign green');
-  assert.match(xaml, /Bahnschrift/, 'the sign typeface (built into Windows; nothing is downloaded)');
+  assert.match(xaml, /#0F766E/, 'the teal accent');
+  assert.match(xaml, /Segoe UI Variable Display, Segoe UI/, 'the heading typeface (built into Windows; nothing is downloaded)');
+  assert.doesNotMatch(xaml, /Bahnschrift/, 'the old sign typeface is gone');
   assert.doesNotMatch(xaml, /Hyperlink|NavigateUri/, 'nothing in the window is a link');
   // Windows 11 colours the title bar (caption 35, text 36); Windows 10 ignores it.
   const tb = app.match(/function Set-QacTitleBar[\s\S]*?\n\}/)[0];
-  assert.match(tb, /DwmSetWindowAttribute\(\$h, 35, \[ref\]\$green, 4\)/);
-  assert.match(tb, /DwmSetWindowAttribute\(\$h, 36, \[ref\]\$white, 4\)/);
+  assert.match(tb, /DwmSetWindowAttribute\(\$h, 35, \[ref\]\$bar, 4\)/);
+  assert.match(tb, /DwmSetWindowAttribute\(\$h, 36, \[ref\]\$ink, 4\)/);
   assert.match(tb, /try \{[\s\S]*\} catch \{\}/);
   assert.match(app, /Add_SourceInitialized\(\{ Set-QacTitleBar/);
-  assert.match(fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /QacSignFontName = 'Bahnschrift, Segoe UI Variable Display, Segoe UI'/);
+  assert.match(fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /QacSignFontName = 'Segoe UI Variable Display, Segoe UI'/);
 });
 
 test('"Need a hand?": shown only for a valid helper file in the install folder, as plain text, at most 60 characters, without control or hidden characters', { skip, timeout: 120000 }, () => {
@@ -798,7 +799,7 @@ test('Overview: score sign and grade, who and when, at a glance, what changed, w
     ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); ids = @($script:ids); score = [string]$m.score; grade = [string]$m.grade; head = [string]$m.headline
       before = $before; after = $after; glance = $glance; bar = ($bar -is [Windows.Controls.Grid]); barUsed = $bar.ColumnDefinitions[0].Width.Value }`);
   const t = out.texts;
-  for (const want of ['SCORE', out.score, 'OUT OF 100', out.head, 'Windows updates', 'Programs', 'Protection', 'Storage', 'What needs your attention', 'Full report', 'Your checks stay on this computer. They are never sent anywhere.']) assert.ok(t.includes(want), 'shows ' + want + ': ' + t.join(' | '));
+  for (const want of [out.score, 'out of 100', out.head, 'Windows updates', 'Programs', 'Protection', 'Storage', 'What needs your attention', 'Full report', 'Your checks stay on this computer. They are never sent anywhere.']) assert.ok(t.includes(want), 'shows ' + want + ': ' + t.join(' | '));
   assert.ok(t.some((x) => new RegExp('^Grade ' + out.grade + ' . (Good|Fair|Needs work)$').test(x)), 'the grade pill');
   assert.ok(t.some((x) => /^Last checked \d+ days ago, on \d{1,2} [A-Z][a-z]+ \d{4}$/.test(x)), 'when it was checked');
   assert.ok(t.some((x) => /^(One thing is|Two things are|\w+ things are) holding your score down: /.test(x)), 'what holds the score down');
@@ -1271,12 +1272,12 @@ test('the sidebar: Home, Last report, Updates, History, Settings, then a TRAININ
   assert.equal(out.label.hit, false, 'not clickable');
   assert.ok(!out.tab.includes('NavTraining'), 'Tab skips it');
   assert.deepEqual(out.group, ['nav'], 'the three Training pages are in the same group as the others: one page at a time');
-  // Styled like the "NEED A HAND?" label: 12 px SemiBold #BFD4C8; 22 above, 6 below, its left edge on the nav icons (the items pad 14).
+  // Styled like the "NEED A HAND?" label: 12 px SemiBold #667085; 22 above, 6 below, its left edge on the nav icons (the items pad 14).
   assert.equal(out.label.size, 12); assert.equal(out.help.size, 12);
   assert.equal(out.label.weight, out.help.weight); assert.equal(out.label.weight, 'SemiBold');
-  assert.equal(out.label.color, out.help.color); assert.equal(out.label.color, '#FFBFD4C8');
+  assert.equal(out.label.color, out.help.color); assert.equal(out.label.color, '#FF667085');
   assert.equal(out.label.margin, '14,22,0,6');
-  assert.match(xaml, /<ControlTemplate TargetType="RadioButton">\s*<Border x:Name="B" CornerRadius="10" Background="Transparent" Padding="14,0"/, 'the nav items pad 14, so the icons start 14 in');
+  assert.match(xaml, /<ControlTemplate TargetType="RadioButton">\s*<Border x:Name="B" CornerRadius="10" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="13,0"/, 'the nav items pad 13 inside a 1 px edge (14 in all), so the icons start 14 in');
   // At the smallest window the list is tighter, so it cannot run into the card or the version line.
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   assert.match(app, /function Update-QacSidebarFit \{/);

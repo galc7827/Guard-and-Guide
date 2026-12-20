@@ -76,13 +76,13 @@ Size: about 360 wide (phone frames 300), height to fit. Items fade in one after 
 apart) when the step appears.
 
 `scene.frame`:
-- `phone`: a dark rounded phone (radius 36, 10 px bezel #1E2522), white screen; a top bar with
+- `phone`: a dark rounded phone (radius 36, 10 px bezel #1D2939), white screen; a top bar with
   `title` (the sender: a name or number) and `subtitle` (e.g. "Text message").
-- `call`: a phone showing a call: dark green-grey screen (#1E2B25), the caller's avatar circle
+- `call`: a phone showing a call: dark grey screen (#1D2939), the caller's avatar circle
   (initial letter), `title` (name or number, large, white), `subtitle` (e.g. "mobile"), then the
   items (as white text on dark), and at the bottom two round buttons, red (decline) and green
   (accept), drawn only.
-- `window`: a computer window (white, radius 12, border #D5DAD2, shadow): a title bar with three
+- `window`: a computer window (white, radius 12, border #D0D5DD, shadow): a title bar with three
   grey dots and `title` (e.g. "Mail" or the page's name); for `address` (optional), an address bar
   showing it with a small lock or warning icon.
 

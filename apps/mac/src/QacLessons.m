@@ -57,7 +57,7 @@ static NSString *IconName(NSString *n) {
   CGFloat g = 4, h = self.bounds.size.height, w = (self.bounds.size.width - g * (n - 1)) / n;
   for (NSInteger i = 0; i < n; i++) {
     CGFloat x0 = round(i * (w + g)), x1 = round(i * (w + g) + w);
-    [([_on[i] boolValue] ? QC(kQGreen) : QC(0xE3E7E0)) setFill];
+    [([_on[i] boolValue] ? QC(kQGreen) : QC(0xE4E7EC)) setFill];
     [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x0, 0, x1 - x0, h) xRadius:h / 2 yRadius:h / 2] fill];
   }
 }
@@ -163,13 +163,13 @@ static NSString *IconName(NSString *n) {
     [self.title drawAtPoint:NSMakePoint(24, (b.size.height - ts.height) / 2) withAttributes:at];
   } else if (_mode == 2) {
     BOOL on = self.isEnabled;
-    NSColor *fill = [NSColor whiteColor], *stroke = QC(0xC5CCC3);
+    NSColor *fill = [NSColor whiteColor], *stroke = QC(0xD0D5DD);
     CGFloat lw = 1;
-    if (_result == 1) { fill = QC(0xE7F3EB); stroke = QC(kQGood); lw = 2; }
-    else if (_result == 2) { fill = QC(0xFBE4E1); stroke = QC(kQProblem); lw = 2; }
+    if (_result == 1) { fill = QC(0xECFDF3); stroke = QC(kQGood); lw = 2; }
+    else if (_result == 2) { fill = QC(0xFEE4E2); stroke = QC(kQProblem); lw = 2; }
     else if (_result == 3) { fill = QC(kQSoft); stroke = QC(kQLine); }
-    else if (self.isHighlighted) { fill = QC(0xE8EBE5); }
-    else if (_hov && on) { fill = QC(kQPaper); stroke = QC(0xA3ACA5); }
+    else if (self.isHighlighted) { fill = QC(0xEAECF0); }
+    else if (_hov && on) { fill = QC(kQPaper); stroke = QC(0x98A2B3); }
     NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(b, lw / 2, lw / 2) xRadius:rad yRadius:rad];
     [fill setFill];
     [p fill];
@@ -318,7 +318,7 @@ static void DrawText(NSString *s, NSFont *f, NSColor *c, NSTextAlignment a, NSRe
 static NSBezierPath *RR(NSRect r, CGFloat rad) { return [NSBezierPath bezierPathWithRoundedRect:r xRadius:rad yRadius:rad]; }
 
 #define kBlue 0x1D5FB4
-#define kBubble 0xECEEE9
+#define kBubble 0xEAECF0
 
 // One thing in a picture: what it is (kind), its words, and the frame it is in (0 phone, 1 call,
 // 2 window; the call is dark).
@@ -386,9 +386,9 @@ static void DrawPerson(NSRect t, NSColor *c, NSColor *bg) {
   } else if ([k isEqualToString:@"subject"]) {
     DrawText(t, QF(16, YES), ink, NSTextAlignmentLeft, b);
   } else if ([k isEqualToString:@"time"]) {
-    DrawText(t, QF(12, NO), dark ? QC(0xA9BDB1) : QC(kQFaint), center ? NSTextAlignmentCenter : NSTextAlignmentLeft, NSMakeRect(0, 0, w, 16));
+    DrawText(t, QF(12, NO), dark ? QC(0xC2C8D0) : QC(kQFaint), center ? NSTextAlignmentCenter : NSTextAlignmentLeft, NSMakeRect(0, 0, w, 16));
   } else if ([k isEqualToString:@"text"]) {
-    DrawText(t, BodyFont(_fk), dark ? QC(0xF1F5F2) : QC(kQText2), dark ? NSTextAlignmentCenter : NSTextAlignmentLeft, b);
+    DrawText(t, BodyFont(_fk), dark ? QC(0xF2F4F7) : QC(kQText2), dark ? NSTextAlignmentCenter : NSTextAlignmentLeft, b);
   } else if ([k isEqualToString:@"link"]) {
     NSMutableDictionary *at = [SAttrs(QF(14.5, NO), QC(kBlue), NSTextAlignmentLeft) mutableCopy];
     at[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
@@ -432,7 +432,7 @@ static void DrawPerson(NSRect t, NSColor *c, NSColor *bg) {
       y += h + 8;
     }
   } else if ([k isEqualToString:@"code"]) {
-    [(dark ? QC(0x2B3B33) : QC(kQPaper)) setFill];
+    [(dark ? QC(0x344054) : QC(kQPaper)) setFill];
     [RR(b, 10) fill];
     NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
     ps.alignment = NSTextAlignmentCenter;
@@ -445,9 +445,9 @@ static void DrawPerson(NSRect t, NSColor *c, NSColor *bg) {
     CGFloat tw = (w - 8 * (n - 1)) / n;
     for (NSInteger i = 0; i < n; i++) {
       NSRect tile = NSMakeRect(round(i * (tw + 8)), 0, round(tw), b.size.height);
-      [QC(0x2B3530) setFill];
+      [QC(0x1D2939) setFill];
       [RR(tile, 8) fill];
-      DrawPerson(tile, QC(0x5A6A60), QC(0x2B3530));
+      DrawPerson(tile, QC(0x667085), QC(0x1D2939));
       NSString *name = _names.count ? S(_names[i]) : @"";
       NSFont *nf = QF(n > 2 ? 11 : 12, YES);
       CGFloat nw = tile.size.width - 16, nh = MIN(TextH(name, nf, nw - 12), 34);
@@ -488,19 +488,19 @@ static NSString *Initials(NSString *t) {
   sh.shadowBlurRadius = _fk == 2 ? 16 : 20;
   sh.shadowOffset = NSMakeSize(0, -6);
   [sh set];
-  [(_fk == 2 ? [NSColor whiteColor] : QC(0x1E2522)) setFill];
+  [(_fk == 2 ? [NSColor whiteColor] : QC(0x1D2939)) setFill];
   [RR(bx, _fk == 2 ? 12 : 36) fill];
   [NSGraphicsContext restoreGraphicsState];
   if (_fk == 2) {
     NSBezierPath *edge = RR(NSInsetRect(bx, 0.5, 0.5), 12);
     [NSGraphicsContext saveGraphicsState];
     [edge addClip];
-    [QC(0xF0F2EE) setFill];
+    [QC(0xF2F4F7) setFill];
     NSRectFill(NSMakeRect(bx.origin.x, bx.origin.y, bx.size.width, 38));
-    [QC(0xD5DAD2) setFill];
+    [QC(0xD0D5DD) setFill];
     NSRectFill(NSMakeRect(bx.origin.x, bx.origin.y + 38, bx.size.width, 1));
     for (int i = 0; i < 3; i++) {
-      [QC(0xC3C9C0) setFill];
+      [QC(0xC2C8D0) setFill];
       [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(bx.origin.x + 15 + i * 17, bx.origin.y + 14, 10, 10)] fill];
     }
     DrawText(_title ?: @"", QF(13, YES), QC(kQText2), NSTextAlignmentCenter, NSMakeRect(bx.origin.x + 70, bx.origin.y + 10, bx.size.width - 140, 18));
@@ -508,13 +508,13 @@ static NSString *Initials(NSString *t) {
       [QC(kQRule) setFill];
       NSRectFill(NSMakeRect(bx.origin.x, bx.origin.y + 38 + 43, bx.size.width, 1));
       NSRect ab = NSMakeRect(bx.origin.x + 14, bx.origin.y + 38 + 8, bx.size.width - 28, 28);
-      [QC(0xF0F2EE) setFill];
+      [QC(0xF2F4F7) setFill];
       [RR(ab, 14) fill];
       QStrokeIcon(@"warning", NSMakeRect(ab.origin.x + 10, ab.origin.y + 6, 16, 16), QC(kQAttention), 2.2);
       DrawText(_address, QF(13, NO), QC(kQText2), NSTextAlignmentLeft, NSMakeRect(ab.origin.x + 34, ab.origin.y + 5, ab.size.width - 44, 18));
     }
     [NSGraphicsContext restoreGraphicsState];
-    [QC(0xD5DAD2) setStroke];
+    [QC(0xD0D5DD) setStroke];
     edge.lineWidth = 1;
     [edge stroke];
     return;
@@ -522,21 +522,21 @@ static NSString *Initials(NSString *t) {
   NSRect sc = NSInsetRect(bx, 10, 10);
   [NSGraphicsContext saveGraphicsState];
   [RR(sc, 28) addClip];
-  [(_fk == 1 ? QC(0x1E2B25) : [NSColor whiteColor]) setFill];
+  [(_fk == 1 ? QC(0x1D2939) : [NSColor whiteColor]) setFill];
   NSRectFill(sc);
   [NSGraphicsContext restoreGraphicsState];
-  [QC(0x1E2522) setFill];
+  [QC(0x1D2939) setFill];
   [RR(NSMakeRect(NSMidX(sc) - 36, sc.origin.y + 11, 72, 20), 10) fill];
   if (_fk == 0) {
     DrawText(_title ?: @"", QF(15, YES), QC(kQInk), NSTextAlignmentCenter, NSMakeRect(sc.origin.x + 20, sc.origin.y + 42, sc.size.width - 40, 20));
     DrawText(_subtitle ?: @"", QF(12, NO), QC(kQFaint), NSTextAlignmentCenter, NSMakeRect(sc.origin.x + 20, sc.origin.y + 62, sc.size.width - 40, 16));
     [QC(kQRule) setFill];
     NSRectFill(NSMakeRect(sc.origin.x, sc.origin.y + 88, sc.size.width, 1));
-    [QC(0xC9CEC6) setFill];
+    [QC(0xC2C8D0) setFill];
     [RR(NSMakeRect(NSMidX(sc) - 50, NSMaxY(sc) - 14, 100, 4), 2) fill];
   } else {
     CGFloat cx = NSMidX(sc), ay = sc.origin.y + 54;
-    [QC(0x3A4A42) setFill];
+    [QC(0x344054) setFill];
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(cx - 38, ay, 76, 76)] fill];
     NSString *ini = Initials(_title ?: @"");
     if (ini.length) {
@@ -548,14 +548,14 @@ static NSString *Initials(NSString *t) {
         attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: [NSColor whiteColor], NSParagraphStyleAttributeName: ps}];
     } else {
       NSRect av = NSMakeRect(cx - 38, ay, 76, 76);
-      DrawPerson(av, QC(0x8FA398), QC(0x3A4A42));
+      DrawPerson(av, QC(0x98A2B3), QC(0x344054));
     }
     NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
     ps.alignment = NSTextAlignmentCenter;
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
     [_title ?: @"" drawWithRect:NSMakeRect(sc.origin.x + 16, ay + 90, sc.size.width - 32, 30) options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine
       attributes:@{NSFontAttributeName: QF(25, YES), NSForegroundColorAttributeName: [NSColor whiteColor], NSParagraphStyleAttributeName: ps}];
-    DrawText(_subtitle ?: @"", QF(14, NO), QC(0xA9BDB1), NSTextAlignmentCenter, NSMakeRect(sc.origin.x + 16, ay + 124, sc.size.width - 32, 18));
+    DrawText(_subtitle ?: @"", QF(14, NO), QC(0xC2C8D0), NSTextAlignmentCenter, NSMakeRect(sc.origin.x + 16, ay + 124, sc.size.width - 32, 18));
     // the two round buttons: decline (red) and accept (green), drawn only
     CGFloat by = NSMaxY(sc) - 34 - 58;
     NSRect dec = NSMakeRect(sc.origin.x + sc.size.width * 0.27 - 29, by, 58, 58), acc = NSMakeRect(sc.origin.x + sc.size.width * 0.73 - 29, by, 58, 58);
@@ -658,7 +658,7 @@ static NSString *Initials(NSString *t) {
     NSView *v;
     if ([k isEqualToString:@"wave"]) {
       QWave *wv = [[QWave alloc] initWithFrame:NSMakeRect(bx + (bw - MIN(bw, 190)) / 2, by + 6, MIN(bw, 190), bh - 12)];
-      wv.color = fk == 1 ? QC(0x7DBF98) : QC(kQGreen);
+      wv.color = fk == 1 ? QC(0x5FD3C4) : QC(kQGreen);
       v = wv;
     } else {
       QSceneBlock *sb = [[QSceneBlock alloc] initWithFrame:NSMakeRect(bx, by, bw, bh)];
@@ -904,7 +904,7 @@ static NSString *Initials(NSString *t) {
       [col addSubview:c];
       if (isDone) QMakeIcon(c, @"pass", 20, 23, 30);
       else {
-        QCard *num = QMakeCard(c, 23, 30, 0xE6F0EA, 0xFFFFFFFF);
+        QCard *num = QMakeCard(c, 23, 30, 0xE6F4F1, 0xFFFFFFFF);
         num.frame = NSMakeRect(20, 23, 30, 30);
         num.radius = 15;
         NSTextField *nl = QLine(num, [NSString stringWithFormat:@"%ld", (long)(j + 1)], QSignFont(17), QC(kQGreen), 0, 0, 30, NSTextAlignmentCenter);
@@ -944,7 +944,7 @@ static NSString *Initials(NSString *t) {
   for (NSInteger i = 0; i < n; i++) {
     if (i > 0) QMakeRule(hc, tx, ry, iw - 50);
     CGFloat top = ry + 14;
-    QCard *num = QMakeCard(hc, top, 34, 0xE6F0EA, 0xFFFFFFFF);
+    QCard *num = QMakeCard(hc, top, 34, 0xE6F4F1, 0xFFFFFFFF);
     num.frame = NSMakeRect(pad, top + 2, 34, 34);
     num.radius = 17;
     NSTextField *nl = QLine(num, [NSString stringWithFormat:@"%ld", (long)(i + 1)], QSignFont(18), QC(kQGreen), 0, 0, 34, NSTextAlignmentCenter);
@@ -1050,7 +1050,7 @@ static NSString *Initials(NSString *t) {
     for (NSUInteger i = 0; i < acts.count; i++) {
       NSDictionary *a = D(acts[i]);
       CGFloat top = y + 12;
-      QCard *num = QMakeCard(card, top, 32, 0xE6F0EA, 0xFFFFFFFF);
+      QCard *num = QMakeCard(card, top, 32, 0xE6F4F1, 0xFFFFFFFF);
       num.frame = NSMakeRect(x, top + 1, 32, 32);
       num.radius = 16;
       NSTextField *nl = QLine(num, [NSString stringWithFormat:@"%lu", (unsigned long)(i + 1)], QSignFont(17), QC(kQGreen), 0, 0, 32, NSTextAlignmentCenter);

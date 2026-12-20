@@ -20,14 +20,14 @@ $script:QacPwLists = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'sh
 # Each strength level (the checker's colour names): the colour of the meter, lock and label, and
 # its pill (background, text) in the examples.
 $script:QacPwLevel = @{
-    red = @{ fill = '#B42318'; pill = @('#FBE4E1', '#9F1F14') }
+    red = @{ fill = '#B42318'; pill = @('#FEE4E2', '#9F1F14') }
     orange = @{ fill = '#C2410C'; pill = @('#FCEBDD', '#9A3412') }
-    yellow = @{ fill = '#B45309'; pill = @('#FDF0D5', '#8A4500') }
-    green = @{ fill = '#15803D'; pill = @('#E7F3EB', '#166534') }
-    teal = @{ fill = '#0E5C3A'; pill = @('#E6F0EA', '#0E5C3A') }
+    yellow = @{ fill = '#B45309'; pill = @('#FEF0C7', '#93370D') }
+    green = @{ fill = '#15803D'; pill = @('#ECFDF3', '#067647') }
+    teal = @{ fill = '#0F766E'; pill = @('#E6F4F1', '#0F766E') }
 }
-$script:QacPwWaiting = '#7A857D'
-$script:QacPwTrack = '#E8EBE5'
+$script:QacPwWaiting = '#7D8796'
+$script:QacPwTrack = '#EAECF0'
 # The checklist's rules before anything is typed (the titles Get-QacPasswordCheck gives them;
 # test/qac-password-page.test.js checks they agree).
 $script:QacPwRules = @(
@@ -170,7 +170,7 @@ function Update-QacPwFound {
     $P.foundList.Children.Clear()
     $list = $P.lastFound
     if ($null -eq $list) {
-        [void]$P.foundList.Children.Add((New-QacWrapText 'Type a password to see.' 14.5 '#7A857D'))
+        [void]$P.foundList.Children.Add((New-QacWrapText 'Type a password to see.' 14.5 '#7D8796'))
         return
     }
     if (@($list).Count -eq 0) {
@@ -181,7 +181,7 @@ function Update-QacPwFound {
         $d = New-QacDot 'good' 20
         $d.Margin = '0,1,12,0'; $d.VerticalAlignment = 'Top'
         [void]$g.Children.Add($d)
-        $t = New-QacWrapText 'Nothing obvious to guess.' 15 '#166534' 'SemiBold'
+        $t = New-QacWrapText 'Nothing obvious to guess.' 15 '#067647' 'SemiBold'
         [Windows.Controls.Grid]::SetColumn($t, 1)
         [void]$g.Children.Add($t)
         [void]$P.foundList.Children.Add($g)
@@ -207,7 +207,7 @@ function Update-QacPwFound {
         $d.Margin = '0,1,12,0'; $d.VerticalAlignment = 'Top'
         [void]$g.Children.Add($d)
         if ($txt.Length -gt 0) { $txt = $txt.Substring(0, 1).ToUpper() + $txt.Substring(1) }
-        $t = New-QacWrapText $txt 15 '#36413A'
+        $t = New-QacWrapText $txt 15 '#344054'
         [Windows.Controls.Grid]::SetColumn($t, 1)
         [void]$g.Children.Add($t)
         [void]$P.foundList.Children.Add($g)
@@ -529,23 +529,23 @@ function Show-QacPasswordPage($Panel) {
             levelBrush = (New-Object Windows.Media.SolidColorBrush((Get-QacColor $script:QacPwWaiting))) }
     $script:QacPw = $P
 
-    $t = New-QacSignText "$($words.title)" 34 '#15201A'
+    $t = New-QacSignText "$($words.title)" 34 '#101828'
     [void]$Panel.Children.Add($t)
-    $s = New-QacWrapText "$($words.intro)" 16 '#4F5B53'
+    $s = New-QacWrapText "$($words.intro)" 16 '#475467'
     $s.Margin = '0,6,0,20'
     [void]$Panel.Children.Add($s)
 
     # The privacy note.
     $note = New-Object Windows.Controls.Border
-    $note.Background = Get-Brush '#E6F0EA'; $note.CornerRadius = 12; $note.Padding = '18,14'
+    $note.Background = Get-Brush '#E6F4F1'; $note.CornerRadius = 12; $note.Padding = '18,14'
     $ng = New-Object Windows.Controls.Grid
     $n0 = New-Object Windows.Controls.ColumnDefinition; $n0.Width = 'Auto'
     $n1 = New-Object Windows.Controls.ColumnDefinition; $n1.Width = '*'
     $ng.ColumnDefinitions.Add($n0); $ng.ColumnDefinitions.Add($n1)
-    $ni = New-QacIcon 'lock' 20 '#0A4A2E'
+    $ni = New-QacIcon 'lock' 20 '#115E59'
     $ni.Margin = '0,1,14,0'; $ni.VerticalAlignment = 'Top'
     [void]$ng.Children.Add($ni)
-    $nt = New-QacWrapText "$($words.privacy)" 15 '#0A4A2E'
+    $nt = New-QacWrapText "$($words.privacy)" 15 '#115E59'
     [Windows.Controls.Grid]::SetColumn($nt, 1)
     [void]$ng.Children.Add($nt)
     $note.Child = $ng
@@ -560,9 +560,9 @@ function Show-QacPasswordPage($Panel) {
     $c1 = New-Object Windows.Controls.ColumnDefinition; $c1.Width = 'Auto'
     $row.ColumnDefinitions.Add($c0); $row.ColumnDefinitions.Add($c1)
     $edge = New-Object Windows.Controls.Border
-    $edge.CornerRadius = 10; $edge.BorderThickness = 2; $edge.BorderBrush = Get-Brush '#C5CCC3'; $edge.Background = Get-Brush '#FFFFFF'
+    $edge.CornerRadius = 10; $edge.BorderThickness = 2; $edge.BorderBrush = Get-Brush '#D0D5DD'; $edge.Background = Get-Brush '#FFFFFF'
     $edge.Padding = '14,0'; $edge.Height = 52
-    $edge.Add_IsKeyboardFocusWithinChanged({ param($sender, $e) $sender.BorderBrush = Get-Brush $(if ($sender.IsKeyboardFocusWithin) { '#0E5C3A' } else { '#C5CCC3' }) })
+    $edge.Add_IsKeyboardFocusWithinChanged({ param($sender, $e) $sender.BorderBrush = Get-Brush $(if ($sender.IsKeyboardFocusWithin) { '#0F766E' } else { '#D0D5DD' }) })
     $inner = New-Object Windows.Controls.Grid
     $box = New-Object Windows.Controls.PasswordBox
     $st = Get-QacLookStyle 'PwBox'; if ($st) { $box.Style = $st } else { $box.FontSize = 20; $box.BorderThickness = 0 }
@@ -584,7 +584,7 @@ function Show-QacPasswordPage($Panel) {
     [Windows.DataObject]::AddCopyingHandler($text, [Windows.DataObjectCopyingEventHandler]{ param($sender, $e) $e.CancelCommand() })
     [Windows.Automation.AutomationProperties]::SetName($text, "$($words.placeholder)")
     [Windows.Automation.AutomationProperties]::SetAutomationId($text, 'PwText')
-    $ph = New-Text "$($words.placeholder)" 18 '#7A857D'
+    $ph = New-Text "$($words.placeholder)" 18 '#7D8796'
     $ph.VerticalAlignment = 'Center'; $ph.IsHitTestVisible = $false; $ph.Margin = '2,0,0,0'
     [void]$inner.Children.Add($ph)
     [void]$inner.Children.Add($box)
@@ -608,7 +608,7 @@ function Show-QacPasswordPage($Panel) {
     $P.box = $box; $P.text = $text; $P.placeholder = $ph; $P.showBtn = $sb
 
     $line = New-Object Windows.Controls.Border
-    $line.Height = 1; $line.Background = Get-Brush '#EEF0EB'; $line.Margin = '0,24,0,22'
+    $line.Height = 1; $line.Background = Get-Brush '#EAECF0'; $line.Margin = '0,24,0,22'
     [void]$main.Children.Add($line)
 
     # The lock, the strength and its meter; the time to guess it, on a sign.
@@ -620,8 +620,8 @@ function Show-QacPasswordPage($Panel) {
     $mid = New-Object Windows.Controls.StackPanel
     $mid.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetColumn($mid, 1)
-    [void]$mid.Children.Add((New-Text "$($words.meterTitle)" 14 '#5E6A62' 'SemiBold'))
-    $label = New-QacSignText 'Waiting for a password' 28 '#15201A' 'Bold'
+    [void]$mid.Children.Add((New-Text "$($words.meterTitle)" 14 '#667085' 'SemiBold'))
+    $label = New-QacSignText 'Waiting for a password' 28 '#101828' 'Bold'
     $label.Foreground = $P.levelBrush
     $label.Margin = '0,2,0,0'
     [Windows.Automation.AutomationProperties]::SetAutomationId($label, 'PwLevel')
@@ -651,19 +651,19 @@ function Show-QacPasswordPage($Panel) {
     $fx.Color = [Windows.Media.Color]::FromRgb(0x15, 0x20, 0x1A); $fx.BlurRadius = 14; $fx.ShadowDepth = 3; $fx.Direction = 270; $fx.Opacity = 0.16
     $plate.Effect = $fx
     $sign = New-Object Windows.Controls.Border
-    $sign.BorderBrush = Get-Brush '#15201A'; $sign.BorderThickness = 2.5; $sign.CornerRadius = 8; $sign.Padding = '12,9,12,10'
+    $sign.BorderBrush = Get-Brush '#101828'; $sign.BorderThickness = 2.5; $sign.CornerRadius = 8; $sign.Padding = '12,9,12,10'
     $ss = New-Object Windows.Controls.StackPanel
-    $st1 = New-QacSignText ("$($words.crackTitle)".ToUpperInvariant()) 12 '#15201A'
+    $st1 = New-QacSignText ("$($words.crackTitle)".ToUpperInvariant()) 12 '#101828'
     $st1.HorizontalAlignment = 'Center'; $st1.TextAlignment = 'Center'
     [void]$ss.Children.Add($st1)
-    $crack = New-QacSignText ([string][char]0x2014) 25 '#15201A'
+    $crack = New-QacSignText ([string][char]0x2014) 25 '#101828'
     $crack.HorizontalAlignment = 'Center'; $crack.TextAlignment = 'Center'; $crack.Margin = '0,3,0,0'
     [Windows.Automation.AutomationProperties]::SetAutomationId($crack, 'PwCrack')
     [void]$ss.Children.Add($crack)
     $sign.Child = $ss
     $plate.Child = $sign
     [void]$right.Children.Add($plate)
-    $cmp = New-QacWrapText '' 13.5 '#5E6A62'
+    $cmp = New-QacWrapText '' 13.5 '#667085'
     $cmp.Margin = '4,10,4,0'; $cmp.TextAlignment = 'Center'
     [void]$right.Children.Add($cmp)
     [void]$res.Children.Add($right)
@@ -678,7 +678,7 @@ function Show-QacPasswordPage($Panel) {
     $ck = New-QacCard '24,22,24,14'
     $ck.Margin = '0,0,8,0'
     $cks = New-Object Windows.Controls.StackPanel
-    $h = New-QacSignText "$($words.checksTitle)" 19 '#15201A'
+    $h = New-QacSignText "$($words.checksTitle)" 19 '#101828'
     $h.Margin = '0,0,0,14'
     [void]$cks.Children.Add($h)
     foreach ($rule in $script:QacPwRules) {
@@ -692,8 +692,8 @@ function Show-QacPasswordPage($Panel) {
         [void]$g.Children.Add($ih)
         $sp = New-Object Windows.Controls.StackPanel
         [Windows.Controls.Grid]::SetColumn($sp, 1)
-        [void]$sp.Children.Add((New-QacWrapText $rule.title 15 '#15201A' 'SemiBold'))
-        $dt = New-QacWrapText '' 14 '#5E6A62'
+        [void]$sp.Children.Add((New-QacWrapText $rule.title 15 '#101828' 'SemiBold'))
+        $dt = New-QacWrapText '' 14 '#667085'
         $dt.Margin = '0,2,0,0'; $dt.Visibility = 'Collapsed'
         [void]$sp.Children.Add($dt)
         [void]$g.Children.Add($sp)
@@ -707,7 +707,7 @@ function Show-QacPasswordPage($Panel) {
     $fc.Margin = '8,0,0,0'
     [Windows.Controls.Grid]::SetColumn($fc, 1)
     $fs = New-Object Windows.Controls.StackPanel
-    $h2 = New-QacSignText "$($words.foundTitle)" 19 '#15201A'
+    $h2 = New-QacSignText "$($words.foundTitle)" 19 '#101828'
     $h2.Margin = '0,0,0,14'
     [void]$fs.Children.Add($h2)
     $fl = New-Object Windows.Controls.StackPanel
@@ -727,7 +727,7 @@ function Show-QacPasswordPage($Panel) {
         $m = $info.mfa
         $mc = New-QacCard '26,24,28,24'
         $mc.Margin = '0,16,0,0'
-        $mc.BorderBrush = Get-Brush '#0E5C3A'
+        $mc.BorderBrush = Get-Brush '#0F766E'
         $mc.BorderThickness = '2'
         [Windows.Automation.AutomationProperties]::SetAutomationId($mc, 'PwMfa')
         $mg = New-Object Windows.Controls.Grid
@@ -739,8 +739,8 @@ function Show-QacPasswordPage($Panel) {
         [void]$mg.Children.Add($mt)
         $ms = New-Object Windows.Controls.StackPanel
         [Windows.Controls.Grid]::SetColumn($ms, 1)
-        [void]$ms.Children.Add((New-QacSignText "$($m.title)" 21 '#15201A'))
-        $mx = New-QacWrapText "$($m.text)" 15 '#3D4A42'
+        [void]$ms.Children.Add((New-QacSignText "$($m.title)" 21 '#101828'))
+        $mx = New-QacWrapText "$($m.text)" 15 '#344054'
         $mx.Margin = '0,8,0,6'
         [void]$ms.Children.Add($mx)
         foreach ($pt in @($m.points)) {
@@ -752,12 +752,12 @@ function Show-QacPasswordPage($Panel) {
             $pd = New-QacDot 'good' 18
             $pd.Margin = '0,1,12,0'; $pd.VerticalAlignment = 'Top'
             [void]$pg.Children.Add($pd)
-            $px = New-QacWrapText "$pt" 15 '#15201A'
+            $px = New-QacWrapText "$pt" 15 '#101828'
             [Windows.Controls.Grid]::SetColumn($px, 1)
             [void]$pg.Children.Add($px)
             [void]$ms.Children.Add($pg)
         }
-        $mn = New-QacWrapText "$($m.note)" 13 '#5E6A62'
+        $mn = New-QacWrapText "$($m.note)" 13 '#667085'
         $mn.Margin = '0,14,0,0'
         [void]$ms.Children.Add($mn)
         [void]$mg.Children.Add($ms)
@@ -769,7 +769,7 @@ function Show-QacPasswordPage($Panel) {
     $note2 = "$($words.examplesNote)"
     if (-not $note2) { $note2 = 'Select one to see how it rates. These are only examples: do not use them.' }
     [void]$Panel.Children.Add((New-QacHeading "$($words.examplesTitle)" '0,32,0,4'))
-    $en = New-QacWrapText $note2 14.5 '#5E6A62'
+    $en = New-QacWrapText $note2 14.5 '#667085'
     $en.Margin = '0,0,0,14'
     [void]$Panel.Children.Add($en)
     $ec = New-QacCard '0'
@@ -783,16 +783,16 @@ function Show-QacPasswordPage($Panel) {
         if ($plain) { $b.Style = $plain }
         $b.HorizontalContentAlignment = 'Stretch'
         $b.Padding = '24,14,22,14'
-        $b.BorderBrush = Get-Brush '#EEF0EB'
+        $b.BorderBrush = Get-Brush '#EAECF0'
         $b.BorderThickness = $(if ($i -gt 0) { '0,1,0,0' } else { '0' })
         $g = New-Object Windows.Controls.Grid
         foreach ($w in @('*', 'Auto', 'Auto')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
         $sp = New-Object Windows.Controls.StackPanel
         $sp.VerticalAlignment = 'Center'
-        $code = New-Text "$($x.text)" 15.5 '#15201A' 'SemiBold'
+        $code = New-Text "$($x.text)" 15.5 '#101828' 'SemiBold'
         $code.FontFamily = New-Object Windows.Media.FontFamily('Cascadia Mono, Consolas')
         [void]$sp.Children.Add($code)
-        $nt2 = New-QacWrapText "$($x.note)" 14 '#5E6A62'
+        $nt2 = New-QacWrapText "$($x.note)" 14 '#667085'
         $nt2.Margin = '0,3,0,0'
         [void]$sp.Children.Add($nt2)
         [void]$g.Children.Add($sp)
@@ -801,7 +801,7 @@ function Show-QacPasswordPage($Panel) {
         $pill.Visibility = 'Collapsed'
         [Windows.Controls.Grid]::SetColumn($pill, 1)
         [void]$g.Children.Add($pill)
-        $chev = New-QacIcon 'chevron' 20 '#7A857D'
+        $chev = New-QacIcon 'chevron' 20 '#7D8796'
         $chev.VerticalAlignment = 'Center'
         [Windows.Controls.Grid]::SetColumn($chev, 2)
         [void]$g.Children.Add($chev)
@@ -835,8 +835,8 @@ function Show-QacPasswordPage($Panel) {
         [void]$g.Children.Add($ic)
         $sp = New-Object Windows.Controls.StackPanel
         [Windows.Controls.Grid]::SetColumn($sp, 1)
-        [void]$sp.Children.Add((New-QacWrapText "$($l.title)" 16 '#15201A' 'SemiBold'))
-        $lt = New-QacWrapText "$($l.text)" 14.5 '#4F5B53'
+        [void]$sp.Children.Add((New-QacWrapText "$($l.title)" 16 '#101828' 'SemiBold'))
+        $lt = New-QacWrapText "$($l.text)" 14.5 '#475467'
         $lt.Margin = '0,4,0,0'
         [void]$sp.Children.Add($lt)
         [void]$g.Children.Add($sp)

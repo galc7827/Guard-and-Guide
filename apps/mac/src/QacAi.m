@@ -96,7 +96,7 @@ enum { kAiCourse = 0, kAiProof = 1, kAiStudents = 2, kAiTeachers = 3 };
   for (NSUInteger i = 0; i < chapters.count; i++) {
     if (i > 0) QMakeRule(c2, tx, ry, iw - 50);
     CGFloat top = ry + 14;
-    QCard *num = QMakeCard(c2, top, 34, 0xE6F0EA, 0xFFFFFFFF);
+    QCard *num = QMakeCard(c2, top, 34, 0xE6F4F1, 0xFFFFFFFF);
     num.frame = NSMakeRect(pad, top + 2, 34, 34);
     num.radius = 17;
     NSTextField *nl = QLine(num, [NSString stringWithFormat:@"%lu", (unsigned long)(i + 1)], QSignFont(18), QC(kQGreen), 0, 0, 34, NSTextAlignmentCenter);
@@ -140,7 +140,7 @@ enum { kAiCourse = 0, kAiProof = 1, kAiStudents = 2, kAiTeachers = 3 };
   for (NSUInteger i = 0; i < habits.count; i++) {
     if (i > 0) QMakeRule(c5, tx, hy, iw - 50);
     CGFloat top = hy + 14;
-    QCard *num = QMakeCard(c5, top, 34, 0xE6F0EA, 0xFFFFFFFF);
+    QCard *num = QMakeCard(c5, top, 34, 0xE6F4F1, 0xFFFFFFFF);
     num.frame = NSMakeRect(pad, top + 2, 34, 34);
     num.radius = 17;
     NSTextField *nl = QLine(num, [NSString stringWithFormat:@"%lu", (unsigned long)(i + 1)], QSignFont(18), QC(kQGreen), 0, 0, 34, NSTextAlignmentCenter);

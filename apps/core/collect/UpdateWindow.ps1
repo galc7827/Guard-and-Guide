@@ -1385,7 +1385,7 @@ function Update-TaskRows {
             # A step that has just finished: its tick pops.
             if ($state -eq 'done' -and $r.shown -ne '') { Invoke-QacPop $r.icon.Content }
             if ($state -eq 'running') {
-                $r.el.Background = Get-Brush $(if ($r.qac) { '#F7FAF8' } else { '#F5F8FF' })
+                $r.el.Background = Get-Brush $(if ($r.qac) { '#F9FAFB' } else { '#F5F8FF' })
                 # Keep the running step in view, once the window has laid it out.
                 $el = $r.el
                 try { [void]$el.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Loaded, [Action]{ try { $el.BringIntoView() } catch {} }.GetNewClosure()) } catch {}
@@ -1697,12 +1697,12 @@ $script:QacXamlEdits = @(
     @('<Border x:Name="B" CornerRadius="8" Background="#2563EB" Padding="22,10" MinWidth="128">', '<Border x:Name="B" CornerRadius="10" Background="#2563EB" Padding="20,0" MinHeight="44" MinWidth="96">'),
     @('<ContentPresenter HorizontalAlignment="Center" TextElement.Foreground="White" TextElement.FontWeight="SemiBold" TextElement.FontSize="13.5"/>', '<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="White" TextElement.FontWeight="SemiBold" TextElement.FontSize="15"/>'),
     @('<Border x:Name="B" CornerRadius="8" Background="White" BorderBrush="#D0D5DD" BorderThickness="1" Padding="20,9" MinWidth="110">', '<Border x:Name="B" CornerRadius="10" Background="White" BorderBrush="#D0D5DD" BorderThickness="1" Padding="20,0" MinHeight="44" MinWidth="96">'),
-    @('<ContentPresenter HorizontalAlignment="Center" TextElement.Foreground="#344054" TextElement.FontWeight="SemiBold" TextElement.FontSize="13.5"/>', '<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="#15201A" TextElement.FontWeight="SemiBold" TextElement.FontSize="15"/>'),
+    @('<ContentPresenter HorizontalAlignment="Center" TextElement.Foreground="#344054" TextElement.FontWeight="SemiBold" TextElement.FontSize="13.5"/>', '<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="#101828" TextElement.FontWeight="SemiBold" TextElement.FontSize="15"/>'),
     @('<Border Grid.Row="0" Background="White" BorderBrush="#E4E7EC" BorderThickness="0,0,0,1" Padding="28,18">', '<Border x:Name="HeadBar" Grid.Row="0" Background="Transparent" BorderThickness="0" Padding="40,30,40,4">'),
     @('<Border Width="44" Height="44" CornerRadius="12">', '<Border Width="44" Height="44" CornerRadius="12" Visibility="Collapsed">'),
     @('<StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">', '<StackPanel Grid.Column="1" Margin="0" VerticalAlignment="Center">'),
     @('<TextBlock Text="Update and clean up" FontSize="20" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"/>', '<TextBlock x:Name="HeadTitle" Text="Update your computer" FontSize="34" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>'),
-    @('<TextBlock x:Name="HeadSub" Foreground="#667085" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>', '<TextBlock x:Name="HeadSub" Foreground="#36413A" FontSize="16" Margin="0,8,0,0" TextWrapping="Wrap"/>'),
+    @('<TextBlock x:Name="HeadSub" Foreground="#667085" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>', '<TextBlock x:Name="HeadSub" Foreground="#344054" FontSize="16" Margin="0,8,0,0" TextWrapping="Wrap"/>'),
     @('<StackPanel x:Name="Stepper" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"/>', '<StackPanel x:Name="Stepper" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,10,0,0"/>'),
     @('<Grid x:Name="ChooseScreen" Margin="28,22,28,20">', '<Grid x:Name="ChooseScreen" Margin="40,22,40,20">'),
     @('<StackPanel MaxWidth="780" Margin="28,30,28,28">', '<StackPanel MaxWidth="1000" Margin="40,22,40,40">'),
@@ -1722,7 +1722,7 @@ $script:QacXamlEdits = @(
               <Grid x:Name="BigIcon" Width="68" Height="68" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center">
                 <TextBlock x:Name="WorkTitle" FontSize="34" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>
-                <TextBlock x:Name="WorkSub" Foreground="#36413A" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="16"/>
+                <TextBlock x:Name="WorkSub" Foreground="#344054" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="16"/>
               </StackPanel>
               <StackPanel x:Name="HeroActions" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0"/>
             </Grid>
@@ -1740,13 +1740,13 @@ $script:QacXamlEdits = @(
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock x:Name="ProgTitle" Text="Getting ready" FontSize="22" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>
-                <TextBlock x:Name="OverallText" Grid.Column="1" Foreground="#4F5B53" FontSize="15" VerticalAlignment="Bottom" Margin="16,0,0,2"/>
+                <TextBlock x:Name="OverallText" Grid.Column="1" Foreground="#475467" FontSize="15" VerticalAlignment="Bottom" Margin="16,0,0,2"/>
               </Grid>
               <Grid x:Name="OverallBox" Height="12" Margin="0,14,0,0">
-                <Border CornerRadius="6" Background="#E8EBE5"/>
+                <Border CornerRadius="6" Background="#EAECF0"/>
                 <Border x:Name="OverallFill" CornerRadius="6" Background="#2563EB" HorizontalAlignment="Left" Width="0"/>
               </Grid>
-              <TextBlock x:Name="ProgNow" Foreground="#36413A" FontSize="15" Margin="0,14,0,0" TextWrapping="Wrap"/>
+              <TextBlock x:Name="ProgNow" Foreground="#344054" FontSize="15" Margin="0,14,0,0" TextWrapping="Wrap"/>
             </StackPanel>
           </Border>
 '@),
@@ -1792,7 +1792,7 @@ function Show-QacWorkLook($Tasks) {
     foreach ($name in @($groups.Keys)) {
         $sec = New-Object Windows.Controls.StackPanel
         $sec.Margin = '0,24,0,0'
-        $h = New-QacSignText $name 18 '#4F5B53'
+        $h = New-QacSignText $name 18 '#475467'
         $h.Margin = '2,0,0,10'
         [void]$sec.Children.Add($h)
         $card = New-QacCard '0'
@@ -1843,7 +1843,7 @@ function New-QacTaskRow($T, [bool]$First, [bool]$Last) {
     $b = New-Object Windows.Controls.Border
     $b.Padding = '22,14,14,14'
     $b.MinHeight = 68
-    if (-not $First) { $b.BorderBrush = Get-Brush '#EEF0EB'; $b.BorderThickness = '0,1,0,0' }
+    if (-not $First) { $b.BorderBrush = Get-Brush '#EAECF0'; $b.BorderThickness = '0,1,0,0' }
     $top = $(if ($First) { 15 } else { 0 }); $bottom = $(if ($Last) { 15 } else { 0 })
     $b.CornerRadius = New-Object Windows.CornerRadius($top, $top, $bottom, $bottom)
     $g = New-Object Windows.Controls.Grid
@@ -1856,10 +1856,10 @@ function New-QacTaskRow($T, [bool]$First, [bool]$Last) {
     $sp.Margin = '16,0,16,0'
     $sp.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetColumn($sp, 1)
-    $title = New-Text $T.title 16 '#15201A' 'SemiBold'
+    $title = New-Text $T.title 16 '#101828' 'SemiBold'
     $title.TextWrapping = 'Wrap'
     [void]$sp.Children.Add($title)
-    $det = New-Text '' 14 '#5E6A62'
+    $det = New-Text '' 14 '#667085'
     $det.TextWrapping = 'Wrap'
     $det.Margin = '0,2,0,0'
     [void]$sp.Children.Add($det)
@@ -1870,12 +1870,12 @@ function New-QacTaskRow($T, [bool]$First, [bool]$Last) {
     $stages.Orientation = 'Horizontal'
     $steps = @{}
     foreach ($name in @('Download', 'Prepare', 'Install')) {
-        if ($steps.Count) { $a = New-Text ([string][char]0x2192) 13 '#7A857D'; $a.Margin = '8,0'; [void]$stages.Children.Add($a) }
-        $steps[$name] = New-Text $name 13 '#7A857D'
+        if ($steps.Count) { $a = New-Text ([string][char]0x2192) 13 '#7D8796'; $a.Margin = '8,0'; [void]$stages.Children.Add($a) }
+        $steps[$name] = New-Text $name 13 '#7D8796'
         [void]$stages.Children.Add($steps[$name])
     }
     [void]$live.Children.Add($stages)
-    $time = New-Text '' 13 '#5E6A62'
+    $time = New-Text '' 13 '#667085'
     $time.Margin = '0,4,0,0'
     [void]$live.Children.Add($time)
     $close = New-Object Windows.Controls.Button
@@ -1901,11 +1901,11 @@ function New-QacTaskRow($T, [bool]$First, [bool]$Last) {
     $iconHost.VerticalAlignment = 'Center'
     $iconHost.Focusable = $false
     [void]$line.Children.Add($iconHost)
-    $word = New-Text '' 14 '#5E6A62'
+    $word = New-Text '' 14 '#667085'
     $word.Margin = '8,0,0,0'
     $word.VerticalAlignment = 'Center'
     [void]$line.Children.Add($word)
-    $pct = New-Text '' 14 '#0E5C3A' 'SemiBold'
+    $pct = New-Text '' 14 '#0F766E' 'SemiBold'
     $pct.Margin = '8,0,0,0'
     $pct.VerticalAlignment = 'Center'
     [void]$line.Children.Add($pct)
@@ -1917,8 +1917,8 @@ function New-QacTaskRow($T, [bool]$First, [bool]$Last) {
     $pb.BorderThickness = 0
     $pb.HorizontalAlignment = 'Right'
     $pb.Margin = '0,8,0,0'
-    $pb.Foreground = Get-Brush '#0E5C3A'
-    $pb.Background = Get-Brush '#E1E6DF'
+    $pb.Foreground = Get-Brush '#0F766E'
+    $pb.Background = Get-Brush '#E4E7EC'
     $pb.Visibility = 'Collapsed'
     [void]$st.Children.Add($pb)
     [void]$g.Children.Add($st)
@@ -1940,7 +1940,7 @@ function New-QacTaskRow($T, [bool]$First, [bool]$Last) {
 function New-QacTaskMark([string]$State) {
     switch ($State) {
         'running' { return (New-StatusIcon 'running' 18) }
-        'pending' { return (New-QacIcon 'clock' 18 '#5E6A62') }
+        'pending' { return (New-QacIcon 'clock' 18 '#667085') }
         'done' { return (New-QacDot 'good' 20) }
         'attention' { return (New-QacDot 'attention' 20) }
         'failed' { return (New-QacDot 'problem' 20) }
@@ -1953,21 +1953,21 @@ function New-QacTaskMark([string]$State) {
 function Set-QacTaskWord($Row, [string]$State, [string]$Detail) {
     $t = $Row.task
     $item = $t.item
-    $words = @{ pending = @('Waiting', '#5E6A62', 'Normal'); done = @('Done', '#166534', 'SemiBold'); attention = @('Needs a look', '#8A4500', 'SemiBold')
-                failed = @('Did not work', '#9F1F14', 'SemiBold'); opened = @('Open', '#1D4F91', 'SemiBold'); skipped = @('Skipped', '#5E6A62', 'Normal') }
+    $words = @{ pending = @('Waiting', '#667085', 'Normal'); done = @('Done', '#067647', 'SemiBold'); attention = @('Needs a look', '#93370D', 'SemiBold')
+                failed = @('Did not work', '#9F1F14', 'SemiBold'); opened = @('Open', '#1D4F91', 'SemiBold'); skipped = @('Skipped', '#667085', 'Normal') }
     $w = $words[$State]
     if ($State -eq 'running') {
         $verb = 'Working'
         if ($t.kind -eq 'program') { $verb = $(if ($item.action -eq 'remove') { 'Removing' } else { 'Installing' }) }
         if ($t.skip) { $verb = 'Stopping' }
-        $w = @($verb, '#0E5C3A', 'SemiBold')
+        $w = @($verb, '#0F766E', 'SemiBold')
     }
     if ($State -eq 'failed' -and $t.kind -eq 'restore') { $w = @('Could not be made', '#9F1F14', 'SemiBold') }
     if ($State -eq 'skipped') {
-        if ("$($t.state)" -eq 'skipped' -and "$($t.detail)" -like 'Not started*') { $w = @('Not started', '#5E6A62', 'Normal') }
-        elseif ($t.skip -eq 'ignore') { $w = @('Ignored', '#5E6A62', 'Normal') }
+        if ("$($t.state)" -eq 'skipped' -and "$($t.detail)" -like 'Not started*') { $w = @('Not started', '#667085', 'Normal') }
+        elseif ($t.skip -eq 'ignore') { $w = @('Ignored', '#667085', 'Normal') }
     }
-    if (-not $w) { $w = @('', '#5E6A62', 'Normal') }
+    if (-not $w) { $w = @('', '#667085', 'Normal') }
     if ($Row.word.Text -ne $w[0]) { $Row.word.Text = $w[0] }
     $Row.word.Foreground = Get-Brush $w[1]
     $Row.word.FontWeight = $w[2]
@@ -2075,7 +2075,7 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
         if (-not $help) { $help = 'You can run the updates again once a restore point can be made.' }
         [void]$S.TaskList.Children.Add((New-QacNoteCard 'info' 'What to do' $help @()))
     }
-    $h = New-QacSignText $(if ($NoRestore) { 'What happened' } else { 'What was updated' }) 20 '#15201A'
+    $h = New-QacSignText $(if ($NoRestore) { 'What happened' } else { 'What was updated' }) 20 '#101828'
     $h.Margin = '2,26,0,10'
     [void]$S.TaskList.Children.Add($h)
     $card = New-QacCard '0'
@@ -2090,8 +2090,8 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
 # The amber card (Restart to finish, What to do): a tile, a heading and words, and its buttons.
 function New-QacNoteCard([string]$Icon, [string]$Title, [string]$Text, $Buttons) {
     $b = New-Object Windows.Controls.Border
-    $b.Background = Get-Brush '#FFF7E8'
-    $b.BorderBrush = Get-Brush '#F1D29A'
+    $b.Background = Get-Brush '#FFFAEB'
+    $b.BorderBrush = Get-Brush '#FEDF89'
     $b.BorderThickness = 1
     $b.CornerRadius = 16
     $b.Padding = '24,20,24,20'
@@ -2105,7 +2105,7 @@ function New-QacNoteCard([string]$Icon, [string]$Title, [string]$Text, $Buttons)
     $sp.Margin = '18,0,18,0'
     $sp.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetColumn($sp, 1)
-    [void]$sp.Children.Add((New-QacSignText $Title 19 '#15201A'))
+    [void]$sp.Children.Add((New-QacSignText $Title 19 '#101828'))
     $tx = New-Text $Text 15 '#4A3A1E'
     $tx.TextWrapping = 'Wrap'
     $tx.Margin = '0,4,0,0'
@@ -2133,7 +2133,7 @@ function New-QacDoneRow($T, [bool]$First) {
     $b = New-Object Windows.Controls.Border
     $b.Padding = '22,14,22,14'
     $b.MinHeight = 56
-    if (-not $First) { $b.BorderBrush = Get-Brush '#EEF0EB'; $b.BorderThickness = '0,1,0,0' }
+    if (-not $First) { $b.BorderBrush = Get-Brush '#EAECF0'; $b.BorderThickness = '0,1,0,0' }
     $g = New-Object Windows.Controls.Grid
     foreach ($w in @('Auto', '*', 'Auto')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
     $state = "$($T.state)"
@@ -2146,15 +2146,15 @@ function New-QacDoneRow($T, [bool]$First) {
     $sp.Margin = '14,0,16,0'
     $sp.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetColumn($sp, 1)
-    $nm = New-Text $T.title 15 '#15201A' 'SemiBold'
+    $nm = New-Text $T.title 15 '#101828' 'SemiBold'
     $nm.TextWrapping = 'Wrap'
     [void]$sp.Children.Add($nm)
     $detail = "$($T.detail)"
-    $right = ''; $rc = '#5E6A62'; $rw = 'Normal'
+    $right = ''; $rc = '#667085'; $rw = 'Normal'
     switch ($state) {
         'done' { $right = $detail; $detail = '' }
         'opened' { $right = 'Open in its own window'; $rc = '#1D4F91'; $rw = 'SemiBold' }
-        'attention' { $right = 'Needs a look'; $rc = '#8A4500'; $rw = 'SemiBold' }
+        'attention' { $right = 'Needs a look'; $rc = '#93370D'; $rw = 'SemiBold' }
         'failed' {
             $right = $(if ($T.kind -eq 'restore') { 'Could not be made' } else { 'Did not work' }); $rc = '#9F1F14'; $rw = 'SemiBold'
             if ($T.kind -eq 'restore' -and $detail -match '^(.+?), so nothing was updated\.') { $detail = $Matches[1] + '.' }
@@ -2166,7 +2166,7 @@ function New-QacDoneRow($T, [bool]$First) {
         }
     }
     if ($detail) {
-        $d = New-Text $detail 14 '#5E6A62'
+        $d = New-Text $detail 14 '#667085'
         $d.TextWrapping = 'Wrap'
         $d.Margin = '0,2,0,0'
         [void]$sp.Children.Add($d)

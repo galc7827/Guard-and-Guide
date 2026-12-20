@@ -3,6 +3,18 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.6.0 - 2026-12-20
+
+- **A new look for both apps: Clear.** The green street-sign look is replaced by a calmer, lighter
+  one: a light grey sidebar, pale pages, white cards with soft shadows and one teal accent. Headings
+  use the computer's own display font (Segoe UI Variable on Windows, the system font on the Mac).
+- **The score is a ring** that fills as far as the score, with the number in its middle; before and
+  after scores and History show the number on a soft grey plate.
+- **The report's tiles say their status in words** (Good, Needs a look, Problem, Update ready)
+  instead of only a coloured dot.
+- **Home:** the big card is white, with Start in teal and the two steps under it.
+- **A new icon:** a teal plate with QAC in white, for the apps, the installers and the launcher.
+
 ## 2.5.0 - 2026-12-18
 
 - **Mac: fits smaller screens too.** The window can be made as small as 720 x 560 (it could not be

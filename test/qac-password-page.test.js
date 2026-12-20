@@ -76,9 +76,9 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
   assert.deepEqual(out.rules, out.engine, 'the checklist before typing has the checker\'s own titles, in its order');
   // Grown-up: no wall of bricks, no typing effect, no childish words.
   assert.ok(!out.all.some((t) => /brick|wall|watch it being typed|super strong|dinosaur|blink/i.test(t)), 'no bricks or childish words');
-  assert.deepEqual(out.emptySegs, Array(5).fill('#FFE8EBE5'), 'the empty meter is five grey parts');
+  assert.deepEqual(out.emptySegs, Array(5).fill('#FFEAECF0'), 'the empty meter is five grey parts');
   assert.equal(out.weak.level, 'Very weak');
-  assert.deepEqual(out.weak.segs, ['#FFB42318'].concat(Array(4).fill('#FFE8EBE5')), 'Very weak: one red part');
+  assert.deepEqual(out.weak.segs, ['#FFB42318'].concat(Array(4).fill('#FFEAECF0')), 'Very weak: one red part');
   assert.equal(out.weak.lock, false);
   assert.equal(out.weak.crack, 'Instantly');
   assert.match(out.weak.compare, /Guessing software/);
@@ -87,7 +87,7 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
   for (const t of out.weak.masked) assert.ok(!/Fluffy|2015/.test(t), 'while hidden, no piece of the password is shown: ' + t);
   assert.ok(out.weak.shown.some((t) => t.includes('Fluffy')), 'once shown, the pieces are named');
   assert.equal(out.strong.level, 'Very strong');
-  assert.deepEqual(out.strong.segs, Array(5).fill('#FF0E5C3A'), 'Very strong: all five parts in sign green');
+  assert.deepEqual(out.strong.segs, Array(5).fill('#FF0F766E'), 'Very strong: all five parts in teal');
   assert.equal(out.strong.lock, true, 'the lock closes at Strong and up');
   assert.deepEqual(out.strong.found, ['Nothing obvious to guess.']);
   // Each example shows its level, from the checker.

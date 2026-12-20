@@ -512,6 +512,22 @@ static NSString *JSONString(NSString *t) {
 }
 
 // Draws the page now showing from its state.
+// While the saved checks are read and the report made, just after the app opens.
+- (void)buildLoading {
+  QCard *c = QMakeCard(self.col, 0, QW, 0xFFFFFF, kQLine);
+  c.radius = 20;
+  QShadow(c);
+  QBadge *bd = [[QBadge alloc] initWithFrame:NSMakeRect(32, 32, [QBadge sizeFor:30].width, [QBadge sizeFor:30].height)];
+  bd.fontSize = 30;
+  bd.color = QC(kQGreen);
+  [c addSubview:bd];
+  CGFloat x0 = 32 + bd.frame.size.width + 28, w = QW - x0 - 32;
+  NSTextField *h = QText(c, @"Getting your report ready", QSignFont(34), QC(kQInk), x0, 28, w);
+  NSTextField *t = QText(c, @"This takes a moment.", QF(17, NO), QC(kQText2), x0, NSMaxY(h.frame) + 10, w);
+  c.frame = NSMakeRect(0, 0, QW, MAX(NSMaxY(t.frame), NSMaxY(bd.frame)) + 32);
+  [self endColumn:NSMaxY(c.frame) + 28];
+}
+
 - (void)rebuild {
   CGFloat keep = 0;
   NSString *p = self.curPage;
@@ -530,6 +546,7 @@ static NSString *JSONString(NSString *t) {
   self.col.frame = NSMakeRect(self.col.frame.origin.x, kQTop, QW, 100);
   [self hideBar];
   if ([p isEqualToString:@"home"]) [self buildHome];
+  else if ([p isEqualToString:@"loading"]) [self buildLoading];
   else if ([p isEqualToString:@"overview"]) [self buildOverview];
   else if ([p isEqualToString:@"history"]) [self buildHistory];
   else if ([p isEqualToString:@"historydetail"]) [self buildHistoryDetail];
@@ -1112,11 +1129,19 @@ static NSString *JSONString(NSString *t) {
   }
   [self makeMenus];
   [self makeWindow];
-  [self loadModel];
-  if (remind) [self startCheck:NO thenUpdates:NO];
-  else { self.curPage = @"home"; [self rebuild]; }
-  self.timer = [NSTimer timerWithTimeInterval:0.2 target:self selector:@selector(tick) userInfo:nil repeats:YES];
-  [[NSRunLoop currentRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
+  // The window shows at once ("Getting your report ready"); the saved checks are read and the
+  // report made as soon as it is on screen.
+  self.curPage = @"loading";
+  [self rebuild];
+  [self.win displayIfNeeded];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    [self loadModel];
+    if (remind) [self startCheck:NO thenUpdates:NO];
+    // (a page opened meanwhile is drawn again, now with the report)
+    else { if ([self.curPage isEqualToString:@"loading"]) self.curPage = @"home"; [self rebuild]; }
+    self.timer = [NSTimer timerWithTimeInterval:0.2 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+    [[NSRunLoop currentRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
+  });
 }
 
 @end

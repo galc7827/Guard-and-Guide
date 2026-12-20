@@ -2384,7 +2384,13 @@ function QacScore($list) {
 # ---------------------------------------------------------------- the report model
 # Port of reportModel() in apps/core/app/engine.js (see apps/shared/MODEL.md). Get-QacReportModel is the entry point.
 
-$script:QAC_HEADLINE = @{ good = 'Your computer is in good shape'; fair = 'Your computer is in fair shape: a few things need attention'; poor = 'Your computer has some important problems' }
+# The headline, by grade (great for A, good for B, else the condition) and, for A and B, whether
+# anything is left to do.
+$script:QAC_HEADLINE = @{
+  great = 'Your computer is in great shape'; greatLeft = 'Your computer is in great shape: a few things can make it even better'
+  good = 'Your computer is in good shape'; goodLeft = 'Your computer is in good shape: a few things can make it better'
+  fair = 'Your computer is in fair shape: a few things need attention'; poor = 'Your computer has some important problems'
+}
 $script:QAC_STEP = @{ 'restore-point' = 'a restore point'; winget = 'programs'; office = 'Microsoft Office'; 'windows-updates' = 'Windows updates'; drivers = 'drivers'; win11 = 'Windows 11'; 'macos-updates' = 'macOS updates'; 'app-store' = 'App Store apps'; homebrew = 'Homebrew' }
 
 function QacIsBad($st) { return ($st -ceq 'warn') -or ($st -ceq 'fail') }
@@ -2573,11 +2579,15 @@ function QacReportModelCore($Checks, $Updates, $Options) {
   $cur = $done[$done.Count - 1]
   $prev = $null; if ($done.Count -gt 1) { $prev = $done[$done.Count - 2] }
   $s = $cur['s']
-  $left = 0; $anyFail = $false
-  foreach ($k in $cur['cks']) { if (QacIsBad $k['status']) { $left++ }; if ($k['status'] -ceq 'fail') { $anyFail = $true } }
+  $left = 0
+  foreach ($k in $cur['cks']) { if (QacIsBad $k['status']) { $left++ } }
   $g = $cur['sc']['grade']
-  $poor = ($g -ceq 'D') -or ($g -ceq 'F') -or (($g -cne 'A') -and ($g -cne 'B') -and $anyFail)
-  if ($poor) { $condition = 'poor' } elseif ($left) { $condition = 'fair' } else { $condition = 'good' }
+  # The condition (its headline and the word beside the score) follows the grade: A or B good,
+  # C fair, D or F poor. Without a score, fair while something is left to do.
+  if ($g -ceq 'A' -or $g -ceq 'B') { $condition = 'good' } elseif ($g -ceq 'C') { $condition = 'fair' }
+  elseif ($g -ceq 'D' -or $g -ceq 'F') { $condition = 'poor' } elseif ($left) { $condition = 'fair' } else { $condition = 'good' }
+  $headKey = $condition
+  if ($condition -ceq 'good') { $headKey = 'good'; if ($g -ceq 'A') { $headKey = 'great' }; if ($left) { $headKey += 'Left' } }
   $os = QacOsInfo $s $cur['ref']
   $name = QacDeviceName $s $cur['ref']
   $modelId = ''; if (Q-True $s['device']['modelId']) { $modelId = $s['device']['modelId'] }
@@ -2638,7 +2648,7 @@ function QacReportModelCore($Checks, $Updates, $Options) {
   $sc = $cur['sc']
   return [ordered]@{
     version = 1.0; platform = $platform
-    score = $sc['pct']; grade = $g; headline = $script:QAC_HEADLINE[$condition]; condition = $condition
+    score = $sc['pct']; grade = $g; headline = $script:QAC_HEADLINE[$headKey]; condition = $condition
     heldDownBy = $sc['holds']; lastChecked = $cur['at']
     computer = [ordered]@{ name = $name; model = $modelId; os = $os['label'] }
     counts = [ordered]@{ pass = $sc['pass']; warn = $sc['warn']; fail = $sc['fail']; info = $sc['info']; unknown = $sc['unknown'] }

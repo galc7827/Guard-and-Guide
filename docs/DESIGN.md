@@ -174,7 +174,8 @@ whole page is drawn a touch smaller (down to 88%), as before. Then each part fit
 
 **The score ring.** 168 wide with a 12 px line: a grey track (#EAECF0) and over it a teal arc as
 long as the score, from the top, clockwise, with round ends; inside, the number (about 54,
-semibold) and "out of 100" (#667085); the grade pill under it. Before and after, and History, show
+semibold) and "out of 100" (#667085); the grade pill under it ("Grade A - Great": the word follows
+the grade, A Great, B Good, C Fair, D or F Needs work). Before and after, and History, show
 the number on a soft grey plate (#F2F4F7, about 54 wide; the older score in grey) with an arrow
 between.
 

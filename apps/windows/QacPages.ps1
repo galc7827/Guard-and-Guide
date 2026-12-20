@@ -587,6 +587,13 @@ function Get-QacUnreadText($Items) {
 
 # The top card: the score sign and grade, which computer, the headline, what holds the score down,
 # when it was checked and (on Overview) Update now and Check again.
+# The word beside a grade: A Great, B Good, C Fair, D or F Needs work ('' for no grade).
+function Get-QacGradeWord([string]$Grade) {
+    $w = @{ A = 'Great'; B = 'Good'; C = 'Fair'; D = 'Needs work'; F = 'Needs work' }[$Grade]
+    if ($w) { return $w }
+    return ''
+}
+
 function Add-QacHero($Panel, $Model, [bool]$Buttons) {
     $card = New-QacCard '32,28,32,28'
     $card.CornerRadius = 20
@@ -595,9 +602,9 @@ function Add-QacHero($Panel, $Model, [bool]$Buttons) {
     $left = New-Object Windows.Controls.StackPanel
     $left.VerticalAlignment = 'Center'
     [void]$left.Children.Add((New-QacScoreSign $Model.score $true))
-    $cond = "$($Model.condition)"
-    $word = @{ good = 'Good'; fair = 'Fair'; poor = 'Needs work' }[$cond]
-    $kind = @{ good = 'good'; fair = 'attention'; poor = 'problem' }[$cond]
+    # The word beside the grade follows the grade (as the condition and its headline do).
+    $word = Get-QacGradeWord "$($Model.grade)"
+    $kind = @{ A = 'good'; B = 'good'; C = 'attention'; D = 'problem'; F = 'problem' }["$($Model.grade)"]
     if (-not $kind) { $kind = 'neutral' }
     $gt = 'Grade ' + $Model.grade
     if ($word) { $gt += $script:QacMid + $word }
@@ -1148,7 +1155,7 @@ function Show-QacHomePage($Panel, $Model) {
         $at = ConvertTo-QacLocal "$($Model.lastChecked)"
         if ($at) { $s1 = 'Last checked ' + (Format-QacAgo $at) }
         if ("$($Model.score)" -ne '') {
-            $word = @{ good = 'Good'; fair = 'Fair'; poor = 'Needs work' }["$($Model.condition)"]
+            $word = Get-QacGradeWord "$($Model.grade)"
             $s1 += $script:QacMid + 'score ' + $Model.score
             if ($word) { $s1 += ', ' + $word }
         }

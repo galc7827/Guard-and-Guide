@@ -133,21 +133,16 @@ static NSArray *SectionLook(NSString *key) {
   return d[key ?: @""] ?: @[@"info", @""];
 }
 
-// The word beside the grade: from the model's condition, as the headline is (and as Windows does),
-// so the pill and the headline never disagree.
-static NSString *GradeWords(NSString *g, NSString *condition) {
-  if ([condition isEqualToString:@"good"]) return @"Good";
-  if ([condition isEqualToString:@"fair"]) return @"Fair";
-  if ([condition isEqualToString:@"poor"]) return @"Needs work";
+// The word beside the grade follows the grade, as the model's condition and its headline do (and
+// as Windows does): A Great, B Good, C Fair, D or F Needs work.
+static NSString *GradeWords(NSString *g) {
   if ([g isEqualToString:@"A"]) return @"Great";
   if ([g isEqualToString:@"B"]) return @"Good";
   if ([g isEqualToString:@"C"]) return @"Fair";
-  return @"Needs work";
+  if ([g isEqualToString:@"D"] || [g isEqualToString:@"F"]) return @"Needs work";
+  return @"";
 }
-static NSString *GradeKind(NSString *g, NSString *condition) {
-  if ([condition isEqualToString:@"good"]) return @"good";
-  if ([condition isEqualToString:@"fair"]) return @"attention";
-  if ([condition isEqualToString:@"poor"]) return @"problem";
+static NSString *GradeKind(NSString *g) {
   if ([g isEqualToString:@"A"] || [g isEqualToString:@"B"]) return @"good";
   if ([g isEqualToString:@"C"]) return @"attention";
   return @"problem";
@@ -257,8 +252,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   if (has) {
     NSString *ago = QAgo(QStr(m[@"lastChecked"]));
     s1 = ago.length ? [@"Last checked " stringByAppendingString:ago] : @"Checked";
-    NSString *word = @{@"good": @"Good", @"fair": @"Fair", @"poor": @"Needs work"}[QStr(m[@"condition"])];
-    s1 = [NSString stringWithFormat:@"%@ \u00B7 score %@%@", s1, QStr(m[@"score"]), word ? [@", " stringByAppendingString:word] : @""];
+    NSString *word = GradeWords(QStr(m[@"grade"]));
+    s1 = [NSString stringWithFormat:@"%@ \u00B7 score %@%@", s1, QStr(m[@"score"]), word.length ? [@", " stringByAppendingString:word] : @""];
     // never "nothing" when a part of it could not be checked
     BOOL waiting = NO, unknown = NO;
     for (NSDictionary *sec in m[@"sections"]) {
@@ -364,8 +359,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   QShadow(hero);
   QSign *sign = QMakeSign(hero, 0, score, nil, @"out of 100", 54, 32, 0, 168);
   if (self.entering) { sign.progress = QMotion() ? 0 : 1; [sign countUpAfter:0.12]; }
-  NSString *cond = QStr(m[@"condition"]);
-  NSString *pt = [NSString stringWithFormat:@"Grade %@ \u00B7 %@", grade, GradeWords(grade, cond)];
+  NSString *pt = [NSString stringWithFormat:@"Grade %@ \u00B7 %@", grade, GradeWords(grade)];
   CGFloat leftW = sign.plateSize.width, leftH = sign.plateSize.height + 12 + 26;
   CGFloat x0 = 32 + leftW + 32, w = QW - x0 - 32;
   QFlip *right = [[QFlip alloc] initWithFrame:NSMakeRect(x0, 0, w, 10)];
@@ -399,7 +393,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   right.frame = NSMakeRect(x0, 28 + (inner - ry) / 2, w, ry);
   CGFloat ly = 28 + (inner - leftH) / 2;
   [sign setFrameOrigin:NSMakePoint(32 - kQSignMargin, ly - kQSignMargin)];
-  QCard *pill = QMakePill(hero, pt, GradeKind(grade, cond), 0, ly + sign.plateSize.height + 12, 13);
+  QCard *pill = QMakePill(hero, pt, GradeKind(grade), 0, ly + sign.plateSize.height + 12, 13);
   [pill setFrameOrigin:NSMakePoint(32 + floor((leftW - pill.frame.size.width) / 2), pill.frame.origin.y)];
   hero.frame = NSMakeRect(0, y, QW, hh);
   y = NSMaxY(hero.frame) + 28;

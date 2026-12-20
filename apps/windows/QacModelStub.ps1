@@ -73,9 +73,14 @@ function Get-QacModelOne($Scan, [string]$At) {
     $score = 100
     foreach ($a in $att) { if ($a.status -eq 'fail') { $score -= 15 } else { $score -= 7 } }
     if ($score -lt 0) { $score = 0 }
+    # As the real engine: the condition follows the grade; the headline the grade and what is left.
+    $grade = Get-QacGradeFor $score
     $cond = 'good'; $head = 'Your computer is in good shape'
-    if ($score -lt 60) { $cond = 'poor'; $head = 'Your computer has some important problems' }
-    elseif ($score -lt 80) { $cond = 'fair'; $head = 'Your computer is in fair shape: a few things need attention' }
+    if ($grade -eq 'A') { $head = 'Your computer is in great shape' }
+    if ($grade -eq 'A' -and $att.Count) { $head = 'Your computer is in great shape: a few things can make it even better' }
+    elseif ($grade -eq 'B' -and $att.Count) { $head = 'Your computer is in good shape: a few things can make it better' }
+    elseif ($grade -eq 'C') { $cond = 'fair'; $head = 'Your computer is in fair shape: a few things need attention' }
+    elseif ($grade -eq 'D' -or $grade -eq 'F') { $cond = 'poor'; $head = 'Your computer has some important problems' }
     $counts = @{ pass = 0; warn = 0; fail = 0; info = 0; unknown = 0 }
     foreach ($s in $sections) { foreach ($i in $s.items) { $counts[$i.status] = [int]$counts[$i.status] + 1 } }
     $model = "$(Get-QacVal $Scan 'device.manufacturer') $(Get-QacVal $Scan 'device.model')".Trim()
@@ -83,7 +88,7 @@ function Get-QacModelOne($Scan, [string]$At) {
     return @{
         version = 1; platform = 'windows'; counts = $counts
         programs = @{ total = 0; flagged = @(); leftAlone = @() }  # the real engine fills this in
-        score = $score; grade = (Get-QacGradeFor $score); headline = $head; condition = $cond
+        score = $score; grade = $grade; headline = $head; condition = $cond
         heldDownBy = @($att | Select-Object -First 2 | ForEach-Object { $_.title })
         lastChecked = $At; computer = @{ name = $name; model = $model; os = $osName }
         attention = @($att); optional = @($optional); sections = @($sections); changes = $null; history = @()

@@ -72,7 +72,12 @@ param(
     [scriptblock]$OnFinished = $null,
     [scriptblock]$OnBusy = $null,
     [switch]$SaveDryRun,
-    [switch]$PretendNoRestorePoint
+    [switch]$PretendNoRestorePoint,
+    # What the app's last check found about Windows 10 support ('no', 'esu|<until>', 'ending|<date>', 'yes').
+    [string]$WindowsSupport = '',
+    # The last check's Windows 11 verdict ('yes', 'fixable|<what to change>', 'no|<why not>', 'unknown');
+    # without one (no check yet) the page works it out itself.
+    [string]$Windows11 = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -86,7 +91,7 @@ if (($AppsFile -or $AppUpdatesFile) -and -not $ListOnly) { $DryRun = [switch]$tr
 Initialize-Upd @{
     ScriptDir = $ScriptDir; AppRoot = $AppRoot; DataDir = $DataDir; DryRun = [bool]$DryRun; Quiet = [bool]$ListOnly; SaveDryRun = [bool]$SaveDryRun
     AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; PretendMaker = $PretendMaker; PretendCpu = $PretendCpu; Windowed = [bool]$EmbedIn; Winget = $null
-    PretendNoRestore = [bool]($PretendNoRestorePoint -and $DryRun)
+    PretendNoRestore = [bool]($PretendNoRestorePoint -and $DryRun); WindowsSupport = $WindowsSupport; Windows11 = $Windows11
 }
 
 # Inside the QAC Computer Guardian window: build the update UI in its ContentControl and return
@@ -129,9 +134,10 @@ $global:QacCoreUpd.CheckOk = [bool]$updates.ok
 $review = Get-ProgramReview $apps
 $rows = Get-Choices $apps $updates.list $review
 $facts = Get-Facts
+$facts.officeRetired = Test-OfficeRetired $rows
 
 if ($ListOnly) {
-    $out = @{ facts = @{ windows10 = $facts.windows10; office = $facts.office; vendor = $facts.vendor; win11Block = $facts.win11Block; win11Verdict = $facts.win11Verdict; winget = $hasWinget }; programs = @($rows) }
+    $out = @{ facts = @{ windows10 = $facts.windows10; office = $facts.office; officeRetired = $facts.officeRetired; vendor = $facts.vendor; win11Block = $facts.win11Block; win11Verdict = $facts.win11Verdict; win11Reasons = @($facts.win11Reasons); why10 = $facts.why10; support = $facts.support; winget = $hasWinget }; programs = @($rows) }
     ConvertTo-Json -InputObject $out -Depth 6
     exit 0
 }

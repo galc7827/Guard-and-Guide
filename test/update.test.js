@@ -544,6 +544,155 @@ test('the old Teams and old Office: never set to Remove for the person, Office s
     'fail|Its download could not be reached. Try again later.']);
 });
 
+// Update is ticked for the person only where the report says "update": a program the report asks
+// about (a remote-control app, one with no maker, an unusual one) or suggests removing stays Keep
+// until the person chooses; old software an update fixes stays ticked (the report says to update
+// it); retired old software is never offered an update. Whatever the rules, nothing is set to Remove.
+test('the Updates page\'s ticks follow the report: Update only for what it says to update; asked-about and unwanted programs stay Keep; retired programs get no update', win, () => {
+  const got = core([
+    "$apps = @(@{ name = 'AnyDesk'; publisher = 'AnyDesk Software GmbH'; version = '8.0.0'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Mystery Tool'; publisher = ''; version = '1.0'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Free VPN Pro'; publisher = 'VPN Co'; version = '2.0'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'CCleaner'; publisher = 'Piriform'; version = '6.0'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'WinRAR 5.00 (64-bit)'; publisher = 'win.rar GmbH'; version = '5.0.0'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Teams Machine-Wide Installer'; publisher = 'Microsoft Corporation'; version = '1.5.0.30767'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Git'; publisher = 'The Git Development Community'; version = '2.40.0'; canRemove = $true; scope = 'machine' })",
+    "$upd = @(@{ name = 'AnyDesk'; id = 'AnyDesk.AnyDesk'; version = '8.0.0'; available = '9.0.0' }, @{ name = 'Mystery Tool'; id = 'Mystery.Tool'; version = '1.0'; available = '2.0' },",
+    "  @{ name = 'Free VPN Pro'; id = 'FreeVpn.Pro'; version = '2.0'; available = '3.0' }, @{ name = 'CCleaner'; id = 'Piriform.CCleaner'; version = '6.0'; available = '6.30' },",
+    "  @{ name = 'WinRAR 5.00 (64-bit)'; id = 'RARLab.WinRAR'; version = '5.0.0'; available = '7.13.0' }, @{ name = 'Teams Machine-Wide Installer'; id = 'Microsoft.Teams.Classic'; version = '1.5.0.30767'; available = '1.8.00.27654' },",
+    "  @{ name = 'Git'; id = 'Git.Git'; version = '2.40.0'; available = '2.56.1' })",
+    "foreach ($r in (Get-Choices $apps $upd (Get-ProgramReview $apps))) { '{0}|{1}|{2}|{3}|{4}' -f $r.name, $r.kind, $r.verdict, $r.canUpdate, $r.action }"]);
+  const by = Object.fromEntries(got.map((l) => { const [n, kind, verdict, canUpdate, action] = l.split('|'); return [n, { kind, verdict, canUpdate, action }]; }));
+  // The rule, for every program: ticked Update exactly when it can be updated and the report says neither "ask" nor "remove".
+  for (const [n, r] of Object.entries(by)) {
+    assert.equal(r.action === 'update', r.canUpdate === 'True' && r.verdict !== 'ask' && r.verdict !== 'remove', n + ': ' + JSON.stringify(r));
+    assert.notEqual(r.action, 'remove', n + ': never set to Remove for the person');
+  }
+  assert.deepEqual(by.AnyDesk, { kind: 'remote', verdict: 'ask', canUpdate: 'True', action: 'keep' }, 'a remote-control app: the person decides');
+  assert.deepEqual(by['Mystery Tool'], { kind: 'unknown', verdict: 'ask', canUpdate: 'True', action: 'keep' }, 'no maker listed: the person decides');
+  assert.deepEqual(by['Free VPN Pro'], { kind: 'flag', verdict: 'ask', canUpdate: 'True', action: 'keep' }, 'an unusual program: the person decides');
+  assert.deepEqual(by.CCleaner, { kind: 'flag', verdict: 'remove', canUpdate: 'True', action: 'keep' }, 'suggested for removal: nothing is done unless chosen');
+  assert.deepEqual(by['WinRAR 5.00 (64-bit)'], { kind: 'old', verdict: 'update', canUpdate: 'True', action: 'update' }, 'old software an update fixes: ticked, as the report says "update"');
+  assert.deepEqual(by['Teams Machine-Wide Installer'], { kind: 'old', verdict: 'remove', canUpdate: 'False', action: 'keep' }, 'retired: never offered an update');
+  assert.deepEqual(by.Git, { kind: '', verdict: '', canUpdate: 'True', action: 'update' });
+});
+
+// The Updates page and the report agree on a program winget names differently: a name winget cut
+// short ("...2016 - e...") is the installed program it starts with (never a second row with Update
+// ticked), a program only winget knows still gets the report's rules by its name (the old Teams:
+// no update), and the virus protection Windows Security Center names is not "Unknown maker".
+test('the Updates page and the report agree: cut-short winget names, rules by winget\'s name, antivirus known', win, () => {
+  const got = core([
+    "$U.AntivirusNames = @('Malwarebytes')",
+    "$apps = @(@{ name = 'Microsoft Office Professional Plus 2016 - en-us'; publisher = 'Microsoft Corporation'; version = '16.0.4266.1001'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Adobe Flash Player 32 NPAPI'; publisher = 'Adobe'; version = '32.0.0.465'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Malwarebytes version 4.6.1.280'; publisher = ''; version = '4.6.1.280'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Mystery Tool'; publisher = ''; version = '1.0'; canRemove = $true; scope = 'machine' })",
+    "$cut = [string][char]0x2026",
+    "$upd = @(@{ name = 'Microsoft Office Professional Plus 2016 - e' + $cut; id = 'Microsoft.Office'; version = '16.0.4266.1001'; available = '16.0.5000.1000' },",
+    "  @{ name = 'Adobe Flash Player 32 N...'; id = 'Adobe.FlashPlayer'; version = '32.0.0.465'; available = '32.0.0.500' },",
+    "  @{ name = 'Microsoft Teams classic'; id = 'Microsoft.Teams.Classic'; version = '1.6'; available = '1.8' })",
+    "$rows = Get-Choices $apps $upd (Get-ProgramReview $apps)",
+    "[string]@($rows).Count",
+    "foreach ($r in $rows) { '{0}|{1}|{2}|{3}|{4}' -f $r.name, $r.kind, $r.verdict, $r.canUpdate, $r.action }"]);
+  assert.equal(got[0], '5', 'one row for each program: a cut-short winget name is never a second row: ' + got.join(' / '));
+  const by = Object.fromEntries(got.slice(1).map((l) => { const [n, kind, verdict, canUpdate, action] = l.split('|'); return [n, { kind, verdict, canUpdate, action }]; }));
+  assert.deepEqual(by['Microsoft Office Professional Plus 2016 - en-us'], { kind: 'old', verdict: 'remove', canUpdate: 'False', action: 'keep' }, 'retired Office (winget\'s name cut short): no update');
+  assert.deepEqual(by['Adobe Flash Player 32 NPAPI'], { kind: 'old', verdict: 'remove', canUpdate: 'False', action: 'keep' }, 'Flash ("..."): no update');
+  assert.deepEqual(by['Microsoft Teams classic'], { kind: 'old', verdict: 'remove', canUpdate: 'False', action: 'keep' }, 'only winget knows it: the rules still apply');
+  assert.deepEqual(by['Malwarebytes version 4.6.1.280'], { kind: '', verdict: '', canUpdate: 'False', action: 'keep' }, 'the antivirus Windows names is known, not "Unknown maker"');
+  assert.deepEqual(by['Mystery Tool'], { kind: 'unknown', verdict: 'ask', canUpdate: 'False', action: 'keep' });
+});
+
+// Two programs whose winget ids are cut short the same way (Visual C++ x64 and x86) are each given
+// their own full id, told apart by their names; one that still cannot be told is kept, without an id.
+test('winget: two cut-short ids with one start are told apart by name, and none is dropped', { skip: !onWindows }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-wg2-'));
+  const cut = String.fromCharCode(0x2026);
+  try {
+    fs.writeFileSync(path.join(tmp, 'table.txt'), 'Name                                        Id                          Version       Available     Source\r\n' + '-'.repeat(100) + '\r\n' +
+      'Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.40.33810 Microsoft.VCRedist.2015+.' + cut + ' 14.40.33810.0 14.44.35211.0 winget\r\n' +
+      'Microsoft Visual C++ 2015-2022 Redistributable (x86) - 14.40.33810 Microsoft.VCRedist.2015+.' + cut + ' 14.40.33810.0 14.44.35211.0 winget\r\n' +
+      'Contoso Tool                                Contoso.Tool.' + cut + '              1.0           2.0           winget\r\n' +
+      '3 upgrades available.\r\n', 'utf8');
+    fs.writeFileSync(path.join(tmp, 'export.json'), JSON.stringify({ Sources: [{ Packages: [{ PackageIdentifier: 'Microsoft.VCRedist.2015+.x64' }, { PackageIdentifier: 'Microsoft.VCRedist.2015+.x86' }, { PackageIdentifier: 'Contoso.Tool.Pro' }, { PackageIdentifier: 'Contoso.Tool.Lite' }] }] }));
+    fs.writeFileSync(path.join(tmp, 'winget.cmd'), '@echo off\r\nif "%1"=="upgrade" type "%~dp0table.txt"\r\nif "%1"=="export" copy /y "%~dp0export.json" %3 >nul\r\n');
+    const script = path.join(tmp, 'run.ps1');
+    fs.writeFileSync(script, [
+      '. "' + path.join(ROOT, 'apps', 'core', 'collect', 'UpdateCore.ps1') + '"',
+      "Initialize-Upd @{ Quiet = $true; Winget = '" + path.join(tmp, 'winget.cmd') + "' }",
+      '$u = Get-WingetUpdates',
+      '$out = @([string]@($u.list).Count)',
+      'foreach ($x in $u.list) { $out += ($x.name + "|" + $x.id) }',
+      '[Console]::Out.Write(($out -join [char]10))', ''].join('\r\n'), 'utf8');
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.stderr.trim(), '');
+    assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['3',
+      'Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.40.33810|Microsoft.VCRedist.2015+.x64',
+      'Microsoft Visual C++ 2015-2022 Redistributable (x86) - 14.40.33810|Microsoft.VCRedist.2015+.x86',
+      'Contoso Tool|']);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  // A program with no id it can be updated by: still listed, with what to do instead.
+  const got = core([
+    "$apps = @(@{ name = 'Contoso Tool'; publisher = 'Contoso'; version = '1.0'; canRemove = $true; scope = 'machine' })",
+    "foreach ($r in (Get-Choices $apps @(@{ name = 'Contoso Tool'; id = ''; version = '1.0'; available = '2.0' }) (Get-ProgramReview $apps))) { '{0}|{1}|{2}' -f $r.canUpdate, $r.action, $r.why }"]);
+  assert.equal(got.length, 1);
+  assert.match(got[0], /^False\|keep\|A newer version \(2\.0\) is out, but winget could not tell which program it is for here\. Update it from the maker's website\.$/);
+});
+
+// The Updates page's system steps say what the report says: a Windows that no longer gets security
+// fixes is not promised them by the Windows updates step; an Office the report calls outdated and
+// unsafe (Office 2016) has its step start off, saying why (a Microsoft 365 beside it keeps it on);
+// the Windows 11 card follows the report's verdict, passed in by the app.
+test('Updates page system steps follow the report: Windows updates words, a retired Office, the Windows 11 verdict', win, () => {
+  const got = core([
+    "$o16 = @{ name = 'Microsoft Office Professional Plus 2016 - en-us'; kind = 'old'; verdict = 'remove' }",
+    "$m365 = @{ name = 'Microsoft 365 Apps for business - en-us'; kind = $null; verdict = $null }",
+    "$teams = @{ name = 'Teams Machine-Wide Installer'; kind = 'old'; verdict = 'remove' }",
+    "'office|' + (Test-OfficeRetired @($o16)) + '|' + (Test-OfficeRetired @($o16, $m365)) + '|' + (Test-OfficeRetired @($teams)) + '|' + (Test-OfficeRetired @())",
+    "$U.PretendWindows10 = $true",
+    "foreach ($v in 'yes', 'no|processor is not on Microsoft''s supported list', 'fixable|running in legacy BIOS mode (UEFI with Secure Boot needed)', 'unknown') { $U.Windows11 = $v; $U.WindowsSupport = 'no'; $f = Get-Facts; 'w11|' + $f.win11Verdict + '|' + (@($f.win11Reasons) -join ';') + '|' + $f.support }",
+    "$U.Windows11 = ''; $U.WindowsSupport = ''; $f = Get-Facts; 'own|' + [string](@('yes', 'no', 'fixable', 'unknown') -contains $f.win11Verdict) + '|' + $f.support"]);
+  assert.deepEqual(got, ['office|True|False|False|False',
+    'w11|yes||no',
+    'w11|no|processor is not on Microsoft\'s supported list|no',
+    'w11|fixable|running in legacy BIOS mode (UEFI with Secure Boot needed)|no',
+    'w11|unknown||no',
+    'own|True|']);
+  const uw = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1'), 'utf8');
+  assert.match(uw, /if \(\$Facts\.support -eq 'no'\) \{ \$wuDesc = 'Updates and drivers from Microsoft\. This Windows no longer gets security fixes\.' \}/, 'no security fixes promised by a Windows that gets none');
+  assert.match(uw, /if \(\$Facts\.office -and \$Facts\.officeRetired\) \{[^}]*'Microsoft Office' 'This version no longer gets security fixes, so there is nothing to update\.[^']*' \$false \$true/, 'a retired Office\'s step starts off and says why');
+  assert.match(uw, /\$facts\.officeRetired = Test-OfficeRetired \$rows/);
+  const run = fs.readFileSync(UPDATE, 'utf8');
+  assert.match(run, /\$facts\.officeRetired = Test-OfficeRetired \$rows/);
+  assert.match(run, /\[string\]\$Windows11 = ''/);
+  const app = fs.readFileSync(path.join(ROOT, 'apps', 'windows', 'QacApp.ps1'), 'utf8');
+  assert.match(app, /\$ua\.Windows11 = Get-QacWindows11 \$script:QS\.model/, 'the app passes the report\'s Windows 11 verdict');
+});
+
+// The Windows 11 card's reason says what the report's check "System still gets security fixes"
+// says: only a Windows 10 that no longer gets fixes is told so (one with extended updates still
+// gets them), and in the report's words ("security fixes").
+test('Windows 10 on the Updates page: "no longer gets security fixes" only when the report says so', win, () => {
+  const got = core(["foreach ($s in 'no', 'esu|13 October 2026', 'esu', 'ending|14 October 2025', 'yes', '') { Get-Windows10Words $s }",
+    "$U.WindowsSupport = 'esu|13 October 2026'; $f = Get-Facts; 'facts|' + $f.why10"]);
+  assert.deepEqual(got, [
+    'Windows 10 no longer gets security fixes.',
+    'Windows 10 only gets extended security fixes, until 13 October 2026.',
+    'Windows 10 only gets extended security fixes.',
+    'Windows 10 stops getting security fixes on 14 October 2025.',
+    'Windows 10 still gets security fixes. Windows 11 is the newer Windows.',
+    'Windows 11 is the newer Windows.',
+    'facts|Windows 10 only gets extended security fixes, until 13 October 2026.']);
+  for (const l of got) assert.doesNotMatch(l, /security updates/, 'the report\'s words: "security fixes"');
+  const uw = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1'), 'utf8');
+  assert.doesNotMatch(uw, /no longer gets security updates/, 'no fixed sentence for every Windows 10');
+  assert.match(uw, /\$why10 = "\$\(\$Facts\.why10\)"/, 'the card uses the words from the report\'s state');
+  // The app passes the state its last check found.
+  const app = fs.readFileSync(path.join(ROOT, 'apps', 'windows', 'QacApp.ps1'), 'utf8');
+  assert.match(app, /\$ua\.WindowsSupport = Get-QacWindowsSupport \$script:QS\.model/);
+});
+
 test('technical log: each command of a run, as whom, how it ended and what it printed, with winget\'s own log; the newest 30 kept', win, () => {
   const got = core([
     "$wl = Join-Path $dir 'diag'; [void](New-Item -ItemType Directory $wl); $U.WingetLogDir = $wl",

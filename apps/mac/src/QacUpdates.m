@@ -21,7 +21,7 @@ static NSArray *Badge(NSDictionary *r) {   // the words of its pill, and the pil
   NSString *k = Str(r[@"kind"]);
   if ([k isEqualToString:@"pup"]) return @[@"Unwanted", @"problem"];
   if ([k isEqualToString:@"remote"]) return @[@"Remote access", @"attention"];
-  if ([k isEqualToString:@"old"]) return @[@"Outdated", @"attention"];
+  if ([k isEqualToString:@"old"]) return [Str(r[@"verdict"]) isEqualToString:@"update"] ? @[@"Old version", @"attention"] : @[@"Outdated", @"attention"];
   if ([k isEqualToString:@"unknown"]) return @[@"Unknown maker", @"neutral"];
   if ([k isEqualToString:@"flag"]) return [Str(r[@"verdict"]) isEqualToString:@"remove"] ? @[@"Not needed", @"problem"] : @[@"Look into it", @"attention"];
   if (HasUpdate(r)) return @[@"Update available", @"ready"];
@@ -278,7 +278,17 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   if (major.count) {
     NSMutableArray *mt = [NSMutableArray array];
     for (NSDictionary *p in major) [mt addObject:Str(p[@"title"])];
-    [notes addObject:@[[NSString stringWithFormat:@"%@%@: optional, only if you want it.", QJoin(mt), major.count == 1 ? @" is a new version of macOS" : @" are new versions of macOS"]]];
+    // As the report says: optional while this macOS still gets security fixes; to install when the
+    // report says so (Newest system: warn, this macOS gets no more fixes). Never part of this step.
+    BOOL advised = NO;
+    for (NSDictionary *sec in [self.model[@"sections"] isKindOfClass:[NSArray class]] ? self.model[@"sections"] : @[]) {
+      if (![sec isKindOfClass:[NSDictionary class]] || ![sec[@"items"] isKindOfClass:[NSArray class]]) continue;
+      for (NSDictionary *it in sec[@"items"])
+        if ([it isKindOfClass:[NSDictionary class]] && [Str(it[@"id"]) isEqualToString:@"os-latest"] && [@[@"warn", @"fail"] containsObject:Str(it[@"status"])]) advised = YES;
+    }
+    NSString *what = [NSString stringWithFormat:@"%@%@", QJoin(mt), major.count == 1 ? @" is a new version of macOS" : @" are new versions of macOS"];
+    [notes addObject:@[advised ? [what stringByAppendingString:@". This macOS no longer gets security fixes, so install it when there is time: it takes a while and restarts the Mac, so it is not part of this step."]
+                               : [what stringByAppendingString:@": optional, only if you want it."]]];
   }
   QCard *c1 = [self sysCard:y key:@"macos" title:@"macOS updates" desc:desc notes:notes];
   y = NSMaxY(c1.frame) + 14;
@@ -461,6 +471,10 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   if (!shown) {
     [list removeFromSuperview];
     NSString *t = @"Nothing to suggest", *x = @"Every app is up to date and nothing looks out of place.";
+    // (apps with a newer version that were ignored before are under Updates: not "up to date")
+    NSInteger upd = 0;
+    for (NSDictionary *r in self.programs) if ([r isKindOfClass:[NSDictionary class]] && HasUpdate(r)) upd++;
+    if (upd) x = @"Nothing new to suggest. The apps with a newer version are under Updates.";
     if (self.query.length) { t = @"No apps match"; x = @"Try another name, or look under All apps."; }
     else if ([self.filter isEqualToString:@"updates"]) {
       t = @"Everything is up to date";

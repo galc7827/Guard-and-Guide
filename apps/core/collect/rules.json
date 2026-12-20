@@ -445,7 +445,7 @@
  "appFlags": [
   {
    "label": "Cleaner or speed-up program",
-   "re": "ccleaner|\\b(cleaner|clean ?up|optimi[sz]er|booster|speed ?up|tune ?up|fixer|registry|pc repair)\\b",
+   "re": "^(?!dell optimizer\\b).*?(ccleaner|\\b(cleaner|clean ?up|optimi[sz]er|booster|speed ?up|tune ?up|fixer|registry|pc repair)\\b)",
    "verdict": "remove",
    "why": "a \"cleaner\" or \"speed-up\" program. The computer does not need one, and most show scary warnings to sell upgrades"
   },
@@ -497,5 +497,129 @@
    "verdict": "ask",
    "why": "a trial or extra that came with the computer and is not needed"
   }
+ ],
+ "browserLimits": {
+  "macos": {
+   "Google Chrome": [
+    [
+     "10.8",
+     "49"
+    ],
+    [
+     "10.9",
+     "65"
+    ],
+    [
+     "10.10",
+     "87"
+    ],
+    [
+     "10.12",
+     "103"
+    ],
+    [
+     "10.14",
+     "116"
+    ],
+    [
+     "10.15",
+     "128"
+    ],
+    [
+     "11",
+     "138"
+    ],
+    [
+     "12",
+     "150"
+    ]
+   ],
+   "Microsoft Edge": [
+    [
+     "10.11",
+     null
+    ],
+    [
+     "10.14",
+     "116",
+     true
+    ],
+    [
+     "10.15",
+     "128"
+    ],
+    [
+     "11",
+     "138"
+    ],
+    [
+     "12",
+     "150"
+    ]
+   ],
+   "Mozilla Firefox": [
+    [
+     "10.8",
+     "45 ESR"
+    ],
+    [
+     "10.11",
+     "78 ESR"
+    ],
+    [
+     "10.14",
+     "115 ESR",
+     false,
+     {
+      "esr": "115",
+      "until": "2027-03",
+      "approx": true
+     }
+    ]
+   ]
+  },
+  "windows": {
+   "Google Chrome": [
+    [
+     6002,
+     "49"
+    ],
+    [
+     9600,
+     "109"
+    ]
+   ],
+   "Microsoft Edge": [
+    [
+     6002,
+     null
+    ],
+    [
+     9600,
+     "109"
+    ]
+   ],
+   "Mozilla Firefox": [
+    [
+     6002,
+     "52 ESR"
+    ],
+    [
+     9600,
+     "115 ESR",
+     false,
+     {
+      "esr": "115",
+      "until": "2027-03",
+      "approx": true
+     }
+    ]
+   ]
+  }
+ },
+ "chromiumBrowsers": [
+  "Brave",
+  "Opera",
+  "Vivaldi"
  ]
 }

@@ -408,7 +408,9 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
         'check' { Start-QacCheck $false }
         'start' { Start-QacCheckThenUpdate 'home' }
         'update' { Start-QacCheckThenUpdate 'updates' }
-        'next' { Start-QacCheckThenUpdate 'updates' }
+        # Continue to updates (on the report of the check that Start just made): the updates, never
+        # another check, however long the person read the report.
+        'next' { if (-not $S.checking) { Show-Page 'updates' } }
         'report' { Show-Page 'overview' }
         'page' { if (@('lessons', 'passwords', 'ai') -contains $Arg) { Show-Page $Arg } }
         'history' { Show-Page 'history' }
@@ -1298,6 +1300,9 @@ while (-not $script:QS.exit) {
         try {
             # Tests only (never an installed copy): -UpdateDryRun shows the whole Updates page but changes nothing.
             $ua = @{}; if ($script:Q.UpdateDryRun -and -not (Test-QacUnderProgramFiles $script:Paths.Root)) { $ua.DryRun = $true }
+            # What the last check found about Windows support and Windows 11, so the Updates page says the same as the report.
+            $ua.WindowsSupport = Get-QacWindowsSupport $script:QS.model
+            $ua.Windows11 = Get-QacWindows11 $script:QS.model
             # Pictures of the update screens (never an installed copy: it takes no -Preview): sample programs, a dry run.
             $fx = "$env:QAC_PREVIEW_UPDATES"
             if ($script:Q.Preview -and $script:QS.previewUpd -and $script:QS.previewUpd -ne 'live' -and $fx -and [IO.Directory]::Exists($fx)) {

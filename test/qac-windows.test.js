@@ -802,8 +802,8 @@ test('Overview: score sign and grade, who and when, at a glance, what changed, w
   for (const want of [out.score, 'out of 100', out.head, 'Windows updates', 'Programs', 'Protection', 'Storage', 'What needs your attention', 'Full report', 'Your checks stay on this computer. They are never sent anywhere.']) assert.ok(t.includes(want), 'shows ' + want + ': ' + t.join(' | '));
   assert.ok(t.some((x) => new RegExp('^Grade ' + out.grade + ' . ' + ({ A: 'Great', B: 'Good', C: 'Fair', D: 'Needs work', F: 'Needs work' })[out.grade] + '$').test(x)), 'the grade pill: its word follows the grade');
   assert.ok(t.some((x) => /^Last checked \d+ days ago, on \d{1,2} [A-Z][a-z]+ \d{4}$/.test(x)), 'when it was checked');
-  assert.ok(t.some((x) => /^(One thing is|Two things are|\w+ things are) holding your score down: /.test(x)), 'what holds the score down');
-  assert.ok(t.some((x) => /^(Better|Lower) by \d+ since your check on \d{1,2} [A-Z][a-z]+/.test(x) || /^No change since/.test(x)), 'what changed since the check before');
+  assert.ok(t.some((x) => /^(\d+ things need|1 thing needs) your attention\. The score is held back most by this: .+\.$/.test(x)), 'how many things need attention, and what holds the score back');
+  assert.ok(t.some((x) => /^(Better|Down) by \d+ since your check on \d{1,2} [A-Z][a-z]+/.test(x) || /^The same score since/.test(x)), 'what changed since the check before');
   assert.ok(!t.includes('Your full report') && !t.some((x) => /^Held down by/.test(x)), 'the old wording is gone');
   for (const id of ['Btn-update', 'Btn-check', 'Btn-saveReport', 'Section-system', 'Section-backup']) assert.ok(out.ids.includes(id), id + ': ' + out.ids.join(' '));
   assert.deepEqual([out.before, out.after], ['Collapsed', 'Visible'], 'a part of the report opens when pressed');
@@ -880,7 +880,8 @@ test('report words: a problem title is a whole sentence (tile, what changed, att
   assert.ok(out.upd.includes('Could not check everything') && !out.upd.includes('Up to date'), 'waiting updates not read: not "Up to date": ' + out.upd.join(' | '));
   assert.ok(out.disk.includes('412 GB free of 500 GB'), 'the free space read is still shown: ' + out.disk.join(' | '));
   assert.ok(out.many.includes('New: No backup found'), 'a new problem reads "New: <heading>": ' + out.many.join(' | '));
-  for (const want of ['3 programs updated', '2 programs removed', 'Made a restore point', 'Installed Windows updates']) assert.ok(out.many.includes(want), want + ': ' + out.many.join(' | '));
+  // (The Office step is a step, not a program: "Updated Microsoft Office" is listed on its own.)
+  for (const want of ['2 programs updated', '2 programs removed', 'Made a restore point', 'Updated Microsoft Office', 'Installed Windows updates']) assert.ok(out.many.includes(want), want + ': ' + out.many.join(' | '));
   assert.ok(!out.many.some((x) => /^7 /.test(x)), 'only programs are counted as programs');
   assert.ok(out.one.includes('Removed MacKeeper') && !out.one.some((x) => / updated$/.test(x) && /^Removed/.test(x)), out.one.join(' | '));
   assert.ok(out.four.includes('2 programs updated') && out.four.includes('Updated drivers') && out.four.includes('Installed Windows updates'), out.four.join(' | '));
@@ -893,6 +894,223 @@ test('report words: a problem title is a whole sentence (tile, what changed, att
   assert.doesNotMatch(out.rep, /Updated: Removed|New problems:/);
   assert.equal(out.keep.detail, 'On', 'a fine check keeps what was found ("Firewall": "On")');
   assert.equal(out.more.detail, 'Windows version 22H2 is still supported', 'a detail with more than the heading is kept');
+});
+
+// The pages never say something the report's list contradicts. Each "at a glance" tile takes in its
+// whole part of the report: its chip is the worst status there, its words name that problem (never
+// the good words while a problem is listed), and any other problem in it is named too. The hero's
+// count is the list's count; Home's step 2 and the saved report say what the report says.
+test('pages agree with the report: tiles take in their whole part, the hero counts the list, Home\'s step 2 follows the report, the saved report keeps the screen\'s words', { skip, timeout: 150000 }, () => {
+  const sysIds = ['os-support', 'updates-pending', 'updates-recent', 'updates-auto', 'reboot', 'os-latest', 'activation'];
+  const secIds = ['antivirus', 'firewall', 'smartscreen', 'uac', 'secure-boot', 'tpm', 'smb1', 'defender-extras'];
+  // Cases: each item alone at warn and at fail, and two problems at once (the one named second must still show).
+  const cases = [];
+  for (const [key, ids] of [['system', sysIds], ['security', secIds]]) {
+    for (const id of ids) for (const st of ['warn', 'fail']) cases.push({ key, items: ids.map((i) => ({ id: i, status: i === id ? st : 'pass' })) });
+    cases.push({ key, items: ids.map((i, n) => ({ id: i, status: n === 0 ? 'fail' : n === 1 ? 'warn' : n === 4 ? 'warn' : 'pass' })) });
+    cases.push({ key, items: ids.map((i) => ({ id: i, status: 'pass' })) });
+  }
+  for (const c of cases) for (const it of c.items) {
+    it.title = it.status === 'pass' ? 'Check ' + it.id : 'Problem with ' + it.id;
+    it.detail = it.id === 'updates-pending' && it.status !== 'pass' ? '3 updates waiting' : 'detail';
+  }
+  const storage = [];
+  for (const sp of ['pass', 'warn', 'fail', 'unknown']) for (const dh of ['pass', 'warn', 'fail', 'unknown', null]) {
+    const items = [{ id: 'disk-space', status: sp, title: sp === 'pass' ? 'Free disk space' : 'Low on disk space', detail: sp === 'unknown' ? '' : '40 GB free of 500 GB (8%)' }];
+    if (dh) items.push({ id: 'disk-health', status: dh, title: dh === 'pass' || dh === 'unknown' ? 'Drive health' : 'Drive may be failing', detail: '' });
+    storage.push(items);
+  }
+  const out = withPages(lookLoad + `
+    function Get-Tiles($Model) {
+      $q = New-Object Windows.Controls.StackPanel; Add-QacGlance $q $Model
+      $all = @(); foreach ($c in $q.Children[0].Children) { $script:texts.Clear(); Read-QacPage $c; $all += ,@($script:texts) }
+      return ,$all
+    }
+    $cases = $env:QAC_T_CASES | ConvertFrom-Json
+    $tiles = @(); foreach ($c in $cases) { $tiles += ,@{ key = $c.key; tiles = (Get-Tiles @{ sections = @(@{ key = $c.key; items = @($c.items) }) }) } }
+    $storage = $env:QAC_T_STORAGE | ConvertFrom-Json
+    $disk = @(); foreach ($s in $storage) { $q = New-Object Windows.Controls.StackPanel; Add-QacGlance $q @{ sections = @(@{ key = 'health'; items = @($s) }) }; $script:texts.Clear(); Read-QacPage $q.Children[0].Children[3]; $disk += ,@{ texts = @($script:texts); bar = ($q.Children[0].Children[3].Child.Children | Where-Object { $_ -is [Windows.Controls.Grid] -and $_.Height -eq 6 }).Count } }
+    # The hero: its count is the attention list's, with the Mac app's words.
+    $hero = @()
+    foreach ($n in 0, 1, 3) {
+      $att = @(1..3 | Select-Object -First $n | ForEach-Object { @{ id = "x$_"; status = 'warn'; title = "Thing $_"; detail = ''; explain = ''; action = '' } })
+      $held = @(@('Thing 1', 'Thing 2') | Select-Object -First ([Math]::Min($n, 2)))
+      $p = New-Object Windows.Controls.StackPanel; Add-QacHero $p @{ score = 70; grade = 'C'; headline = 'h'; lastChecked = '2026-12-13T10:00:00Z'; attention = $att; heldDownBy = $held } $false
+      $script:texts.Clear(); Read-QacPage $p; $hero += ,@($script:texts | Where-Object { $_ -match 'attention' })
+    }
+    $c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @()
+    $p = New-Object Windows.Controls.StackPanel; Show-QacOverviewPage $p $m
+    $script:texts.Clear(); Read-QacPage $p; $real = @($script:texts)
+    # Home's step 2.
+    # (Program updates were looked for: without a Program updates item they were not.)
+    function New-H($items, $flagged) { @{ score = 80; grade = 'B'; lastChecked = '2026-12-13T10:00:00Z'; sections = @(@{ key = 'all'; items = @(@($items) + @(@{ id = 'app-updates'; status = 'pass'; detail = 'All up to date' })) }); programs = @{ flagged = @($flagged) } } }
+    $frozen = @{ id = 'browsers'; status = 'warn'; variant = 'frozen'; title = 'A web browser can no longer be updated'; detail = 'Firefox 115.0 (no longer updated)' }
+    $outdated = @{ id = 'browsers'; status = 'warn'; title = 'A web browser is out of date'; detail = 'Chrome 120.0 (update available)' }
+    $old = @{ id = 'old-software'; status = 'fail'; title = 'Outdated, unsafe software found'; detail = 'WinRAR 5.0' }
+    $steps = [ordered]@{
+      frozen = Get-QacUpdatesStep (New-H @($frozen) @())
+      outdatedBrowser = Get-QacUpdatesStep (New-H @($outdated) @())
+      restart = Get-QacUpdatesStep (New-H @(@{ id = 'reboot'; status = 'warn'; title = 'A restart is needed to finish updates' }, @{ id = 'updates-pending'; status = 'pass' }) @())
+      oldUpdate = Get-QacUpdatesStep (New-H @(($old + @{ variant = 'update' })) @(@{ name = 'WinRAR'; kind = 'old'; verdict = 'update' }))
+      oldRetired = Get-QacUpdatesStep (New-H @($old) @(@{ name = 'Teams Machine-Wide Installer'; kind = 'old'; verdict = 'remove' }))
+      oldMixed = Get-QacUpdatesStep (New-H @(@{ id = 'old-software'; status = 'fail'; variant = 'mixed' }) @())
+      pending = Get-QacUpdatesStep (New-H @(@{ id = 'updates-pending'; status = 'warn' }, @{ id = 'reboot'; status = 'warn' }) @())
+      nothing = Get-QacUpdatesStep (New-H @(@{ id = 'updates-pending'; status = 'pass' }, @{ id = 'reboot'; status = 'pass' }, @{ id = 'browsers'; status = 'pass' }) @())
+    }
+    $h = New-Object Windows.Controls.StackPanel; Show-QacHomePage $h (New-H @($frozen) @())
+    $script:texts.Clear(); Read-QacPage $h; $homeTexts = @($script:texts)
+    # The saved report and the screen: the same words for each flagged program.
+    $fl = @(@{ name = 'CCleaner'; version = '6.1'; kind = 'flag'; verdict = 'remove'; why = 'Not needed.' }, @{ name = 'AnyDesk'; version = '9.0'; kind = 'remote'; verdict = 'ask'; why = 'Lets someone control the computer.' }, @{ name = 'WinRAR'; version = '5.0'; kind = 'old'; verdict = 'update'; why = 'Old and unsafe.' })
+    $rm = @{ score = 59; grade = 'D'; headline = 'x'; lastChecked = '2026-12-13T10:00:00Z'; changes = $null; attention = @(@{ id = 'a'; status = 'warn'; title = 'T'; detail = ''; explain = ''; action = '' }); heldDownBy = @('T'); sections = @(); programs = @{ flagged = $fl; leftAlone = @() }; history = @() }
+    $rep = ConvertTo-QacReportText $rm
+    $p = New-Object Windows.Controls.StackPanel; Add-QacSections $p $rm
+    $script:texts.Clear(); Read-QacPage $p; $screen = @($script:texts)
+    # What changed: the Mac app's words.
+    $chg = @(); foreach ($pair in @(@(60, 55), @(60, 60), @(55, 60))) {
+      $p = New-Object Windows.Controls.StackPanel; Add-QacChanges $p @{ changes = @{ from = '2026-11-15T10:00:00Z'; afterUpdate = $false; scoreBefore = $pair[0]; scoreAfter = $pair[1]; fixed = @(); newProblems = @(); updated = @() } }
+      $script:texts.Clear(); Read-QacPage $p; $chg += @($script:texts | Where-Object { $_ -match 'since your check' })
+    }
+    # The Updates page's Windows 11 card: the report's support state, passed in.
+    $ws = @(foreach ($it in @(@{ status = 'fail'; detail = 'Windows 10 Pro 22H2: support ended 14 October 2025' }, @{ status = 'warn'; variant = 'esu'; title = 'System only gets extended security fixes'; detail = 'Windows 10 Pro 22H2: main support ended 14 October 2025; getting extended updates until 13 October 2026' }, @{ status = 'warn'; variant = 'esu'; detail = '' },
+      @{ status = 'warn'; title = 'System stops getting security fixes soon'; detail = 'Windows 11 Pro 23H2: support ends 10 November 2026' }, @{ status = 'pass'; detail = 'x' }, @{ status = 'unknown'; detail = 'x' })) { Get-QacWindowsSupport @{ sections = @(@{ key = 'system'; items = @((@{ id = 'os-support' } + $it)) }) } })
+    $ws += Get-QacWindowsSupport $null
+    ConvertTo-Json -Compress -Depth 8 -InputObject @{ tiles = $tiles; disk = $disk; hero = $hero; real = $real; att = @($m.attention).Count; steps = $steps; home = $homeTexts; rep = $rep; screen = $screen; chg = $chg; ws = $ws }`, { QAC_T_CASES: JSON.stringify(cases), QAC_T_STORAGE: JSON.stringify(storage) });
+  const chip = { pass: 'Good', warn: 'Needs a look', fail: 'Problem' };
+  const rank = { fail: 3, warn: 2, pass: 1 };
+  const good = { system: 'Up to date', security: 'Antivirus and firewall on' };
+  cases.forEach((c, n) => {
+    const t = out.tiles[n].tiles[c.key === 'system' ? 0 : 2];
+    const bad = c.items.filter((i) => i.status !== 'pass');
+    const worst = c.items.reduce((w, i) => (rank[i.status] > rank[w.status] ? i : w));
+    const label = c.key + ' ' + JSON.stringify(c.items.filter((i) => i.status !== 'pass').map((i) => i.id + ':' + i.status)) + ': ' + t.join(' | ');
+    assert.ok(t.includes(chip[worst.status]), 'the chip is the worst status there: ' + label);
+    if (!bad.length) { assert.ok(t.includes(good[c.key]), label); return; }
+    assert.ok(!t.includes(good[c.key]) && !t.includes('Good'), 'never the good words while a problem is listed: ' + label);
+    assert.ok(!t.includes('Needs a look') || worst.status === 'warn', 'a "Problem" chip never sits with vaguer words: ' + label);
+    const words = (i) => (i.id === 'updates-pending' ? i.detail : i.title);
+    assert.ok(t.includes(words(worst)), 'the words name the worst problem: ' + label);
+    if (bad.length > 1) assert.ok(t.some((x) => /^Also: /.test(x)), 'another problem there is named too: ' + label);
+    const pend = c.items.find((i) => i.id === 'updates-pending' && i.status !== 'pass');
+    if (pend) assert.ok(t.some((x) => x.includes('3 updates waiting')), 'waiting updates never hide behind another problem: ' + label);
+  });
+  storage.forEach((items, n) => {
+    const t = out.disk[n].texts;
+    const [sp, dh] = items;
+    const label = JSON.stringify(items.map((i) => i.id + ':' + i.status)) + ': ' + t.join(' | ');
+    const healthWins = dh && rank[dh.status] >= 2 && rank[dh.status] > (rank[sp.status] || 0);
+    if (healthWins) {
+      assert.ok(t.includes('Drive may be failing') && t.includes(chip[dh.status]), 'a drive in worse shape than its space is what the tile says: ' + label);
+      assert.equal(out.disk[n].bar, 0, 'no space bar under a drive problem: ' + label);
+      if (rank[sp.status] >= 2) assert.ok(t.includes('Also: Low on disk space'), 'low space never hides behind a failing drive: ' + label);
+    } else if (sp.status !== 'unknown') {
+      assert.ok(t.includes('40 GB free of 500 GB') && t.includes(chip[sp.status]), 'the space, with its own status (health not read keeps it): ' + label);
+      assert.ok(!t.includes('Not known'), label);
+      assert.equal(out.disk[n].bar, 1, 'the space bar of how full the drive is: ' + label);
+      if (dh && rank[dh.status] >= 2) assert.ok(t.includes('Also: Drive may be failing'), 'a drive problem never hides behind the space: ' + label);
+    } else assert.ok(!t.includes('Good'), 'space not read: never "Good": ' + label);
+  });
+  assert.deepEqual(out.hero, [
+    ['Nothing needs your attention. Everything that was checked looks fine.'],
+    ['1 thing needs your attention. The score is held back most by this: Thing 1.'],
+    ['3 things need your attention. The score is held back most by this: Thing 1 and Thing 2.']]);
+  const lead = out.real.find((x) => /^(\d+ things need|1 thing needs|Nothing needs) your attention/.test(x));
+  assert.ok(lead && lead.startsWith(out.att === 1 ? '1 thing needs' : out.att === 0 ? 'Nothing' : out.att + ' things need'), 'the hero counts the list below (' + out.att + '): ' + lead);
+  assert.ok(!out.real.some((x) => /holding your score down/.test(x)), 'the old count-by-cause wording is gone');
+  assert.deepEqual(out.steps, {
+    frozen: 'Nothing was waiting at the last check',
+    outdatedBrowser: 'Updates were waiting at the last check',
+    restart: 'A restart was waiting at the last check',
+    oldUpdate: 'Updates were waiting at the last check',
+    oldRetired: 'Nothing was waiting at the last check',
+    oldMixed: 'Updates were waiting at the last check',
+    pending: 'Updates were waiting at the last check',
+    nothing: 'Nothing was waiting at the last check' });
+  assert.ok(out.home.includes('Nothing was waiting at the last check') && !out.home.includes('Updates were waiting at the last check'), 'Home: a browser that can no longer be updated is no update waiting');
+  assert.match(out.rep, /^QAC COMPUTER GUARDIAN\r\n/);
+  assert.doesNotMatch(out.rep, /UPDATER|Held down by/);
+  assert.match(out.rep, /1 thing needs your attention\. The score is held back most by this: T\./);
+  for (const want of ['Consider removing it. Not needed.', 'Check that you want it. Lets someone control the computer.', 'Update it. Old and unsafe.']) {
+    assert.ok(out.screen.includes(want), 'screen: ' + want + ': ' + out.screen.join(' | '));
+    assert.ok(out.rep.replace(/\r\n\s+/g, ' ').includes(want), 'saved report: ' + want);
+  }
+  assert.deepEqual(out.ws, ['no', 'esu|13 October 2026', 'esu', 'ending|10 November 2026', 'yes', '', ''], 'the report\'s support state for the Updates page');
+  assert.ok(/^Down by 5 since your check on /.test(out.chg[0]) && /^The same score since your check on /.test(out.chg[1]) && /^Better by 5 since your check on /.test(out.chg[2]), out.chg.join(' | '));
+});
+
+// The rest of the review's cases: the Programs tile counts what its part lists, and is never "All up
+// to date" when program updates were not looked for (winget missing), could not be checked or were
+// left as they are by choice; a newer Windows is never "Up to date"; the Storage tile takes in a slow
+// spinning drive; what changed says "Fixed:" and counts only programs (not the Office or drivers
+// steps); Home's step 2 counts a newer Windows to install and program updates not looked for, and
+// never says "nothing" as if all were well when Windows gets no fixes; the saved report marks what is
+// not known as the screen does; the Updates page gets the report's Windows 11 verdict.
+test('pages follow the report: Programs and Storage tiles, a newer Windows, "Fixed:", Home step 2, not known in the saved report, the Windows 11 verdict', { skip, timeout: 150000 }, () => {
+  const out = withPages(lookLoad + `
+    function Get-Tile($Model, [int]$N) { $q = New-Object Windows.Controls.StackPanel; Add-QacGlance $q $Model; $script:texts.Clear(); Read-QacPage $q.Children[0].Children[$N]; return ,@($script:texts) }
+    function New-M($sections) { @{ score = 80; grade = 'B'; lastChecked = '2026-12-13T10:00:00Z'; sections = @($sections); programs = @{ flagged = @() } } }
+    $bad3 = @(@{ id = 'pups'; status = 'warn'; title = 'Unwanted programs found' }, @{ id = 'unusual-apps'; status = 'warn'; title = 'Unusual programs to ask about' }, @{ id = 'old-software'; status = 'fail'; title = 'Outdated, unsafe software found' }, @{ id = 'app-updates'; status = 'pass'; detail = 'No other programs to update' })
+    $prog = [ordered]@{
+      three = Get-Tile (New-M @(@{ key = 'software'; items = $bad3 })) 1
+      noWinget = Get-Tile (New-M @(@{ key = 'software'; items = @(@{ id = 'browsers'; status = 'pass' }) })) 1
+      failed = Get-Tile (New-M @(@{ key = 'software'; items = @(@{ id = 'app-updates'; status = 'unknown'; detail = 'Not checked' }) })) 1
+      ignored = Get-Tile (New-M @(@{ key = 'software'; items = @(@{ id = 'app-updates'; status = 'pass'; detail = 'Nothing to do (left as they are, by choice: Zoom)' }) })) 1
+      notAll = Get-Tile (New-M @(@{ key = 'software'; items = @(@{ id = 'app-updates'; status = 'pass'; detail = 'No updates found. 2 programs could not be checked.' }) })) 1
+      fine = Get-Tile (New-M @(@{ key = 'software'; items = @(@{ id = 'app-updates'; status = 'pass'; detail = 'All up to date' }) })) 1
+    }
+    $sys = [ordered]@{
+      newer = Get-Tile (New-M @(@{ key = 'system'; items = @(@{ id = 'os-support'; status = 'pass' }, @{ id = 'os-latest'; status = 'info'; detail = 'Newer version available: Windows 11 26H2' }) })) 0
+      newest = Get-Tile (New-M @(@{ key = 'system'; items = @(@{ id = 'os-support'; status = 'pass' }, @{ id = 'os-latest'; status = 'pass'; detail = 'Yes (Windows 11 26H2)' }) })) 0
+    }
+    $disk = [ordered]@{
+      hdd = Get-Tile (New-M @(@{ key = 'health'; items = @(@{ id = 'disk-space'; status = 'pass'; title = 'Free disk space'; detail = '96.4 GB free of 914 GB (11%)' }, @{ id = 'storage-type'; status = 'warn'; title = 'Slow spinning hard drive'; detail = 'No, spinning hard drive' }) })) 3
+      lowHdd = Get-Tile (New-M @(@{ key = 'health'; items = @(@{ id = 'disk-space'; status = 'warn'; title = 'Low on disk space'; detail = '5 GB free of 476 GB (1%)' }, @{ id = 'storage-type'; status = 'warn'; title = 'Slow spinning hard drive'; detail = 'No, spinning hard drive' }) })) 3
+    }
+    $p = New-Object Windows.Controls.StackPanel
+    Add-QacChanges $p @{ changes = @{ from = '2026-11-15T10:00:00Z'; afterUpdate = $true; scoreBefore = 60; scoreAfter = 70; fixed = @('Restart needed to finish updates'); newProblems = @(); updated = @('Made a restore point', 'Updated Microsoft Office', 'Updated drivers', 'Updated Zoom', 'Updated Git') } }
+    $script:texts.Clear(); Read-QacPage $p; $chg = @($script:texts)
+    function New-H($items) { @{ score = 80; grade = 'B'; lastChecked = '2026-12-13T10:00:00Z'; sections = @(@{ key = 'all'; items = @($items) }); programs = @{ flagged = @() } } }
+    $au = @{ id = 'app-updates'; status = 'pass' }; $none = @{ id = 'updates-pending'; status = 'pass' }
+    $steps = [ordered]@{
+      newerWindows = Get-QacUpdatesStep (New-H @($au, $none, @{ id = 'os-support'; status = 'fail' }, @{ id = 'os-latest'; status = 'warn'; detail = 'Newer version available: Windows 11 25H2' }))
+      windows11 = Get-QacUpdatesStep (New-H @($au, $none, @{ id = 'os-support'; status = 'fail' }, @{ id = 'os-latest'; status = 'warn'; detail = 'Windows 11 upgrade available (free)' }))
+      noFixes = Get-QacUpdatesStep (New-H @($au, $none, @{ id = 'os-support'; status = 'fail' }, @{ id = 'os-latest'; status = 'info'; detail = 'Windows 11 not supported: x' }))
+      notLooked = Get-QacUpdatesStep (New-H @($none))
+      nothing = Get-QacUpdatesStep (New-H @($au, $none))
+    }
+    $rm = @{ score = 59; grade = 'D'; headline = 'x'; lastChecked = '2026-12-13T10:00:00Z'; changes = $null; attention = @(); heldDownBy = @(); sections = @(@{ key = 'system'; title = 'System'; items = @(@{ id = 'a'; status = 'unknown'; title = 'Updates waiting to install'; detail = 'Unknown' }, @{ id = 'b'; status = 'info'; title = 'Newest system'; detail = 'x' }) }); programs = @{ flagged = @(); leftAlone = @() }; history = @() }
+    $rep = ConvertTo-QacReportText $rm
+    function New-W($it) { @{ sections = @(@{ key = 'system'; items = @((@{ id = 'os-latest' } + $it)) }) } }
+    $w11 = @((Get-QacWindows11 (New-W @{ status = 'warn'; detail = 'Windows 11 upgrade available (free)' })),
+      (Get-QacWindows11 (New-W @{ status = 'warn'; variant = 'fixable'; detail = 'Windows 11 possible after a settings change: Secure Boot / UEFI not turned on' })),
+      (Get-QacWindows11 (New-W @{ status = 'warn'; variant = 'fixable'; detail = 'Windows 11 possible after the drive is converted to the newer startup mode (UEFI)' })),
+      (Get-QacWindows11 (New-W @{ status = 'info'; detail = 'Windows 11 not supported: processor is not on Microsoft''s supported list' })),
+      (Get-QacWindows11 (New-W @{ status = 'info'; detail = 'Windows 11 not possible yet: no TPM 2.0 security chip found (it may be turned off in the startup settings)' })),
+      (Get-QacWindows11 (New-W @{ status = 'unknown'; detail = 'Windows 11 support unclear' })),
+      (Get-QacWindows11 (New-W @{ status = 'pass'; detail = 'Yes (Windows 11 25H2)' })),
+      (Get-QacWindows11 $null))
+    ConvertTo-Json -Compress -Depth 8 -InputObject @{ prog = $prog; sys = $sys; disk = $disk; chg = $chg; steps = $steps; rep = $rep; w11 = $w11 }`);
+  const show = (t) => t.join(' | ');
+  assert.ok(out.prog.three.includes('3 things to look at'), 'the Programs tile counts what its part lists: ' + show(out.prog.three));
+  for (const k of ['noWinget', 'failed']) assert.ok(out.prog[k].includes('Updates not checked') && out.prog[k].includes('Not known') && !out.prog[k].includes('All up to date'), k + ': ' + show(out.prog[k]));
+  assert.ok(out.prog.ignored.includes('Nothing to do (some left as they are, by choice)') && !out.prog.ignored.includes('All up to date'), show(out.prog.ignored));
+  assert.ok(out.prog.notAll.includes('No updates found') && !out.prog.notAll.includes('All up to date'), show(out.prog.notAll));
+  assert.ok(out.prog.fine.includes('All up to date') && out.prog.fine.includes('Good'), show(out.prog.fine));
+  assert.ok(out.sys.newer.includes('Newer version available') && !out.sys.newer.includes('Up to date') && !out.sys.newer.includes('Good'), 'a newer Windows is never "Up to date": ' + show(out.sys.newer));
+  assert.ok(out.sys.newest.includes('Up to date'), show(out.sys.newest));
+  assert.ok(out.disk.hdd.includes('Slow spinning hard drive') && out.disk.hdd.includes('Needs a look') && !out.disk.hdd.includes('Good'), 'a slow spinning drive is no "Good" tile: ' + show(out.disk.hdd));
+  assert.ok(out.disk.lowHdd.includes('5 GB free of 476 GB') && out.disk.lowHdd.includes('Also: Slow spinning hard drive'), show(out.disk.lowHdd));
+  assert.ok(out.chg.includes('Fixed: Restart needed to finish updates'), 'a fix says so: ' + show(out.chg));
+  assert.ok(out.chg.includes('2 programs updated') && !out.chg.some((x) => /^3 programs/.test(x)), 'the Office and drivers steps are not programs: ' + show(out.chg));
+  assert.deepEqual(out.steps, {
+    newerWindows: 'Updates were waiting at the last check',
+    windows11: 'Updates were waiting at the last check',
+    noFixes: 'Nothing was waiting, but this Windows no longer gets security fixes',
+    notLooked: 'Some updates could not be checked last time',
+    nothing: 'Nothing was waiting at the last check' });
+  assert.match(out.rep, /\[\?\]\s+Updates waiting to install/, 'not known, as the screen says it');
+  assert.match(out.rep, /\[i\]\s+Newest system/);
+  assert.deepEqual(out.w11, ['yes', 'fixable|Secure Boot / UEFI not turned on', 'fixable|running in legacy BIOS mode (UEFI with Secure Boot needed)',
+    'no|processor is not on Microsoft\'s supported list', 'no|no TPM 2.0 security chip found (it may be turned off in the startup settings)', 'unknown', '', '']);
 });
 
 // The window's own flow (QacApp.ps1), run with its real functions and stand-ins for the page and the
@@ -981,6 +1199,8 @@ test('the window: checking always comes before updating (Start, Update now and U
     $S.page = 'checking'; $script:shown.Clear(); Complete-QacCheck; $r.after = @($script:shown); $r.afterThen = $S.thenUpdate; $r.afterNext = [bool]$S.nextUpdates
     # Continue to updates on it, the check just saved: straight to the updates, no second check.
     $script:lastAt = (Get-Date).AddMinutes(-1); $script:shown.Clear(); Invoke-QacAction 'next' ''; $r.next = @($script:shown)
+    # ...also when the report was read for more than an hour: still no second check.
+    $script:lastAt = (Get-Date).AddHours(-2); $script:shown.Clear(); Invoke-QacAction 'next' ''; $r.nextLate = @($script:shown)
     # A check started by Update now (or Updates) that ends on the check page: straight on to the updates.
     $S = New-S 'checking' $null; $S.thenUpdate = $true; $S.thenUpdateNav = 'updates'; $S.checking = $true; Complete-QacCheck; $r.afterUpd = @($script:shown); $r.afterUpdNext = [bool]$S.nextUpdates
     # Updates in the sidebar, never checked: the check first.
@@ -1004,6 +1224,7 @@ test('the window: checking always comes before updating (Start, Update now and U
   assert.equal(out.afterThen, false);
   assert.equal(out.afterNext, true, 'with "Your check is done" and Continue to updates on it');
   assert.deepEqual(out.next, ['updates'], 'Continue to updates: straight to the updates, no second check');
+  assert.deepEqual(out.nextLate, ['updates'], 'Continue to updates two hours later: still the updates, not a new check');
   assert.deepEqual(out.afterUpd, ['updates'], 'after Update now or Updates, straight on to the updates');
   assert.equal(out.afterUpdNext, false);
   assert.deepEqual(out.nav, ['check:updates'], 'Updates checks first');
@@ -1381,4 +1602,36 @@ test('a real check runs from the program and is saved as checks\\<time>\\scan.js
     assert.ok(scan.os && scan.device && scan.security && scan.software);
     assert.deepEqual(fs.readdirSync(tmp).sort(), ['checks'], 'no other folder, copy or list was made');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// Every change of the score has a named cause on the changes card and in the saved report: a problem
+// that got worse or better, a check left as it is by choice, one not counted this time or counted
+// again (the model's changes lists). Before, a score drop with only a worse problem showed no line.
+test('changes card: a score change always shows its cause (worse, better, left as they are, not in the score, now in the score)', { skip, timeout: 120000 }, () => {
+  const Engine = require('../apps/core/app/engine.js');
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'samples', 'windows10-post.json'), 'utf8'));
+  const a = JSON.parse(JSON.stringify(base)); a.collectedAt = '2026-11-20T10:00:00Z'; a.updates.lastInstalled = '2026-09-20T10:00:00Z';
+  const b = JSON.parse(JSON.stringify(base)); b.collectedAt = '2026-12-20T10:00:00Z'; b.updates.lastInstalled = '2026-09-20T10:00:00Z';
+  b.security.firewall = { enabled: null };
+  const m = Engine.reportModel([{ at: a.collectedAt, scan: a }, { at: b.collectedAt, scan: b }], []);
+  const c = m.changes;
+  assert.ok(c.scoreAfter < c.scoreBefore && !c.fixed.length && !c.newProblems.length && c.worse.length && c.notCounted.length, 'a drop with only worse and not-counted causes: ' + JSON.stringify(c));
+  const syn = { from: '2026-11-15T10:00:00Z', afterUpdate: false, scoreBefore: 60, scoreAfter: 70, fixed: [], newProblems: [], worse: [], better: ['Battery is worn'],
+    leftAlone: ['Unwanted programs'], notCounted: [], nowCounted: ['Firewall'], stillOpen: 2, updated: [] };
+  const out = withPages(lookLoad + `
+    function Get-Card($ch) { $p = New-Object Windows.Controls.StackPanel; Add-QacChanges $p @{ changes = $ch }; $script:texts.Clear(); Read-QacPage $p; return ,@($script:texts) }
+    $real = $env:QAC_T_REAL | ConvertFrom-Json
+    $syn = $env:QAC_T_SYN | ConvertFrom-Json
+    $rep = ConvertTo-QacReportText @{ score = $real.score; grade = $real.grade; headline = 'x'; lastChecked = $real.lastChecked; changes = $real.changes; attention = @(); sections = @(); programs = @{ flagged = @(); leftAlone = @() }; history = @() }
+    ConvertTo-Json -Compress -Depth 6 -InputObject @{ real = (Get-Card $real.changes); syn = (Get-Card $syn); rep = $rep }`,
+  { QAC_T_REAL: JSON.stringify({ score: m.score, grade: m.grade, lastChecked: m.lastChecked, changes: c }), QAC_T_SYN: JSON.stringify(syn) });
+  const show = (x) => x.join(' | ');
+  for (const w of c.worse) assert.ok(out.real.includes('Worse: ' + w), 'a worse problem is named: ' + show(out.real));
+  for (const n of c.notCounted) assert.ok(out.real.includes('Not in the score this time: ' + n), 'a check not counted is named: ' + show(out.real));
+  assert.ok(out.syn.includes('Better: Battery is worn') && out.syn.includes('Left as they are, by choice: Unwanted programs') && out.syn.includes('Now in the score: Firewall'), show(out.syn));
+  for (const w of c.worse) assert.ok(out.rep.includes('Worse: ' + w), 'the saved report names it too: ' + out.rep);
+  for (const n of c.notCounted) assert.ok(out.rep.includes('Not in the score this time: ' + n), out.rep);
+  // The Mac app uses the same words.
+  const mac = fs.readFileSync(path.join(ROOT, 'apps', 'mac', 'src', 'QacPages.m'), 'utf8');
+  for (const w of ['Better: ', 'Now in the score: ', 'Worse: ', 'Left as they are, by choice: ', 'Not in the score this time: ']) assert.ok(mac.includes('@"' + w + '"'), 'the Mac says "' + w + '" too');
 });

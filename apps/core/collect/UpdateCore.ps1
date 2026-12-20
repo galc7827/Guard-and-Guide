@@ -435,14 +435,25 @@ function Get-WingetUpdates {
     $cut = [string][char]0x2026
     if (@($rows | Where-Object { "$($_.id)".EndsWith($cut) }).Count -gt 0) {
         $full = @(Get-WingetFullIds)
+        $taken = @{}
+        foreach ($x in $rows) { if (-not "$($x.id)".EndsWith($cut)) { $taken["$($x.id)".ToLower()] = $true } }
         foreach ($x in $rows) {
             if (-not "$($x.id)".EndsWith($cut)) { continue }
             $pre = $x.id.Substring(0, $x.id.Length - 1)
-            $m = @($full | Where-Object { $_.StartsWith($pre, [StringComparison]::OrdinalIgnoreCase) })
-            if ($m.Count -eq 1) { $x.id = $m[0] } else { $x.id = '' }
+            $m = @($full | Where-Object { $_.StartsWith($pre, [StringComparison]::OrdinalIgnoreCase) -and -not $taken.ContainsKey($_.ToLower()) })
+            # Two programs with one cut-short id (Visual C++ x64 and x86): the one whose last part
+            # ("x64") is a word in winget's name for it.
+            if ($m.Count -gt 1) {
+                $nm = "$($x.name)".ToLower()
+                $byWord = @($m | Where-Object { $seg = $_.Split('.')[-1].ToLower(); $seg.Length -ge 2 -and $nm -match ('(^|[^a-z0-9])' + [regex]::Escape($seg) + '([^a-z0-9]|$)') })
+                if ($byWord.Count -eq 1) { $m = $byWord }
+            }
+            if ($m.Count -eq 1) { $x.id = $m[0]; $taken[$m[0].ToLower()] = $true } else { $x.id = '' }
         }
     }
-    $list = @($rows | Where-Object { $_.id -ne '' })
+    # One whose id could not be told is still listed (the report names its update too), without an
+    # id: it is not updated by winget here.
+    $list = @($rows)
     return @{ ok = (-not $failed -or $list.Count -gt 0); list = $list }
 }
 
@@ -712,13 +723,40 @@ function Get-ProgramReview($Apps) {
             }
         }
     }
+    # The virus protection Windows Security Center names (Malwarebytes, Norton, ...) is known: not a
+    # program to ask about, as in the app's check (engine.js appReview).
+    $av = @(Get-AntivirusNames)
     foreach ($a in $Apps) {
+        if (Test-AntivirusProgram $a.name $av) { continue }
         $hit = $null
         foreach ($f in $rules.appFlags) { if ($a.name -match $f.re) { $hit = $f; break } }
         if ($hit) { & $push $a 'flag' $hit.verdict (ConvertTo-Sentence $hit.why) }
         elseif ("$($a.publisher)".Trim() -eq '' -and $a.name -notmatch '^microsoft\b') { & $push $a 'unknown' 'ask' 'No maker is listed, so it is not clear where it came from.' }
     }
     return $out
+}
+
+# The names of the virus protection Windows Security Center knows, lower-case (not Defender, which
+# is part of Windows). Read once; tests set AntivirusNames.
+function Get-AntivirusNames {
+    $U = $global:QacCoreUpd
+    if ($null -eq $U.AntivirusNames) {
+        $names = @()
+        try { foreach ($p in @(Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction Stop)) { $names += "$($p.displayName)" } } catch {}
+        $U.AntivirusNames = $names
+    }
+    return @(@($U.AntivirusNames) | ForEach-Object { "$_".ToLower().Trim() } | Where-Object { $_.Length -ge 3 -and $_ -notmatch 'defender' })
+}
+# Whether a program is one of them: its name starts with one (Malwarebytes version 5.2), or is the
+# same name but for spaces and marks.
+function Test-AntivirusProgram([string]$Name, $Names) {
+    $n = "$Name".ToLower().Trim()
+    $plain = $n -replace '[^a-z0-9]', ''
+    foreach ($v in @($Names)) {
+        if ($n.StartsWith($v, [StringComparison]::Ordinal)) { return $true }
+        if ($plain -and $plain -eq ($v -replace '[^a-z0-9]', '')) { return $true }
+    }
+    return $false
 }
 
 function ConvertTo-Sentence([string]$Text) {
@@ -829,12 +867,32 @@ function Get-Win11Readiness {
     return Get-Win11Eligibility $cpu $tpmPresent $tpmVersion $ram $disk $legacy $ind
 }
 
+# Why the Windows 11 card is there on Windows 10, in the report's words (its check "System still
+# gets security fixes"): the app passes what its last check found, as 'no', 'esu|<until>',
+# 'ending|<date>' or 'yes' (Update-Windows.ps1 -WindowsSupport). Not known (no check yet): nothing
+# is said about security fixes, since Windows 10 with extended updates still gets them.
+function Get-Windows10Words([string]$Support) {
+    $state = "$Support".Split('|')[0].Trim()
+    $date = ''
+    if ("$Support".Contains('|')) { $date = "$Support".Substring("$Support".IndexOf('|') + 1).Trim() }
+    switch ($state) {
+        'no' { return 'Windows 10 no longer gets security fixes.' }
+        'esu' { if ($date) { return 'Windows 10 only gets extended security fixes, until ' + $date + '.' } else { return 'Windows 10 only gets extended security fixes.' } }
+        'ending' { if ($date) { return 'Windows 10 stops getting security fixes on ' + $date + '.' } else { return 'Windows 10 stops getting security fixes soon.' } }
+        'yes' { return 'Windows 10 still gets security fixes. Windows 11 is the newer Windows.' }
+    }
+    return 'Windows 11 is the newer Windows.'
+}
+
 function Get-Facts {
     $f = @{}
     $os = [Environment]::OSVersion.Version
     $f.build = $os.Build
     $f.windows10 = ($os.Major -eq 10 -and $os.Build -lt 22000)
     if ($global:QacCoreUpd.PretendWindows10) { $f.windows10 = $true }
+    $f.why10 = Get-Windows10Words "$($global:QacCoreUpd.WindowsSupport)"
+    # The report's state ('no', 'esu', 'ending', 'yes'; '' with no check yet), for the Windows updates card.
+    $f.support = "$($global:QacCoreUpd.WindowsSupport)".Split('|')[0].Trim()
     $f.is64 = [Environment]::Is64BitOperatingSystem
     $f.osName = 'Windows'
     try {
@@ -889,14 +947,33 @@ function Get-Facts {
         }
     }
     # Only a PC Microsoft supports gets plain setup; any other has its check skipped, and is told so.
+    # The report's verdict when the app passes one (the card then says what the report says);
+    # without a check, this PC's own answer by the same rules.
     $f.win11Verdict = ''
     $f.win11Reasons = @()
     if ($f.windows10) {
-        $el = Get-Win11Readiness
-        $f.win11Verdict = $el.verdict
-        $f.win11Reasons = $el.reasons
+        $rep = "$($global:QacCoreUpd.Windows11)".Trim()
+        $rv = $rep.Split('|')[0].Trim()
+        if (@('yes', 'no', 'fixable', 'unknown') -contains $rv) {
+            $f.win11Verdict = $rv
+            if ($rep.Contains('|')) { $f.win11Reasons = @($rep.Substring($rep.IndexOf('|') + 1).Trim()) }
+        } else {
+            $el = Get-Win11Readiness
+            $f.win11Verdict = $el.verdict
+            $f.win11Reasons = $el.reasons
+        }
     }
     return $f
+}
+
+# Whether the Office on this PC is only a retired one (Office 2016 and the like, the report's
+# "Outdated, unsafe software"): its Office step then has nothing to update. A Microsoft 365 or
+# newer Office beside it keeps the step.
+function Test-OfficeRetired($Rows) {
+    $retired = @($Rows | Where-Object { $_.kind -eq 'old' -and $_.verdict -eq 'remove' -and "$($_.name)" -match '(?i)\boffice\b' -and "$($_.name)" -notmatch '(?i)teams' })
+    if ($retired.Count -eq 0) { return $false }
+    $current = @($Rows | Where-Object { $_.kind -ne 'old' -and ("$($_.name)" -match '(?i)^microsoft (365|office 365)\b' -or "$($_.name)" -match '(?i)^microsoft office\b.*\b(2024|ltsc 2024)\b') })
+    return ($current.Count -eq 0)
 }
 
 # ---------------------------------------------------------------- the plan --
@@ -963,9 +1040,18 @@ function Get-Choices($Apps, $Updates, $Review) {
         if (-not $byName.ContainsKey($k)) { $byName[$k] = $r }
     }
     foreach ($w in $Updates) {
-        $n = $w.name.ToLower().TrimEnd([char]0x2026).TrimEnd('.')
+        # winget cuts long names short with an ellipsis ("Microsoft Office Professional Plus 2016 - e..."):
+        # what is left is matched to the one program whose name starts with it.
+        $cutName = $w.name.EndsWith([string][char]0x2026) -or $w.name.EndsWith('...')
+        $n = $w.name.ToLower().TrimEnd([char]0x2026).TrimEnd('.').TrimEnd()
         $r = $null
         if ($byName.ContainsKey($n)) { $r = $byName[$n] }
+        if (-not $r -and $cutName -and $n.Length -ge 3) {
+            # (Another account's program counts too: it is then left alone, never listed twice.)
+            $cands = @($rows | Where-Object { $_.name.Length -gt $n.Length -and $_.name.ToLower().StartsWith($n) })
+            if ($cands.Count -gt 1) { $cands = @($cands | Where-Object { $_.version -and $_.version -eq $w.version }) }
+            if ($cands.Count -eq 1) { $r = $cands[0] }
+        }
         if (-not $r) {
             # winget's name may be shorter ("Zoom Workplace" for "Zoom Workplace (64-bit)"), but
             # only up to a word break ("Git" is not "GitHub Desktop"), and only for the one program
@@ -978,6 +1064,11 @@ function Get-Choices($Apps, $Updates, $Review) {
         if (-not $r) {
             $r = @{ name = $w.name; id = $null; version = $w.version; available = ''; scope = 'machine'; sid = $null; owner = ''; key = $null; test = $null
                 canUpdate = $false; canRemove = $false; canAct = $true; lock = ''; kind = $null; verdict = $null; why = ''; action = 'keep'; suggested = $false }
+            # Only winget knows it: the report's rules still apply, by winget's name (a retired
+            # program is never offered an update, an unwanted one never ticked).
+            $wr = Get-ProgramReview @(@{ name = $w.name; version = $w.version; publisher = 'winget' })
+            $wk = $w.name.ToLower()
+            if ($wr.ContainsKey($wk)) { $r.kind = $wr[$wk].kind; $r.verdict = $wr[$wk].verdict; $r.why = $wr[$wk].why }
             [void]$rows.Add($r)
         }
         if (-not $r.canAct) { continue }
@@ -988,11 +1079,18 @@ function Get-Choices($Apps, $Updates, $Review) {
         # catalog still lists a version: its maker took the download away (the old Teams).
         $r.canUpdate = [bool](Get-SafeWingetId $w.id) -and -not ($r.kind -eq 'old' -and $r.verdict -eq 'remove')
         $r.suggested = $true
-        # One the rules suggest removing is left as it is (Keep) until the person chooses.
-        if ($r.canUpdate -and $r.verdict -ne 'remove') { $r.action = 'update' }
+        # Update is ticked only for what the report says to update. One the rules suggest removing
+        # is left as it is (Keep) until the person chooses, and so is one the report says to ask
+        # about (a remote-control app, a program with no maker, an unusual one): the report says to
+        # uninstall it if nobody knows it, so updating it is the person's choice too.
+        if ($r.canUpdate -and $r.verdict -ne 'remove' -and $r.verdict -ne 'ask') { $r.action = 'update' }
     }
     foreach ($r in $rows) {
-        if ($r.verdict -eq 'update' -and -not $r.canUpdate) { $r.why = $r.why + ' Update it from the maker''s website.' }
+        if ($r.verdict -eq 'update' -and -not $r.canUpdate) { $r.why = ($r.why + ' Update it from the maker''s website.').Trim() }
+        # A newer version winget lists but cannot name for sure (its id was cut short like another's).
+        elseif ($r.available -and -not $r.id -and -not $r.canUpdate -and -not ($r.kind -eq 'old' -and $r.verdict -eq 'remove')) {
+            $r.why = ($r.why + ' A newer version (' + $r.available + ') is out, but winget could not tell which program it is for here. Update it from the maker''s website.').Trim()
+        }
     }
     $ignored = Get-IgnoredPrograms
     foreach ($r in $rows) {

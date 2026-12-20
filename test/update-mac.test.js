@@ -299,7 +299,10 @@ test('update-mac.sh --list-only: the suggestions use the report\'s rules and eve
       programs: 12, updatesHere: 4, newerElsewhere: 1
     });
     const by = Object.fromEntries(out.programs.map((p) => [p.name, p]));
-    assert.deepEqual(Object.keys(by).sort(), ['Adobe Flash Player', 'Firefox', 'Google Chrome', 'MacKeeper', 'Microsoft Word', 'Pat\'s Tool & Co', 'TeamViewer', 'git']);
+    // (Adobe Acrobat: a newer version that its own updater installs; the report lists it under
+    // Program updates, so it is suggested here too, as Keep, with how it updates)
+    assert.deepEqual(Object.keys(by).sort(), ['Adobe Acrobat', 'Adobe Flash Player', 'Firefox', 'Google Chrome', 'MacKeeper', 'Microsoft Word', 'Pat\'s Tool & Co', 'TeamViewer', 'git']);
+    assert.deepEqual([by['Adobe Acrobat'].newer, by['Adobe Acrobat'].canUpdate, by['Adobe Acrobat'].action], [true, false, 'keep']);
     // Firefox, which Homebrew did not install: Homebrew can install the newest version in its place.
     assert.deepEqual([by.Firefox.updater, by.Firefox.brewId, by.Firefox.brewKind, by.Firefox.handover, by.Firefox.needsBrew, by.Firefox.action],
       ['brew', 'firefox', 'cask', true, false, 'update']);
@@ -311,7 +314,9 @@ test('update-mac.sh --list-only: the suggestions use the report\'s rules and eve
     assert.deepEqual([by.MacKeeper.verdict, by.MacKeeper.action, by.MacKeeper.path, by.MacKeeper.canRemove], ['remove', 'keep', '/Applications/MacKeeper.app', true], 'suggested for removal, but Remove is never set for the person');
     assert.deepEqual([by.TeamViewer.verdict, by.TeamViewer.action], ['ask', 'keep'], 'remote tools are asked about, not removed');
     assert.equal(by['Adobe Flash Player'].source, 'none');
-    assert.match(by['Adobe Flash Player'].why, /remove it by hand/);
+    // A plug-in, not an app: words for what can be done, as it cannot be done here.
+    assert.match(by['Adobe Flash Player'].why, /It is a browser plug-in, not an app, so it cannot be removed here\. Ask someone who knows Macs to remove it\.$/);
+    assert.ok(!/Applications folder/.test(by['Adobe Flash Player'].why));
 
     // Homebrew: the live app version (not the one from the check) against Homebrew's newest.
     assert.deepEqual([by['Google Chrome'].updater, by['Google Chrome'].brewId, by['Google Chrome'].brewKind, by['Google Chrome'].version, by['Google Chrome'].available, by['Google Chrome'].action],
@@ -868,6 +873,230 @@ test('helper choices: the QAC Mac Guardian app itself is never listed (updated b
   }
 });
 
+test('helper choices: Update is ticked only for what the report says to update; a retired app (the old Teams, Office 2011) is never offered Update', () => {
+  // What the report says of each (app/engine.js appReview), and what Homebrew, Microsoft AutoUpdate
+  // and the public index list for them.
+  const apps = [
+    ['TeamViewer', '15.2', 'com.teamviewer.TeamViewer', 'Developer ID: TeamViewer'],   // remote tool: ask
+    ['Pat\'s Tool & Co', '1.0', 'com.example.tool', 'unsigned'],                       // unknown developer: ask
+    ['MacKeeper', '5.9.2', 'com.mackeeper.MacKeeper', 'Developer ID: Kromtech'],        // unwanted: remove
+    ['7-Zip', '24.00', 'org.7-zip.7zip', 'Developer ID: Example'],                      // old, a free update fixes it
+    ['Microsoft Word', '16.80', 'com.microsoft.Word', 'Developer ID: Microsoft Corporation'],
+    ['Microsoft Teams classic', '1.6.00.4472', 'com.microsoft.teams', 'Developer ID: Microsoft Corporation'],   // retired
+    ['Microsoft Teams', '24295.606.3238.6194', 'com.microsoft.teams2', 'Developer ID: Microsoft Corporation'],
+    ['Microsoft Excel', '14.7.7', 'com.microsoft.Excel', 'Developer ID: Microsoft Corporation']                 // Office 2011: retired
+  ];
+  const mac = makeMac({
+    scan: Object.assign(scan(), { software: { apps: apps.map(([name, version, bundleId, signer]) => ({ name, version, bundleId, signer, location: null, icon: null })), launchItems: [], plugins: [] } }),
+    setup: ({ root }) => {
+      for (const [name, version, bundleId] of apps) {
+        write(path.join(root, 'Applications', name + '.app', 'Contents', 'Info.plist'), infoPlist(bundleId, version));
+        write(path.join(root, 'Applications', name + '.app', 'Contents', 'MacOS', 'app'), 'bin');
+      }
+    }
+  });
+  try {
+    const f = (name, text) => { const p = path.join(mac.dir, name); write(p, text); return p; };
+    const cask = (token, app, from, to) => ({ c: { token, name: [app], artifacts: [{ app: [app + '.app'] }] }, o: { name: token, installed_versions: [from], current_version: to } });
+    const cs = [cask('teamviewer', 'TeamViewer', '15.2', '15.60'), cask('mackeeper', 'MacKeeper', '5.9.2', '6.0'), cask('seven-zip', '7-Zip', '24.00', '25.01'),
+      cask('microsoft-teams-classic', 'Microsoft Teams classic', '1.6.00.4472', '1.7.00.1864')];
+    const mau = ESC + '[2KUpdates available:\n\tMSWD2019\tMicrosoft Word\t16.90.24120731\n\tTEAMS10\tMicrosoft Teams classic\t1.7.00.1864\n';
+    const index = [
+      { token: 'pats-tool', version: '2.0', artifacts: [{ app: ['Pat\'s Tool & Co.app'], target: '/Applications/Pat\'s Tool & Co.app' }] },
+      { token: 'microsoft-excel', version: '16.90', artifacts: [{ app: ['Microsoft Excel.app'], target: '/Applications/Microsoft Excel.app' }] }
+    ];
+    const args = [HELPER, 'choices', mac.root, f('in.json', JSON.stringify({ user: 'pat', os: '26.1', dryRun: false, brew: 'ok', mau_state: 'ok', index_state: 'ok' })), path.join(mac.data, 'scan.json'),
+      path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), f('out.json', JSON.stringify({ formulae: [], casks: cs.map((x) => x.o) })), f('casks.json', JSON.stringify({ casks: cs.map((x) => x.c) })),
+      f('su.txt', 'No new software available.\n'), f('mau.txt', mau), f('index.json', JSON.stringify(index))];
+    const r = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const text = r.stdout;
+    const c = JSON.parse(text);
+    const by = Object.fromEntries(c.programs.map((p) => [p.name, p]));
+    const row = (n) => [by[n].kind, by[n].verdict, by[n].canUpdate, by[n].action];
+    // The same verdicts as the report.
+    const report = Engine.appReview(Engine.prepare(JSON.parse(fs.readFileSync(path.join(mac.data, 'scan.json'), 'utf8'))));
+    assert.deepEqual(c.programs.filter((p) => p.kind).map((p) => [p.name, p.kind, p.verdict]).sort(), report.map((x) => [x.name, x.kind, x.verdict]).sort());
+    // Asked about (a remote tool, an unknown developer): it can be updated, but Keep until the person chooses.
+    assert.deepEqual(row('TeamViewer'), ['remote', 'ask', true, 'keep']);
+    assert.deepEqual([...row('Pat\'s Tool & Co'), by['Pat\'s Tool & Co'].handover], ['unknown', 'ask', true, 'keep', true]);
+    // Unwanted: Keep (nothing is removed unless the person chooses it), and never offered Update:
+    // the report says to remove it, so its Homebrew update is not offered (before, Update was a
+    // choice here beside the report's "Remove these unwanted apps").
+    assert.deepEqual(row('MacKeeper'), ['pup', 'remove', false, 'keep']);
+    assert.deepEqual([by.MacKeeper.brewId, by.MacKeeper.newer, by.MacKeeper.available, by.MacKeeper.how], [null, false, '', '']);
+    // Old, and a free update fixes it: Update, as the report says.
+    assert.deepEqual(row('7-Zip'), ['old', 'update', true, 'update']);
+    assert.deepEqual(row('Microsoft Word'), [null, null, true, 'update']);
+    // Retired: never offered Update, nor said to update itself, from any of the three.
+    for (const n of ['Microsoft Teams classic', 'Microsoft Excel']) {
+      const p = by[n];
+      assert.deepEqual([p.kind, p.verdict, p.canUpdate, p.action, p.updater, p.mauId, p.brewId, p.newer, p.available, p.how, !!p.handover],
+        ['old', 'remove', false, 'keep', null, null, null, false, '', '', false], n);
+      assert.match(p.why, /retired|no more security fixes/, n);
+    }
+    assert.deepEqual([by['Microsoft Teams classic'].caskId, by['Microsoft Teams classic'].canRemove], ['microsoft-teams-classic', true], 'it can still be removed');
+    // The old Teams' AutoUpdate id is not given to the new Teams.
+    assert.deepEqual([by['Microsoft Teams'].kind, by['Microsoft Teams'].canUpdate, by['Microsoft Teams'].mauId], [null, false, null]);
+    // A plan that asks to update a retired app anyway is turned away.
+    const r2 = spawnSync(process.execPath, [HELPER, 'tasks', f('choices.json', text), f('plan.json', JSON.stringify({ programs: [
+      { name: 'Microsoft Teams classic', id: 'TEAMS10', action: 'update', kind: 'msupdate' },
+      { name: 'Microsoft Teams classic', id: 'microsoft-teams-classic', action: 'update', kind: 'cask' }] }))], { encoding: 'utf8' });
+    assert.equal(r2.status, 0, r2.stderr);
+    // (in the order they would run: Homebrew, then Microsoft AutoUpdate)
+    assert.deepEqual(r2.stdout.split('\n').filter(Boolean).map((l) => [l.split(US)[0], l.split(US)[8]]), [
+      ['X', 'Not updated: Homebrew does not list an update for it.'],
+      ['X', 'Not updated: Microsoft AutoUpdate does not list an update for it.']
+    ]);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+// The helper's choices for a Mac with these apps ([name, version, bundleId, signer, folder]: the
+// folder inside /Applications, or none), and what Homebrew, Microsoft AutoUpdate and the public
+// index said; RUNS: earlier update runs (each a list of runs, as in an update.json).
+function choicesFor(o) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-choices-'));
+  try {
+    const root = path.join(dir, 'root');
+    const apps = o.apps.map(([name, version, bundleId, signer, folder]) => ({ name, version, bundleId, signer, location: folder || null, icon: null }));
+    for (const a of apps) write(path.join(root, (a.location || '/Applications').replace(/^\//, ''), a.name + '.app', 'Contents', 'Info.plist'), infoPlist(a.bundleId, a.version));
+    const s = Object.assign(scan(), { os: { name: 'macOS', version: o.os || '26.1' } });
+    s.software = Object.assign({ launchItems: [], plugins: [], browsers: [] }, o.software || {}, { apps });
+    const f = (n, text) => { const p = path.join(dir, n); write(p, text); return p; };
+    const inp = Object.assign({ user: 'pat', os: o.os || '26.1', dryRun: false, brew: o.outdated ? 'ok' : 'none', mau_state: o.mau ? 'ok' : 'none', index_state: o.index ? 'ok' : 'skipped' }, o.inp || {});
+    const args = [HELPER, 'choices', root, f('in.json', JSON.stringify(inp)), f('scan.json', JSON.stringify(s)), path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'),
+      o.outdated ? f('out.json', JSON.stringify(o.outdated)) : '-', o.casks ? f('casks.json', JSON.stringify(o.casks)) : '-',
+      f('su.txt', 'No new software available.\n'), o.mau ? f('mau.txt', o.mau) : '-', o.index ? f('index.json', JSON.stringify(o.index)) : '-'];
+    (o.runs || []).forEach((runs, i) => args.push(f('update' + i + '.json', JSON.stringify({ version: 1, runs }))));
+    const r = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const c = JSON.parse(r.stdout);
+    return { c, scan: s, by: Object.fromEntries(c.programs.map((p) => [p.name + (p.path && /Office 2011/.test(p.path) ? ' (2011)' : ''), p])) };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+const MS = 'Developer ID: Microsoft Corporation';
+const cask2 = (token, app, from, to) => ({ c: { token, name: [app], artifacts: [{ app: [app + '.app'] }] }, o: { name: token, installed_versions: [from], current_version: to } });
+
+test('helper choices: Office 2011 beside a current Office is matched by the app found, not by name (each copy its own row)', () => {
+  // Office 2011 in its own folder (as Microsoft installs it) and Microsoft 365 in /Applications;
+  // the check lists /Applications first.
+  const { c, by } = choicesFor({
+    apps: [['Microsoft Excel', '16.90', 'com.microsoft.Excel', MS], ['Microsoft Word', '16.90', 'com.microsoft.Word', MS],
+      ['Microsoft Excel', '14.7.7', 'com.microsoft.Excel', MS, '/Applications/Microsoft Office 2011'], ['Microsoft Word', '14.7.7', 'com.microsoft.Word', MS, '/Applications/Microsoft Office 2011']],
+    mau: ESC + '[2KUpdates available:\n\tMSWD2019\tMicrosoft Word\t16.92.24120731\n\tXCEL2019\tMicrosoft Excel\t16.92.24120731\n',
+    index: [{ token: 'microsoft-excel', version: '16.92', artifacts: [{ app: ['Microsoft Excel.app'], target: '/Applications/Microsoft Excel.app' }] }]
+  });
+  assert.equal(c.programs.length, 4, 'four apps, four rows');
+  // The current ones: their own versions and their updates, never "Outdated" or a retired app's Remove.
+  for (const [n, id] of [['Microsoft Excel', 'XCEL2019'], ['Microsoft Word', 'MSWD2019']]) {
+    assert.deepEqual([by[n].path, by[n].version, by[n].kind, by[n].verdict, by[n].canUpdate, by[n].mauId, by[n].action], ['/Applications/' + n + '.app', '16.90', null, null, true, id, 'update'], n);
+  }
+  // The 2011 copies: Outdated, their own path and version, Keep, never an update.
+  for (const n of ['Microsoft Excel (2011)', 'Microsoft Word (2011)']) {
+    assert.deepEqual([by[n].version, by[n].kind, by[n].verdict, by[n].canUpdate, by[n].newer, by[n].mauId, by[n].action, by[n].canRemove], ['14.7.7', 'old', 'remove', false, false, null, 'keep', true], n);
+    assert.match(by[n].path, /^\/Applications\/Microsoft Office 2011\/Microsoft (Excel|Word)\.app$/);
+  }
+});
+
+test('helper choices: an app the report says to remove (unwanted, not needed) is never offered Update nor said to update itself', () => {
+  const cs = [cask2('mackeeper', 'MacKeeper', '5.9.2', '6.0'), cask2('ccleaner', 'CCleaner', '2.0', '2.9')];
+  const { by } = choicesFor({
+    apps: [['MacKeeper', '5.9.2', 'com.mackeeper.MacKeeper', 'Developer ID: Kromtech'], ['CCleaner', '2.0', 'com.piriform.ccleaner', 'Developer ID: Piriform'],
+      ['MacBooster 8', '8.0', 'com.iobit.MacBooster', 'Developer ID: IObit'], ['Disk Cleaner Pro', '3.1', 'com.example.diskcleaner', 'App Store'],
+      ['uTorrent', '1.8.7', 'com.bittorrent.uTorrent', 'Developer ID: BitTorrent'], ['AppCleaner', '3.6', 'net.freemacsoft.AppCleaner', 'Developer ID: FreeMacSoft']],
+    outdated: { formulae: [], casks: cs.map((x) => x.o) }, casks: { casks: cs.map((x) => x.c) },
+    index: [{ token: 'macbooster', version: '8.2.0', artifacts: [{ app: ['MacBooster 8.app'], target: '/Applications/MacBooster 8.app' }] },
+      { token: 'utorrent', version: '1.9.0', artifacts: [{ app: ['uTorrent.app'], target: '/Applications/uTorrent.app' }] },
+      { token: 'appcleaner', version: '3.7', artifacts: [{ app: ['AppCleaner.app'], target: '/Applications/AppCleaner.app' }] }]
+  });
+  for (const n of ['MacKeeper', 'CCleaner', 'MacBooster 8', 'Disk Cleaner Pro']) {
+    const p = by[n];
+    assert.equal(p.verdict, 'remove', n);
+    assert.deepEqual([p.canUpdate, p.newer, p.available, p.updater, p.brewId, p.how, p.action, p.canRemove, p.suggested], [false, false, '', null, null, '', 'keep', true, true], n);
+  }
+  // Asked about (uTorrent): its update can still be chosen, as Keep; an ordinary app: Update.
+  assert.deepEqual([by.uTorrent.verdict, by.uTorrent.canUpdate, by.uTorrent.action], ['ask', true, 'keep']);
+  assert.deepEqual([by.AppCleaner.verdict, by.AppCleaner.canUpdate, by.AppCleaner.action], [null, true, 'update']);
+});
+
+test('helper choices: Microsoft AutoUpdate\'s old Teams id is never given to the new Teams, and the new Teams id passes over an old Teams', () => {
+  // Only the new Teams is here, and AutoUpdate still lists the old Teams' id (TEAMS10).
+  let { by } = choicesFor({ apps: [['Microsoft Teams', '24295.606.3238.6194', 'com.microsoft.teams2', MS]], mau: ESC + '[2KUpdates available:\n\tTEAMS10\tMicrosoft Teams classic\t1.7.00.1864\n' });
+  assert.deepEqual([by['Microsoft Teams'].canUpdate, by['Microsoft Teams'].mauId, by['Microsoft Teams'].available], [false, null, '']);
+  // The old Teams is named "Microsoft Teams" (1.6) and the new one "Microsoft Teams (work or school)":
+  // the new Teams' id (TEAMS21) goes to the new one, never to the retired one.
+  ({ by } = choicesFor({ apps: [['Microsoft Teams', '1.6.00.4472', 'com.microsoft.teams', MS], ['Microsoft Teams (work or school)', '23285.3604.2469.4152', 'com.microsoft.teams2', MS]],
+    mau: ESC + '[2KUpdates available:\n\tTEAMS21\tMicrosoft Teams (work or school)\t24295.606.3238.6194\n' }));
+  assert.deepEqual([by['Microsoft Teams'].kind, by['Microsoft Teams'].verdict, by['Microsoft Teams'].canUpdate, by['Microsoft Teams'].mauId], ['old', 'remove', false, null]);
+  assert.deepEqual([by['Microsoft Teams (work or school)'].canUpdate, by['Microsoft Teams (work or school)'].mauId, by['Microsoft Teams (work or school)'].action], [true, 'TEAMS21', 'update']);
+});
+
+test('helper choices: a browser that gets no more updates on this macOS (the report: no longer updated) is offered no newer version', () => {
+  const G = 'Developer ID: Google LLC';
+  const older = { scan: null, os: '10.14.6' };
+  const cs = [cask2('google-chrome', 'Google Chrome', '116.0.5845.187', '159.0.7000.10')];
+  // Chrome 116 on macOS 10.14 (its last version there), Homebrew still lists the newest.
+  let r = choicesFor(Object.assign({}, older, { apps: [['Google Chrome', '116.0.5845.187', 'com.google.Chrome', G]], software: { browsers: [{ name: 'Google Chrome', version: '116.0.5845.187' }] },
+    outdated: { formulae: [], casks: cs.map((x) => x.o) }, casks: { casks: cs.map((x) => x.c) } }));
+  const engine = Engine.reportModel([{ at: r.scan.collectedAt, scan: r.scan }], []);
+  const bi = engine.sections.reduce((a, s) => a.concat(s.items), []).find((x) => x.id === 'browsers');
+  assert.equal(bi.variant, 'frozen', 'the report calls it no longer updated');
+  const ch = r.by['Google Chrome'];
+  assert.deepEqual([ch.canUpdate, ch.newer, ch.available, ch.brewId, ch.action, ch.how], [false, false, '', null, 'keep', 'No newer version of it runs on this version of macOS.']);
+  // Brave follows Chrome's limits; its cask names no macOS floor.
+  r = choicesFor(Object.assign({}, older, { apps: [['Brave Browser', '1.57.64', 'com.brave.Browser', 'Developer ID: Brave Software']], software: { browsers: [{ name: 'Brave', version: '1.57.64' }] },
+    index: [{ token: 'brave-browser', version: '1.85.100', artifacts: [{ app: ['Brave Browser.app'], target: '/Applications/Brave Browser.app' }] }] }));
+  assert.deepEqual([r.by['Brave Browser'].newer, r.by['Brave Browser'].canUpdate, r.by['Brave Browser'].how], [false, false, 'No newer version of it runs on this version of macOS.']);
+  // Firefox on 10.14 still gets its ESR line (until the date the knowledge base gives): not frozen.
+  r = choicesFor(Object.assign({}, older, { apps: [['Firefox', '102.0', 'org.mozilla.firefox', 'Developer ID: Mozilla Corporation']], software: { browsers: [{ name: 'Mozilla Firefox', version: '102.0' }] },
+    index: [{ token: 'firefox', version: '115.18.0esr', artifacts: [{ app: ['Firefox.app'], target: '/Applications/Firefox.app' }] }] }));
+  assert.deepEqual([r.by.Firefox.newer, r.by.Firefox.available], [true, '115.18.0esr']);
+  // Another app with the word in its name is not the browser; and on a current macOS Chrome is updated.
+  r = choicesFor({ apps: [['Google Chrome', '120.0', 'com.google.Chrome', G], ['Chrome Remote Desktop Host', '1.0', 'com.google.chromeremotedesktop', G]], software: { browsers: [{ name: 'Google Chrome', version: '120.0' }] },
+    outdated: { formulae: [], casks: [cask2('google-chrome', 'Google Chrome', '120.0', '131.0').o] }, casks: { casks: [cask2('google-chrome', 'Google Chrome', '120.0', '131.0').c] } });
+  assert.deepEqual([r.by['Google Chrome'].canUpdate, r.by['Google Chrome'].action, !!r.by['Google Chrome'].frozen, !!r.by['Chrome Remote Desktop Host'].frozen], [true, 'update', false, false]);
+});
+
+test('helper choices: "Ignore" follows the report\'s rule: a later update or removal (done or failed) ends it, a skipped one does not, a dry run counts for nothing', () => {
+  const cs = [cask2('teamviewer', 'TeamViewer', '15.2', '15.60')];
+  const base = { apps: [['TeamViewer', '15.2', 'com.teamviewer.TeamViewer', 'Developer ID: TeamViewer']], outdated: { formulae: [], casks: cs.map((x) => x.o) }, casks: { casks: cs.map((x) => x.c) } };
+  const ign = { startedAt: '2026-11-01T10:00:00Z', finishedAt: '2026-11-01T10:01:00Z', steps: [], programs: [{ name: 'TeamViewer', id: 'com.teamviewer.TeamViewer', action: 'ignore', result: 'done', message: 'Ignored: not suggested again' }] };
+  const then = (action, result, extra) => Object.assign({ startedAt: '2026-11-20T10:00:00Z', finishedAt: '2026-11-20T10:05:00Z', steps: [], programs: [{ name: 'TeamViewer', id: 'teamviewer', action, result, message: 'x' }] }, extra || {});
+  const state = (runs) => { const p = choicesFor(Object.assign({}, base, { runs: [runs] })).by.TeamViewer; return [!!p.ignored, p.action, p.suggested]; };
+  // The report (app/engine.js) says the same for each.
+  const reportIgnores = (runs) => Engine.reportModel([{ at: '2026-12-01T10:00:00Z', scan: Object.assign(scan(), { software: { apps: [{ name: 'TeamViewer', version: '15.2', bundleId: 'com.teamviewer.TeamViewer', signer: 'Developer ID: TeamViewer', location: null }], launchItems: [], plugins: [] } }) }], runs).programs.leftAlone.includes('TeamViewer');
+  for (const [runs, ignored] of [[[ign], true], [[ign, then('update', 'failed')], false], [[ign, then('update', 'done')], false], [[ign, then('remove', 'failed')], false],
+    [[ign, then('update', 'skipped')], true], [[ign, then('update', 'failed', { dryRun: true })], true], [[Object.assign({}, ign, { programs: [Object.assign({}, ign.programs[0], { result: 'failed' })] })], false]]) {
+    assert.deepEqual(state(runs), ignored ? [true, 'ignore', false] : [false, 'keep', true], JSON.stringify(runs.map((r) => r.programs[0].action + '/' + r.programs[0].result + (r.dryRun ? '/dry' : ''))));
+    assert.equal(reportIgnores(runs), ignored, 'the report agrees');
+  }
+});
+
+test('helper choices: an app with a newer version that cannot be updated here is still suggested (the report lists it), as Keep with how it updates', () => {
+  // An Intel Mac (or one older than macOS 15) without Homebrew: newer versions from the public list.
+  const idx = [{ token: 'vlc', version: '3.0.21', artifacts: [{ app: ['VLC.app'], target: '/Applications/VLC.app' }] },
+    { token: 'spotify', version: '1.2.50.335', artifacts: [{ app: ['Spotify.app'], target: '/Applications/Spotify.app' }] }];
+  const { c, by } = choicesFor({ os: '14.7', apps: [['VLC', '3.0.18', 'org.videolan.vlc', 'Developer ID: VideoLAN'], ['Spotify', '1.2.10.100', 'com.spotify.client', 'Developer ID: Spotify']],
+    index: idx, inp: { brew: 'none', brew_can: false } });
+  for (const n of ['VLC', 'Spotify']) {
+    assert.deepEqual([by[n].newer, by[n].canUpdate, by[n].suggested, by[n].action, by[n].how], [true, false, true, 'keep', 'It updates itself: open it and choose Check for Updates.'], n);
+  }
+  assert.equal(c.programs.filter((p) => p.suggested).length, 2, 'the Suggested tab is not empty beside "Updates 2"');
+});
+
+test('helper choices: a flagged program found only as a part that starts with the Mac says what can be done', () => {
+  const { by } = choicesFor({ apps: [], software: { launchItems: [{ name: 'com.teamviewer.teamviewer_service' }, { name: 'com.mackeeper.MacKeeper.Helper' }] } });
+  for (const n of ['TeamViewer', 'MacKeeper']) {
+    assert.equal(by[n].source, 'none', n);
+    assert.match(by[n].why, /Only a part of it that starts with the Mac was found, not the app itself, so it cannot be removed here\. Ask someone who knows Macs to remove it\.$/, n);
+    assert.deepEqual([by[n].canUpdate, by[n].canRemove], [false, false], n);
+  }
+});
+
 // ------------------------------------------------------------------ installing Homebrew
 
 // What pkgutil --check-signature and spctl -a -vv -t install say about Homebrew's own package
@@ -920,10 +1149,13 @@ test('helper: Homebrew can be installed on Apple silicon with macOS 15 or later,
     }
     assert.deepEqual(by.Firefox.waits, ['/Applications/Firefox.app']);
     // Newer, but not handed over: an installer package, its own install steps, another cask
-    // needed, an app in a folder or in the user's own Applications, one the report says to remove.
-    for (const n of ['TeamViewer', 'Pat\'s Tool & Co', 'zoom.us', 'Adobe Acrobat', 'MacKeeper']) {
+    // needed, an app in a folder or in the user's own Applications.
+    for (const n of ['TeamViewer', 'Pat\'s Tool & Co', 'zoom.us', 'Adobe Acrobat']) {
       assert.deepEqual([by[n].newer, by[n].canUpdate, !!by[n].handover], [true, false, false], n);
     }
+    // One the report says to remove (MacKeeper, unwanted) is offered no newer version at all, nor
+    // said to update itself: the report says to remove it.
+    assert.deepEqual([by.MacKeeper.newer, by.MacKeeper.canUpdate, !!by.MacKeeper.handover, by.MacKeeper.how], [false, false, false, '']);
     assert.equal(by.MacKeeper.action, 'keep', 'suggested for removal, but Remove is never set for the person');
     assert.equal(by.Spotify.canUpdate, false);
 

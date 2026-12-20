@@ -81,7 +81,7 @@ static NSTextField *HelperBox(NSView *parent, NSString *value, NSString *label, 
 static NSString *KindLabel(NSString *k, NSString *verdict) {
   if ([k isEqualToString:@"pup"]) return @"Unwanted";
   if ([k isEqualToString:@"remote"]) return @"Remote access";
-  if ([k isEqualToString:@"old"]) return @"Outdated";
+  if ([k isEqualToString:@"old"]) return [verdict isEqualToString:@"update"] ? @"Old version" : @"Outdated";
   if ([k isEqualToString:@"unknown"]) return @"Unknown maker";
   if ([k isEqualToString:@"flag"]) return [verdict isEqualToString:@"remove"] ? @"Not needed" : @"Look into it";
   return @"";
@@ -113,6 +113,34 @@ static BOOL HasUnknown(NSArray *items) {
 static NSString *WorstTitle(NSArray *items, NSString *st) {
   for (NSDictionary *it in items) if ([QStr(it[@"status"]) isEqualToString:st] && QStr(it[@"title"]).length) return QStr(it[@"title"]);
   return @"Needs your attention";
+}
+// A problem in a tile's own words, as the Windows app: its title ("Low on disk space"), or for
+// waiting updates how many ("3 updates waiting"). Never a vaguer word than the chip beside it.
+static NSString *TileWords(NSDictionary *it) {
+  if ([QStr(it[@"id"]) isEqualToString:@"updates-pending"] && QStr(it[@"detail"]).length) return QStr(it[@"detail"]);
+  if (QStr(it[@"title"]).length) return QStr(it[@"title"]);
+  return [QStr(it[@"status"]) isEqualToString:@"fail"] ? @"Problem found" : @"Needs a look";
+}
+// The other problems in a tile, so none hides behind the one it names, as the Windows app:
+// "Also: Low on disk space", "Also: Firewall is off and 2 more". Waiting updates come first.
+static NSString *AlsoText(NSArray *bad, NSDictionary *shown) {
+  NSMutableArray *rest = [NSMutableArray array];
+  for (NSDictionary *it in bad) if (it != shown && ![QStr(it[@"id"]) isEqualToString:QStr(shown[@"id"])]) {
+    if ([QStr(it[@"id"]) isEqualToString:@"updates-pending"]) [rest insertObject:it atIndex:0]; else [rest addObject:it];
+  }
+  if (!rest.count) return @"";
+  if (rest.count == 1) return [@"Also: " stringByAppendingString:TileWords(rest[0])];
+  return [NSString stringWithFormat:@"Also: %@ and %lu more", TileWords(rest[0]), (unsigned long)(rest.count - 1)];
+}
+// The first item with the status ST (the one a tile names), and the items at warn or fail.
+static NSDictionary *FirstWith(NSArray *items, NSString *st) {
+  for (NSDictionary *it in items) if ([QStr(it[@"status"]) isEqualToString:st]) return it;
+  return nil;
+}
+static NSArray *BadOf(NSArray *items) {
+  NSMutableArray *out = [NSMutableArray array];
+  for (NSDictionary *it in items) if (StatusRank(QStr(it[@"status"])) >= 2) [out addObject:it];
+  return out;
 }
 static NSArray *ItemsOf(NSDictionary *m, NSString *key) {
   for (NSDictionary *s in m[@"sections"]) if ([QStr(s[@"key"]) isEqualToString:key]) return [s[@"items"] isKindOfClass:[NSArray class]] ? s[@"items"] : @[];
@@ -167,7 +195,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
 
 - (void)ovCheck:(id)s { [self startCheck:[self.model[@"score"] isKindOfClass:[NSNumber class]] thenUpdates:NO]; }
 - (void)ovUpdate:(id)s { [self checkThenUpdates:@"updates"]; }
-- (void)ovContinue:(id)s { self.nextUpdates = NO; [self checkThenUpdates:@"updates"]; }
+- (void)ovContinue:(id)s { self.nextUpdates = NO; [self goUpdates]; }
 
 // After Home's Start the report opens first, with this card above the score: the check is done,
 // and Continue to updates opens them (the check was just made, so not again).
@@ -278,17 +306,37 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     s1 = ago.length ? [@"Last checked " stringByAppendingString:ago] : @"Checked";
     NSString *word = GradeWords(QStr(m[@"grade"]));
     s1 = [NSString stringWithFormat:@"%@ \u00B7 score %@%@", s1, QStr(m[@"score"]), word.length ? [@", " stringByAppendingString:word] : @""];
-    // never "nothing" when a part of it could not be checked
-    BOOL waiting = NO, unknown = NO;
+    // What the update step does, in the report's words: macOS updates, program updates, browsers,
+    // a newer macOS the report says to install (Newest system: warn, as this one gets no more
+    // security fixes), and old apps that a free update fixes (programs.flagged: old, update). A browser that can no
+    // longer be updated on this macOS (variant frozen) is not an update waiting, unless another
+    // one in the list is "(out of date)" or has an "(update available)". Never "nothing" when a
+    // part of it could not be checked, or was not looked for (no Program updates in the report).
+    BOOL waiting = NO, unknown = NO, appsChecked = NO;
     for (NSDictionary *sec in m[@"sections"]) {
       if (![sec isKindOfClass:[NSDictionary class]] || ![sec[@"items"] isKindOfClass:[NSArray class]]) continue;
       for (NSDictionary *it in sec[@"items"]) {
-        if (![it isKindOfClass:[NSDictionary class]] || ![@[@"updates-pending", @"app-updates", @"browsers"] containsObject:QStr(it[@"id"])]) continue;
-        if ([@[@"warn", @"fail"] containsObject:QStr(it[@"status"])]) waiting = YES;
-        else if ([QStr(it[@"status"]) isEqualToString:@"unknown"]) unknown = YES;
+        if (![it isKindOfClass:[NSDictionary class]]) continue;
+        NSString *iid = QStr(it[@"id"]), *st = QStr(it[@"status"]), *dt = QStr(it[@"detail"]);
+        if (![@[@"updates-pending", @"app-updates", @"browsers", @"os-latest"] containsObject:iid]) continue;
+        // (a newer macOS that is only worth knowing about, or none, says nothing either way)
+        if ([iid isEqualToString:@"os-latest"] && ![@[@"warn", @"fail"] containsObject:st]) continue;
+        if ([iid isEqualToString:@"app-updates"]) appsChecked = YES;
+        BOOL frozen = [iid isEqualToString:@"browsers"] && [QStr(it[@"variant"]) isEqualToString:@"frozen"]
+                      && [dt rangeOfString:@"(out of date)"].location == NSNotFound && [dt rangeOfString:@"(update available)"].location == NSNotFound;
+        if ([@[@"warn", @"fail"] containsObject:st]) { if (!frozen) waiting = YES; }
+        else if ([st isEqualToString:@"unknown"]) unknown = YES;
       }
     }
-    s2 = waiting ? @"Updates were waiting at the last check" : unknown ? @"Some updates could not be checked last time" : @"Nothing was waiting at the last check";
+    if (!appsChecked) unknown = YES;
+    NSDictionary *pg = [m[@"programs"] isKindOfClass:[NSDictionary class]] ? m[@"programs"] : @{};
+    for (NSDictionary *f in [pg[@"flagged"] isKindOfClass:[NSArray class]] ? pg[@"flagged"] : @[])
+      if ([f isKindOfClass:[NSDictionary class]] && [QStr(f[@"kind"]) isEqualToString:@"old"] && [QStr(f[@"verdict"]) isEqualToString:@"update"]) waiting = YES;
+    // Nothing to install, but never "nothing" as if all were well beside "no longer gets security
+    // fixes" (as the Windows app).
+    BOOL unsupported = [QStr(ItemOf(m, @"system", @"os-support")[@"status"]) isEqualToString:@"fail"];
+    s2 = waiting ? @"Updates were waiting at the last check" : unknown ? @"Some updates could not be checked last time"
+       : unsupported ? @"Nothing was waiting, but this Mac's macOS no longer gets security fixes" : @"Nothing was waiting at the last check";
   }
   CGFloat tw = QW - 2 * px;
   QCard *track = QMakeCard(hero, y, tw, kQPaper, kQRule);
@@ -397,8 +445,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   if (line.count) { NSTextField *l = QLine(right, [line componentsJoinedByString:@" \u00B7 "], QF(14, NO), QC(kQText3), 0, 0, w, NSTextAlignmentLeft); ry = NSMaxY(l.frame) + 8; }
   NSTextField *hl = QText(right, QStr(m[@"headline"]), QSignFont(32), QC(kQInk), 0, ry, w);
   ry = NSMaxY(hl.frame) + 8;
-  NSDictionary *cn = [m[@"counts"] isKindOfClass:[NSDictionary class]] ? m[@"counts"] : @{};
-  NSInteger toLook = [cn[@"warn"] integerValue] + [cn[@"fail"] integerValue];
+  // The number of things, as the list below counts them (one card each).
+  NSInteger toLook = [m[@"attention"] isKindOfClass:[NSArray class]] ? (NSInteger)[m[@"attention"] count] : 0;
   NSArray *held = [m[@"heldDownBy"] isKindOfClass:[NSArray class]] ? m[@"heldDownBy"] : @[];
   NSString *sent = toLook == 0 ? @"Nothing needs your attention. Everything that was checked looks fine."
                    : [NSString stringWithFormat:@"%@ your attention.", toLook == 1 ? @"1 thing needs" : [NSString stringWithFormat:@"%ld things need", (long)toLook]];
@@ -431,20 +479,34 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     // A part that is not fine says what is wrong in the model's own words (the item's title is then
     // already the problem, as in the list below). A part where something could not be checked is
     // never shown as fine: a grey mark, and words that say so.
-    NSString *sysV = @"Up to date";
-    if (![sysW isEqualToString:@"pass"]) sysV = WorstTitle(sys, sysW);
+    // Under a problem it names it, and any other problem there too ("Also: 3 updates waiting"), as
+    // the Windows app does.
+    NSString *sysV = @"Up to date", *sysMore = @"";
+    if (![sysW isEqualToString:@"pass"]) {
+      NSDictionary *sh = FirstWith(sys, sysW);
+      sysV = sh ? TileWords(sh) : WorstTitle(sys, sysW);
+      if (sh) sysMore = AlsoText(BadOf(sys), sh);
+    }
     else if (HasUnknown(sys)) {
       sysW = @"unknown";
       sysV = [QStr(ItemOf(m, @"system", @"updates-pending")[@"status"]) isEqualToString:@"unknown"] ? @"Could not check for updates" : @"Some parts not checked";
+    } else {
+      // A newer macOS the report names as good to know (this one still gets fixes) is not "Up to
+      // date", as on Windows.
+      NSDictionary *ol = ItemOf(m, @"system", @"os-latest");
+      if ([QStr(ol[@"status"]) isEqualToString:@"info"] && [QStr(ol[@"detail"]) hasPrefix:@"Can upgrade to"]) { sysW = @"info"; sysV = @"Newer version available"; }
     }
     NSInteger swN = 0;
     for (NSDictionary *it in sw) if ([@[@"warn", @"fail"] containsObject:QStr(it[@"status"])]) swN++;
     NSString *swV = swN ? (swN == 1 ? @"1 thing to look at" : [NSString stringWithFormat:@"%ld things to look at", (long)swN]) : @"All up to date";
-    if (!swN && HasUnknown(sw)) {
+    // Program updates that were not looked for (no Program updates in the report: a check made with
+    // --quick, as the QAC_QUICK test hook does) are not "All up to date" either.
+    NSDictionary *au = ItemOf(m, @"software", @"app-updates");
+    if (!swN && (HasUnknown(sw) || !au)) {
       swW = @"unknown";
-      swV = [QStr(ItemOf(m, @"software", @"app-updates")[@"status"]) isEqualToString:@"unknown"] ? @"Updates not checked" : @"Some apps not checked";
+      swV = !au || [QStr(au[@"status"]) isEqualToString:@"unknown"] ? @"Updates not checked" : @"Some apps not checked";
     }
-    NSString *secV;
+    NSString *secV, *secMore = @"";
     if ([secW isEqualToString:@"pass"] && HasUnknown(sec)) {
       secW = @"unknown";
       NSMutableArray *names = [NSMutableArray array];
@@ -454,24 +516,38 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       NSDictionary *fw = ItemOf(m, @"security", @"firewall"), *fv = ItemOf(m, @"security", @"encryption");
       BOOL fwOn = [QStr(fw[@"status"]) isEqualToString:@"pass"], fvOn = [QStr(fv[@"detail"]) hasPrefix:@"On"];
       secV = fwOn && fvOn ? @"Firewall and FileVault on" : fwOn ? @"Firewall on" : @"Turned on";
-    } else secV = WorstTitle(sec, secW);
-    // Storage: the free space, unless the drive's health is worse (then that is what it says).
-    NSDictionary *disk = ItemOf(m, @"health", @"disk-space"), *dh = ItemOf(m, @"health", @"disk-health");
+    } else {
+      NSDictionary *sh = FirstWith(sec, secW);
+      secV = sh ? TileWords(sh) : WorstTitle(sec, secW);
+      if (sh) secMore = AlsoText(BadOf(sec), sh);
+    }
+    // Storage: the free space, with a bar of how full the drive is. It takes in every storage item
+    // (free space, the drive's health, a slow spinning drive), as the Windows app: a problem worse
+    // than the space is what it says then (a failing drive), and any other problem is named too
+    // ("Also: Low on disk space").
+    NSDictionary *disk = ItemOf(m, @"health", @"disk-space"), *dh = ItemOf(m, @"health", @"disk-health"), *stt = ItemOf(m, @"health", @"storage-type");
     NSString *dd = QStr(disk[@"detail"]);
     NSRange pr = [dd rangeOfString:@" ("];
     NSString *stV = pr.location != NSNotFound ? [dd substringToIndex:pr.location] : (dd.length ? dd : @"Not known");
     double freePct = -1;
     if (pr.location != NSNotFound) freePct = [[dd substringFromIndex:pr.location + 2] doubleValue];
-    NSString *stW = disk ? QStr(disk[@"status"]) : @"info";
+    // No free space in the report is "Not known", with the grey mark that says so (never "Good").
+    NSString *stW = disk ? QStr(disk[@"status"]) : @"unknown";
     if ([stW isEqualToString:@"info"]) stW = @"pass";
-    NSString *dhW = QStr(dh[@"status"]);
-    // Only a drive that is failing or needs attention wins; "not reported" keeps the free space and its bar.
-    if (StatusRank(dhW) >= 2 && StatusRank(dhW) > StatusRank(stW)) {
-      stW = dhW;
-      stV = QStr(dh[@"title"]).length ? QStr(dh[@"title"]) : stV;
-      freePct = -1;
+    // The worst problem (warn or fail) among them; at the same level the space first, then the
+    // drive's health, then a slow drive. Health "not reported" keeps the free space and its bar.
+    NSMutableArray *stBad = [NSMutableArray array];
+    for (NSDictionary *it in @[disk ?: @{}, dh ?: @{}, stt ?: @{}]) if (StatusRank(QStr(it[@"status"])) >= 2) [stBad addObject:it];
+    NSDictionary *stWorst = nil;
+    for (NSDictionary *it in stBad) if (!stWorst || StatusRank(QStr(it[@"status"])) > StatusRank(QStr(stWorst[@"status"]))) stWorst = it;
+    NSString *stMore = @"";
+    if (stWorst) {
+      stW = QStr(stWorst[@"status"]);
+      if (stWorst != disk) stV = TileWords(stWorst);   // (the space says "14 GB free of 476 GB")
+      if (stWorst == dh) freePct = -1;
+      stMore = AlsoText(stBad, stWorst);
     }
-    NSArray *tiles = @[@[@"monitor", @"macOS updates", sysV, sysW], @[@"grid", @"Apps", swV, swW], @[@"shield", @"Protection", secV, secW], @[@"drive", @"Storage", stV, stW]];
+    NSArray *tiles = @[@[@"monitor", @"macOS updates", sysV, sysW, sysMore], @[@"grid", @"Apps", swV, swW], @[@"shield", @"Protection", secV, secW, secMore], @[@"drive", @"Storage", stV, stW, stMore]];
     // four side by side, or two to a row in a narrow column
     NSInteger per = QFlowCount(QW, @[@4, @2, @1], 170, 16);
     CGFloat tw = floor((QW - 16 * (per - 1)) / per);
@@ -486,6 +562,9 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       NSTextField *lab = QLine(c, t[1], QF(13, NO), QC(kQText4), 18, 72, tw - 36, NSTextAlignmentLeft);
       NSTextField *val = QText(c, t[2], QF(16, YES), QC(kQInk), 18, NSMaxY(lab.frame) + 3, tw - 36);
       CGFloat b = NSMaxY(val.frame);
+      // the other problems in it, under a problem ("Also: Low on disk space")
+      NSString *more = t.count > 4 ? t[4] : @"";
+      if (more.length && StatusRank(t[3]) >= 2) b = NSMaxY(QText(c, more, QF(13, NO), QC(0x475467), 18, b + 4, tw - 36).frame);
       if (i == 3 && freePct >= 0) {
         QBar *bar = [[QBar alloc] initWithFrame:NSMakeRect(18, b + 10, tw - 36, 6)];
         bar.fillColor = QStatusColor(t[3]);
@@ -518,15 +597,23 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     NSArray *fixed = [ch[@"fixed"] isKindOfClass:[NSArray class]] ? ch[@"fixed"] : @[];
     NSArray *np = [ch[@"newProblems"] isKindOfClass:[NSArray class]] ? ch[@"newProblems"] : @[];
     NSArray *upd = [ch[@"updated"] isKindOfClass:[NSArray class]] ? ch[@"updated"] : @[];
-    if (fixed.count == 1) [items addObject:@[@"pass", [@"Fixed: " stringByAppendingString:QStr(fixed[0])]]];
-    else if (fixed.count) [items addObject:@[@"pass", [NSString stringWithFormat:@"%lu things fixed", (unsigned long)fixed.count]]];
+    NSArray *(^list)(NSString *) = ^NSArray *(NSString *k) { return [ch[k] isKindOfClass:[NSArray class]] ? ch[k] : @[]; };
+    // Each fix by name, as the Windows app ("Fixed: Firewall").
+    for (id fx in fixed) if (QStr(fx).length) [items addObject:@[@"pass", [@"Fixed: " stringByAppendingString:QStr(fx)]]];
+    // Every change of the score has its cause here (the same words as the Windows app): a problem
+    // that got better or worse, a check counted again, one left as it is by choice, one not counted.
+    for (id x in list(@"better")) if (QStr(x).length) [items addObject:@[@"pass", [@"Better: " stringByAppendingString:QStr(x)]]];
+    for (id x in list(@"nowCounted")) if (QStr(x).length) [items addObject:@[@"pass", [@"Now in the score: " stringByAppendingString:QStr(x)]]];
     // what the updates did: each line as the model says it ("Updated Firefox", "Removed MacKeeper")
     if (upd.count && upd.count <= 3) { for (id u in upd) if (QStr(u).length) [items addObject:@[@"pass", QStr(u)]]; }
     else if (upd.count) [items addObject:@[@"pass", [NSString stringWithFormat:@"%lu changes made by the updates", (unsigned long)upd.count]]];
     for (id p in np) [items addObject:@[@"fail", [@"New: " stringByAppendingString:QStr(p)]]];
+    for (id x in list(@"worse")) if (QStr(x).length) [items addObject:@[@"fail", [@"Worse: " stringByAppendingString:QStr(x)]]];
+    for (id x in list(@"leftAlone")) if (QStr(x).length) [items addObject:@[@"info", [@"Left as they are, by choice: " stringByAppendingString:QStr(x)]]];
+    for (id x in list(@"notCounted")) if (QStr(x).length) [items addObject:@[@"info", [@"Not in the score this time: " stringByAppendingString:QStr(x)]]];
     NSInteger open = [ch[@"stillOpen"] integerValue];
     if (open > 0) [items addObject:@[@"warn", open == 1 ? @"1 still to look at" : [NSString stringWithFormat:@"%ld still to look at", (long)open]]];
-    if (!items.count) [items addObject:@[@"info", @"Nothing changed"]];
+    if (!items.count && sa == sb) [items addObject:@[@"info", @"Nothing changed"]];
     CGFloat b = DotItems(c, items, x0, NSMaxY(h.frame) + 10, w);
     CGFloat ch2 = MAX(b, 22 + s1.plateSize.height) + 22;
     CGFloat sy = (ch2 - s1.plateSize.height) / 2;
@@ -609,8 +696,11 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       if (lab.length) { QCard *pl = QMakePill(r, lab, @"attention", 0, 0, 13); pw = pl.frame.size.width; [pl setFrameOrigin:NSMakePoint(QW - 22 - pw, 22)]; }
       NSString *nm = QStr(p[@"version"]).length ? [NSString stringWithFormat:@"%@ %@", QStr(p[@"name"]), QStr(p[@"version"])] : QStr(p[@"name"]);
       QLine(r, nm, QF(16, YES), QC(kQInk), 78, 13, QW - 78 - pw - 40, NSTextAlignmentLeft);
+      // The verdict's advice, then why, as the Windows app ("Consider removing it. ...").
       NSString *why = QStr(p[@"why"]);
-      if (why.length) why = [[[why substringToIndex:1] uppercaseString] stringByAppendingString:[why substringFromIndex:1]];
+      NSString *say = @{@"remove": @"Consider removing it", @"ask": @"Check that you want it", @"update": @"Update it"}[QStr(p[@"verdict"])];
+      if (say.length) why = why.length ? [NSString stringWithFormat:@"%@. %@", say, why] : [say stringByAppendingString:@"."];
+      else if (why.length) why = [[[why substringToIndex:1] uppercaseString] stringByAppendingString:[why substringFromIndex:1]];
       QLine(r, why, QF(14, NO), QC(kQText4), 78, 35, QW - 78 - pw - 40, NSTextAlignmentLeft);
       cy += 68;
     }
@@ -631,17 +721,32 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       QRow *r = QMakeRow(c, cy, 68, i > 0, self, @selector(rowToggled:), i);
       NSArray *look = SectionLook(QStr(s[@"key"]));
       QMakeTile(r, look[0], @"green", 22, 14, 40);
-      NSInteger nBad = 0;
+      // Its counts, in the Windows app's words: "All good" only when every check in it passed;
+      // else "3 good", "1 problem", "2 to look at", "1 to note", "1 not known".
+      NSInteger nPass = 0, nWarn = 0, nFail = 0, nInfo = 0, nUnk = 0;
       for (NSDictionary *it in items) {
-        if ([@[@"warn", @"fail"] containsObject:QStr(it[@"status"])]) nBad++;
+        NSString *st = QStr(it[@"status"]);
+        if ([st isEqualToString:@"pass"]) nPass++; else if ([st isEqualToString:@"warn"]) nWarn++; else if ([st isEqualToString:@"fail"]) nFail++;
+        else if ([st isEqualToString:@"info"]) nInfo++; else nUnk++;
       }
-      NSString *w = Worst(items);
+      NSMutableArray *pills = [NSMutableArray array];
+      if (items.count && nPass == (NSInteger)items.count) [pills addObject:@[@"All good", @"good"]];
+      else {
+        if (nPass) [pills addObject:@[[NSString stringWithFormat:@"%ld good", (long)nPass], @"good"]];
+        if (nFail) [pills addObject:@[nFail == 1 ? @"1 problem" : [NSString stringWithFormat:@"%ld problems", (long)nFail], @"problem"]];
+        if (nWarn) [pills addObject:@[[NSString stringWithFormat:@"%ld to look at", (long)nWarn], @"attention"]];
+        if (nInfo) [pills addObject:@[[NSString stringWithFormat:@"%ld to note", (long)nInfo], @"neutral"]];
+        if (nUnk) [pills addObject:@[[NSString stringWithFormat:@"%ld not known", (long)nUnk], @"neutral"]];
+      }
       CGFloat px = QW - 22 - 20 - 14;
       QMakeLineIcon(r, open ? @"chevrondown" : @"chevron", kQFaint, QW - 22 - 20, 24, 20);
-      BOOL notAll = !nBad && HasUnknown(items);
-      QCard *pl = QMakePill(r, nBad ? [NSString stringWithFormat:@"%ld to look at", (long)nBad] : notAll ? @"Not all checked" : @"All good", nBad ? TextColorKind(w) : notAll ? @"neutral" : @"good", 0, 22, 13);
-      px -= pl.frame.size.width;
-      [pl setFrameOrigin:NSMakePoint(px, 22)];
+      for (NSArray *pd in [pills reverseObjectEnumerator]) {
+        QCard *pl = QMakePill(r, pd[0], pd[1], 0, 22, 13);
+        px -= pl.frame.size.width;
+        [pl setFrameOrigin:NSMakePoint(px, 22)];
+        px -= 6;
+      }
+      px += 6;
       QLine(r, QStr(s[@"title"]), QF(16, YES), QC(kQInk), 78, 13, px - 78 - 12, NSTextAlignmentLeft);
       NSString *sub = [look[1] length] ? look[1] : QPlural(items.count, @"check", @"checks");
       QLine(r, sub, QF(14, NO), QC(kQText4), 78, 35, px - 78 - 12, NSTextAlignmentLeft);

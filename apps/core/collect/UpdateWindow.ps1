@@ -502,7 +502,10 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $always.Margin = '0,8,0,0'; $always.VerticalAlignment = 'Top'
     [Windows.Controls.Grid]::SetColumn($always, 2)
     [void]$S.sys.restore.card.Child.Children.Add($always)
-    $wu = Add-SystemCard 'E895' '#1D4ED8' '#EFF4FF' 'Windows updates' 'Security fixes from Microsoft.' $true $true '' ''
+    # In the report's words: a Windows that no longer gets security fixes is not promised any.
+    $wuDesc = 'Security fixes from Microsoft.'
+    if ($Facts.support -eq 'no') { $wuDesc = 'Updates and drivers from Microsoft. This Windows no longer gets security fixes.' }
+    $wu = Add-SystemCard 'E895' '#1D4ED8' '#EFF4FF' 'Windows updates' $wuDesc $true $true '' ''
     $S.sys.windows = $wu
     $sub = New-Object Windows.Controls.Grid
     $sub.Margin = '0,10,0,0'
@@ -523,7 +526,11 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $S.sys.drivers = $drv
     $wu.switch.Add_Checked({ $script:UW.sys.drivers.IsEnabled = $true; Update-Summary })
     $wu.switch.Add_Unchecked({ $script:UW.sys.drivers.IsEnabled = $false; Update-Summary })
-    if ($Facts.office) { $S.sys.office = Add-SystemCard 'E8A5' '#C4320A' '#FEF6EE' 'Microsoft Office' 'Word, Excel, Outlook and the rest.' $true $true '' '' }
+    if ($Facts.office -and $Facts.officeRetired) {
+        # The report calls this Office outdated and unsafe: no update fixes that, so the step starts
+        # off and says so (it is in the programs list, to remove or replace).
+        $S.sys.office = Add-SystemCard 'E8A5' '#C4320A' '#FEF6EE' 'Microsoft Office' 'This version no longer gets security fixes, so there is nothing to update. Remove it or replace it with a newer Office.' $false $true '' ''
+    } elseif ($Facts.office) { $S.sys.office = Add-SystemCard 'E8A5' '#C4320A' '#FEF6EE' 'Microsoft Office' 'Word, Excel, Outlook and the rest.' $true $true '' '' }
     if ($Facts.vendor) {
         $tool = $VendorTool[$Facts.vendor]
         $S.sys.vendor = Add-SystemCard 'E7F8' '#5925DC' '#F4F3FF' ($Facts.vendor + ' drivers and BIOS') 'Keep the PC plugged in.' $true $true '' ''
@@ -546,7 +553,9 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
         $S.sys.makerNote.switch.Visibility = 'Collapsed'
     }
     if ($Facts.windows10) {
-        $why10 = 'Windows 10 no longer gets security updates.'
+        # In the report's words: only a Windows 10 that no longer gets fixes is told it does not.
+        $why10 = "$($Facts.why10)"
+        if (-not $why10) { $why10 = Get-Windows10Words '' }
         if ($Facts.win11Block) {
             $S.sys.win11 = Add-SystemCard 'E7F4' '#026AA2' '#F0F9FF' 'Upgrade to Windows 11' $why10 $false $false $Facts.win11Block 'warn'
         } elseif ($Facts.win11Verdict -eq 'no' -or $Facts.win11Verdict -eq 'fixable') {
@@ -2234,6 +2243,7 @@ function Start-EmbeddedUpdate($Embed) {
         $U.CheckOk = [bool]$updates.ok
         $rows = Get-Choices $apps $updates.list (Get-ProgramReview $apps)
         $facts = Get-Facts
+        $facts.officeRetired = Test-OfficeRetired $rows
         @{ rows = @($rows); facts = $facts; icons = @{}; winget = $U.Winget; mySid = $U.MySid; signedIn = $U.SignedIn; checkOk = [bool]$updates.ok }
     }).AddArgument($Embed.corePath).AddArgument($settings)
     $E.ps = $ps

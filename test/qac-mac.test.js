@@ -235,14 +235,15 @@ test('apps/mac: animations are quick and stop when the Mac asks for reduced moti
   for (const m of ui.matchAll(/ctx\.duration = QDur\(([\d.]+)\)|QTween\([^,]+, @"(\w+)", ([\d.]+)/g)) assert.ok(Number(m[1] || m[3]) <= (longer[m[2]] || 0.5), 'short: ' + m[0]);
 });
 
-test('apps/mac: the QAC look (docs/DESIGN.md): green sidebar over the page, road-sign typeface from the Mac itself, a window that does not come back by itself', () => {
+test('apps/mac: the QAC look (docs/DESIGN.md): a soft grey sidebar over the page, the Mac\'s own typeface, a window that does not come back by itself', () => {
   const h = read(path.join(SRC, 'Qac.h'));
   const ui = read(path.join(SRC, 'QacUI.m'));
   const main = read(path.join(SRC, 'QacMain.m'));
   // the colours of the look
-  for (const [k, v] of [['kQGreen', '0x0E5C3A'], ['kQDeep', '0x0A4A2E'], ['kQPaper', '0xF4F5F1'], ['kQInk', '0x15201A'], ['kQRailW', '248']]) assert.match(h, new RegExp(`\\b${k}\\b[^\\n]*${v}`), k);
-  // the sign typeface is the Mac's own DIN (no font is downloaded or put in the app), else the system's bold
-  assert.match(ui, /NSFont \*QSignFont\(CGFloat size\) \{\s*NSFont \*f = \[NSFont fontWithName:@"DINAlternate-Bold" size:size\];\s*return f \?: \[NSFont systemFontOfSize:size weight:NSFontWeightBold\];/);
+  for (const [k, v] of [['kQGreen', '0x0F766E'], ['kQDeep', '0x115E59'], ['kQPaper', '0xF7F8FA'], ['kQInk', '0x101828'], ['kQRailW', '248']]) assert.match(h, new RegExp(`\\b${k}\\b[^\\n]*${v}`), k);
+  // the heading typeface is the Mac's own system font, semibold (no font is downloaded or put in the app)
+  assert.match(ui, /NSFont \*QSignFont\(CGFloat size\) \{ return \[NSFont systemFontOfSize:size weight:NSFontWeightSemibold\]; \}/);
+  assert.ok(!/DIN/.test(ui.slice(ui.indexOf('NSFont *QSignFont('), ui.indexOf('NSColor *QStatusColor('))), 'no road-sign DIN');
   const files = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : [e.name]));
   assert.ok(!files(MAC).some((f) => /\.(ttf|otf|ttc|woff2?)$/i.test(f)), 'no font files');
   // the window: content under a clear title bar, the sidebar drawn above the page, not reopened by macOS
@@ -250,11 +251,12 @@ test('apps/mac: the QAC look (docs/DESIGN.md): green sidebar over the page, road
   assert.match(main, /self\.win\.titlebarAppearsTransparent = YES;/);
   assert.match(main, /self\.win\.restorable = NO;/);
   assert.match(main, /\[root addSubview:self\.railView positioned:NSWindowAbove relativeTo:nil\];/, 'the scroll view may draw past its edge: the sidebar stays on top');
-  assert.match(ui, /@implementation QRail[\s\S]*?- \(NSView \*\)hitTest:[\s\S]*?return v == self \? nil : v;/, 'the green itself lets the window be dragged');
-  // An app for macOS 10.12 gets the old text layout, which sets DIN's lines far apart and low: its
-  // lines have a fixed height wherever it is used, also when a label's words change later (never
-  // stringValue on a label, only on the boxes people type in) and when it is drawn by hand.
-  assert.match(ui, /void QSignLines\(NSMutableParagraphStyle \*ps, NSFont \*f\) \{\s*if \(!\[f\.fontName hasPrefix:@"DIN"\]\) return;\s*ps\.lineSpacing = 0;\s*ps\.minimumLineHeight = ps\.maximumLineHeight = ceil\(f\.pointSize \* 1\.17\);/);
+  assert.match(ui, /@implementation QRail[\s\S]*?- \(NSView \*\)hitTest:[\s\S]*?return v == self \? nil : v;/, 'the bare sidebar lets the window be dragged');
+  // A title in the heading typeface (18 points and up) keeps its lines close wherever it is used,
+  // also when a label's words change later (never stringValue on a label, only on the boxes people
+  // type in) and when it is drawn by hand.
+  assert.match(ui, /static BOOL IsTitleFont\(NSFont \*f\) \{ return f && f\.pointSize >= 18 && \[f isEqual:QSignFont\(f\.pointSize\)\]; \}/);
+  assert.match(ui, /void QSignLines\(NSMutableParagraphStyle \*ps, NSFont \*f\) \{\s*if \(!IsTitleFont\(f\)\) return;\s*ps\.lineSpacing = 0;\s*ps\.minimumLineHeight = ps\.maximumLineHeight = ceil\(f\.pointSize \* 1\.2\);/);
   for (const fn of ['NSTextField *QAttrText(', 'NSTextField *QLine(', 'void QSetText(']) assert.match(ui.slice(ui.indexOf(fn), ui.indexOf('\n}\n', ui.indexOf(fn))), /QSignLines\(ps, f\);/, fn);
   const inputs = /^(\[self pwField\]|self\.pwSecure|self\.pwPlain|self\.search|self\.helpNameBox|self\.helpContactBox|was|now|f)$/;
   for (const f of SOURCES) {
@@ -262,11 +264,11 @@ test('apps/mac: the QAC look (docs/DESIGN.md): green sidebar over the page, road
   }
   const pw = read(path.join(SRC, 'QacPassword.m'));
   assert.match(pw.slice(pw.indexOf('static void DrawCentered('), pw.indexOf('drawWithRect:')), /QSignLines\(ps, at\[NSFontAttributeName\]\);/, 'the sign\'s words keep their line height');
-  // 2-step verification (MFA): its own card from app/password.js, framed in sign green, before the examples.
+  // 2-step verification (MFA): its own card from app/password.js, framed in teal, before the examples.
   assert.match(pw, /mfa: QacPasswordCheck\.mfa/);
   const at = pw.indexOf('NSDictionary *mfa = ');
   assert.ok(at > 0 && at < pw.indexOf('// ---- examples,'), 'the card comes before the examples');
-  assert.match(pw, /QMakeCard\(col, y, QW, 0xFFFFFF, 0x0E5C3A\)/);
+  assert.match(pw, /QMakeCard\(col, y, QW, 0xFFFFFF, 0x0F766E\)/);
   for (const k of ['title', 'text', 'points', 'note']) assert.ok(pw.includes('mfa[@"' + k + '"]'), 'shows ' + k);
 });
 
@@ -1159,8 +1161,8 @@ test('apps/mac: the sidebar is Home, Last report, Updates, History, Settings, a 
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
   assert.match(main, /@\[@"home", @"Home"\], @\[@"overview", @"Last report"\], @\[@"updates", @"Updates"\], @\[@"history", @"History"\], @\[@"settings", @"Settings"\],\s*@\[@"-", @"Training"\], @\[@"lessons", @"Scam safety"\], @\[@"passwords", @"Password strength"\], @\[@"ai", @"Learn about AI"\]\];/);
-  // the label is plain text like "Need a hand?": 12 point semibold, the same pale green, in line with the icons, never a button
-  assert.match(main, /if \(\[it\[0\] isEqualToString:@"-"\]\) \{[\s\S]*?uppercaseString[\s\S]*?QF\(12, YES\), NSForegroundColorAttributeName: QC\(0xBFD4C8\)[\s\S]*?NSTextField \*tl = \[NSTextField labelWithAttributedString:cap\];\s*tl\.frame = NSMakeRect\(30, y \+ \(tight \? 10 : 18\),[\s\S]*?y = NSMaxY\(tl\.frame\) \+ \(tight \? 4 : 6\);\s*continue;/);
+  // the label is plain text like "Need a hand?": 12 point semibold, the same grey, in line with the icons, never a button
+  assert.match(main, /if \(\[it\[0\] isEqualToString:@"-"\]\) \{[\s\S]*?uppercaseString[\s\S]*?QF\(12, YES\), NSForegroundColorAttributeName: QC\(0x667085\)[\s\S]*?NSTextField \*tl = \[NSTextField labelWithAttributedString:cap\];\s*tl\.frame = NSMakeRect\(30, y \+ \(tight \? 10 : 18\),[\s\S]*?y = NSMaxY\(tl\.frame\) \+ \(tight \? 4 : 6\);\s*continue;/);
   assert.match(main, /else if \(\[p isEqualToString:@"ai"\]\) \[self buildAi\];/, 'the page is drawn by buildAi');
   assert.match(main, /goto home\|overview\|history\|passwords\|ai\|settings/, 'the test control opens it with goto ai');
   assert.match(ui, /@"home": @"home", @"overview": @"report", @"updates": @"refresh"/, 'Home has the house; Last report a page of lines');

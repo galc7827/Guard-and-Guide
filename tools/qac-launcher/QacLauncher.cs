@@ -27,9 +27,9 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("QAC Computer Guardian")]
 [assembly: AssemblyDescription("QAC Computer Guardian")]
 [assembly: AssemblyProduct("QAC Computer Guardian")]
-[assembly: AssemblyVersion("2.5.0.0")]
-[assembly: AssemblyFileVersion("2.5.0.0")]
-[assembly: AssemblyInformationalVersion("2.5.0")]
+[assembly: AssemblyVersion("2.6.0.0")]
+[assembly: AssemblyFileVersion("2.6.0.0")]
+[assembly: AssemblyInformationalVersion("2.6.0")]
 
 internal static class QacLauncher
 {
@@ -502,11 +502,11 @@ internal static class QacLauncher
         b.Cursor = Cursors.Hand;
         if (primary)
         {
-            b.BackColor = Color.FromArgb(14, 92, 58);      // sign green #0E5C3A, as in the app
+            b.BackColor = Color.FromArgb(15, 118, 110);    // teal #0F766E, as in the app
             b.ForeColor = Color.White;
             b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(10, 74, 46);   // deep green #0A4A2E
-            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(8, 60, 37);
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(17, 94, 89);   // deep teal #115E59
+            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(19, 78, 74);
         }
         else
         {

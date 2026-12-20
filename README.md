@@ -62,8 +62,8 @@ The lessons and pages are the same on Windows and Mac.
 
 Download the installer from [Releases](../../releases/latest). Its name ends with the version.
 
-- **Windows:** open **Install QAC Computer Guardian 2.5.0.exe** and click **Yes** when Windows asks. If Windows says it protected your PC, click **More info**, then **Run anyway**.
-- **Mac:** unzip **Install QAC Mac Guardian 2.5.0.zip** and open the installer. If the Mac won't open it, go to **System Settings > Privacy & Security** and click **Open Anyway**.
+- **Windows:** open **Install QAC Computer Guardian 2.6.0.exe** and click **Yes** when Windows asks. If Windows says it protected your PC, click **More info**, then **Run anyway**.
+- **Mac:** unzip **Install QAC Mac Guardian 2.6.0.zip** and open the installer. If the Mac won't open it, go to **System Settings > Privacy & Security** and click **Open Anyway**.
 
 Installing again updates the app and keeps the checks and settings. It also replaces **QAC Computer Updater** and **QAC Mac Updater**, the apps' names before 2.0.0.
 

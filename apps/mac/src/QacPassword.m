@@ -26,7 +26,7 @@ static unsigned LevelColor(NSString *c) {
   if ([c isEqualToString:@"yellow"]) return 0xB45309;
   if ([c isEqualToString:@"green"]) return 0x15803D;
   if ([c isEqualToString:@"teal"]) return kQGreen;
-  return 0xA3ACA5;
+  return 0x98A2B3;
 }
 
 // A lesson's picture (app/password.js lessons), from the shared line icons.
@@ -62,7 +62,7 @@ static void NoAssist(id o) {
 - (void)drawRect:(NSRect)r {
   NSRect b = self.bounds;
   CGFloat w = b.size.width, h = b.size.height;
-  NSColor *c = _color ?: QC(0xA3ACA5);
+  NSColor *c = _color ?: QC(0x98A2B3);
   NSRect body = NSMakeRect(w * 0.12, h * 0.46, w * 0.76, h * 0.5);
   CGFloat lift = (1 - MAX(0, MIN(1.2, _closed))) * h * 0.18;
   CGFloat sx0 = w * 0.28, sx1 = w * 0.72, top = h * 0.1 - lift, legY = body.origin.y + 2;
@@ -100,7 +100,7 @@ static void NoAssist(id o) {
   for (int i = 0; i < 5; i++) {
     NSRect s = NSMakeRect(i * (w + gap), 0, w, h);
     NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:s xRadius:h / 2 yRadius:h / 2];
-    [QC(0xE8EBE5) setFill];
+    [QC(0xEAECF0) setFill];
     [p fill];
     double f = MAX(0, MIN(1, _amount - i));
     if (f <= 0) continue;
@@ -144,7 +144,7 @@ static void DrawCentered(NSString *s, NSDictionary *at, CGFloat cx, CGFloat y, C
   if (!s.length || alpha <= 0.01) return;
   NSMutableDictionary *a = [at mutableCopy];
   a[NSForegroundColorAttributeName] = [at[NSForegroundColorAttributeName] colorWithAlphaComponent:alpha];
-  // (the road-sign typeface keeps its own line height: see QSignLines)
+  // (a title keeps its close lines: see QSignLines)
   NSMutableParagraphStyle *ps = [at[NSParagraphStyleAttributeName] mutableCopy] ?: [[NSMutableParagraphStyle alloc] init];
   QSignLines(ps, at[NSFontAttributeName]);
   a[NSParagraphStyleAttributeName] = ps;
@@ -208,7 +208,7 @@ static void DrawCentered(NSString *s, NSDictionary *at, CGFloat cx, CGFloat y, C
   [[NSColor whiteColor] setFill];
   [p fill];
   p.lineWidth = _focused ? 2 : 1;
-  [(_focused ? QC(kQGreen) : QC(0xC5CCC3)) setStroke];
+  [(_focused ? QC(kQGreen) : QC(0xD0D5DD)) setStroke];
   [p stroke];
 }
 // a click on the frame's edge types into the box that is showing
@@ -376,7 +376,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   NSTextField *sub = QText(col, [self pwWord:@"intro" or:@""], QF(16, NO), QC(kQText2), 0, NSMaxY(h.frame) + 6, QW);
   CGFloat y = NSMaxY(sub.frame) + 20;
   // what happens to what is typed
-  QCard *pv = QMakeCard(col, y, QW, 0xE6F0EA, 0xFFFFFFFF);
+  QCard *pv = QMakeCard(col, y, QW, 0xE6F4F1, 0xFFFFFFFF);
   pv.radius = 12;
   QMakeLineIcon(pv, @"lock", kQDeep, 18, 14, 20);
   NSTextField *pt = QText(pv, [self pwWord:@"privacy" or:@"Nothing you type here is saved or sent anywhere."], QF(15, NO), QC(kQDeep), 50, 13, QW - 70);
@@ -436,7 +436,10 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   [c addSubview:lock];
   V[@"lock"] = lock;
   QLine(c, [self pwWord:@"meterTitle" or:@"Strength"], QF(13, NO), QC(kQText4), 84, ly, leftW - 56, NSTextAlignmentLeft);
-  V[@"label"] = QLine(c, @"", QSignFont(30), QC(kQFaint), 84, ly + 18, leftW - 56, NSTextAlignmentLeft);
+  // the level word at 30 points, smaller in a narrow column so that the longest ("Very strong") fits whole
+  CGFloat lsz = 30;
+  while (lsz > 20 && QLabelW(@"Very strong", QSignFont(lsz)) > leftW - 56) lsz--;
+  V[@"label"] = QLine(c, @"", QSignFont(lsz), QC(kQFaint), 84, ly + 18, leftW - 56, NSTextAlignmentLeft);
   QPwMeter *meter = [[QPwMeter alloc] initWithFrame:NSMakeRect(84, ly + 62, leftW - 56, 10)];
   [c addSubview:meter];
   V[@"meter"] = meter;
@@ -471,10 +474,10 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   V[@"found"] = fb;
   y += PW_CARDS_H + 16;
   // ---- 2-step verification (MFA): the one step that protects an account even when its password is
-  // stolen. Its own card, framed in sign green, so it is not lost among the habits below.
+  // stolen. Its own card, framed in teal, so it is not lost among the habits below.
   NSDictionary *mfa = [self.pwInfo[@"mfa"] isKindOfClass:[NSDictionary class]] ? self.pwInfo[@"mfa"] : nil;
   if (mfa) {
-    QCard *mc = QMakeCard(col, y, QW, 0xFFFFFF, 0x0E5C3A);
+    QCard *mc = QMakeCard(col, y, QW, 0xFFFFFF, 0x0F766E);
     mc.frame = NSMakeRect(0, y, QW, 100);
     QMakeTile(mc, LessonIcon(@"twostep"), @"green", 26, 24, 48);
     CGFloat tx = 26 + 48 + 20, tw = QW - tx - 28;
@@ -634,7 +637,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
     fy = NSMaxY(t.frame) + 16;
   } else if (!found.count) {
     QMakeIcon(fb, @"pass", 0, fy, 22);
-    NSTextField *t = QLine(fb, @"Nothing obvious to guess.", QF(15, NO), QC(0x166534), 34, fy + 1, fw - 34, NSTextAlignmentLeft);
+    NSTextField *t = QLine(fb, @"Nothing obvious to guess.", QF(15, NO), QC(0x067647), 34, fy + 1, fw - 34, NSTextAlignmentLeft);
     fy = MAX(NSMaxY(t.frame), fy + 22) + 16;
   } else {
     NSInteger shownN = found.count > 4 ? 3 : (NSInteger)found.count;

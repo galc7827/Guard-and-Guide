@@ -1,10 +1,10 @@
-# QAC icon: a street sign (docs\DESIGN.md "The app icon"): a sign-green plate
-# with a white inner border and "QAC" in the road-sign typeface (Bahnschrift Bold, which Windows
-# has). Writes qac.ico (16-256 px) and qac-256.png. Run it again to redraw:
+# QAC icon (docs\DESIGN.md "The app icon", the Clear look): a teal plate with "QAC" in white, in
+# Segoe UI Bold (which Windows has). Writes qac.ico (16-256 px) and qac-256.png. Run it again to
+# redraw:
 #   powershell -ExecutionPolicy Bypass -File apps\brand\make-icon.ps1
-# Each size is drawn at its own pixel size, so the small ones stay sharp: at 16 px the border is a
-# single pixel and the sign shows a bold "Q" (three letters cannot be read that small).
-# -Icns also makes the Mac icon (needs the Mac, over ssh): the same sign with the Mac's rounder
+# Each size is drawn at its own pixel size, so the small ones stay sharp: at 16 px the plate shows
+# a bold "Q" (three letters cannot be read that small).
+# -Icns also makes the Mac icon (needs the Mac, over ssh): the same plate with the Mac's rounder
 # corners, set on the Mac icon grid with a soft shadow; it copies the iconset to /tmp on the Mac,
 # runs iconutil there, copies QAC.icns back, and cleans up /tmp.
 # Pure ASCII.
@@ -13,10 +13,9 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $here = $PSScriptRoot
 
-$script:Green = [Drawing.Color]::FromArgb(255, 0x0E, 0x5C, 0x3A)
+$script:Plate = [Drawing.Color]::FromArgb(255, 0x0F, 0x76, 0x6E)   # teal #0F766E
 $script:White = [Drawing.Color]::White
-$script:FontName = 'Bahnschrift'
-if (-not ((New-Object Drawing.Text.InstalledFontCollection).Families | Where-Object { $_.Name -eq 'Bahnschrift' })) { $script:FontName = 'Segoe UI' }
+$script:FontName = 'Segoe UI'
 
 # A rounded rectangle as a path.
 function New-RoundRect([double]$X, [double]$Y, [double]$W, [double]$H, [double]$R) {
@@ -30,7 +29,7 @@ function New-RoundRect([double]$X, [double]$Y, [double]$W, [double]$H, [double]$
     return $p
 }
 
-# The letters as one path, spaced like a road sign, centred on their real outline (cap height),
+# The letters as one path, a little apart, centred on their real outline (cap height),
 # scaled so the word is $Height tall or $MaxW wide, whichever is smaller. Filled by the nonzero
 # rule: the font's letters are made of overlapping outlines.
 function New-WordPath([string]$Word, [double]$Cx, [double]$Cy, [double]$Height, [double]$MaxW, [double]$Track) {
@@ -60,21 +59,21 @@ function New-WordPath([string]$Word, [double]$Cx, [double]$Cy, [double]$Height, 
 }
 
 # For the small sizes: each letter is drawn as hinted text (snapped to the pixel grid, so its
-# stems stay sharp) on the sign's green, cut to the pixels it really covers, and set on whole pixels with $GapPx
+# stems stay sharp) on the plate's teal, cut to the pixels it really covers, and set on whole pixels with $GapPx
 # between letters, the word centred and its letters' tops level. The largest letters that fit
 # $MaxW x $MaxH are used. $Family may be a narrower cut (Condensed) so the letters can be taller.
 function Get-LetterInk([string]$Ch, [string]$Family, [int]$Em) {
     $side = $Em * 3
     $t = New-Object Drawing.Bitmap($side, $side, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [Drawing.Graphics]::FromImage($t)
-    $g.Clear($script:Green)   # on the green itself: text smoothing onto a see-through picture comes out pale
+    $g.Clear($script:Plate)   # on the teal itself: text smoothing onto a see-through picture comes out pale
     $g.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
     $font = New-Object Drawing.Font((New-Object Drawing.FontFamily($Family)), [single]$Em, [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
     $g.DrawString($Ch, $font, (New-Object Drawing.SolidBrush($script:White)), [single]$Em, [single]$Em, [Drawing.StringFormat]::GenericTypographic)
     $g.Dispose(); $font.Dispose()
     $x1 = $side; $y1 = $side; $x2 = -1; $y2 = -1
     for ($y = 0; $y -lt $side; $y++) { for ($x = 0; $x -lt $side; $x++) {
-        if ($t.GetPixel($x, $y).G -gt 0x5C + 24) { if ($x -lt $x1) { $x1 = $x }; if ($x -gt $x2) { $x2 = $x }; if ($y -lt $y1) { $y1 = $y }; if ($y -gt $y2) { $y2 = $y } }
+        if ($t.GetPixel($x, $y).G -gt $script:Plate.G + 24) { if ($x -lt $x1) { $x1 = $x }; if ($x -gt $x2) { $x2 = $x }; if ($y -lt $y1) { $y1 = $y }; if ($y -gt $y2) { $y2 = $y } }
     } }
     $rect = New-Object Drawing.Rectangle($x1, $y1, ($x2 - $x1 + 1), ($y2 - $y1 + 1))
     $ink = $t.Clone($rect, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -94,7 +93,7 @@ function Write-SmallWord($G, [string]$Word, [string]$Family, [double]$Cx, [doubl
     foreach ($l in $ls) { $G.DrawImageUnscaled($l.Bmp, $x, $y); $x += $l.W + $GapPx; $l.Bmp.Dispose() }
 }
 
-# Draws the sign at $Px pixels. $Mac: the Mac's rounder corners on the Mac icon grid, with a shadow.
+# Draws the plate at $Px pixels. $Mac: the Mac's rounder corners on the Mac icon grid, with a shadow.
 function New-IconBitmap([int]$Px, [switch]$Mac) {
     $bmp = New-Object Drawing.Bitmap($Px, $Px, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [Drawing.Graphics]::FromImage($bmp)
@@ -108,7 +107,7 @@ function New-IconBitmap([int]$Px, [switch]$Mac) {
         $radius = $s * 22.0 / 88.0
         for ($i = 6; $i -ge 1; $i--) {
             $sh = New-RoundRect ($x0 - $i * $Px / 512) ($y0 + $Px * 0.012 - $i * $Px / 512 + $i * $Px / 1024) ($s + 2 * $i * $Px / 512) ($s + 2 * $i * $Px / 512) ($radius + $i * $Px / 512)
-            $g.FillPath((New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(10, 0x15, 0x20, 0x1A))), $sh)
+            $g.FillPath((New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(10, 0x10, 0x18, 0x28))), $sh)
             $sh.Dispose()
         }
     } else {
@@ -119,34 +118,19 @@ function New-IconBitmap([int]$Px, [switch]$Mac) {
         $radius = $s * 14.0 / 88.0
     }
     $plate = New-RoundRect $x0 $y0 $s $s $radius
-    $g.FillPath((New-Object Drawing.SolidBrush($script:Green)), $plate)
+    $g.FillPath((New-Object Drawing.SolidBrush($script:Plate)), $plate)
 
     if ($Px -le 32 -and -not $Mac) {
-        # Small sizes: the white border is a one-pixel ring on whole pixels, the letters hinted. At
-        # 16 px only the Q (three letters cannot be read that small).
-        $in = if ($Px -le 16) { 1 } else { 2 }
-        $or = [Math]::Max(1.0, $radius - $in)
-        $ring = New-RoundRect $in $in ($Px - 2 * $in) ($Px - 2 * $in) $or
-        $ring.AddPath((New-RoundRect ($in + 1) ($in + 1) ($Px - 2 * $in - 2) ($Px - 2 * $in - 2) ([Math]::Max(0.5, $or - 1))), $false)
-        $ring.FillMode = [Drawing.Drawing2D.FillMode]::Alternate
-        $g.FillPath((New-Object Drawing.SolidBrush($script:White)), $ring)
-        $room = $Px - 2 * $in - 2
-        if ($Px -le 16) { Write-SmallWord $g 'Q' $script:FontName ($Px / 2) ($Px / 2) ($room - 2) ($room - 3) 0 }
-        elseif ($Px -le 24) { Write-SmallWord $g 'QAC' ($script:FontName + ' SemiCondensed') ($Px / 2) ($Px / 2) ($room - 1) 9 1 }
-        else { Write-SmallWord $g 'QAC' ($script:FontName + ' SemiCondensed') ($Px / 2) ($Px / 2) ($room - 4) 12 1 }
+        # Small sizes: the letters hinted, on whole pixels. At 16 px only the Q (three letters cannot
+        # be read that small).
+        $room = $Px - 2
+        if ($Px -le 16) { Write-SmallWord $g 'Q' ($script:FontName) ($Px / 2) ($Px / 2) ($room - 2) ($room - 3) 0 }
+        elseif ($Px -le 24) { Write-SmallWord $g 'QAC' ($script:FontName) ($Px / 2) ($Px / 2) ($room - 1) 9 1 }
+        else { Write-SmallWord $g 'QAC' ($script:FontName) ($Px / 2) ($Px / 2) ($room - 4) 12 1 }
     } else {
-        # The white inner border: 6/88 in, 3/88 wide, corners 9/88.
-        $inset = $s * 6.0 / 88.0
-        $bw = [Math]::Max(1.0, $s * 3.0 / 88.0)
-        if ($Px -le 48 -and -not $Mac) { $inset = [Math]::Round($inset); $bw = [Math]::Max(1.0, [Math]::Round($bw)) }
-        $ix = $x0 + $inset + $bw / 2; $iy = $y0 + $inset + $bw / 2; $iw = $s - 2 * $inset - $bw
-        $pen = New-Object Drawing.Pen($script:White, [single]$bw)
-        $pen.LineJoin = 'Round'
-        $g.DrawPath($pen, (New-RoundRect $ix $iy $iw $iw ([Math]::Max(1.0, $s * 9.0 / 88.0 - $inset / 2))))
-        # QAC in the road-sign letters, spaced like the sign.
-        $inner = $iw - $bw
-        $h = $s * 0.30; $w = $inner * 0.80; $track = 0.06
-        if ($Px -le 48 -and -not $Mac) { $h = $s * 0.34; $w = $inner * 0.86; $track = 0.05 }
+        # QAC in white, a little apart, in the middle of the plate.
+        $h = $s * 0.27; $w = $s * 0.68; $track = 0.04
+        if ($Px -le 48 -and -not $Mac) { $h = $s * 0.31; $w = $s * 0.78; $track = 0.04 }
         $word = New-WordPath 'QAC' ($x0 + $s / 2) ($y0 + $s / 2) $h $w $track
         $g.FillPath((New-Object Drawing.SolidBrush($script:White)), $word)
     }

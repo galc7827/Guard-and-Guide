@@ -733,7 +733,7 @@ test('update window look: plain with no theme; the QAC theme reshapes it and it 
     "$names = @('HeadBar', 'HeadTitle', 'FootBar', 'HeroCard', 'HeroActions', 'ProgressCard', 'ProgTitle', 'ProgNow', 'TaskList', 'BtnMain') | Where-Object { $null -eq $w.FindName($_) }",
     "Set-QacTheme ''",
     '$back = (Get-UpdateWindowXaml) -ceq $script:WindowXaml',
-    "[Console]::Out.WriteLine((ConvertTo-Json -Compress @{ same = $same; noParts = $noParts; missing = @($names); blue = $q.Contains('#2563EB'); green = $q.Contains('#0E5C3A'); back = $back }))",
+    "[Console]::Out.WriteLine((ConvertTo-Json -Compress @{ same = $same; noParts = $noParts; missing = @($names); blue = $q.Contains('#2563EB'); teal = $q.Contains('#0F766E'); back = $back }))",
   ].join('\r\n');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-look-'));
   try {
@@ -746,7 +746,7 @@ test('update window look: plain with no theme; the QAC theme reshapes it and it 
     assert.equal(j.noParts, true, 'the theme without the QAC page parts does not reshape the window');
     assert.deepEqual(j.missing, [], 'the QAC look has its parts');
     assert.equal(j.blue, false, 'no plain blue left in the QAC look');
-    assert.equal(j.green, true, 'the QAC green is used');
+    assert.equal(j.teal, true, 'the QAC teal is used');
     assert.equal(j.back, true, 'turning the theme off gives the plain window back');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

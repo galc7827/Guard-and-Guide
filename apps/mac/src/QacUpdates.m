@@ -155,8 +155,8 @@ static NSString *ElapsedText(double sec) {
 
 // A status at the right of a row: a dot (or a turning arc) and a word.
 static void UpdStatus(NSView *r, NSString *kind, NSString *word, CGFloat rightX, CGFloat midY) {
-  NSColor *c = [kind isEqualToString:@"done"] ? QC(0x166534) : [kind isEqualToString:@"running"] ? QC(kQGreen)
-             : [kind isEqualToString:@"failed"] ? QC(0x9F1F14) : [kind isEqualToString:@"attention"] ? QC(0x8A4500)
+  NSColor *c = [kind isEqualToString:@"done"] ? QC(0x067647) : [kind isEqualToString:@"running"] ? QC(kQGreen)
+             : [kind isEqualToString:@"failed"] ? QC(0x9F1F14) : [kind isEqualToString:@"attention"] ? QC(0x93370D)
              : [kind isEqualToString:@"started"] ? QC(0x1D4F91) : QC(kQText4);
   NSFont *f = [kind isEqualToString:@"pending"] || [kind isEqualToString:@"skipped"] ? QF(14, NO) : QF(14, YES);
   CGFloat tw = QLabelW(word, f);
@@ -186,7 +186,7 @@ static NSArray *CheckText(NSString *s) {
     if ([Str(self.checksState[r[0]]) isEqualToString:@"none"]) continue;
     NSArray *t = CheckText(self.checksState[r[0]]);
     QRow *row = QMakeRow(c, cy, 64, shown++ > 0, nil, NULL, i);
-    if ([t[0] isEqualToString:@"running"]) row.fill = QC(0xF7FAF8);
+    if ([t[0] isEqualToString:@"running"]) row.fill = QC(0xF9FAFB);
     QMakeTile(row, r[2], [t[0] isEqualToString:@"pending"] ? @"grey" : @"green", 22, 12, 40);
     QLine(row, r[1], QF(16, YES), QC(kQInk), 78, 21, QW - 78 - 260, NSTextAlignmentLeft);
     UpdStatus(row, t[0], t[1], QW - 22, 32);
@@ -238,7 +238,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   for (NSArray *n in notes) {
     BOOL ok = [n count] > 1;
     QMakeIcon(c, ok ? @"pass" : @"info", x0, cy + 1, 18);
-    NSTextField *t = QText(c, n[0], QF(14, NO), ok ? QC(0x166534) : QC(kQText2), x0 + 28, cy, w - 28);
+    NSTextField *t = QText(c, n[0], QF(14, NO), ok ? QC(0x067647) : QC(kQText2), x0 + 28, cy, w - 28);
     cy = NSMaxY(t.frame) + 6;
   }
   QSwitch *sw = [[QSwitch alloc] initWithFrame:NSMakeRect(QW - 24 - 52, 26, 52, 30)];
@@ -333,7 +333,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   y += searchUnder ? 46 + 42 : 46;
   NSArray *notes2 = [self programNotes];
   if (notes2.count) {
-    NSTextField *n = QText(self.col, [notes2 componentsJoinedByString:@" "], QF(14, NO), QC(0x8A4500), 0, y, QW);
+    NSTextField *n = QText(self.col, [notes2 componentsJoinedByString:@" "], QF(14, NO), QC(0x93370D), 0, y, QW);
     y = NSMaxY(n.frame) + 12;
   }
   self.plistBox = [[QFlip alloc] initWithFrame:NSMakeRect(0, y, QW, 10)];
@@ -391,7 +391,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
 - (void)colorRow:(NSInteger)idx {
   QCard *c = self.rowSegs[@(idx)];
   NSString *a = Str(self.programs[idx][@"action"]);
-  c.fill = [a isEqualToString:@"update"] ? QC(0xF1F7F3) : [a isEqualToString:@"remove"] ? QC(0xFDF3F2) : [NSColor whiteColor];
+  c.fill = [a isEqualToString:@"update"] ? QC(0xF3FAF8) : [a isEqualToString:@"remove"] ? QC(0xFDF3F2) : [NSColor whiteColor];
   [c setNeedsDisplay:YES];
 }
 
@@ -721,7 +721,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     if (![l isKindOfClass:[NSTextField class]] || ![Str(t[@"state"]) isEqualToString:@"running"]) continue;
     BOOL st = NO;
     NSString *line = [self timeLineFor:t stalled:&st];
-    QSetText(l, line, st ? QC(0x8A4500) : QC(kQText4));
+    QSetText(l, line, st ? QC(0x93370D) : QC(kQText4));
   }
 }
 
@@ -836,7 +836,7 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
     }
     if (nextText && finishBySelf) {
       // something for the person to finish: the amber panel
-      QCard *nb = QMakeCard(col, y, QW, 0xFFF7E8, 0xF1D29A);
+      QCard *nb = QMakeCard(col, y, QW, 0xFFFAEB, 0xFEDF89);
       QMakeTile(nb, @"restart", @"amberstrong", 24, 20, 40);
       NSTextField *nh = QLine(nb, @"Finish the updates", QSignFont(19), QC(kQInk), 82, 20, QW - 106, NSTextAlignmentLeft);
       NSTextField *nt = QText(nb, nextText, QF(15, NO), QC(0x4A3A1E), 82, NSMaxY(nh.frame) + 4, QW - 106);
@@ -881,7 +881,7 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
     NSString *st = Str(t[@"state"]);
     BOOL run = [st isEqualToString:@"running"] && !ended;
     QRow *r = QMakeRow(c, cy, 72, i > 0, nil, NULL, i);
-    if (run) r.fill = QC(0xF7FAF8);
+    if (run) r.fill = QC(0xF9FAFB);
     QMakeTile(r, [Str(t[@"kind"]) isEqualToString:@"program"] ? @"box" : @"monitor", @"grey", 22, 16, 40);
     // the status at the right (with, while it runs, a thin bar under it)
     CGFloat rightX = QW - 22;
@@ -907,7 +907,7 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
     t[@"timeEl"] = [NSNull null];
     if (run) {
       BOOL stl = NO;
-      NSTextField *tm = QLine(r, [self timeLineFor:t stalled:&stl], QF(13, NO), stl ? QC(0x8A4500) : QC(kQText4), 78, ry + 2, textW, NSTextAlignmentLeft);
+      NSTextField *tm = QLine(r, [self timeLineFor:t stalled:&stl], QF(13, NO), stl ? QC(0x93370D) : QC(kQText4), 78, ry + 2, textW, NSTextAlignmentLeft);
       t[@"timeEl"] = tm;
       ry = NSMaxY(tm.frame);
       if (Str(t[@"open"]).length) {

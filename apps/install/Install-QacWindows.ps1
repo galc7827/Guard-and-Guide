@@ -78,7 +78,7 @@ if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Install QAC Computer Guardian" Width="580" SizeToContent="Height"
         WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
-        Background="#F4F5F1" FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#15201A"
+        Background="#F7F8FA" FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#101828"
         UseLayoutRounding="True">
   <Window.Resources>
     <Style x:Key="Primary" TargetType="Button">
@@ -90,19 +90,19 @@ if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="#0E5C3A" CornerRadius="10" Padding="{TemplateBinding Padding}" MinHeight="44">
+            <Border x:Name="b" Background="#0F766E" CornerRadius="10" Padding="{TemplateBinding Padding}" MinHeight="44">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#0A4A2E"/></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Background" Value="#9AA79F"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#115E59"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Background" Value="#98A2B3"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
     <Style x:Key="Plain" TargetType="Button">
-      <Setter Property="Foreground" Value="#15201A"/>
+      <Setter Property="Foreground" Value="#101828"/>
       <Setter Property="FontSize" Value="14"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Padding" Value="22,9"/>
@@ -110,11 +110,11 @@ if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="White" BorderBrush="#C5CCC3" BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}" MinHeight="44">
+            <Border x:Name="b" Background="White" BorderBrush="#D0D5DD" BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}" MinHeight="44">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#F4F5F1"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#F7F8FA"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -127,47 +127,47 @@ if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
       <RowDefinition Height="*"/>
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
-    <Border Grid.Row="0" Background="#0E5C3A" Padding="28,22">
+    <Border Grid.Row="0" Background="White" BorderBrush="#E4E7EC" BorderThickness="0,0,0,1" Padding="28,22">
       <StackPanel Orientation="Horizontal">
         <Image x:Name="Logo" Width="56" Height="56" RenderOptions.BitmapScalingMode="HighQuality"/>
         <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-          <TextBlock x:Name="HeadTitle" FontSize="23" FontFamily="Bahnschrift SemiBold, Segoe UI Variable Display, Segoe UI" Foreground="White" Text="QAC Computer Guardian"/>
-          <TextBlock x:Name="HeadSub" FontSize="13" Foreground="#C4D8CC" Margin="0,3,0,0"/>
+          <TextBlock x:Name="HeadTitle" FontSize="23" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="SemiBold" Foreground="#101828" Text="QAC Computer Guardian"/>
+          <TextBlock x:Name="HeadSub" FontSize="13" Foreground="#667085" Margin="0,3,0,0"/>
         </StackPanel>
       </StackPanel>
     </Border>
     <Grid Grid.Row="1" Margin="28,22,28,6">
       <StackPanel x:Name="PageWelcome">
-        <TextBlock x:Name="WelcomeTitle" FontSize="21" FontFamily="Bahnschrift SemiBold, Segoe UI Variable Display, Segoe UI" Foreground="#15201A" Text="Ready to install"/>
-        <TextBlock x:Name="WelcomeIntro" FontSize="14" Foreground="#36413A" TextWrapping="Wrap" Margin="0,8,0,12"/>
+        <TextBlock x:Name="WelcomeTitle" FontSize="21" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="SemiBold" Foreground="#101828" Text="Ready to install"/>
+        <TextBlock x:Name="WelcomeIntro" FontSize="14" Foreground="#344054" TextWrapping="Wrap" Margin="0,8,0,12"/>
         <StackPanel x:Name="Bullets" Margin="0,0,0,4"/>
-        <Border x:Name="UpgradeNote" Visibility="Collapsed" Background="#E6F0EA" BorderBrush="#CFE3D6" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,10,0,0">
-          <TextBlock x:Name="UpgradeText" FontSize="13.5" Foreground="#0A4A2E" TextWrapping="Wrap"/>
+        <Border x:Name="UpgradeNote" Visibility="Collapsed" Background="#E6F4F1" BorderBrush="#C2E3DC" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,10,0,0">
+          <TextBlock x:Name="UpgradeText" FontSize="13.5" Foreground="#115E59" TextWrapping="Wrap"/>
         </Border>
-        <Border x:Name="Win11Card" Visibility="Collapsed" Background="White" BorderBrush="#E2E5DE" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,10,0,0">
+        <Border x:Name="Win11Card" Visibility="Collapsed" Background="White" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,10,0,0">
           <StackPanel>
-            <CheckBox x:Name="Win11Check" FontSize="14" FontWeight="SemiBold" Foreground="#15201A" VerticalContentAlignment="Center"/>
-            <TextBlock x:Name="Win11Text" FontSize="13" Foreground="#5E6A62" TextWrapping="Wrap" Margin="24,4,0,0"/>
+            <CheckBox x:Name="Win11Check" FontSize="14" FontWeight="SemiBold" Foreground="#101828" VerticalContentAlignment="Center"/>
+            <TextBlock x:Name="Win11Text" FontSize="13" Foreground="#667085" TextWrapping="Wrap" Margin="24,4,0,0"/>
           </StackPanel>
         </Border>
       </StackPanel>
       <StackPanel x:Name="PageWorking" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,30,0,30">
-        <TextBlock x:Name="WorkTitle" FontSize="21" FontFamily="Bahnschrift SemiBold, Segoe UI Variable Display, Segoe UI" Foreground="#15201A" Text="Installing"/>
-        <TextBlock x:Name="WorkStep" FontSize="14" Foreground="#36413A" Margin="0,8,0,14" TextWrapping="Wrap" Text="Starting"/>
-        <ProgressBar x:Name="Bar" Height="8" Minimum="0" Maximum="100" Foreground="#0E5C3A" Background="#E6F0EA" BorderThickness="0"/>
-        <TextBlock FontSize="13" Foreground="#5E6A62" Margin="0,14,0,0" TextWrapping="Wrap" Text="Please keep this window open until it says it is done."/>
+        <TextBlock x:Name="WorkTitle" FontSize="21" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="SemiBold" Foreground="#101828" Text="Installing"/>
+        <TextBlock x:Name="WorkStep" FontSize="14" Foreground="#344054" Margin="0,8,0,14" TextWrapping="Wrap" Text="Starting"/>
+        <ProgressBar x:Name="Bar" Height="8" Minimum="0" Maximum="100" Foreground="#0F766E" Background="#E6F4F1" BorderThickness="0"/>
+        <TextBlock FontSize="13" Foreground="#667085" Margin="0,14,0,0" TextWrapping="Wrap" Text="Please keep this window open until it says it is done."/>
       </StackPanel>
       <StackPanel x:Name="PageDone" Visibility="Collapsed">
         <StackPanel Orientation="Horizontal">
           <ContentControl x:Name="DoneIcon" Width="40" Height="40" VerticalAlignment="Center"/>
           <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-            <TextBlock x:Name="DoneTitle" FontSize="21" FontFamily="Bahnschrift SemiBold, Segoe UI Variable Display, Segoe UI" Foreground="#15201A"/>
-            <TextBlock x:Name="DoneSub" FontSize="14" Foreground="#36413A" Margin="0,2,0,0" TextWrapping="Wrap"/>
+            <TextBlock x:Name="DoneTitle" FontSize="21" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="SemiBold" Foreground="#101828"/>
+            <TextBlock x:Name="DoneSub" FontSize="14" Foreground="#344054" Margin="0,2,0,0" TextWrapping="Wrap"/>
           </StackPanel>
         </StackPanel>
-        <Border x:Name="WarnCard" Visibility="Collapsed" Background="#FDF0D5" BorderBrush="#F1D29A" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,16,0,0">
+        <Border x:Name="WarnCard" Visibility="Collapsed" Background="#FEF0C7" BorderBrush="#FEDF89" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,16,0,0">
           <StackPanel>
-            <TextBlock FontSize="13.5" FontWeight="SemiBold" Foreground="#8A4500" Text="A few things to know"/>
+            <TextBlock FontSize="13.5" FontWeight="SemiBold" Foreground="#93370D" Text="A few things to know"/>
             <StackPanel x:Name="WarnList" Margin="0,4,0,0"/>
           </StackPanel>
         </Border>
@@ -175,9 +175,9 @@ if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
       <StackPanel x:Name="PageError" Visibility="Collapsed">
         <StackPanel Orientation="Horizontal">
           <ContentControl x:Name="ErrIcon" Width="40" Height="40" VerticalAlignment="Center"/>
-          <TextBlock FontSize="21" FontFamily="Bahnschrift SemiBold, Segoe UI Variable Display, Segoe UI" Foreground="#15201A" Margin="14,0,0,0" VerticalAlignment="Center" Text="It could not be installed"/>
+          <TextBlock FontSize="21" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="SemiBold" Foreground="#101828" Margin="14,0,0,0" VerticalAlignment="Center" Text="It could not be installed"/>
         </StackPanel>
-        <TextBlock x:Name="ErrText" FontSize="14" Foreground="#36413A" TextWrapping="Wrap" Margin="0,14,0,0"/>
+        <TextBlock x:Name="ErrText" FontSize="14" Foreground="#344054" TextWrapping="Wrap" Margin="0,14,0,0"/>
       </StackPanel>
     </Grid>
     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="28,12,28,24">
@@ -190,15 +190,15 @@ if ($win11) { $win11Room = ($free -ge ($win11.Bytes + 1GB)) }
 $win = [Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $xaml))
 function El([string]$n) { return $win.FindName($n) }
 
-# Windows 11 draws the title bar deep green with white text, like the app (caption colour 35, text
+# Windows 11 draws the title bar light grey with dark text, like the app (caption colour 35, text
 # colour 36, as 0x00BBGGRR). Windows 10 does not know these and keeps its own bar.
 $win.Add_SourceInitialized({
     try {
         if (-not ('QacInstall.Dwm' -as [type])) { Add-Type -Namespace QacInstall -Name Dwm -MemberDefinition $script:QacInstallNative }
         $h = (New-Object Windows.Interop.WindowInteropHelper($win)).Handle
-        $green = 0x002E4A0A; $white = 0x00FFFFFF
-        [void][QacInstall.Dwm]::DwmSetWindowAttribute($h, 35, [ref]$green, 4)
-        [void][QacInstall.Dwm]::DwmSetWindowAttribute($h, 36, [ref]$white, 4)
+        $bar = 0x00F5F2F0; $ink = 0x00281810
+        [void][QacInstall.Dwm]::DwmSetWindowAttribute($h, 35, [ref]$bar, 4)
+        [void][QacInstall.Dwm]::DwmSetWindowAttribute($h, 36, [ref]$ink, 4)
     } catch { }
 })
 
@@ -219,12 +219,12 @@ function New-Bullet([string]$Text) {
     $row.Margin = '0,3,0,3'
     $dot = New-Object Windows.Shapes.Ellipse
     $dot.Width = 6; $dot.Height = 6
-    $dot.Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString('#0E5C3A')
+    $dot.Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString('#0F766E')
     $dot.Margin = '2,0,12,0'
     $dot.VerticalAlignment = 'Center'
     $t = New-Object Windows.Controls.TextBlock
     $t.Text = $Text; $t.FontSize = 14
-    $t.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString('#36413A')
+    $t.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString('#344054')
     $t.TextWrapping = 'Wrap'
     $t.MaxWidth = 480
     [void]$row.Children.Add($dot); [void]$row.Children.Add($t)
@@ -309,7 +309,7 @@ function Show-Done($result) {
         foreach ($w in $result.warnings) {
             $t = New-Object Windows.Controls.TextBlock
             $t.Text = $w; $t.FontSize = 13; $t.TextWrapping = 'Wrap'; $t.Margin = '0,4,0,0'
-            $t.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString('#8A4500')
+            $t.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString('#93370D')
             [void](El 'WarnList').Children.Add($t)
         }
     }

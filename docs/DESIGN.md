@@ -35,12 +35,13 @@ date), then a small
 section label **TRAINING** and its pages, each its own item: **Scam safety**, **Password
 strength**, **Learn about AI**. Right: the page.
 
-- **Home** (start page): one green card (sign green, radius 16, a faint ring in its corner),
-  "Check and update this computer" (Mac: "this Mac") in the sign typeface, white, and one line on
-  what it does. **Start** (white, green text and the updates icon) checks the computer, then opens
-  the updates; at its right, outlined in white, **See the last report** (once there is a check)
-  and **Only check**. Under them, a band joins the two steps: a white circle "1", "Check my
-  computer" and when it was last checked with its score; a short line; "2", "Update it" and
+- **Home** (start page): one white card (radius 20, a soft shadow), "Check and update this
+  computer" (Mac: "this Mac") in the heading font, ink, and one line on what it does. **Start**
+  (teal, white words and the updates icon, radius 12, 52 high) checks the computer, then opens the
+  updates; at its right, white with a #D0D5DD edge, **See the last report** (once there is a check)
+  and **Only check**. Under them, a band (#F7F8FA, a #EAECF0 edge) joins the two steps: a soft teal
+  circle (#E6F4F1) with a teal "1", "Check my computer" and when it was last checked with its
+  score; a short line; "2", "Update it" and
   whether updates were waiting, could not all be checked, or nothing was waiting at the last
   check. Below, the heading **Training** and three tiles (icon, name, one line, an arrow), each
   opening its page. Checking always comes first: Start, Update now and Updates check the computer
@@ -77,50 +78,50 @@ strength**, **Learn about AI**. Right: the page.
   month on a chosen day 1 to 28; always at 10:00) and the saved note saying when it shows, "Save report" (through a save dialog: a text file on Windows, a web page
   (.html) on the Mac), About (version), how to uninstall.
 
-Look: the QAC look below (the street sign). Window about 1100x760, resizable. Motion: short, quiet animations (pages and cards fade in and rise, the score
+Look: the QAC look below (Clear). Window about 1100x760, resizable. Motion: short, quiet animations (pages and cards fade in and rise, the score
 ring sweeps, ticks pop, a light celebration only when updates succeed), all off when the system
 asks for reduced motion and in pictures and tests.
 
 ## The QAC look (both apps)
 
-QAC looks like a street sign: a green plate with
-white letters, and the score as a white sign you can read from across the room. The approved
-mockups are the boards "Overview", "Updates", "Done", "Nothing was updated", "History",
-"Settings", "Mac" and "The QAC look" on a private design canvas; this section is the
-part of them that both apps must follow.
+QAC looks clear and calm: a light grey sidebar, pale pages, white cards with soft edges, one teal
+accent, and the score as a ring you can read from across the room. Three looks were compared on
+the private design canvas "QAC Guardian: look options" and Clear was chosen; the page layouts
+still follow the earlier boards ("Overview", "Updates", "Done", "Nothing was updated", "History",
+"Settings", "Mac") on the first private design canvas, in these colours. This section is the part
+that both apps must follow.
 
-**Colours.** Sign green #0E5C3A (sidebar, primary buttons, links, focus); deep green #0A4A2E
-(hover, Windows title bar, help card); paper #F4F5F1 (page background); ink #15201A (text);
-secondary text #36413A, #4F5B53, #5E6A62; faint #7A857D. Cards white, border #E2E5DE, radius 16;
-row dividers #EEF0EB; soft panel #FAFBF8; "What to do" box #F4F5F1, radius 10. Sidebar text
-#E2ECE6, muted #C4D8CC; nav hover white at 10%; the selected item is a white pill with green
-semibold text.
+**Colours.** Teal #0F766E, the one accent (primary buttons, links, focus, the score ring, the open
+page's icon); deep teal #115E59 (hover), #134E4A (pressed); soft teal #E6F4F1. Page #F7F8FA; ink
+#101828 (text); secondary text #344054, #475467, #667085; faint #7D8796. Cards white, edge
+#E4E7EC, radius 16 (the top card on Home and Last report radius 20, with a soft shadow); row
+dividers #EAECF0; soft panel #F9FAFB; "What to do" box #F7F8FA, radius 10.
 
 **Status, by colour and shape** (a 20 px dot with a white mark): good #15803D tick; needs
 attention #D97706 "!"; problem #B42318 cross; update ready #1D5FB4 down arrow. Pills (background
-/ text): good #E7F3EB / #166534, attention #FDF0D5 / #8A4500, problem #FBE4E1 / #9F1F14, ready
-#E6EEF9 / #1D4F91, neutral #EEF0EB / #4F5B53. Icon tiles 40 px, radius 10: green #E6F0EA /
-#0E5C3A (default), blue #E6EEF9 / #1D4F91, amber #FCEFD9 / #8A4500. Line icons, 2 px stroke.
+/ text): good #ECFDF3 / #067647, attention #FEF0C7 / #93370D, problem #FEE4E2 / #9F1F14, ready
+#E6EEF9 / #1D4F91, neutral #EAECF0 / #475467. On the report's glance tiles the status is a word
+on a pill (Good, Needs a look, Problem, Update ready). Icon tiles 40 px, radius 10: grey #F2F4F7 /
+#344054 (default), blue #E6EEF9 / #1D4F91, amber #FEF0C7 / #93370D. Line icons, 2 px stroke.
 
-**Type.** The sign typeface is for page and section headings, the score and the QAC badge. The
-mockups use Overpass, which neither system has; both apps use the road-sign DIN that each system
-already has, so nothing is downloaded or bundled: Windows "Bahnschrift" (SemiBold, Bold; else
-Segoe UI Variable Display), Mac "DIN Alternate" Bold (else the system bold font). Everything else
-is the system font (Segoe UI Variable Text, the Mac system font). Sizes: page title 28-36, section
-heading 22-23, card title 18-19, body 15, secondary 13-14.
+**Type.** No sign typeface: page and section headings, the score, numbers and the QAC badge are
+in each system's own display font, semibold (Windows "Segoe UI Variable Display", the Mac system
+font), so nothing is downloaded or bundled. Everything else is the system font (Segoe UI Variable
+Text, the Mac system font). Sizes: page title about 32, section heading 22-23, card title 18-19,
+body 15, secondary 13-14.
 
-**Buttons.** Primary: green fill, white text, deep green on hover, radius 10, at least 44 high.
-Secondary: white, border #C5CCC3, ink text.
+**Buttons.** Primary: teal fill, white text, deep teal on hover, radius 10, at least 44 high (Home's
+Start: radius 12, 52 high). Secondary: white, edge #D0D5DD, ink text.
 
-**The sidebar** (about 248 wide): sign green; behind its top-left corner, the street itself as a
-faded Q (white at 8%, 9 px round stroke in a 100 x 100 box drawn at 360 px, from -90, -70,
-clipped; path "M24 18 Q34 12 46 14 Q56 16 61 28 L73 58 Q76 68 67 73 L50 83 Q40 89 33 80 L16 40
-Q12 26 24 18 Z" and tail "M69 65 Q76 78 88 88"). Then the QAC badge (the sign typeface, 22 bold,
-white 2 px border, radius 7) beside "Computer Guardian" (or "Mac Guardian") and "Keeps this PC (or
-Mac) safer by keeping it up to date"; the pages (Home, Last report, Updates, History, Settings; then the
-label "TRAINING", 12 px semibold #BFD4C8 like "NEED A HAND?", not clickable, and Scam safety,
-Password strength, Learn about AI); at the bottom the "Need a hand?" card (deep
-green, radius 12) when a helper is set, and the version.
+**The sidebar** (about 248 wide): light grey #F0F2F5 with a 1 px #E4E7EC edge on its right. The
+QAC badge (a 40 px teal square, radius 10, "QAC" in white bold) beside "Computer Guardian" (or
+"Mac Guardian", ink, semibold) and "Keeps this PC (or Mac) safer by keeping it up to date"
+(#667085); the pages (Home, Last report, Updates, History, Settings; then the label "TRAINING", 12
+px semibold #667085 like "NEED A HAND?", not clickable, and Scam safety, Password strength, Learn
+about AI), their names #344054 and icons #667085; on hover ink at 5%; the open page a white plate
+with a #E4E7EC edge, its icon teal and its name ink, semibold. At the bottom the "Need a hand?"
+card (white, the same edge, radius 14; the name ink, the contact #475467) when a helper is set, and
+the version (#667085). The small "?" sign of the rail is white with the edge, its "?" teal.
 
 **Need a hand?** Who to ask for help: a name and a phone number or email, shown in the sidebar's
 "Need a hand?" card. Without one the card is not shown. It is plain text (never a link), trimmed
@@ -168,20 +169,22 @@ whole page is drawn a touch smaller (down to 88%), as before. Then each part fit
   is resized by hand the page keeps its width (scrolling sideways if it must) and is drawn again
   when the resize ends.
 
-**Title bar.** Windows 11: deep green with white text (the system draws it; Windows 10 keeps its
-standard bar). Mac: the sidebar's green runs up under the window buttons.
+**Title bar.** Windows 11: the sidebar's grey #F0F2F5 with dark text (the system draws it; Windows
+10 keeps its standard bar). Mac: the light sidebar runs up under the window buttons.
 
-**The score sign.** A white plate (padding 5, radius 14, soft shadow) round an ink border (3 px,
-radius 10): "SCORE", the number (about 76), "OUT OF 100", in the sign typeface; the grade pill
-under it. Before and after use small signs (about 54 wide) with an arrow between.
+**The score ring.** 168 wide with a 12 px line: a grey track (#EAECF0) and over it a teal arc as
+long as the score, from the top, clockwise, with round ends; inside, the number (about 54,
+semibold) and "out of 100" (#667085); the grade pill under it. Before and after, and History, show
+the number on a soft grey plate (#F2F4F7, about 54 wide; the older score in grey) with an arrow
+between.
 
-**The app icon.** The sign: a green plate with a white inner border and "QAC" in the sign
-typeface (Windows corners 14/88; Mac 22/88 with a soft shadow). It replaces the blue shield in
+**The app icon.** A teal plate (#0F766E; Windows corners 14/88; Mac 22/88 with a soft shadow) with
+"QAC" in white bold, no inner border. It replaced the blue shield, then the green sign, in
 `apps/brand` (qac.ico, qac-256.png, QAC.icns).
 
-Every page follows its mockup: Overview (score sign, glance tiles, before and after, what needs
+Every page follows its mockup: Overview (score ring, glance tiles, before and after, what needs
 attention, optional extra steps, full report rows, footer), Updates (progress card and stage
-list), Done (big tick, before and after signs, restart card, what was updated, what changed),
+list), Done (big tick, before and after scores, restart card, what was updated, what changed),
 Nothing was updated, History (score line and list), Settings (cards), and Passwords
 (`apps/shared/PASSWORD.md`).
 

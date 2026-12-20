@@ -11,14 +11,14 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.5.0"
+#define QAC_VERSION @"2.6.0"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
 // in a narrow one. fitWindow (QacMain.m) sets both before a page is drawn; every page lays itself
 // out to QW.
 extern CGFloat QW;          // the width of the page column
-extern CGFloat kQRailW;     // the width of the green sidebar: 248, or kQRailNarrow
+extern CGFloat kQRailW;     // the width of the sidebar: 248, or kQRailNarrow
 #define kQColMax 820.0
 #define kQColMin 560.0
 #define kQRailWide 248.0
@@ -30,49 +30,54 @@ extern CGFloat kQRailW;     // the width of the green sidebar: 248, or kQRailNar
 // (docs/DESIGN.md "The QAC look"; all drawn in QacUI.m). Use these on every page:
 //   colours      kQGreen kQDeep kQPaper kQInk kQText2..4 kQFaint kQLine kQRule kQSoft, status
 //                kQGood kQAttention kQProblem kQReady; QC(0xRRGGBB) makes an NSColor
-//   type         QSignFont(size): the sign typeface (DIN Alternate Bold, else system bold), for
-//                titles, numbers and signs; QF(size, bold) and QFM(size): the system font (body)
+//   type         QSignFont(size): the heading typeface (the system font, semibold), for titles,
+//                numbers and the score; QF(size, bold) and QFM(size): the system font (body)
 //   card         QMakeCard(parent, y, w, fill, border): white kQLine card, radius 16
 //                QMakeListCard + QMakeRow(card, y, h, ruleAbove, target, action, tag) per row +
 //                QFinishListCard(card, height): a card of rows (hover and click on each row)
 //   pill         QMakePill(parent, text, @"good"|@"attention"|@"problem"|@"ready"|@"neutral", x, y, size)
 //   status dot   QMakeIcon(parent, kind, x, y, size): pass (tick) warn (!) fail (cross) info,
 //                started/ready (arrow), pending (grey ring), running (turning arc)
-//   icon tile    QMakeTile(parent, icon, @"green"|@"blue"|@"amber"|@"grey"|@"red", x, y, 40)
+//   icon tile    QMakeTile(parent, icon, @"green"|@"blue"|@"amber"|@"grey"|@"red", x, y, 40) (green:
+//                the plain grey tile, ink icon)
+//   status word  QMakeStatusChip(parent, status, x, y): a pill that says it (Good, Needs a look...)
 //   line icon    QMakeLineIcon(parent, name, colour, x, y, size); QStrokeIcon to draw one
 //                (names: home refresh clock sliders lock key monitor laptop grid shield drive
 //                globe user archive box chevron chevrondown back arrow bell restart info ruler
 //                words safe phone eyeoff nouser bulb shieldCheck sparkle phoneCall video mail chat bank
 //                warning keyLoop help)
-//   buttons      QBtn(parent, title, 0 primary green | 1 secondary white | 2 danger, target,
+//   buttons      QBtn(parent, title, 0 primary teal | 1 secondary white | 2 danger, target,
 //                action, x, y): kQBtnH (44) high; QBtnWidth(title)
 //   What to do   QWhatToDo(parent, @"What to do:", text, x, y, w): the paper box; returns its bottom
-//   score sign   QMakeSign(parent, 0 big | 1 small, value, label, sub, numberSize, x, y, innerW)
+//   score        QMakeSign(parent, 0 the ring | 1 a small number plate, value, label, sub, numberSize,
+//                x, y, innerW)
+//   shadow       QShadow(card): the soft shadow under a page's top card
 //   text         QText (wraps, readable line spacing), QAttrText, QLine (one line)
 //   page titles  [app heading:sub:y:] and [app section:note:y:] (QacPages.m)
-#define kQGreen 0x0E5C3A
-#define kQDeep 0x0A4A2E
-#define kQPaper 0xF4F5F1
-#define kQInk 0x15201A
-#define kQText2 0x36413A
-#define kQText3 0x4F5B53
-#define kQText4 0x5E6A62
-#define kQFaint 0x7A857D
-#define kQLine 0xE2E5DE
-#define kQRule 0xEEF0EB
-#define kQSoft 0xFAFBF8
+#define kQGreen 0x0F766E
+#define kQDeep 0x115E59
+#define kQPaper 0xF7F8FA
+#define kQInk 0x101828
+#define kQText2 0x344054
+#define kQText3 0x475467
+#define kQText4 0x667085
+#define kQFaint 0x7D8796
+#define kQLine 0xE4E7EC
+#define kQRule 0xEAECF0
+#define kQSoft 0xF9FAFB
 #define kQGood 0x15803D
 #define kQAttention 0xD97706
 #define kQProblem 0xB42318
 #define kQReady 0x1D5FB4
 #define kQBtnH 44.0
-#define kQSignMargin 16.0   // room round a sign's plate for its shadow
+#define kQSignMargin 16.0   // room round a score's plate
 
 // ---------------------------------------------------------------- helpers (QacUI.m, QacModel.m)
 NSColor *QC(unsigned rgb);
 NSFont *QF(CGFloat size, BOOL bold);
 NSFont *QFM(CGFloat size);
 NSFont *QSignFont(CGFloat size);
+void QShadow(NSView *v);
 NSDictionary *QHelperFrom(NSString *json);
 NSString *QHelperText(id v);   // a "Need a hand?" text cleaned as when it is read, or nil when empty
 NSString *QStr(id v);
@@ -113,7 +118,7 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @property CGFloat radius;
 @end
 @interface QButton : NSButton
-@property NSInteger style;   // 0 primary, 1 secondary, 2 danger, 3 white on the green Home card, 4 an outline on it
+@property NSInteger style;   // 0 primary, 1 secondary, 2 danger, 3 the big Start on Home (primary, larger words)
 @property (copy) NSString *icon;   // a line icon before the title (style 3)
 @end
 @interface QIcon : NSView
@@ -151,7 +156,7 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @property NSInteger rowTag;
 @property BOOL topRule;
 @end
-// The green sidebar with the faded Q of the street behind it, and the QAC badge.
+// The sidebar (a soft grey, a line at its right edge), and the QAC badge (the app icon's teal square).
 @interface QRail : QFlip
 @property (copy) void (^onLayout)(void);   // after its height changed
 @end
@@ -160,9 +165,9 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @property (strong) NSColor *color;
 + (NSSize)sizeFor:(CGFloat)fs;
 @end
-// The score as a road sign: a white plate round an ink border.
+// The score as a ring; a small score on a soft grey plate.
 @interface QSign : NSView
-@property NSInteger style;                    // 0 big (SCORE, number, OUT OF 100), 1 small
+@property NSInteger style;                    // 0 the ring (number, "out of 100"), 1 small
 @property NSInteger value;                    // -1: none
 @property (copy) NSString *label, *sub;
 @property CGFloat numberSize;
@@ -196,10 +201,10 @@ NSInteger QFlowCount(CGFloat w, NSArray *counts, CGFloat minW, CGFloat gap);
 // (HEIGHTS), GAP between the lines; returns the bottom of the last.
 CGFloat QFlowRows(NSArray *views, NSArray *heights, NSInteger per, CGFloat y, CGFloat gap);
 // New words for a label made earlier (never set stringValue on one): its font, colour (C, or
-// the one it has) and line style stay, the road-sign typeface keeps its fixed line height.
+// the one it has) and line style stay, a title keeps its close lines.
 void QSetText(NSTextField *t, NSString *s, NSColor *c);
-// Gives the road-sign typeface its fixed line height in PS (any other font: PS is left as it is).
-// Text in that typeface drawn by hand uses it too.
+// Gives a title in the heading typeface (18 points and up) its close lines in PS (any other font:
+// PS is left as it is). Titles drawn by hand use it too.
 void QSignLines(NSMutableParagraphStyle *ps, NSFont *f);
 QButton *QBtn(NSView *parent, NSString *title, NSInteger style, id target, SEL action, CGFloat x, CGFloat y);
 QCard *QMakeCard(NSView *parent, CGFloat y, CGFloat w, unsigned fill, unsigned border);
@@ -207,6 +212,7 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
 QCard *QMakeListCard(NSView *parent, CGFloat y, CGFloat w);
 void QMakeRule(NSView *parent, CGFloat x, CGFloat y, CGFloat w);
 QCard *QMakePill(NSView *parent, NSString *text, NSString *kind, CGFloat x, CGFloat y, CGFloat size);
+QCard *QMakeStatusChip(NSView *parent, NSString *status, CGFloat x, CGFloat y);
 QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFloat y, CGFloat size);
 QLineIcon *QMakeLineIcon(NSView *parent, NSString *name, unsigned color, CGFloat x, CGFloat y, CGFloat size);
 QSign *QMakeSign(NSView *parent, NSInteger style, NSInteger value, NSString *label, NSString *sub, CGFloat numberSize, CGFloat x, CGFloat y, CGFloat innerW);

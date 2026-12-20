@@ -82,14 +82,14 @@ function New-QacAiButtons($Buttons, [string]$Margin = '0,18,0,0') {
 
 # Small, faint words (where a button goes).
 function New-QacAiSmall([string]$Text) {
-    $t = New-QacWrapText $Text 13.5 '#5E6A62'
+    $t = New-QacWrapText $Text 13.5 '#667085'
     $t.Margin = '0,4,0,0'
     return $t
 }
 
-# A card's title, in the sign typeface.
+# A card's title, in the heading typeface.
 function New-QacAiTitle([string]$Text, [string]$Margin = '0,0,0,0') {
-    $h = New-QacSignText $Text 20 '#15201A'
+    $h = New-QacSignText $Text 20 '#101828'
     $h.Margin = $Margin
     return $h
 }
@@ -97,16 +97,16 @@ function New-QacAiTitle([string]$Text, [string]$Margin = '0,0,0,0') {
 # Builds the page (it keeps nothing, so it is simply drawn afresh each time).
 function Show-QacAiPage($Panel) {
     $Panel.Children.Clear()
-    [void]$Panel.Children.Add((New-QacSignText 'Learn about AI' 34 '#15201A'))
-    $s = New-QacWrapText 'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.' 16 '#4F5B53'
+    [void]$Panel.Children.Add((New-QacSignText 'Learn about AI' 34 '#101828'))
+    $s = New-QacWrapText 'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.' 16 '#475467'
     $s.Margin = '0,6,0,20'
     [void]$Panel.Children.Add($s)
 
     # The course.
     $card = New-QacCard '28,24,28,22'
     $sp = New-Object Windows.Controls.StackPanel
-    [void]$sp.Children.Add((New-Text 'FREE COURSE' 12.5 '#0E5C3A' 'Bold'))
-    $t = New-QacSignText 'AI for All: Essentials for Canadians' 28 '#15201A'
+    [void]$sp.Children.Add((New-Text 'FREE COURSE' 12.5 '#0F766E' 'Bold'))
+    $t = New-QacSignText 'AI for All: Essentials for Canadians' 28 '#101828'
     $t.Margin = '0,4,0,0'
     [void]$sp.Children.Add($t)
     $pills = New-Object Windows.Controls.WrapPanel
@@ -117,7 +117,7 @@ function Show-QacAiPage($Panel) {
         [void]$pills.Children.Add($pl)
     }
     [void]$sp.Children.Add($pills)
-    $x = New-QacWrapText 'Six chapters you can take online. It is free for everyone in Canada.' 16 '#36413A'
+    $x = New-QacWrapText 'Six chapters you can take online. It is free for everyone in Canada.' 16 '#344054'
     $x.Margin = '0,14,0,0'
     [void]$sp.Children.Add($x)
     [void]$sp.Children.Add((New-QacAiButtons @((New-QacAiButton 'Start the course' $true 'course')) '0,20,0,0'))
@@ -141,17 +141,17 @@ function Show-QacAiPage($Panel) {
         Add-QacColumns $g @('Auto', '*')
         $num = New-Object Windows.Controls.Border
         $num.Width = 30; $num.Height = 30; $num.CornerRadius = 15
-        $num.Background = Get-Brush '#E6F0EA'
+        $num.Background = Get-Brush '#E6F4F1'
         $num.VerticalAlignment = 'Top'; $num.Margin = '0,0,14,0'
-        $nt = New-QacSignText ([string]($n + 1)) 15 '#0E5C3A'
+        $nt = New-QacSignText ([string]($n + 1)) 15 '#0F766E'
         $nt.HorizontalAlignment = 'Center'; $nt.VerticalAlignment = 'Center'
         $num.Child = $nt
         [void]$g.Children.Add($num)
         $tx = New-Object Windows.Controls.StackPanel
         $tx.Margin = '0,4,0,0'
         [Windows.Controls.Grid]::SetColumn($tx, 1)
-        [void]$tx.Children.Add((New-QacWrapText $c.title 15.5 '#15201A' 'SemiBold'))
-        $d = New-QacWrapText $c.text 14.5 '#4F5B53'
+        [void]$tx.Children.Add((New-QacWrapText $c.title 15.5 '#101828' 'SemiBold'))
+        $d = New-QacWrapText $c.text 14.5 '#475467'
         $d.Margin = '0,2,0,0'
         [void]$tx.Children.Add($d)
         [void]$g.Children.Add($tx)
@@ -175,7 +175,7 @@ function Show-QacAiPage($Panel) {
     $sp3 = New-Object Windows.Controls.StackPanel
     [Windows.Controls.Grid]::SetColumn($sp3, 1)
     [void]$sp3.Children.Add((New-QacAiTitle 'Is it really from the Government of Canada?' '0,9,0,0'))
-    $p3 = New-QacWrapText 'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.' 15.5 '#36413A'
+    $p3 = New-QacWrapText 'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.' 15.5 '#344054'
     $p3.Margin = '0,10,0,0'
     [void]$sp3.Children.Add($p3)
     [void]$sp3.Children.Add((New-QacAiButtons @((New-QacAiButton 'See the Government of Canada page' $false 'proof'))))
@@ -199,7 +199,7 @@ function Show-QacAiPage($Panel) {
     $hs5 = New-Object Windows.Controls.StackPanel
     [Windows.Controls.Grid]::SetColumn($hs5, 1)
     [void]$hs5.Children.Add((New-QacAiTitle 'Stay safe from AI scams' '0,9,0,0'))
-    $p5 = New-QacWrapText 'Criminals now use AI to copy a person''s voice, make fake videos and write convincing messages. These habits help keep you safe.' 15.5 '#36413A'
+    $p5 = New-QacWrapText 'Criminals now use AI to copy a person''s voice, make fake videos and write convincing messages. These habits help keep you safe.' 15.5 '#344054'
     $p5.Margin = '0,10,0,0'
     [void]$hs5.Children.Add($p5)
     [void]$g5.Children.Add($hs5)
@@ -216,17 +216,17 @@ function Show-QacAiPage($Panel) {
         Add-QacColumns $g @('Auto', '*')
         $num = New-Object Windows.Controls.Border
         $num.Width = 30; $num.Height = 30; $num.CornerRadius = 15
-        $num.Background = Get-Brush '#E6F0EA'
+        $num.Background = Get-Brush '#E6F4F1'
         $num.VerticalAlignment = 'Top'; $num.Margin = '0,0,14,0'
-        $nt = New-QacSignText ([string]($n + 1)) 15 '#0E5C3A'
+        $nt = New-QacSignText ([string]($n + 1)) 15 '#0F766E'
         $nt.HorizontalAlignment = 'Center'; $nt.VerticalAlignment = 'Center'
         $num.Child = $nt
         [void]$g.Children.Add($num)
         $tx = New-Object Windows.Controls.StackPanel
         $tx.Margin = '0,4,0,0'
         [Windows.Controls.Grid]::SetColumn($tx, 1)
-        [void]$tx.Children.Add((New-QacWrapText $c.title 15.5 '#15201A' 'SemiBold'))
-        $d = New-QacWrapText $c.text 14.5 '#4F5B53'
+        [void]$tx.Children.Add((New-QacWrapText $c.title 15.5 '#101828' 'SemiBold'))
+        $d = New-QacWrapText $c.text 14.5 '#475467'
         $d.Margin = '0,2,0,0'
         [void]$tx.Children.Add($d)
         [void]$g.Children.Add($tx)
@@ -254,7 +254,7 @@ function Show-QacAiPage($Panel) {
     $card4.Margin = '0,16,0,0'
     $sp4 = New-Object Windows.Controls.StackPanel
     [void]$sp4.Children.Add((New-QacAiTitle 'Also free: courses for students and teachers'))
-    $p4 = New-QacWrapText 'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.' 15.5 '#36413A'
+    $p4 = New-QacWrapText 'A 3-hour course for college and university students, and a course for teachers from kindergarten to grade 12.' 15.5 '#344054'
     $p4.Margin = '0,8,0,0'
     [void]$sp4.Children.Add($p4)
     [void]$sp4.Children.Add((New-QacAiButtons @((New-QacAiButton 'For students' $false 'students'), (New-QacAiButton 'For teachers' $false 'teachers'))))
@@ -265,10 +265,10 @@ function Show-QacAiPage($Panel) {
     $pg = New-Object Windows.Controls.Grid
     $pg.Margin = '2,22,0,0'
     Add-QacColumns $pg @('Auto', '*')
-    $li = New-QacIcon 'lock' 16 '#5E6A62'
+    $li = New-QacIcon 'lock' 16 '#667085'
     $li.Margin = '0,1,8,0'; $li.VerticalAlignment = 'Top'
     [void]$pg.Children.Add($li)
-    $pt = New-QacWrapText 'The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.' 13 '#5E6A62'
+    $pt = New-QacWrapText 'The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.' 13 '#667085'
     [Windows.Controls.Grid]::SetColumn($pt, 1)
     [void]$pg.Children.Add($pt)
     [void]$Panel.Children.Add($pg)

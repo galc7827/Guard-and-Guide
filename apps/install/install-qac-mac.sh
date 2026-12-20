@@ -20,7 +20,7 @@ APP_NAME="QAC Mac Guardian.app"
 # the reminder's label never changed).
 OLD_NAME="QAC Mac Updater"
 LABEL="com.qac.macupdater.reminder"
-VERSION="2.5.0"
+VERSION="2.6.0"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)

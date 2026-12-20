@@ -101,8 +101,8 @@ static NSString *JSONString(NSString *t) {
   return [h[@"name"] isEqualToString:name] && [h[@"contact"] isEqualToString:contact];
 }
 
-// The sidebar: the street sign's green from the top of the window (under its buttons) to the
-// bottom, the faded Q of the street, the QAC badge, the pages, and at the foot who to ask.
+// The sidebar: a soft grey from the top of the window (under its buttons) to the bottom, the QAC
+// badge, the pages, and at the foot who to ask.
 - (void)makeRail:(CGFloat)h {
   // In a narrow window a rail of icons (each page's name in its tooltip); in a short one the list
   // is tighter, so that "Need a hand?" and the version line keep their room (docs/DESIGN.md
@@ -123,11 +123,11 @@ static NSString *JSONString(NSString *t) {
   if (!narrow) {
   // the name, and under it the tagline in two short lines
   CGFloat tx = 20 + bs.width + 10, tw = kQRailW - tx - 10;
-  NSTextField *n = QLine(rail, @"Mac Guardian", QF(15, YES), [NSColor whiteColor], tx, 48, tw, NSTextAlignmentLeft);
+  NSTextField *n = QLine(rail, @"Mac Guardian", QF(15, YES), QC(kQInk), tx, 48, tw, NSTextAlignmentLeft);
   NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
   ps.lineSpacing = 1;
   NSTextField *tag = [NSTextField wrappingLabelWithString:@""];
-  tag.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Keeps this Mac safer by keeping it up to date" attributes:@{NSFontAttributeName: QF(12, NO), NSForegroundColorAttributeName: QC(0xC4D8CC), NSParagraphStyleAttributeName: ps}];
+  tag.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Keeps this Mac safer by keeping it up to date" attributes:@{NSFontAttributeName: QF(12, NO), NSForegroundColorAttributeName: QC(0x667085), NSParagraphStyleAttributeName: ps}];
   tag.selectable = NO;
   tag.frame = NSMakeRect(tx, NSMaxY(n.frame) + 1, tw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
   [rail addSubview:tag];
@@ -144,7 +144,7 @@ static NSString *JSONString(NSString *t) {
       if (narrow) { y += tight ? 8 : 14; continue; }   // the rail: a gap instead of the label
       // a plain label, like "Need a hand?": it cannot be clicked or reached with the keyboard
       NSMutableAttributedString *cap = [[NSMutableAttributedString alloc] initWithString:[it[1] uppercaseString]
-        attributes:@{NSFontAttributeName: QF(12, YES), NSForegroundColorAttributeName: QC(0xBFD4C8), NSKernAttributeName: @(0.7)}];
+        attributes:@{NSFontAttributeName: QF(12, YES), NSForegroundColorAttributeName: QC(0x667085), NSKernAttributeName: @(0.7)}];
       NSTextField *tl = [NSTextField labelWithAttributedString:cap];
       tl.frame = NSMakeRect(30, y + (tight ? 10 : 18), kQRailW - 60, 16);
       [rail addSubview:tl];
@@ -164,14 +164,14 @@ static NSString *JSONString(NSString *t) {
   }
   self.railBusy = [NSTextField wrappingLabelWithString:@""];
   self.railBusy.font = QF(13, NO);
-  self.railBusy.textColor = QC(0xC4D8CC);
+  self.railBusy.textColor = QC(0x667085);
   self.railBusy.selectable = NO;
   self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
   self.railBusy.hidden = narrow;   // (no room for its words: the pages' buttons are greyed)
   [rail addSubview:self.railBusy];
   // at the foot: the version (the number alone in the rail), and above it who to ask
-  NSTextField *v = narrow ? QLine(rail, QAC_VERSION, QF(11, NO), QC(0xBFD4C8), 4, h - 24 - 16, kQRailW - 8, NSTextAlignmentCenter)
-                          : QLine(rail, @"Version " QAC_VERSION, QF(12, NO), QC(0xBFD4C8), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
+  NSTextField *v = narrow ? QLine(rail, QAC_VERSION, QF(11, NO), QC(0x667085), 4, h - 24 - 16, kQRailW - 8, NSTextAlignmentCenter)
+                          : QLine(rail, @"Version " QAC_VERSION, QF(12, NO), QC(0x667085), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
   self.railVersion = v;
   [self placeHelpCard];
@@ -188,17 +188,17 @@ static NSString *JSONString(NSString *t) {
   if (hp && self.railView && self.railVersion && (kQRailW < kQRailWide || self.helpSmall)) { [self placeHelpSign:hp]; return; }
   if (hp && self.railView && self.railVersion) {
     QCard *card = [[QCard alloc] initWithFrame:NSMakeRect(16, 0, kQRailW - 32, 90)];
-    card.fill = QC(kQDeep);
-    card.border = nil;
-    card.radius = 12;
+    card.fill = [NSColor whiteColor];
+    card.border = QC(kQLine);
+    card.radius = 14;
     NSMutableAttributedString *cap = [[NSMutableAttributedString alloc] initWithString:[@"Need a hand?" uppercaseString]
-      attributes:@{NSFontAttributeName: QF(12, YES), NSForegroundColorAttributeName: QC(0xBFD4C8), NSKernAttributeName: @(0.7)}];
+      attributes:@{NSFontAttributeName: QF(12, YES), NSForegroundColorAttributeName: QC(0x667085), NSKernAttributeName: @(0.7)}];
     NSTextField *c1 = [NSTextField labelWithAttributedString:cap];
     c1.frame = NSMakeRect(16, 14, card.frame.size.width - 32, 16);
     [card addSubview:c1];
     // plain text, never a link: labels that cannot be clicked or followed
-    self.helpName = QText(card, hp[@"name"], QF(15, YES), [NSColor whiteColor], 16, 36, card.frame.size.width - 32);
-    self.helpContact = QText(card, hp[@"contact"], QF(14, NO), QC(0xDCE8E1), 16, NSMaxY(self.helpName.frame) + 2, card.frame.size.width - 32);
+    self.helpName = QText(card, hp[@"name"], QF(15, YES), QC(kQInk), 16, 36, card.frame.size.width - 32);
+    self.helpContact = QText(card, hp[@"contact"], QF(14, NO), QC(kQText3), 16, NSMaxY(self.helpName.frame) + 2, card.frame.size.width - 32);
     for (NSTextField *t in @[self.helpName, self.helpContact]) { t.selectable = NO; t.allowsEditingTextAttributes = NO; }
     CGFloat ch = NSMaxY(self.helpContact.frame) + 14;
     card.frame = NSMakeRect(16, self.railVersion.frame.origin.y - 24 - ch, kQRailW - 32, ch);
@@ -213,14 +213,14 @@ static NSString *JSONString(NSString *t) {
 // of a narrow window, and in a window too short for the card.
 - (void)placeHelpSign:(NSDictionary *)hp {
   QCard *card = [[QCard alloc] initWithFrame:NSMakeRect(0, 0, 44, 44)];
-  card.fill = QC(kQDeep);
-  card.border = nil;
-  card.radius = 10;
-  NSTextField *q = QLine(card, @"?", QSignFont(20), [NSColor whiteColor], 0, 0, 44, NSTextAlignmentCenter);
+  card.fill = [NSColor whiteColor];
+  card.border = QC(kQLine);
+  card.radius = 12;
+  NSTextField *q = QLine(card, @"?", QSignFont(20), QC(kQGreen), 0, 0, 44, NSTextAlignmentCenter);
   q.frame = NSMakeRect(0, floor((44 - q.frame.size.height) / 2), 44, q.frame.size.height);
   // (the same words as the card, kept for the state a test reads)
-  self.helpName = QText(card, hp[@"name"], QF(15, YES), [NSColor whiteColor], 0, 0, 44);
-  self.helpContact = QText(card, hp[@"contact"], QF(14, NO), QC(0xDCE8E1), 0, 0, 44);
+  self.helpName = QText(card, hp[@"name"], QF(15, YES), QC(kQInk), 0, 0, 44);
+  self.helpContact = QText(card, hp[@"contact"], QF(14, NO), QC(kQText3), 0, 0, 44);
   self.helpName.hidden = self.helpContact.hidden = YES;
   NSString *tip = [NSString stringWithFormat:@"Need a hand? %@, %@", hp[@"name"], hp[@"contact"]];
   card.toolTip = tip;
@@ -833,7 +833,7 @@ static NSString *JSONString(NSString *t) {
   else if ([every isEqualToString:@"week"]) msg = [NSString stringWithFormat:@"Saved. Every %@ at 10:00 AM, you will be reminded if your last check is 6 days old or more.", wdName];
   else msg = [NSString stringWithFormat:@"Saved. On day %d of each month, you will be reminded if your last check is 25 days old or more.", day];
   self.saveNote = msg;
-  QSetText(self.settingsNote, msg, ok ? QC(0x166534) : QC(0x9F1F14));
+  QSetText(self.settingsNote, msg, ok ? QC(0x067647) : QC(0x9F1F14));
 }
 
 // Settings > Uninstall: the uninstaller the installer keeps in the data folder. This app asks the

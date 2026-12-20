@@ -1,5 +1,5 @@
-// QAC Mac Guardian: the drawn parts in the QAC look (docs/DESIGN.md, "The QAC look"): the street
-// sign's green and white, the score as a white road sign, line icons, status dots that differ by
+// QAC Mac Guardian: the drawn parts in the QAC look (docs/DESIGN.md, "The QAC look"): white cards
+// on a soft grey page, one teal for what to press, the score as a ring, line icons, status dots that differ by
 // shape as well as colour, pills, tiles, cards and buttons. And the small animations: quick (well
 // under half a second), never in the way, and none at all when the Mac is set to reduce motion
 // (System Settings > Accessibility > Display), in tests and pictures.
@@ -139,11 +139,19 @@ NSFont *QF(CGFloat size, BOOL bold) {
   return [NSFont systemFontOfSize:size];
 }
 NSFont *QFM(CGFloat size) { return [NSFont systemFontOfSize:size weight:NSFontWeightMedium]; }
-// The road-sign typeface (DIN, which every Mac since 10.11 has), for headings, the score and the
-// QAC badge; else the system's bold.
-NSFont *QSignFont(CGFloat size) {
-  NSFont *f = [NSFont fontWithName:@"DINAlternate-Bold" size:size];
-  return f ?: [NSFont systemFontOfSize:size weight:NSFontWeightBold];
+// The heading typeface: the Mac's own system font, semibold, for headings, numbers and the score
+// (no font is downloaded or put in the app).
+NSFont *QSignFont(CGFloat size) { return [NSFont systemFontOfSize:size weight:NSFontWeightSemibold]; }
+
+// The soft shadow under a page's top card (ink at 8%, 6 points down, well blurred), as in the
+// Windows app. The card draws its own rounded plate, so the shadow follows its corners.
+void QShadow(NSView *v) {
+  v.wantsLayer = YES;
+  NSShadow *s = [[NSShadow alloc] init];
+  s.shadowColor = [QC(kQInk) colorWithAlphaComponent:0.08];
+  s.shadowBlurRadius = 24;
+  s.shadowOffset = NSMakeSize(0, -6);
+  v.shadow = s;
 }
 
 NSColor *QStatusColor(NSString *s) {
@@ -152,7 +160,7 @@ NSColor *QStatusColor(NSString *s) {
   if ([s isEqualToString:@"fail"] || [s isEqualToString:@"failed"]) return QC(kQProblem);
   if ([s isEqualToString:@"info"] || [s isEqualToString:@"started"]) return QC(kQReady);
   if ([s isEqualToString:@"running"]) return QC(kQGreen);
-  return QC(0xA3ACA5);
+  return QC(0x98A2B3);
 }
 
 // ------------------------------------------------------------------ line icons
@@ -446,7 +454,7 @@ void QFinishListCard(QCard *c, CGFloat h) {
     NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5) xRadius:self.radius yRadius:self.radius];
     [(_hover ? QC(kQSoft) : (self.fill ?: [NSColor whiteColor])) setFill];
     [p fill];
-    if (self.border) { [(_hover ? QC(0xA3ACA5) : self.border) setStroke]; p.lineWidth = 1; [p stroke]; }
+    if (self.border) { [(_hover ? QC(0x98A2B3) : self.border) setStroke]; p.lineWidth = 1; [p stroke]; }
     return;
   }
   [(_hover ? QC(kQSoft) : (self.fill ?: [NSColor whiteColor])) setFill];
@@ -465,7 +473,7 @@ QRow *QMakeRow(NSView *parent, CGFloat y, CGFloat h, BOOL rule, id target, SEL a
   return r;
 }
 
-// The "What to do" box: paper, rounded, "What to do:" in the sign green, then the step.
+// The "What to do" box: paper, rounded, "What to do:" in teal, then the step.
 CGFloat QWhatToDo(NSView *parent, NSString *lead, NSString *text, CGFloat x, CGFloat y, CGFloat w) {
   QCard *a = QMakeCard(parent, y, w, kQPaper, 0xFFFFFFFF);
   a.radius = 10;
@@ -484,11 +492,11 @@ void QMakeRule(NSView *parent, CGFloat x, CGFloat y, CGFloat w) {
 }
 
 static NSArray *PillColors(NSString *k) {
-  if ([k isEqualToString:@"good"]) return @[@0xE7F3EB, @0x166534];
-  if ([k isEqualToString:@"attention"]) return @[@0xFDF0D5, @0x8A4500];
-  if ([k isEqualToString:@"problem"]) return @[@0xFBE4E1, @0x9F1F14];
+  if ([k isEqualToString:@"good"]) return @[@0xECFDF3, @0x067647];
+  if ([k isEqualToString:@"attention"]) return @[@0xFEF0C7, @0x93370D];
+  if ([k isEqualToString:@"problem"]) return @[@0xFEE4E2, @0x9F1F14];
   if ([k isEqualToString:@"ready"]) return @[@0xE6EEF9, @0x1D4F91];
-  return @[@0xEEF0EB, @0x4F5B53];
+  return @[@0xF2F4F7, @0x475467];
 }
 
 // A rounded label: good, attention, problem, ready or neutral (anything else).
@@ -506,14 +514,26 @@ QCard *QMakePill(NSView *parent, NSString *text, NSString *kind, CGFloat x, CGFl
 
 static NSArray *TileColors(NSString *k) {
   if ([k isEqualToString:@"blue"]) return @[@0xE6EEF9, @0x1D4F91];
-  if ([k isEqualToString:@"amber"]) return @[@0xFCEFD9, @0x8A4500];
-  if ([k isEqualToString:@"amberstrong"]) return @[@0xFCE7C2, @0x8A4500];
-  if ([k isEqualToString:@"grey"]) return @[@0xF0F2EE, @0x4F5B53];
-  if ([k isEqualToString:@"red"]) return @[@0xFBE4E1, @0x9F1F14];
-  return @[@0xE6F0EA, @(kQGreen)];
+  if ([k isEqualToString:@"amber"]) return @[@0xFEF0C7, @0x93370D];
+  if ([k isEqualToString:@"amberstrong"]) return @[@0xFEDF89, @0x93370D];
+  if ([k isEqualToString:@"grey"]) return @[@0xF2F4F7, @0x475467];
+  if ([k isEqualToString:@"red"]) return @[@0xFEE4E2, @0x9F1F14];
+  return @[@0xF2F4F7, @0x344054];   // green: the plain tile, grey with an ink icon
 }
 
-// A square tile with a line icon on it (green, blue, amber, amberstrong, grey or red).
+// A status as a word on a pill, as the Windows app says it: Good, Needs a look, Problem, Update
+// ready, Good to know; Not known for anything else (a part that could not be checked).
+QCard *QMakeStatusChip(NSView *parent, NSString *status, CGFloat x, CGFloat y) {
+  NSString *kind = @"neutral", *word = @"Not known";
+  if ([status isEqualToString:@"pass"] || [status isEqualToString:@"done"]) { kind = @"good"; word = @"Good"; }
+  else if ([status isEqualToString:@"warn"] || [status isEqualToString:@"attention"]) { kind = @"attention"; word = @"Needs a look"; }
+  else if ([status isEqualToString:@"fail"] || [status isEqualToString:@"failed"]) { kind = @"problem"; word = @"Problem"; }
+  else if ([status isEqualToString:@"started"] || [status isEqualToString:@"ready"]) { kind = @"ready"; word = @"Update ready"; }
+  else if ([status isEqualToString:@"info"]) word = @"Good to know";
+  return QMakePill(parent, word, kind, x, y, 12);
+}
+
+// A square tile with a line icon on it (green: the plain grey one, blue, amber, amberstrong, grey or red).
 QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFloat y, CGFloat size) {
   NSArray *c = TileColors(kind);
   QCard *t = QMakeCard(parent, y, size, [c[0] unsignedIntValue], 0xFFFFFFFF);
@@ -546,19 +566,14 @@ QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFl
 - (void)drawRect:(NSRect)r {
   BOOL on = self.isEnabled, down = self.isHighlighted, hov = _hover && on && !down;
   NSColor *fill, *text, *stroke = nil;
-  if (_style == 0) { fill = down ? QC(0x083D27) : hov ? QC(kQDeep) : QC(kQGreen); text = [NSColor whiteColor]; }
-  else if (_style == 3) { fill = down ? QC(0xDCE8E1) : hov ? QC(0xE6F0EA) : [NSColor whiteColor]; text = QC(kQGreen); }
-  else if (_style == 4) {
-    fill = [NSColor colorWithCalibratedWhite:1 alpha:down ? 0.18 : hov ? 0.10 : 0];
-    text = [NSColor whiteColor];
-    stroke = [NSColor colorWithCalibratedWhite:1 alpha:hov ? 1 : 0.6];
-  } else {
-    fill = down ? QC(0xE8EBE5) : hov ? QC(kQPaper) : [NSColor whiteColor];
+  if (_style == 0 || _style == 3) { fill = down ? QC(0x134E4A) : hov ? QC(kQDeep) : QC(kQGreen); text = [NSColor whiteColor]; }
+  else {
+    fill = down ? QC(0xF2F4F7) : hov ? QC(kQSoft) : [NSColor whiteColor];
     text = _style == 2 ? QC(0x9F1F14) : QC(kQInk);
-    stroke = hov ? QC(0xA3ACA5) : QC(0xC5CCC3);
+    stroke = hov ? QC(0xC2C8D0) : QC(0xD0D5DD);
   }
-  NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5) xRadius:10 yRadius:10];
-  // (the colour's own see-through part is kept: the outline button on Home has a clear fill)
+  CGFloat rad = _style == 3 ? 12 : 10;
+  NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5) xRadius:rad yRadius:rad];
   [[fill colorWithAlphaComponent:fill.alphaComponent * (on ? 1 : 0.45)] setFill];
   [p fill];
   if (stroke) { [[stroke colorWithAlphaComponent:stroke.alphaComponent * (on ? 1 : 0.6)] setStroke]; [p stroke]; }
@@ -647,7 +662,7 @@ QButton *QBtn(NSView *parent, NSString *title, NSInteger style, id target, SEL a
     [tr concat];
     NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(b, s * 0.14, s * 0.14)];
     ring.lineWidth = MAX(2, s * 0.1);
-    [QC(0xDCE8E1) setStroke];
+    [QC(0xD5EDE8) setStroke];
     [ring stroke];
     NSBezierPath *arc = [NSBezierPath bezierPath];
     [arc appendBezierPathWithArcWithCenter:NSMakePoint(cx, cy) radius:s / 2 - s * 0.14 startAngle:-90 endAngle:90 clockwise:NO];
@@ -662,7 +677,7 @@ QButton *QBtn(NSView *parent, NSString *title, NSInteger style, id target, SEL a
   if ([k isEqualToString:@"pending"]) {
     NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(disc, s * 0.06 + 0.5, s * 0.06 + 0.5)];
     ring.lineWidth = MAX(1.5, s * 0.1);
-    [QC(0xA3ACA5) setStroke];
+    [QC(0x98A2B3) setStroke];
     [ring stroke];
     return;
   }
@@ -734,7 +749,7 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
 - (void)drawRect:(NSRect)r {
   NSRect b = NSInsetRect(self.bounds, 1, 1);
   NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:b xRadius:b.size.height / 2 yRadius:b.size.height / 2];
-  [(_on ? QC(kQGreen) : QC(0xC5CCC3)) setFill];
+  [(_on ? QC(kQGreen) : QC(0xD0D5DD)) setFill];
   [p fill];
   CGFloat d = b.size.height - 6;
   NSRect knob = NSMakeRect(_on ? NSMaxX(b) - d - 3 : b.origin.x + 3, b.origin.y + 3, d, d);
@@ -827,7 +842,7 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
       [self drawText:n font:[self nameFont] color:[tc colorWithAlphaComponent:alpha] x:NSMidX(r) - z.width / 2 midY:NSMidY(r)];
     } else {
       if (on || hov) {
-        [(on ? QC(0xE6F0EA) : QC(kQRule)) setFill];
+        [(on ? QC(0xE6F4F1) : QC(kQRule)) setFill];
         [[NSBezierPath bezierPathWithRoundedRect:r xRadius:8 yRadius:8] fill];
       }
       tc = on ? QC(kQDeep) : QC(kQText3);
@@ -897,79 +912,72 @@ static NSString *NavIcon(NSString *page) {
 - (BOOL)isFlipped { return YES; }
 - (void)setSelected:(BOOL)s { _selected = s; [self setNeedsDisplay:YES]; }
 - (void)drawRect:(NSRect)r {
+  // The page shown: a white plate with a fine edge, its icon teal. Under the pointer: a faint shade.
   NSRect b = self.bounds;
+  BOOL hov = _hover && self.isEnabled;
   if (_selected) {
+    NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(b, 0.5, 0.5) xRadius:10 yRadius:10];
     [[NSColor whiteColor] setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:b xRadius:10 yRadius:10] fill];
-  } else if (self.isHighlighted || (_hover && self.isEnabled)) {
-    [[NSColor colorWithWhite:1 alpha:self.isHighlighted ? 0.16 : 0.1] setFill];
+    [p fill];
+    [QC(kQLine) setStroke];
+    [p stroke];
+  } else if (self.isHighlighted || hov) {
+    [[QC(kQInk) colorWithAlphaComponent:self.isHighlighted ? 0.08 : 0.05] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:b xRadius:10 yRadius:10] fill];
   }
-  NSColor *c = _selected ? QC(kQGreen) : (_hover && self.isEnabled) ? [NSColor whiteColor] : QC(0xE2ECE6);
-  if (!self.isEnabled && !_selected) c = [c colorWithAlphaComponent:0.45];
+  NSColor *ic = _selected ? QC(kQGreen) : hov ? QC(0x344054) : QC(kQText4);
+  NSColor *tc = _selected || hov ? QC(kQInk) : QC(0x344054);
+  if (!self.isEnabled && !_selected) { ic = [ic colorWithAlphaComponent:0.45]; tc = [tc colorWithAlphaComponent:0.45]; }
   // In the rail of a narrow window: the icon alone (its name is in the tooltip).
   BOOL iconOnly = b.size.width < 60;
-  QStrokeIcon(NavIcon(self.identifier), NSMakeRect(iconOnly ? floor((b.size.width - 20) / 2) : 14, (b.size.height - 20) / 2, 20, 20), c, 2);
+  QStrokeIcon(NavIcon(self.identifier), NSMakeRect(iconOnly ? floor((b.size.width - 20) / 2) : 14, (b.size.height - 20) / 2, 20, 20), ic, 1.9);
   if (iconOnly) return;
-  NSDictionary *at = @{NSFontAttributeName: _selected ? QF(15, YES) : QFM(15), NSForegroundColorAttributeName: c};
+  NSDictionary *at = @{NSFontAttributeName: _selected ? QF(15, YES) : QFM(15), NSForegroundColorAttributeName: tc};
   NSSize ts = [self.title sizeWithAttributes:at];
   [self.title drawAtPoint:NSMakePoint(46, (b.size.height - ts.height) / 2) withAttributes:at];
 }
 - (BOOL)acceptsFirstResponder { return NO; }
 @end
 
-// The sign green, and behind its top corner a faded Q (the loop, and the road out of it as the tail).
+// The sidebar: a soft grey, and a fine line down its right edge.
 @implementation QRail
 - (BOOL)isFlipped { return YES; }
 - (void)resizeSubviewsWithOldSize:(NSSize)o { [super resizeSubviewsWithOldSize:o]; if (_onLayout) _onLayout(); }
 - (void)drawRect:(NSRect)r {
-  [QC(kQGreen) setFill];
+  [QC(0xF0F2F5) setFill];
   NSRectFill(self.bounds);
-  NSBezierPath *q = QSVGPath(@"M24 18 Q34 12 46 14 Q56 16 61 28 L73 58 Q76 68 67 73 L50 83 Q40 89 33 80 L16 40 Q12 26 24 18 Z");
-  [q appendBezierPath:QSVGPath(@"M69 65 Q76 78 88 88")];
-  NSAffineTransform *tr = [NSAffineTransform transform];
-  [tr translateXBy:-90 yBy:-70];
-  [tr scaleBy:3.6];
-  [q transformUsingAffineTransform:tr];
-  q.lineWidth = 9 * 3.6;
-  q.lineCapStyle = NSRoundLineCapStyle;
-  q.lineJoinStyle = NSRoundLineJoinStyle;
-  [[NSColor colorWithWhite:1 alpha:0.08] setStroke];
-  [q stroke];
+  [QC(kQLine) setFill];
+  NSRectFill(NSMakeRect(self.bounds.size.width - 1, 0, 1, self.bounds.size.height));
 }
 - (NSView *)hitTest:(NSPoint)p {
   NSView *v = [super hitTest:p];
-  return v == self ? nil : v;   // the bare green lets the window be dragged by its top
+  return v == self ? nil : v;   // the bare sidebar lets the window be dragged by its top
 }
 - (BOOL)mouseDownCanMoveWindow { return YES; }
 @end
 
-// The QAC badge: the street sign's white border and letters.
+// The QAC badge, as the app icon: "QAC" in white on a teal square with rounded corners (40 points
+// for a size of 22, the sidebar's).
 @implementation QBadge
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)p { return nil; }
 + (NSSize)sizeFor:(CGFloat)fs {
-  NSDictionary *at = @{NSFontAttributeName: QSignFont(fs), NSKernAttributeName: @(fs * 0.06)};
-  NSSize t = [@"QAC" sizeWithAttributes:at];
-  return NSMakeSize(ceil(t.width + fs * 0.82), ceil(fs * 1.55));
+  CGFloat s = round(fs * 1.82);
+  return NSMakeSize(s, s);
 }
 - (void)drawRect:(NSRect)r {
-  CGFloat fs = _fontSize > 0 ? _fontSize : 22;
-  NSColor *c = _color ?: [NSColor whiteColor];
-  NSRect b = NSInsetRect(self.bounds, fs / 22, fs / 22);
-  NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:b xRadius:fs * 0.32 yRadius:fs * 0.32];
-  p.lineWidth = MAX(1.2, fs / 11);
-  [c setStroke];
-  [p stroke];
-  NSFont *f = QSignFont(fs);
-  DrawCaps(@"QAC", f, c, fs * 0.06, NSMidX(self.bounds), round((self.bounds.size.height - f.capHeight) / 2 + fs * 0.03));
+  CGFloat fs = _fontSize > 0 ? _fontSize : 22, s = MIN(self.bounds.size.width, self.bounds.size.height);
+  [(_color ?: QC(kQGreen)) setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, s, s) xRadius:s / 4 yRadius:s / 4] fill];
+  NSFont *f = [NSFont systemFontOfSize:round(fs * 1.14) / 2 weight:NSFontWeightBold];
+  DrawCaps(@"QAC", f, [NSColor whiteColor], fs * 0.02, s / 2, round((s - f.capHeight) / 2));
 }
 @end
 
-// ------------------------------------------------------------------ the score sign
-// A white plate round an ink border, the number in the road-sign typeface: read from across the
-// room. Big: "SCORE", the number and "OUT OF 100". Small: the number alone, or under a word. The
-// view is a little larger than the plate, for its shadow.
+// ------------------------------------------------------------------ the score
+// Big: a ring, a grey track and a teal arc from the top, clockwise, as far round as the score; the
+// number in its middle and "out of 100" under it. Small: the number on a soft grey plate, alone or
+// under a word. The view is a little larger than the plate (kQSignMargin round it).
 typedef struct { CGFloat platePad, border, plateRad, innerRad, padTop, padBottom, labelSize, labelGap, subSize; } SignLook;
 static SignLook LookOf(NSInteger style, CGFloat ns, BOOL label, BOOL sub) {
   SignLook k;
@@ -1021,27 +1029,36 @@ static void DrawCaps(NSString *text, NSFont *f, NSColor *c, CGFloat kern, CGFloa
 - (void)drawRect:(NSRect)r {
   NSRect pl = NSInsetRect(self.bounds, kQSignMargin, kQSignMargin);
   BOOL big = _style == 0;
-  CGFloat ns = _numberSize > 0 ? _numberSize : (big ? 76 : 24);
-  SignLook k = LookOf(_style, ns, _label.length > 0, _sub.length > 0);
-  [NSGraphicsContext saveGraphicsState];
-  NSShadow *sh = [[NSShadow alloc] init];
-  sh.shadowColor = [QC(kQInk) colorWithAlphaComponent:big ? 0.15 : 0.2];
-  sh.shadowBlurRadius = big ? 18 : 4;
-  sh.shadowOffset = NSMakeSize(0, big ? -6 : -1);
-  [sh set];
-  [[NSColor whiteColor] setFill];
-  [[NSBezierPath bezierPathWithRoundedRect:pl xRadius:k.plateRad yRadius:k.plateRad] fill];
-  [NSGraphicsContext restoreGraphicsState];
-  if (big) {
-    [QC(0xD5D9D2) setFill];
-    NSRectFill(NSMakeRect(pl.origin.x + k.plateRad, NSMaxY(pl), pl.size.width - 2 * k.plateRad, 1));
-  }
-  NSRect in = NSInsetRect(pl, k.platePad + k.border / 2, k.platePad + k.border / 2);
-  NSBezierPath *bp = [NSBezierPath bezierPathWithRoundedRect:in xRadius:k.innerRad yRadius:k.innerRad];
-  bp.lineWidth = k.border;
-  [QC(kQInk) setStroke];
-  [bp stroke];
+  CGFloat ns = _numberSize > 0 ? _numberSize : (big ? 54 : 24);
   NSColor *ink = _numberColor ?: QC(kQInk);
+  NSString *num = _value >= 0 ? [NSString stringWithFormat:@"%ld", (long)lround(_value * MAX(0, MIN(1, _progress)))] : @"-";
+  if (big) {
+    CGFloat d = MIN(pl.size.width, pl.size.height), th = MAX(6, round(d / 14));
+    NSPoint c = NSMakePoint(NSMidX(pl), NSMinY(pl) + d / 2);
+    NSBezierPath *track = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(c.x - d / 2 + th / 2, c.y - d / 2 + th / 2, d - th, d - th)];
+    track.lineWidth = th;
+    [QC(kQRule) setStroke];
+    [track stroke];
+    double part = MAX(0, MIN(1, _value / 100.0)) * MAX(0, MIN(1, _progress));
+    if (part > 0.001) {
+      // (a flipped view: the angle grows clockwise on the screen, and -90 is the top)
+      NSBezierPath *arc = [NSBezierPath bezierPath];
+      [arc appendBezierPathWithArcWithCenter:c radius:(d - th) / 2 startAngle:-90 endAngle:-90 + 360 * part clockwise:NO];
+      arc.lineWidth = th;
+      arc.lineCapStyle = NSRoundLineCapStyle;
+      [QC(kQGreen) setStroke];
+      [arc stroke];
+    }
+    NSFont *nf = QSignFont(ns), *sf = QF(MAX(11, round(d * 0.08)), NO);
+    CGFloat gap = round(ns * 0.2), top = round(c.y - (nf.capHeight + gap + sf.capHeight) / 2);
+    DrawCaps(num, nf, ink, 0, c.x, top);
+    if (_sub.length) DrawCaps(_sub, sf, QC(kQText4), 0, c.x, top + nf.capHeight + gap);
+    return;
+  }
+  SignLook k = LookOf(_style, ns, _label.length > 0, _sub.length > 0);
+  [QC(0xF2F4F7) setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:pl xRadius:k.plateRad yRadius:k.plateRad] fill];
+  NSRect in = NSInsetRect(pl, k.platePad + k.border / 2, k.platePad + k.border / 2);
   CGFloat cx = NSMidX(in), y = in.origin.y + k.border / 2 + k.padTop;
   if (k.labelSize > 0) {
     NSFont *lf = QSignFont(k.labelSize);
@@ -1049,7 +1066,6 @@ static void DrawCaps(NSString *text, NSFont *f, NSColor *c, CGFloat kern, CGFloa
     y += ceil(k.labelSize * 1.2) + k.labelGap;
   }
   NSFont *nf = QSignFont(ns);
-  NSString *num = _value >= 0 ? [NSString stringWithFormat:@"%ld", (long)lround(_value * MAX(0, MIN(1, _progress)))] : @"-";
   DrawCaps(num, nf, ink, 0, cx, y + (ns - nf.capHeight) / 2);
   y += ns;
   if (k.subSize > 0) {
@@ -1060,12 +1076,13 @@ static void DrawCaps(NSString *text, NSFont *f, NSColor *c, CGFloat kern, CGFloa
 }
 @end
 
-// A sign whose plate's top left is at x, y and whose inside is innerW wide (its plate is
-// sign.plateSize).
+// A score whose plate's top left is at x, y (its plate is sign.plateSize): the ring innerW across,
+// or a small plate whose inside is innerW wide.
 QSign *QMakeSign(NSView *parent, NSInteger style, NSInteger value, NSString *label, NSString *sub, CGFloat numberSize, CGFloat x, CGFloat y, CGFloat innerW) {
-  CGFloat ns = numberSize > 0 ? numberSize : (style == 0 ? 76 : 24);
+  CGFloat ns = numberSize > 0 ? numberSize : (style == 0 ? 54 : 24);
   SignLook k = LookOf(style, ns, label.length > 0, sub.length > 0);
   CGFloat pw = innerW + 2 * (k.platePad + k.border), ph = ceil(InnerHeight(k, ns) + 2 * (k.platePad + k.border));
+  if (style == 0) pw = ph = innerW;
   QSign *s = [[QSign alloc] initWithFrame:NSMakeRect(x - kQSignMargin, y - kQSignMargin, pw + 2 * kQSignMargin, ph + 2 * kQSignMargin)];
   s.style = style;
   s.value = value;
@@ -1080,16 +1097,18 @@ QSign *QMakeSign(NSView *parent, NSInteger style, NSInteger value, NSString *lab
 // ------------------------------------------------------------------ text
 // Each label made here keeps the line style it was made with, so new words can be given the same.
 static char kLineStyleKey;
-// Lines in the road-sign typeface get a fixed height (its own, 1.17 times its size): an app that
-// runs on macOS 10.12 is given the old text layout, which sets DIN's lines far apart and low.
+// A title in the heading typeface (18 points and up) keeps its lines close: 1.2 times its size, about
+// the font's own line height, so nothing is cut and a title of two lines reads as one. Body text
+// keeps its wider lines.
+static BOOL IsTitleFont(NSFont *f) { return f && f.pointSize >= 18 && [f isEqual:QSignFont(f.pointSize)]; }
 void QSignLines(NSMutableParagraphStyle *ps, NSFont *f) {
-  if (![f.fontName hasPrefix:@"DIN"]) return;
+  if (!IsTitleFont(f)) return;
   ps.lineSpacing = 0;
-  ps.minimumLineHeight = ps.maximumLineHeight = ceil(f.pointSize * 1.17);
+  ps.minimumLineHeight = ps.maximumLineHeight = ceil(f.pointSize * 1.2);
 }
 
 // A wrapping label that is as tall as its text needs, its lines a little apart for easy reading
-// (titles in the road-sign typeface keep theirs close).
+// (titles in the heading typeface keep theirs close).
 NSTextField *QAttrText(NSView *parent, NSAttributedString *s, CGFloat x, CGFloat y, CGFloat w) {
   NSMutableAttributedString *m = [s mutableCopy];
   NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
@@ -1118,7 +1137,7 @@ NSTextField *QText(NSView *parent, NSString *s, NSFont *f, NSColor *c, CGFloat x
   return t;
 }
 
-// stringValue would drop the label's line style (and so the road-sign typeface's line height)
+// stringValue would drop the label's line style (and so a title's close lines)
 void QSetText(NSTextField *t, NSString *s, NSColor *c) {
   if (!t) return;
   if (c) t.textColor = c;
@@ -1162,7 +1181,7 @@ NSTextField *QLine(NSView *parent, NSString *s, NSFont *f, NSColor *c, CGFloat x
   t.textColor = c;
   t.alignment = a;
   t.lineBreakMode = NSLineBreakByTruncatingTail;
-  if ([f.fontName hasPrefix:@"DIN"]) {
+  if (IsTitleFont(f)) {
     NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
     ps.alignment = a;
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -1181,7 +1200,7 @@ NSTextField *QLine(NSView *parent, NSString *s, NSFont *f, NSColor *c, CGFloat x
 - (instancetype)initWithFrame:(NSRect)f {
   self = [super initWithFrame:f];
   _fillColor = QC(kQGreen);
-  _trackColor = QC(0xE8EBE5);
+  _trackColor = QC(0xEAECF0);
   return self;
 }
 - (void)setFraction:(double)f { _fraction = MAX(0, MIN(1, f)); [self setNeedsDisplay:YES]; }
@@ -1257,7 +1276,7 @@ NSTextField *QLine(NSView *parent, NSString *s, NSFont *f, NSColor *c, CGFloat x
 - (NSView *)hitTest:(NSPoint)p { return nil; }
 - (void)burst {
   if (!QMotion()) { [self removeFromSuperview]; return; }
-  unsigned cols[] = {kQGreen, 0x15803D, 0xD97706, 0x1D5FB4, 0x7DBF98, 0xF1D29A};
+  unsigned cols[] = {kQGreen, 0x15803D, 0xD97706, 0x1D5FB4, 0x5FD3C4, 0xFEDF89};
   _bits = [NSMutableArray array];
   CGFloat w = self.bounds.size.width;
   for (int i = 0; i < 42; i++) {

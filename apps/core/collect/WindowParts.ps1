@@ -4,25 +4,25 @@
 # Themes. With no theme the screens keep their plain look. The QAC Computer Guardian app turns
 # on its own (Set-QacTheme 'qac') before it builds the update screens inside its window: then every
 # colour given to Get-Brush, and every colour and heading font in a window's XAML passed through
-# ConvertTo-QacThemed, is swapped for the QAC street-sign look (docs\DESIGN.md). Kept when this file
+# ConvertTo-QacThemed, is swapped for the QAC look (docs\DESIGN.md, Clear: teal for the blues). Kept when this file
 # is loaded again (UpdateWindow.ps1 loads it once more).
 $script:QacThemes = @{
     qac = @{
-        font = 'Bahnschrift, Segoe UI Variable Display, Segoe UI'
+        font = 'Segoe UI Variable Display, Segoe UI'
         colors = @{
-            '#2563EB' = '#0E5C3A'; '#1D4ED8' = '#0A4A2E'; '#1E40AF' = '#083B25'; '#B2CCFF' = '#9DBBAA'; '#3B82F6' = '#13704A'
-            '#EFF4FF' = '#E6F0EA'; '#D1E0FF' = '#C9DDD1'; '#1E3A8A' = '#0A4A2E'; '#84ADFF' = '#6FA88A'; '#DCE6FB' = '#E8EBE5'
-            '#F5F8FF' = '#F2F7F3'; '#C7D7FE' = '#B9D3C3'; '#175CD3' = '#0E5C3A'
-            '#12B76A' = '#15803D'; '#F79009' = '#D97706'; '#F04438' = '#B42318'; '#067647' = '#166534'; '#027A48' = '#166534'
-            '#ECFDF3' = '#E7F3EB'; '#ABEFC6' = '#BFE0CB'
-            '#101828' = '#15201A'; '#344054' = '#36413A'; '#475467' = '#4F5B53'; '#667085' = '#5E6A62'; '#98A2B3' = '#7A857D'
-            '#D0D5DD' = '#C5CCC3'; '#E4E7EC' = '#E2E5DE'; '#EAECF0' = '#EEF0EB'; '#F2F4F7' = '#EEF0EB'; '#F9FAFB' = '#FAFBF8'
-            '#F4F5F7' = '#F4F5F1'; '#CDD2D9' = '#C5CCC3'; '#C2C8D0' = '#B5BDB3'; '#66101828' = '#6615201A'
-            '#FFFAEB' = '#FFF7E8'; '#FEDF89' = '#F1D29A'; '#93370D' = '#8A4500'; '#B54708' = '#8A4500'
-            '#FEF3F2' = '#FBE4E1'; '#E31B54' = '#B42318'; '#C01048' = '#9F1F14'
-            '#C4320A' = '#8A4500'; '#FEF6EE' = '#FCEFD9'; '#5925DC' = '#1D4F91'; '#F4F3FF' = '#E6EEF9'; '#026AA2' = '#1D4F91'; '#F0F9FF' = '#E6EEF9'
-            '#3538CD' = '#0E5C3A'; '#B93815' = '#8A4500'; '#C11574' = '#4F5B53'; '#FDF2FA' = '#EEF0EB'; '#FEFBE8' = '#FDF0D5'; '#A15C07' = '#8A4500'
-            '#EC4899' = '#1D5FB4'; '#8B5CF6' = '#B45309'; '#06B6D4' = '#13704A'
+            '#2563EB' = '#0F766E'; '#1D4ED8' = '#115E59'; '#1E40AF' = '#134E4A'; '#B2CCFF' = '#99CCC5'; '#3B82F6' = '#0D9488'
+            '#EFF4FF' = '#E6F4F1'; '#D1E0FF' = '#C2E3DC'; '#1E3A8A' = '#115E59'; '#84ADFF' = '#5EB3A9'; '#DCE6FB' = '#EAECF0'
+            '#F5F8FF' = '#F5FAF9'; '#C7D7FE' = '#B3DBD3'; '#175CD3' = '#0F766E'
+            '#12B76A' = '#15803D'; '#F79009' = '#D97706'; '#F04438' = '#B42318'; '#067647' = '#067647'; '#027A48' = '#067647'
+            '#ECFDF3' = '#ECFDF3'; '#ABEFC6' = '#ABEFC6'
+            '#101828' = '#101828'; '#344054' = '#344054'; '#475467' = '#475467'; '#667085' = '#667085'; '#98A2B3' = '#7D8796'
+            '#D0D5DD' = '#D0D5DD'; '#E4E7EC' = '#E4E7EC'; '#EAECF0' = '#EAECF0'; '#F2F4F7' = '#EAECF0'; '#F9FAFB' = '#F9FAFB'
+            '#F4F5F7' = '#F7F8FA'; '#CDD2D9' = '#D0D5DD'; '#C2C8D0' = '#C2C8D0'; '#66101828' = '#66101828'
+            '#FFFAEB' = '#FFFAEB'; '#FEDF89' = '#FEDF89'; '#93370D' = '#93370D'; '#B54708' = '#93370D'
+            '#FEF3F2' = '#FEE4E2'; '#E31B54' = '#B42318'; '#C01048' = '#9F1F14'
+            '#C4320A' = '#93370D'; '#FEF6EE' = '#FEF0C7'; '#5925DC' = '#1D4F91'; '#F4F3FF' = '#E6EEF9'; '#026AA2' = '#1D4F91'; '#F0F9FF' = '#E6EEF9'
+            '#3538CD' = '#0F766E'; '#B93815' = '#93370D'; '#C11574' = '#475467'; '#FDF2FA' = '#EAECF0'; '#FEFBE8' = '#FEF0C7'; '#A15C07' = '#93370D'
+            '#EC4899' = '#1D5FB4'; '#8B5CF6' = '#B45309'; '#06B6D4' = '#0D9488'
         }
     }
 }

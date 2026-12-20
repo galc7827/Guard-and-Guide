@@ -90,7 +90,7 @@ test('Mac lessons: every step kind, scene frame and scene item of LESSONS.md is 
   assert.deepEqual(itemKinds, ['from', 'subject', 'time', 'text', 'in', 'out', 'link', 'button', 'alert', 'steps', 'wave', 'face', 'code']);
   for (const k of itemKinds) assert.ok(lessonsSrc.includes('@"' + k + '"'), 'scene item ' + k);
   // the pictures' colours of the contract (the phone's bezel, the call's dark screen, the window's border, the fake alarm)
-  assert.ok(lessonsSrc.includes('0x1E2522') && lessonsSrc.includes('0x1E2B25') && lessonsSrc.includes('0xD5DAD2') && lessonsSrc.includes('kQProblem'));
+  assert.ok(lessonsSrc.includes('0x1D2939') && lessonsSrc.includes('0xD0D5DD') && lessonsSrc.includes('kQProblem'));
   assert.match(lessonsSrc, /RR\(bx, _fk == 2 \? 12 : 36\)/, 'a phone has a radius of 36 and a window of 12');
   assert.match(lessonsSrc, /kQAttention/, 'the amber of the markers');
   // a picture is only drawn: nothing in it can be clicked or followed

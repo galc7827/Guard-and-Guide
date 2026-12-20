@@ -14,8 +14,8 @@
 # Needs, on this Mac:
 #   - a "Developer ID Application" certificate in the login keychain (QAC_MAC_SIGN_ID picks one by
 #     its SHA-1 when there are several);
-#   - a notarytool keychain profile (QAC_NOTARY_PROFILE names it; when it is not set and the
-#     keychain holds exactly one, that one is used; when it holds none, this offers to make one,
+#   - a notarytool keychain profile (QAC_NOTARY_PROFILE names it; when it is not set, qac-notary
+#     if it works, else the keychain's only one; when it holds none, this offers to make one,
 #     and notarytool itself asks for the Apple ID and an app-specific password).
 # No password is passed or stored here: the login keychain is locked in an ssh session, so macOS
 # asks for this Mac's login password on this terminal, once.
@@ -57,6 +57,11 @@ echo "Signing with $NAME"
 
 # --- the notary profile -------------------------------------------------------------------------
 PROFILE="${QAC_NOTARY_PROFILE:-}"
+# qac-notary, the profile this script makes, is tried by name first: newer macOS keeps notarytool's
+# profiles where the security tool cannot list them.
+if [ -z "$PROFILE" ] && xcrun notarytool history --keychain-profile qac-notary > /dev/null 2>&1; then
+  PROFILE="qac-notary"
+fi
 if [ -z "$PROFILE" ]; then
   # notarytool keeps each profile as a keychain item named after it; only the names are read here
   PROFILES="$(security dump-keychain "$KC" 2>/dev/null | sed -n 's/.*"acct"<blob>="com\.apple\.gke\.notary\.tool\.saved-creds\.\(.*\)"$/\1/p' | sort -u)"

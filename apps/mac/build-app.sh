@@ -86,6 +86,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
 $ICONKEY
   <key>LSMinimumSystemVersion</key>
   <string>10.12</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>QAC Mac Guardian asks programs to quit before it updates them, and asks Finder to move programs you remove to the Trash.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>

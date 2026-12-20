@@ -29,6 +29,8 @@
   </array>
   <key>LSMinimumSystemVersion</key>
   <string>10.9</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>The installer asks QAC Mac Guardian to quit before it replaces it.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>

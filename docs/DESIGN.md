@@ -104,7 +104,7 @@ attention #D97706 "!"; problem #B42318 cross; update ready #1D5FB4 down arrow. P
 on a pill (Good, Needs a look, Problem, Update ready). Icon tiles 40 px, radius 10: grey #F2F4F7 /
 #344054 (default), blue #E6EEF9 / #1D4F91, amber #FEF0C7 / #93370D. Line icons, 2 px stroke.
 
-**Type.** No sign typeface: page and section headings, the score, numbers and the QAC badge are
+**Type.** No sign typeface: page and section headings, the score and numbers are
 in each system's own display font, semibold (Windows "Segoe UI Variable Display", the Mac system
 font), so nothing is downloaded or bundled. Everything else is the system font (Segoe UI Variable
 Text, the Mac system font). Sizes: page title about 32, section heading 22-23, card title 18-19,
@@ -114,7 +114,7 @@ body 15, secondary 13-14.
 Start: radius 12, 52 high). Secondary: white, edge #D0D5DD, ink text.
 
 **The sidebar** (about 248 wide): light grey #F0F2F5 with a 1 px #E4E7EC edge on its right. The
-QAC badge (a 40 px teal square, radius 10, "QAC" in white bold) beside "Computer Guardian" (or
+QAC logo (the app icon itself, 40 px: the same picture as the icon everywhere else) beside "Computer Guardian" (or
 "Mac Guardian", ink, semibold) and "Keeps this PC (or Mac) safer by keeping it up to date"
 (#667085); the pages (Home, Last report, Updates, History, Settings; then the label "TRAINING", 12
 px semibold #667085 like "NEED A HAND?", not clickable, and Scam safety, Password strength, Learn
@@ -180,7 +180,9 @@ between.
 
 **The app icon.** A teal plate (#0F766E; Windows corners 14/88; Mac 22/88 with a soft shadow) with
 "QAC" in white bold, no inner border. It replaced the blue shield, then the green sign, in
-`apps/brand` (qac.ico, qac-256.png, QAC.icns).
+`apps/brand` (qac.ico, qac-256.png, QAC.icns). Every size shows QAC: at 16, 24 and 32 px (and the
+Mac's 32 px) the letters are drawn pixel by pixel, bold, so they stay sharp. The logos inside the
+apps (the sidebar, the Mac's welcome card) are this same picture, never a separate drawing.
 
 Every page follows its mockup: Overview (score ring, glance tiles, before and after, what needs
 attention, optional extra steps, full report rows, footer), Updates (progress card and stage

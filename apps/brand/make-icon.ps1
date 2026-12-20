@@ -2,8 +2,8 @@
 # Segoe UI Bold (which Windows has). Writes qac.ico (16-256 px) and qac-256.png. Run it again to
 # redraw:
 #   powershell -ExecutionPolicy Bypass -File apps\brand\make-icon.ps1
-# Each size is drawn at its own pixel size, so the small ones stay sharp: at 16 px the plate shows
-# a bold "Q" (three letters cannot be read that small).
+# Each size is drawn at its own pixel size, so the small ones stay sharp: at 16, 24 and 32 px the
+# letters are drawn pixel by pixel (bold, on whole pixels), so "QAC" reads at every size.
 # -Icns also makes the Mac icon (needs the Mac, over ssh): the same plate with the Mac's rounder
 # corners, set on the Mac icon grid with a soft shadow; it copies the iconset to /tmp on the Mac,
 # runs iconutil there, copies QAC.icns back, and cleans up /tmp.
@@ -58,39 +58,36 @@ function New-WordPath([string]$Word, [double]$Cx, [double]$Cy, [double]$Height, 
     return $wp
 }
 
-# For the small sizes: each letter is drawn as hinted text (snapped to the pixel grid, so its
-# stems stay sharp) on the plate's teal, cut to the pixels it really covers, and set on whole pixels with $GapPx
-# between letters, the word centred and its letters' tops level. The largest letters that fit
-# $MaxW x $MaxH are used. $Family may be a narrower cut (Condensed) so the letters can be taller.
-function Get-LetterInk([string]$Ch, [string]$Family, [int]$Em) {
-    $side = $Em * 3
-    $t = New-Object Drawing.Bitmap($side, $side, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
-    $g = [Drawing.Graphics]::FromImage($t)
-    $g.Clear($script:Plate)   # on the teal itself: text smoothing onto a see-through picture comes out pale
-    $g.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-    $font = New-Object Drawing.Font((New-Object Drawing.FontFamily($Family)), [single]$Em, [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
-    $g.DrawString($Ch, $font, (New-Object Drawing.SolidBrush($script:White)), [single]$Em, [single]$Em, [Drawing.StringFormat]::GenericTypographic)
-    $g.Dispose(); $font.Dispose()
-    $x1 = $side; $y1 = $side; $x2 = -1; $y2 = -1
-    for ($y = 0; $y -lt $side; $y++) { for ($x = 0; $x -lt $side; $x++) {
-        if ($t.GetPixel($x, $y).G -gt $script:Plate.G + 24) { if ($x -lt $x1) { $x1 = $x }; if ($x -gt $x2) { $x2 = $x }; if ($y -lt $y1) { $y1 = $y }; if ($y -gt $y2) { $y2 = $y } }
-    } }
-    $rect = New-Object Drawing.Rectangle($x1, $y1, ($x2 - $x1 + 1), ($y2 - $y1 + 1))
-    $ink = $t.Clone($rect, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
-    $t.Dispose()
-    return @{ Bmp = $ink; W = $rect.Width; H = $rect.Height }
+# The small sizes' letters, pixel by pixel: '#' white, '+' half white (rounds a corner), '.' teal.
+# Rows 0 to Cap-1 are the capitals; the Q's tail hangs below them.
+$script:PixelWords = @{
+    16 = @{ Cap = 6; Gap = 1; Letters = @(
+        @('.##.', '#..#', '#..#', '#..#', '#.##', '.###', '...#'),
+        @('.##.', '#..#', '#..#', '####', '#..#', '#..#'),
+        @('.###', '#...', '#...', '#...', '#...', '.###')) }
+    24 = @{ Cap = 8; Gap = 1; Letters = @(
+        @('+####+', '##++##', '##..##', '##..##', '##..##', '##..##', '##++##', '+####+', '...##+', '....##'),
+        @('.+##+.', '.####.', '+#..#+', '##..##', '######', '######', '##..##', '##..##'),
+        @('+####', '##++#', '##...', '##...', '##...', '##...', '##++#', '+####')) }
+    32 = @{ Cap = 11; Gap = 2; Letters = @(
+        @('.+####+.', '+######+', '###++###', '##....##', '##....##', '##....##', '##....##', '##....##', '###++###', '+######+', '.+####+.', '....###.', '.....##+'),
+        @('...##...', '..+##+..', '..####..', '.+#++#+.', '.##..##.', '+#+..+#+', '##....##', '########', '########', '##....##', '##....##'),
+        @('.+#####', '+######', '###+..+', '##.....', '##.....', '##.....', '##.....', '##.....', '###+..+', '+######', '.+#####')) }
 }
-function Write-SmallWord($G, [string]$Word, [string]$Family, [double]$Cx, [double]$Cy, [double]$MaxW, [double]$MaxH, [int]$GapPx) {
-    for ($em = [int]($MaxH * 2); $em -gt 4; $em--) {
-        $ls = @(foreach ($ch in $Word.ToCharArray()) { Get-LetterInk ([string]$ch) $Family $em })
-        $w = ($ls | ForEach-Object { $_.W } | Measure-Object -Sum).Sum + $GapPx * ($ls.Count - 1)
-        $capH = ($ls | ForEach-Object { $_.H } | Measure-Object -Minimum).Minimum   # the Q's tail may hang lower
-        if ($w -le $MaxW -and $capH -le $MaxH) { break }
-        foreach ($l in $ls) { $l.Bmp.Dispose() }
+# The word centred on ($Cx, $Cy), on whole pixels.
+function Write-PixelWord($Bmp, [int]$Key, [double]$Cx, [double]$Cy) {
+    $spec = $script:PixelWords[$Key]
+    $w = ($spec.Letters | ForEach-Object { $_[0].Length } | Measure-Object -Sum).Sum + $spec.Gap * ($spec.Letters.Count - 1)
+    $x = [int][Math]::Floor($Cx - $w / 2)
+    $y = [int][Math]::Floor($Cy - $spec.Cap / 2)
+    foreach ($l in $spec.Letters) {
+        for ($r = 0; $r -lt $l.Count; $r++) { for ($c = 0; $c -lt $l[$r].Length; $c++) {
+            $k = $l[$r][$c]
+            if ($k -eq '#') { $Bmp.SetPixel($x + $c, $y + $r, $script:White) }
+            elseif ($k -eq '+') { $Bmp.SetPixel($x + $c, $y + $r, [Drawing.Color]::FromArgb(255, 0x87, 0xBA, 0xB6)) }
+        } }
+        $x += $l[0].Length + $spec.Gap
     }
-    $x = [int][Math]::Floor($Cx - $w / 2 + 0.5)
-    $y = [int][Math]::Floor($Cy - $capH / 2 + 0.5)
-    foreach ($l in $ls) { $G.DrawImageUnscaled($l.Bmp, $x, $y); $x += $l.W + $GapPx; $l.Bmp.Dispose() }
 }
 
 # Draws the plate at $Px pixels. $Mac: the Mac's rounder corners on the Mac icon grid, with a shadow.
@@ -120,13 +117,12 @@ function New-IconBitmap([int]$Px, [switch]$Mac) {
     $plate = New-RoundRect $x0 $y0 $s $s $radius
     $g.FillPath((New-Object Drawing.SolidBrush($script:Plate)), $plate)
 
-    if ($Px -le 32 -and -not $Mac) {
-        # Small sizes: the letters hinted, on whole pixels. At 16 px only the Q (three letters cannot
-        # be read that small).
-        $room = $Px - 2
-        if ($Px -le 16) { Write-SmallWord $g 'Q' ($script:FontName) ($Px / 2) ($Px / 2) ($room - 2) ($room - 3) 0 }
-        elseif ($Px -le 24) { Write-SmallWord $g 'QAC' ($script:FontName) ($Px / 2) ($Px / 2) ($room - 1) 9 1 }
-        else { Write-SmallWord $g 'QAC' ($script:FontName) ($Px / 2) ($Px / 2) ($room - 4) 12 1 }
+    # Small sizes: bold letters drawn pixel by pixel, so they stay sharp and readable. The Mac's
+    # 32 px plate is about 26 px across, so it takes the 24 px letters.
+    $key = if ($Mac) { if ($Px -eq 32) { 24 } else { 0 } } elseif ($script:PixelWords.ContainsKey($Px)) { $Px } else { 0 }
+    if ($key) {
+        $g.Dispose(); $g = $null
+        Write-PixelWord $bmp $key ($x0 + $s / 2) ($y0 + $s / 2)
     } else {
         # QAC in white, a little apart, in the middle of the plate.
         $h = $s * 0.27; $w = $s * 0.68; $track = 0.04
@@ -134,7 +130,7 @@ function New-IconBitmap([int]$Px, [switch]$Mac) {
         $word = New-WordPath 'QAC' ($x0 + $s / 2) ($y0 + $s / 2) $h $w $track
         $g.FillPath((New-Object Drawing.SolidBrush($script:White)), $word)
     }
-    $g.Dispose()
+    if ($g) { $g.Dispose() }
     return $bmp
 }
 

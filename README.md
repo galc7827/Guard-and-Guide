@@ -42,7 +42,7 @@ Two examples after a check:
 
 | Windows 10 laptop: 69, up from 10 | Older Mac: 30, up from 20 |
 |---|---|
-| ![A Windows report with a score of 69](docs/screenshots/windows-report.png) | ![A Mac report with a score of 30](docs/screenshots/mac-report.png) |
+| ![A Windows report with a score of 86](docs/screenshots/windows-report.png) | ![A Mac report with a score of 20](docs/screenshots/mac-report.png) |
 
 ## Training
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# QAC Mac Guardian: update and clean up this Mac (the update step)
+# Guard & Guide for Mac: update and clean up this Mac (the update step)
 #
 # Run by the app (through qac-update.sh), which shows the page and talks to this script through
 # files in a folder of the run (--embed). It lists every app on this Mac that is not Apple's own
@@ -371,7 +371,7 @@ app_open() {
 # --------------------------------------------------------------------- setup --
 
 if [ -z "$EMBED" ] && [ -z "$PLAN_FILE" ] && [ "$LIST_ONLY" = "0" ]; then
-  echo "  This runs from the QAC Mac Guardian app. Usage: bash update-mac.sh --data-dir DIR --embed STATE" >&2
+  echo "  This runs from the Guard & Guide app. Usage: bash update-mac.sh --data-dir DIR --embed STATE" >&2
   exit 2
 fi
 if [ -z "$DATA_DIR" ] || [ ! -f "$DATA_DIR/scan.json" ]; then
@@ -435,7 +435,7 @@ helper() {
 }
 
 say ""
-say "  QAC Mac Guardian - update and clean up"
+say "  Guard & Guide - update and clean up"
 [ "$DRY_RUN" = "1" ] && say "  Dry run: nothing is changed or saved."
 
 STATE="$TMPD/state"
@@ -689,9 +689,10 @@ PROGS=""
 STEPS=""
 BAD=0
 SKIPPED=0
-# The app macOS asks about: QAC Mac Guardian (the app passes its name), else Terminal.
+# The app macOS asks about: Guard & Guide (the app passes its name), else Terminal. Only plain
+# letters, digits, spaces, dots, dashes and "&" are taken (it goes into words on the page).
 HOST_APP="${QAC_HOST:-Terminal}"
-case "$HOST_APP" in *[!A-Za-z0-9\ .-]*|'') HOST_APP=Terminal ;; esac
+case "$HOST_APP" in *[!A-Za-z0-9\ .\&-]*|'') HOST_APP=Terminal ;; esac
 BLOCKED="macOS stopped $HOST_APP from changing this app. Allow $HOST_APP under System Settings > Privacy & Security > App Management, then try again."
 OPEN_SKIP="It was open, so it was skipped. Quit it, then update again."
 

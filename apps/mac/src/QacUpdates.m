@@ -1,4 +1,4 @@
-// QAC Mac Guardian: the Updates page. The steps (looking for
+// Guard & Guide for Mac: the Updates page. The steps (looking for
 // updates, choose, confirm, work, done), drawn natively, driving collect/update-mac.sh (run by
 // qac-update.sh) through the files of the run folder: ready, plan.json, stop, skip-N, quit-N,
 // netcheck, and progress.jsonl and choices.json, which the script writes.

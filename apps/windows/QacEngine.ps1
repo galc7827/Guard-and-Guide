@@ -1017,12 +1017,12 @@ function QacBackupApps($s) {
 }
 
 function QacIsSystemApp($a) {
-  # Apple's own apps, and QAC Mac Guardian itself, also by its name before 2.0.0 (as engine.js isSystemApp).
+  # Apple's own apps, and Guard & Guide itself, also by its names before 2.7.0 (as engine.js isSystemApp).
   $b = $a['bundleId']
   if ($b -is [string]) { if ($b.StartsWith('com.apple.', [StringComparison]::Ordinal)) { return $true } }
   elseif ((Q-True $b) -and ([string](Q-Str $b)).StartsWith('com.apple.', [StringComparison]::Ordinal)) { return $true }
   return ($a['signer'] -ceq 'Apple' -or
-    ($a['bundleId'] -is [string] -and $a['bundleId'] -ceq 'com.qac.macupdater' -and $a['name'] -is [string] -and ($a['name'] -ceq 'QAC Mac Guardian' -or $a['name'] -ceq 'QAC Mac Updater')))
+    ($a['bundleId'] -is [string] -and $a['bundleId'] -ceq 'com.qac.macupdater' -and $a['name'] -is [string] -and ($a['name'] -ceq 'Guard & Guide' -or $a['name'] -ceq 'QAC Mac Guardian' -or $a['name'] -ceq 'QAC Mac Updater')))
 }
 function Q-Str-Or($v) { if (Q-True $v) { return $v } return '' }
 # "Uninstall Torch" or "Torch Uninstaller" beside Torch: part of that app (as engine.js uninstallerOf).

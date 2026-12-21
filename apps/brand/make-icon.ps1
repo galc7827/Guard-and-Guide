@@ -1,10 +1,10 @@
-# QAC icon (docs\DESIGN.md "The app icon", the Clear look): a teal plate with "QAC" in white, in
-# Segoe UI Bold (which Windows has). Writes qac.ico (16-256 px) and qac-256.png. Run it again to
-# redraw:
+# The Guard & Guide icon (docs\DESIGN.md "The app icon"): on a deep navy plate, the score ring in
+# teal closing on a white tick. Writes qac.ico (16-256 px) and qac-256.png. Run it again to redraw:
 #   powershell -ExecutionPolicy Bypass -File apps\brand\make-icon.ps1
-# Each size is drawn at its own pixel size, so the small ones stay sharp: at 16, 24 and 32 px the
-# letters are drawn pixel by pixel (bold, on whole pixels), so "QAC" reads at every size.
-# -Icns also makes the Mac icon (needs the Mac, over ssh): the same plate with the Mac's rounder
+# Drawn on a 128 grid: plate corners 28; ring centred at (64,64), radius 34, a 300-degree arc whose
+# gap is at the upper right; tick through (49,65) (59,75) (80,53). Each size is drawn at its own
+# pixel size, with thicker lines at 16, 24 and 32 px so the ring and tick stay clear.
+# -Icns also makes the Mac icon (needs the Mac, over ssh): the same picture with the Mac's rounder
 # corners, set on the Mac icon grid with a soft shadow; it copies the iconset to /tmp on the Mac,
 # runs iconutil there, copies QAC.icns back, and cleans up /tmp.
 # Pure ASCII.
@@ -13,9 +13,9 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $here = $PSScriptRoot
 
-$script:Plate = [Drawing.Color]::FromArgb(255, 0x0F, 0x76, 0x6E)   # teal #0F766E
+$script:Plate = [Drawing.Color]::FromArgb(255, 0x0F, 0x2A, 0x3D)   # deep navy #0F2A3D
+$script:Ring = [Drawing.Color]::FromArgb(255, 0x2D, 0xD4, 0xBF)    # teal #2DD4BF
 $script:White = [Drawing.Color]::White
-$script:FontName = 'Segoe UI'
 
 # A rounded rectangle as a path.
 function New-RoundRect([double]$X, [double]$Y, [double]$W, [double]$H, [double]$R) {
@@ -29,68 +29,7 @@ function New-RoundRect([double]$X, [double]$Y, [double]$W, [double]$H, [double]$
     return $p
 }
 
-# The letters as one path, a little apart, centred on their real outline (cap height),
-# scaled so the word is $Height tall or $MaxW wide, whichever is smaller. Filled by the nonzero
-# rule: the font's letters are made of overlapping outlines.
-function New-WordPath([string]$Word, [double]$Cx, [double]$Cy, [double]$Height, [double]$MaxW, [double]$Track) {
-    $fam = New-Object Drawing.FontFamily($script:FontName)
-    $em = 1000.0
-    $wp = New-Object Drawing.Drawing2D.GraphicsPath([Drawing.Drawing2D.FillMode]::Winding)
-    $x = 0.0
-    foreach ($ch in $Word.ToCharArray()) {
-        $lp = New-Object Drawing.Drawing2D.GraphicsPath([Drawing.Drawing2D.FillMode]::Winding)
-        $lp.AddString([string]$ch, $fam, [int][Drawing.FontStyle]::Bold, [single]$em, (New-Object Drawing.PointF(0, 0)), [Drawing.StringFormat]::GenericTypographic)
-        $b = $lp.GetBounds()
-        $m = New-Object Drawing.Drawing2D.Matrix
-        $m.Translate([single]($x - $b.X), 0)
-        $lp.Transform($m)
-        $wp.AddPath($lp, $false)
-        $x += $b.Width + $Track * $em
-        $lp.Dispose()
-    }
-    $b = $wp.GetBounds()
-    $k = [Math]::Min($Height / $b.Height, $MaxW / $b.Width)
-    $m = New-Object Drawing.Drawing2D.Matrix
-    $m.Translate([single]$Cx, [single]$Cy)
-    $m.Scale([single]$k, [single]$k)
-    $m.Translate([single](-($b.X + $b.Width / 2)), [single](-($b.Y + $b.Height / 2)))
-    $wp.Transform($m)
-    return $wp
-}
-
-# The small sizes' letters, pixel by pixel: '#' white, '+' half white (rounds a corner), '.' teal.
-# Rows 0 to Cap-1 are the capitals; the Q's tail hangs below them.
-$script:PixelWords = @{
-    16 = @{ Cap = 6; Gap = 1; Letters = @(
-        @('.##.', '#..#', '#..#', '#..#', '#.##', '.###', '...#'),
-        @('.##.', '#..#', '#..#', '####', '#..#', '#..#'),
-        @('.###', '#...', '#...', '#...', '#...', '.###')) }
-    24 = @{ Cap = 8; Gap = 1; Letters = @(
-        @('+####+', '##++##', '##..##', '##..##', '##..##', '##..##', '##++##', '+####+', '...##+', '....##'),
-        @('.+##+.', '.####.', '+#..#+', '##..##', '######', '######', '##..##', '##..##'),
-        @('+####', '##++#', '##...', '##...', '##...', '##...', '##++#', '+####')) }
-    32 = @{ Cap = 11; Gap = 2; Letters = @(
-        @('.+####+.', '+######+', '###++###', '##....##', '##....##', '##....##', '##....##', '##....##', '###++###', '+######+', '.+####+.', '....###.', '.....##+'),
-        @('...##...', '..+##+..', '..####..', '.+#++#+.', '.##..##.', '+#+..+#+', '##....##', '########', '########', '##....##', '##....##'),
-        @('.+#####', '+######', '###+..+', '##.....', '##.....', '##.....', '##.....', '##.....', '###+..+', '+######', '.+#####')) }
-}
-# The word centred on ($Cx, $Cy), on whole pixels.
-function Write-PixelWord($Bmp, [int]$Key, [double]$Cx, [double]$Cy) {
-    $spec = $script:PixelWords[$Key]
-    $w = ($spec.Letters | ForEach-Object { $_[0].Length } | Measure-Object -Sum).Sum + $spec.Gap * ($spec.Letters.Count - 1)
-    $x = [int][Math]::Floor($Cx - $w / 2)
-    $y = [int][Math]::Floor($Cy - $spec.Cap / 2)
-    foreach ($l in $spec.Letters) {
-        for ($r = 0; $r -lt $l.Count; $r++) { for ($c = 0; $c -lt $l[$r].Length; $c++) {
-            $k = $l[$r][$c]
-            if ($k -eq '#') { $Bmp.SetPixel($x + $c, $y + $r, $script:White) }
-            elseif ($k -eq '+') { $Bmp.SetPixel($x + $c, $y + $r, [Drawing.Color]::FromArgb(255, 0x87, 0xBA, 0xB6)) }
-        } }
-        $x += $l[0].Length + $spec.Gap
-    }
-}
-
-# Draws the plate at $Px pixels. $Mac: the Mac's rounder corners on the Mac icon grid, with a shadow.
+# Draws the icon at $Px pixels. $Mac: the Mac's rounder corners on the Mac icon grid, with a shadow.
 function New-IconBitmap([int]$Px, [switch]$Mac) {
     $bmp = New-Object Drawing.Bitmap($Px, $Px, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [Drawing.Graphics]::FromImage($bmp)
@@ -112,24 +51,30 @@ function New-IconBitmap([int]$Px, [switch]$Mac) {
         $pad = if ($Px -ge 48) { [Math]::Round($Px * 0.03) } else { 0 }
         $s = $Px - 2 * $pad
         $x0 = $pad; $y0 = $pad
-        $radius = $s * 14.0 / 88.0
+        $radius = $s * 28.0 / 128.0
     }
     $plate = New-RoundRect $x0 $y0 $s $s $radius
     $g.FillPath((New-Object Drawing.SolidBrush($script:Plate)), $plate)
 
-    # Small sizes: bold letters drawn pixel by pixel, so they stay sharp and readable. The Mac's
-    # 32 px plate is about 26 px across, so it takes the 24 px letters.
-    $key = if ($Mac) { if ($Px -eq 32) { 24 } else { 0 } } elseif ($script:PixelWords.ContainsKey($Px)) { $Px } else { 0 }
-    if ($key) {
-        $g.Dispose(); $g = $null
-        Write-PixelWord $bmp $key ($x0 + $s / 2) ($y0 + $s / 2)
-    } else {
-        # QAC in white, a little apart, in the middle of the plate.
-        $h = $s * 0.27; $w = $s * 0.68; $track = 0.04
-        if ($Px -le 48 -and -not $Mac) { $h = $s * 0.31; $w = $s * 0.78; $track = 0.04 }
-        $word = New-WordPath 'QAC' ($x0 + $s / 2) ($y0 + $s / 2) $h $w $track
-        $g.FillPath((New-Object Drawing.SolidBrush($script:White)), $word)
-    }
+    # The ring and the tick, on the 128 grid of the plate. Thicker lines at the small sizes (the
+    # Mac's 32 px plate is about 26 px across, so it takes the 24 px lines).
+    $k = $s / 128.0
+    $small = if ($Mac) { if ($Px -le 32) { 24 } else { 0 } } else { $Px }
+    $ringW = 10; $tickW = 9
+    if ($small -eq 16) { $ringW = 14; $tickW = 13 } elseif ($small -eq 24 -or $small -eq 32) { $ringW = 12; $tickW = 11 }
+    $r = 34 * $k
+    $ring = New-Object Drawing.Pen($script:Ring, [single]($ringW * $k))
+    $ring.StartCap = 'Round'; $ring.EndCap = 'Round'
+    # From 20 degrees above the 3 o'clock line, clockwise round to 80 degrees above it.
+    $g.DrawArc($ring, [single]($x0 + 64 * $k - $r), [single]($y0 + 64 * $k - $r), [single](2 * $r), [single](2 * $r), [single]-20, [single]300)
+    $tick = New-Object Drawing.Pen($script:White, [single]($tickW * $k))
+    $tick.StartCap = 'Round'; $tick.EndCap = 'Round'; $tick.LineJoin = 'Round'
+    $pts = [Drawing.PointF[]]@(
+        (New-Object Drawing.PointF([single]($x0 + 49 * $k), [single]($y0 + 65 * $k))),
+        (New-Object Drawing.PointF([single]($x0 + 59 * $k), [single]($y0 + 75 * $k))),
+        (New-Object Drawing.PointF([single]($x0 + 80 * $k), [single]($y0 + 53 * $k))))
+    $g.DrawLines($tick, $pts)
+    $ring.Dispose(); $tick.Dispose()
     if ($g) { $g.Dispose() }
     return $bmp
 }

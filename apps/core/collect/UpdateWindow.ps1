@@ -1,4 +1,4 @@
-# QAC Computer Guardian: the update screens on Windows (WPF), built inside the app's window. They
+# Guard & Guide: the update screens on Windows (WPF), built inside the app's window. They
 # walk through the whole update step: Choose (system updates and a choice for every program),
 # Update (live progress; the work runs in a background runspace using UpdateCore.ps1), and Done.
 # Dot-sourced by Update-Windows.ps1 after UpdateCore.ps1.
@@ -11,7 +11,7 @@ $script:Dot = '  ' + [char]0x00B7 + '  '
 $script:WindowXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="QAC Computer Guardian" Width="1140" Height="790" MinWidth="960" MinHeight="620"
+        Title="Guard &amp; Guide" Width="1140" Height="790" MinWidth="960" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#F4F5F7"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#101828"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -1698,7 +1698,7 @@ function Set-PreviewState([string]$Screen) {
 }
 
 # ------------------------------------------------------------------ the QAC app's look --
-# Inside QAC Computer Guardian (Set-QacTheme 'qac', with its pages' parts from apps\windows\QacPages.ps1
+# Inside Guard & Guide (Set-QacTheme 'qac', with its pages' parts from apps\windows\QacPages.ps1
 # loaded), these screens follow its mockups (docs\DESIGN.md "The QAC look"): a page heading, the
 # progress in a card, the steps grouped (Safety first, Programs, Windows and drivers) as rows with a
 # tile and a status on the right, and the end as a card (done, or nothing was updated) with the

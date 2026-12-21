@@ -1,4 +1,4 @@
-// QAC Mac Guardian: the Overview, History, Settings and Checking pages, in the QAC look (the score
+// Guard & Guide for Mac: the Overview, History, Settings and Checking pages, in the QAC look (the score
 // as a ring, cards, line icons; docs/DESIGN.md). All drawn natively.
 #import "Qac.h"
 
@@ -337,7 +337,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     bd.color = QC(kQGreen);
     [c addSubview:bd];
     CGFloat x0 = 32 + bd.frame.size.width + 28, w = QW - x0 - 32;
-    NSTextField *h = QText(c, @"Welcome to QAC Mac Guardian", QSignFont(34), QC(kQInk), x0, 28, w);
+    NSTextField *h = QText(c, @"Welcome to Guard & Guide", QSignFont(34), QC(kQInk), x0, 28, w);
     NSTextField *t = QText(c, @"A check looks at your Mac: its storage, security settings, updates and apps. It takes a few minutes and changes nothing. Then you see a score, and what to do about anything that needs your attention.", QF(17, NO), QC(kQText2), x0, NSMaxY(h.frame) + 10, w);
     QBtn(c, @"Check my Mac", 0, self, @selector(ovCheck:), x0, NSMaxY(t.frame) + 20);
     c.frame = NSMakeRect(0, y, QW, NSMaxY(t.frame) + 20 + kQBtnH + 28);
@@ -922,10 +922,10 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     QButton *u = QBtn(c, @"Uninstall...", 2, self, @selector(uninstallPressed:), 0, 0);
     [u setFrameOrigin:NSMakePoint(QW - 28 - u.frame.size.width, (c.frame.size.height - kQBtnH) / 2)];
   } else {
-    c = [self settingsCard:@"Uninstall" text:@"Quit the app, then open the Applications folder and drag QAC Mac Guardian to the Trash. If you used the reminder, turn it off above first. Your saved checks stay in the folder named under Privacy; drag that folder to the Trash too if you do not want them." y:y right:0];
+    c = [self settingsCard:@"Uninstall" text:@"Quit the app, then open the Applications folder and drag Guard & Guide to the Trash. If you used the reminder, turn it off above first. Your saved checks stay in the folder named under Privacy; drag that folder to the Trash too if you do not want them." y:y right:0];
   }
   y = NSMaxY(c.frame) + 20;
-  QLine(col, @"QAC Mac Guardian, version " QAC_VERSION, QF(13, NO), QC(kQText4), 4, y, 300, NSTextAlignmentLeft);
+  QLine(col, @"Guard & Guide, version " QAC_VERSION, QF(13, NO), QC(kQText4), 4, y, 300, NSTextAlignmentLeft);
   // a small "About" at the end of the footer line: words only, in teal (it opens the About sheet)
   NSButton *ab = [NSButton buttonWithTitle:@"About" target:self action:@selector(aboutPressed:)];
   ab.bordered = NO;

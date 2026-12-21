@@ -1,7 +1,7 @@
-# QAC Computer Guardian: small WPF helpers for the update screens (UpdateWindow.ps1): themes, brushes, text, Segoe MDL2 glyphs and status circles.
+# Guard & Guide: small WPF helpers for the update screens (UpdateWindow.ps1): themes, brushes, text, Segoe MDL2 glyphs and status circles.
 # Dot-sourced after PresentationFramework is loaded.
 
-# Themes. With no theme the screens keep their plain look. The QAC Computer Guardian app turns
+# Themes. With no theme the screens keep their plain look. The Guard & Guide app turns
 # on its own (Set-QacTheme 'qac') before it builds the update screens inside its window: then every
 # colour given to Get-Brush, and every colour and heading font in a window's XAML passed through
 # ConvertTo-QacThemed, is swapped for the QAC look (docs\DESIGN.md, Clear: teal for the blues). Kept when this file

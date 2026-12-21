@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- QAC Mac Guardian and its installer, signed for a release (apps/mac/sign-release.sh): with the
+<!-- Guard &amp; Guide and its installer, signed for a release (apps/mac/sign-release.sh): with the
      hardened runtime, an app may send Apple Events only with this. Their scripts do, through
      osascript: to ask an app to quit before it is updated, and to have Finder move an app to the
      Trash. -->

@@ -67,8 +67,8 @@ test('the Settings footer suits anyone who shares the app: it names no street or
 // About (docs/DESIGN.md): a button at the end of Settings' footer, the same words in both apps, and
 // no email, phone or web address in it.
 const ABOUT = {
-  Windows: { files: ['apps/windows/QacWindow.xaml.ps1', 'apps/windows/QacApp.ps1', 'apps/windows/QacPages.ps1'], words: ['QAC Computer Guardian', 'Checks this computer, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this computer. They are never sent anywhere.', 'Craft and Logic Studio'] },
-  Mac: { files: ['apps/mac/src/QacPages.m', 'apps/mac/src/QacMain.m'], words: ['QAC Mac Guardian', 'Checks this Mac, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this Mac. They are never sent anywhere.', 'Craft and Logic Studio'] },
+  Windows: { files: ['apps/windows/QacWindow.xaml.ps1', 'apps/windows/QacApp.ps1', 'apps/windows/QacPages.ps1'], words: ['Guard & Guide for Windows', 'Checks this computer, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this computer. They are never sent anywhere.', 'Free and open source, under the MIT License.', 'Craft and Logic Studio'] },
+  Mac: { files: ['apps/mac/src/QacPages.m', 'apps/mac/src/QacMain.m'], words: ['Guard & Guide for Mac', 'Checks this Mac, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this Mac. They are never sent anywhere.', 'Free and open source, under the MIT License.', 'Craft and Logic Studio'] },
 };
 test('About: docs/DESIGN.md gives its words', () => {
   const flat = DESIGN.replace(/\n\s*/g, ' ');

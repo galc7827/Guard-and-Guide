@@ -1,4 +1,4 @@
-# QAC Computer Guardian, for development: builds "apps\windows\bin\QAC Computer Guardian.exe" from
+# Guard & Guide, for development: builds "apps\windows\bin\Guard and Guide.exe" from
 # QacLauncher.cs, with the .NET Framework 4 compiler that Windows includes, and writes
 # built.sha256, which the tests check, so a changed source cannot be left with an old program.
 # The icon is apps\brand\qac.ico.
@@ -14,7 +14,7 @@ $repo = Split-Path -Parent (Split-Path -Parent $here)
 if ($Sign -and (Test-Path -LiteralPath (Join-Path $repo '.git'))) { throw '-Sign is only for the copy tools\qac-build\release-windows.ps1 makes (a signed program is never committed): run that.' }
 $bin = Join-Path $repo 'apps\windows\bin'
 [void][IO.Directory]::CreateDirectory($bin)
-$exe = Join-Path $bin 'QAC Computer Guardian.exe'
+$exe = Join-Path $bin 'Guard and Guide.exe'
 
 $icoRel = 'apps/brand/qac.ico'
 $ico = Join-Path $repo $icoRel
@@ -36,7 +36,7 @@ $lines = @(
     (Get-Sha (Join-Path $here 'QacLauncher.cs') $true) + '  tools/qac-launcher/QacLauncher.cs'
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-launcher/app.manifest'
     (Get-Sha $ico $false) + '  ' + $icoRel
-    (Get-Sha $exe $false) + '  apps/windows/bin/QAC Computer Guardian.exe'
+    (Get-Sha $exe $false) + '  apps/windows/bin/Guard and Guide.exe'
 )
 [IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")
 Write-Host "Built $exe"

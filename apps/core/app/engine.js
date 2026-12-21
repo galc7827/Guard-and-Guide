@@ -264,10 +264,10 @@
   // tampered file can't put anything else into the app.
   const ICON_RX = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
   function safeIcon(v) { return typeof v === 'string' && v.length < 40000 && ICON_RX.test(v) ? v : null; }
-  // Apple's own apps, and QAC Mac Guardian itself (its signature is not a known developer's, so
+  // Apple's own apps, and Guard & Guide itself (its signature is not a known developer's, so
   // it would otherwise be listed as an unusual program).
   function isSystemApp(a) {
-    return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || (a.bundleId === 'com.qac.macupdater' && (a.name === 'QAC Mac Guardian' || a.name === 'QAC Mac Updater'));
+    return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || (a.bundleId === 'com.qac.macupdater' && (a.name === 'Guard & Guide' || a.name === 'QAC Mac Guardian' || a.name === 'QAC Mac Updater'));
   }
 
   // Every program worth a second look: known unwanted programs, remote-control apps, outdated

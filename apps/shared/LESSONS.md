@@ -1,6 +1,6 @@
 # Scam safety lessons (both apps)
 
-A short course inside QAC Computer Guardian and QAC Mac Guardian on the scams AI makes more
+A short course inside Guard & Guide (Windows and Mac) on the scams AI makes more
 convincing. For adults who are not technical: one idea per screen, big buttons, plain words, calm
 tone (what to do, not how scary it is). Engaging through realistic pictures of what a scam looks
 like, red flags that appear one by one, and a quick "would you fall for it?" question in each

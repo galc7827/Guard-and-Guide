@@ -1,4 +1,4 @@
-# QAC Computer Guardian, for development: builds "Install QAC Computer Guardian <version>.exe" (into
+# Guard & Guide, for development: builds "Install Guard and Guide <version>.exe" (into
 # apps\install) from Installer.cs, with the .NET Framework 4 compiler that Windows includes. Every
 # file it installs (tools\qac-build\windows-payload.ps1 lists them) is built into it, so the exe
 # works on its own: build the app (tools\qac-launcher\build.ps1) first. It writes built.sha256, which
@@ -14,11 +14,11 @@ $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $here)
 if ($Sign -and (Test-Path -LiteralPath (Join-Path $repo '.git'))) { throw '-Sign is only for the copy tools\qac-build\release-windows.ps1 makes (a signed program is never committed): run that.' }
-# Its name carries the version (VERSION), such as "Install QAC Computer Guardian 2.4.0.exe", so a
+# Its name carries the version (VERSION), such as "Install Guard and Guide 2.7.0.exe", so a
 # copy says which one it is. Installers of other versions in apps\install are removed once it is built.
 $version = ([IO.File]::ReadAllText((Join-Path $repo 'VERSION'))).Trim()
 if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'VERSION is not a version such as 2.4.0.' }
-$name = 'Install QAC Computer Guardian ' + $version + '.exe'
+$name = 'Install Guard and Guide ' + $version + '.exe'
 $exe = Join-Path $repo ('apps\install\' + $name)
 $ico = Join-Path $repo 'apps\brand\qac.ico'
 if (-not (Test-Path $ico)) { throw 'apps\brand\qac.ico is missing: run apps\brand\make-icon.ps1 first.' }
@@ -40,9 +40,10 @@ if (-not (Test-Path $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Fra
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$exe" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll @res (Join-Path $here 'Installer.cs')
 if ($LASTEXITCODE) { throw "csc failed ($LASTEXITCODE)." }
 if ($Sign) { & (Join-Path $repo 'tools\signing\sign-windows.ps1') -Files $exe }
-foreach ($old in [IO.Directory]::GetFiles((Join-Path $repo 'apps\install'), 'Install QAC Computer Guardian*.exe')) {
+# Older builds go, also those under the app's earlier name (QAC Computer Guardian, before 2.7.0).
+foreach ($old in [IO.Directory]::GetFiles((Join-Path $repo 'apps\install'), 'Install *.exe')) {
     $n = [IO.Path]::GetFileName($old)
-    if ($n -ne $name -and $n -match '^Install QAC Computer Guardian( [0-9.]+)?\.exe$') { Remove-Item -LiteralPath $old -Force }
+    if ($n -ne $name -and $n -match '^Install (Guard and Guide|QAC Computer Guardian)( [0-9.]+)?\.exe$') { Remove-Item -LiteralPath $old -Force }
 }
 
 # Text files are hashed without carriage returns, so line endings do not matter.

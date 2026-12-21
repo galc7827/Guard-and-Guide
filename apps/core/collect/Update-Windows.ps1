@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    QAC Computer Guardian: the Windows update step.
+    Guard & Guide: the Windows update step.
 
 .DESCRIPTION
     Builds the update screens inside the app's window: every program with a newer version (from
@@ -94,7 +94,7 @@ Initialize-Upd @{
     PretendNoRestore = [bool]($PretendNoRestorePoint -and $DryRun); WindowsSupport = $WindowsSupport; Windows11 = $Windows11
 }
 
-# Inside the QAC Computer Guardian window: build the update UI in its ContentControl and return
+# Inside the Guard & Guide window: build the update UI in its ContentControl and return
 # at once (this script must be dot-sourced so the window's handlers can find the functions).
 if ($EmbedIn) {
     . ([IO.Path]::Combine($ScriptDir, 'UpdateWindow.ps1'))
@@ -107,7 +107,7 @@ if ($EmbedIn) {
 # Without the app's window this script only lists the choices (-ListOnly) or carries out a plan
 # (-PlanFile); both are for tests and automation.
 if (-not $ListOnly -and -not $PlanFile) {
-    Write-Host '  Update-Windows.ps1 runs inside the QAC Computer Guardian window (-EmbedIn).' -ForegroundColor Yellow
+    Write-Host '  Update-Windows.ps1 runs inside the Guard & Guide window (-EmbedIn).' -ForegroundColor Yellow
     exit 2
 }
 
@@ -117,7 +117,7 @@ if (-not $ListOnly -and -not $DryRun -and -not (Test-Admin)) {
 }
 
 Say ''
-Say '  QAC Computer Guardian - update and clean up' 'Cyan'
+Say '  Guard & Guide - update and clean up' 'Cyan'
 Say '  Looking at this PC...'
 $global:QacCoreUpd.MySid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $global:QacCoreUpd.SignedIn = Get-SignedInSids

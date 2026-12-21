@@ -1,4 +1,4 @@
-// QAC Mac Guardian: files, dates and the report (the shared engine, run by JavaScriptCore).
+// Guard & Guide for Mac: files, dates and the report (the shared engine, run by JavaScriptCore).
 #import "Qac.h"
 
 NSString *QStr(id v) {
@@ -363,7 +363,7 @@ static NSString *IsoOf(NSDate *d) {
     }
     [h appendString:@"</div>"];
   }
-  [h appendString:@"<p class=\"sub\">Made by QAC Mac Guardian. Nothing on this Mac was changed by the check.</p></body></html>"];
+  [h appendString:@"<p class=\"sub\">Made by Guard &amp; Guide. Nothing on this Mac was changed by the check.</p></body></html>"];
   return h;
 }
 

@@ -1,5 +1,5 @@
 'use strict';
-// QAC Computer Guardian, the "Scam safety" lessons on Windows (apps/windows/QacLessonsPage.ps1; what they
+// Guard & Guide, the "Scam safety" lessons on Windows (apps/windows/QacLessonsPage.ps1; what they
 // show and keep: apps/shared/LESSONS.md, the words: apps/shared/lessons.json). The page is built in WPF
 // without a window. Every word asserted here is read from lessons.json: this file never repeats one.
 // Windows only.

@@ -1,4 +1,4 @@
-// QAC Mac Guardian: the window, the navigation rail and the runs of the check and the updates.
+// Guard & Guide for Mac: the window, the navigation rail and the runs of the check and the updates.
 //
 // One window: a rail on the left (Overview, Updates, History, Settings, and under "Training" Scam
 // safety, Password strength, Learn about AI) and the page beside it.
@@ -6,7 +6,7 @@
 // update-mac.sh) have no window of their own: this window shows their progress, and
 // talks to them through files in a folder of the run.
 //
-// Data: ~/Library/Application Support/QAC Mac Guardian (checks/<stamp>/scan.json, update.json,
+// Data: ~/Library/Application Support/Guard and Guide (checks/<stamp>/scan.json, update.json,
 // settings.json). Started with --reminder (by the reminder LaunchAgent) it shows a small notice
 // instead, and only when the last check is old. Test settings, from the environment or from
 // Contents/Resources/qac-env.txt (NAME=value lines): QAC_DATA_DIR, QAC_AGENTS_DIR, QAC_QUICK,
@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static NSString *const kName = @"QAC Mac Guardian";
+static NSString *const kName = @"Guard & Guide";
 static NSString *const kVersion = QAC_VERSION;
 CGFloat QW = kQColMax, kQRailW = kQRailWide;
 
@@ -65,8 +65,8 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
 }
 
 // ------------------------------------------------------------------ the window
-// The sidebar: a soft grey from the top of the window (under its buttons) to the bottom, the QAC
-// badge, the pages, and at the foot the version.
+// The sidebar: a soft grey from the top of the window (under its buttons) to the bottom, the
+// badge (the app icon), the pages, and at the foot the version.
 - (void)makeRail:(CGFloat)h {
   // In a narrow window a rail of icons (each page's name in its tooltip); in a short one the list
   // is tighter, so that the version line keeps its room (docs/DESIGN.md "Small screens").
@@ -84,11 +84,11 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   if (!narrow) {
   // the name, and under it the tagline in two short lines
   CGFloat tx = 20 + bs.width + 10, tw = kQRailW - tx - 10;
-  NSTextField *n = QLine(rail, @"Mac Guardian", QF(15, YES), QC(kQInk), tx, 48, tw, NSTextAlignmentLeft);
+  NSTextField *n = QLine(rail, kName, QF(15, YES), QC(kQInk), tx, 48, tw, NSTextAlignmentLeft);
   NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
   ps.lineSpacing = 1;
   NSTextField *tag = [NSTextField wrappingLabelWithString:@""];
-  tag.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Keeps this Mac safer by keeping it up to date" attributes:@{NSFontAttributeName: QF(12, NO), NSForegroundColorAttributeName: QC(0x667085), NSParagraphStyleAttributeName: ps}];
+  tag.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Keeps this Mac up to date and teaches you to stay safe online" attributes:@{NSFontAttributeName: QF(12, NO), NSForegroundColorAttributeName: QC(0x667085), NSParagraphStyleAttributeName: ps}];
   tag.selectable = NO;
   tag.frame = NSMakeRect(tx, NSMaxY(n.frame) + 1, tw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
   [rail addSubview:tag];
@@ -878,7 +878,8 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 }
 
 // About: the app's icon and name, its version (the app's own, never typed in) and release day, what
-// it does, that the checks stay on this Mac, and on a line of its own, a little apart, who made it
+// it does, that the checks stay on this Mac, that it is free and open source (the MIT License, plain
+// words, no link), and on a line of its own, a little apart, who made it
 // (its name only, never a link), with Close. Its own small sheet, so that every line is centred on
 // every macOS (an alert's words are not, before macOS 11). From the small "About" at the foot of
 // Settings and from the app menu. No email, phone or web address.
@@ -890,8 +891,9 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 #else
   NSString *line = QAboutVersion(nil);
 #endif
-  NSArray *texts = @[kName, line, @"Checks this Mac, helps keep it up to date, and teaches how to stay safe online.",
-                     @"Your checks stay on this Mac. They are never sent anywhere.", @"Craft and Logic Studio"];
+  NSArray *texts = @[[kName stringByAppendingString:@" for Mac"], line, @"Checks this Mac, helps keep it up to date, and teaches how to stay safe online.",
+                     @"Your checks stay on this Mac. They are never sent anywhere.", @"Free and open source, under the MIT License.",
+                     @"Craft and Logic Studio"];
   CGFloat w = 380, iw = w - 48;
   QFlip *v = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w, 400)];
   NSImageView *icon = [NSImageView imageViewWithImage:[NSApp applicationIconImage]];
@@ -902,8 +904,9 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   NSTextField *t1 = AboutLine(v, texts[1], QF(13, NO), QC(kQText3), NSMaxY(t0.frame) + 4, iw);
   NSTextField *t2 = AboutLine(v, texts[2], QF(14, NO), QC(kQText2), NSMaxY(t1.frame) + 16, iw);
   NSTextField *t3 = AboutLine(v, texts[3], QF(14, NO), QC(kQText2), NSMaxY(t2.frame) + 10, iw);
-  NSTextField *t4 = AboutLine(v, texts[4], QF(13, NO), QC(kQText4), NSMaxY(t3.frame) + 20, iw);
-  QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, NSMaxY(t4.frame) + 22);
+  NSTextField *t4 = AboutLine(v, texts[4], QF(13, NO), QC(kQText3), NSMaxY(t3.frame) + 10, iw);
+  NSTextField *t5 = AboutLine(v, texts[5], QF(13, NO), QC(kQText4), NSMaxY(t4.frame) + 20, iw);
+  QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, NSMaxY(t5.frame) + 22);
   [b setFrameOrigin:NSMakePoint(floor((w - b.frame.size.width) / 2), b.frame.origin.y)];
   b.keyEquivalent = @"\r";
   CGFloat h = NSMaxY(b.frame) + 24;
@@ -914,7 +917,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   [p setAccessibilityLabel:[@"About " stringByAppendingString:kName]];
   self.aboutSheet = p;
   self.aboutTexts = texts;
-  self.aboutCredit = t4;
+  self.aboutCredit = t5;
   __weak QApp *me = self;
   [self.win beginSheet:p completionHandler:^(NSModalResponse r) { me.aboutSheet = nil; me.aboutTexts = nil; me.aboutCredit = nil; }];
 }
@@ -924,7 +927,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   NSString *script = [self.dataDir stringByAppendingPathComponent:@"uninstall-qac-mac.sh"];
   if (!QExists(script)) return;
   NSAlert *a = [[NSAlert alloc] init];
-  a.messageText = @"Uninstall QAC Mac Guardian?";
+  a.messageText = [NSString stringWithFormat:@"Uninstall %@?", kName];
   a.informativeText = @"This removes the app and its reminder from this Mac.\n\nDo you want to keep your past computer checks, in case you install it again later?";
   [a addButtonWithTitle:@"Keep my checks"];
   [a addButtonWithTitle:@"Remove everything"];
@@ -1170,7 +1173,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   self.resDir = [[NSBundle mainBundle] resourcePath];
   self.envText = QReadFile([self.resDir stringByAppendingPathComponent:@"qac-env.txt"]) ?: @"";
   NSString *d = [self envVal:@"QAC_DATA_DIR"];
-  self.dataDir = d.length ? d : [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/QAC Mac Guardian"];
+  self.dataDir = d.length ? d : [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Guard and Guide"];
   // leftover work folders of an app that was ended roughly
   NSString *tmp = NSTemporaryDirectory();
   for (NSString *x in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:tmp error:nil]) {

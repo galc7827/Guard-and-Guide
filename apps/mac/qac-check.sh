@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# QAC Mac Guardian: runs one check of this Mac with no window of its own, for the app.
+# Guard & Guide for Mac: runs one check of this Mac with no window of its own, for the app.
 #
 #   bash qac-check.sh RES RUNDIR DATA [WATCHPID]
 #     RES       the app's Resources folder (collect/assess-mac.sh is inside it)
@@ -50,7 +50,7 @@ disk_full() {
   [ "$k" -lt 102400 ]
 }
 if [ ! -f "$RES/collect/assess-mac.sh" ]; then
-  mkdir -p "$RUN" 2>/dev/null && end_with "The check could not start because part of the app is missing. Install QAC Mac Guardian again."
+  mkdir -p "$RUN" 2>/dev/null && end_with "The check could not start because part of the app is missing. Install Guard & Guide again."
   exit 2
 fi
 mkdir -p "$RUN" || exit 1
@@ -102,7 +102,7 @@ ARGS=(--scan-file "$W/scan.json")
 [ -n "${QAC_QUICK:-}" ] && ARGS=("${ARGS[@]}" --quick)
 # The app's own program runs the JavaScript (its --run-js mode; see QacJsHost.m), so the
 # step works where JavaScript for Automation cannot start. Not when RES is not inside the app.
-JSH="$(cd "$RES/.." 2>/dev/null && pwd -P)/MacOS/QAC Mac Guardian"
+JSH="$(cd "$RES/.." 2>/dev/null && pwd -P)/MacOS/Guard and Guide"
 [ -f "$JSH" ] && [ -x "$JSH" ] || JSH=""
 QAC_JS_HOST="$JSH" QAC_SCRATCH="$W/scan" bash "$RES/collect/assess-mac.sh" "${ARGS[@]}" < /dev/null > "$W/child.out" 2> "$W/child.err" &
 CHILD=$!

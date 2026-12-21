@@ -1,4 +1,4 @@
-# QAC, for a release: makes "Install QAC Computer Guardian <version>.exe" signed with Microsoft
+# QAC, for a release: makes "Install Guard and Guide <version>.exe" signed with Microsoft
 # Artifact Signing (tools\signing\sign-windows.ps1), app and installer both, from the last commit.
 #   powershell -ExecutionPolicy Bypass -File tools\qac-build\release-windows.ps1 [-Out Release]
 # It builds in a temporary copy of the commit (git archive), so the signed programs never land in the
@@ -37,7 +37,7 @@ try {
     if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "VERSION is not a version: $version" }
     & (Join-Path $src 'tools\qac-launcher\build.ps1') -Sign
     & (Join-Path $src 'tools\qac-installer\build.ps1') -Sign
-    $name = 'Install QAC Computer Guardian ' + $version + '.exe'
+    $name = 'Install Guard and Guide ' + $version + '.exe'
     $built = Join-Path $src ('apps\install\' + $name)
     $s = Get-AuthenticodeSignature -LiteralPath $built
     if ($s.Status -ne 'Valid') { throw "The installer is not validly signed ($($s.Status))." }

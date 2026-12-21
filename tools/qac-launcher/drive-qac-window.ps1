@@ -1,8 +1,8 @@
-# QAC Computer Guardian (Windows), for development and tests: drives the real app window with
+# Guard & Guide (Windows), for development and tests: drives the real app window with
 # UI Automation, as clicks would, from a test install, and saves a picture at each step.
 # It opens a window on the screen. Pure ASCII. Exits 0 when every step held, 1 on the first failure.
 #
-#   powershell -File drive-qac-window.ps1 -Exe "<install>\QAC Computer Guardian.exe" -Data <data folder> -Shots <folder>
+#   powershell -File drive-qac-window.ps1 -Exe "<install>\Guard and Guide.exe" -Data <data folder> -Shots <folder>
 #
 # The data folder must already exist (the installer makes it). The program is started with
 # QAC_NO_ELEVATE=1 (no permission prompt), QAC_DATA_DIR and -UpdateDryRun (Updates change nothing).
@@ -58,9 +58,9 @@ function Stop-All {
     if ($script:Launcher) { Stop-Process -Id $script:Launcher.Id -Force -ErrorAction SilentlyContinue }
 }
 
-# The app window: the top-level window named QAC Computer Guardian that belongs to the app's PowerShell.
+# The app window: the top-level window named Guard & Guide that belongs to the app's PowerShell.
 function Get-Win {
-    $c = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, 'QAC Computer Guardian')
+    $c = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, 'Guard & Guide')
     foreach ($w in $AE::RootElement.FindAll($TS::Children, $c)) {
         if ($script:AppPid -and $w.Current.ProcessId -eq $script:AppPid) { return $w }
     }
@@ -245,7 +245,7 @@ foreach ($try in 1, 2) {
 if (Get-Process -Id $script:AppPid -ErrorAction SilentlyContinue) { Fail 'the app did not close' }
 $script:Launcher.WaitForExit(15000) | Out-Null
 if (-not $script:Launcher.HasExited) { Fail 'the program did not exit after the window closed' }
-$left = @(Get-Process -Name 'QAC Computer Guardian' -ErrorAction SilentlyContinue | Where-Object { $_.Id -eq $script:Launcher.Id })
+$left = @(Get-Process -Name 'Guard and Guide' -ErrorAction SilentlyContinue | Where-Object { $_.Id -eq $script:Launcher.Id })
 if ($left.Count) { Fail 'the program is still running' }
 $kids = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'Assess-Windows\.ps1|QacApp\.ps1|Update-Windows\.ps1' -and $_.CommandLine -match [regex]::Escape((Split-Path -Parent $Exe)) })
 if ($kids.Count) { Fail "left-over processes: $($kids.ProcessId -join ', ')" }

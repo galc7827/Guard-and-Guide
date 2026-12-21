@@ -223,7 +223,7 @@ function makeMac(opts) {
   // The update as the app runs it (--embed): the run folder gets choices.json and progress.jsonl, and the plan.
   const start = (env) => {
     const proc = spawn(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; bash "$CK_SCRIPT" "$@"', 'bash', '--embed', posix(runDir), '--data-dir', posix(data)],
-      { env: Object.assign({}, baseEnv, { CK_SCRIPT: posix(path.join(res, 'collect', 'update-mac.sh')), QAC_HOST: 'QAC Mac Guardian' }, env || {}), stdio: 'ignore' });
+      { env: Object.assign({}, baseEnv, { CK_SCRIPT: posix(path.join(res, 'collect', 'update-mac.sh')), QAC_HOST: 'Guard & Guide' }, env || {}), stdio: 'ignore' });
     return { proc, done: new Promise((resolve) => proc.on('exit', (c) => resolve(c))) };
   };
   const progress = () => lines(path.join(runDir, 'progress.jsonl')).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
@@ -850,15 +850,16 @@ test('Mac update files: plain ASCII scripts with LF line ends', () => {
   }
 });
 
-test('helper choices: the QAC Mac Guardian app itself is never listed (updated by its own installer, never flagged or removed)', () => {
+test('helper choices: the Guard & Guide app itself (also under its earlier name) is never listed (updated by its own installer, never flagged or removed)', () => {
   const mac = makeMac();
   try {
     const scanFile = path.join(mac.data, 'scan.json');
     const saved = JSON.parse(fs.readFileSync(scanFile, 'utf8'));
+    saved.software.apps.push({ name: 'Guard & Guide', version: '2.7.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
     saved.software.apps.push({ name: 'QAC Mac Guardian', version: '1.0.1', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
     saved.software.apps.push({ name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null });
     fs.writeFileSync(scanFile, JSON.stringify(saved));
-    for (const n of ['QAC Mac Guardian', 'Not QAC']) {
+    for (const n of ['Guard & Guide', 'QAC Mac Guardian', 'Not QAC']) {
       write(path.join(mac.root, 'Applications', n + '.app', 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>1.0.1</string></dict></plist>\n');
     }
     const inputs = path.join(mac.dir, 'inputs.json');
@@ -866,7 +867,8 @@ test('helper choices: the QAC Mac Guardian app itself is never listed (updated b
     const r = spawnSync(process.execPath, [HELPER, 'choices', mac.root, inputs, scanFile, path.join(ROOT, 'apps', 'core', 'collect', 'rules.json'), '-', '-', '-', '-', '-'], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const names = JSON.parse(r.stdout).programs.map((p) => p.name);
-    assert.ok(!names.includes('QAC Mac Guardian'), 'the app itself is not listed');
+    assert.ok(!names.includes('Guard & Guide'), 'the app itself is not listed');
+    assert.ok(!names.includes('QAC Mac Guardian'), 'nor under its earlier name');
     assert.ok(names.includes('Not QAC'), 'another app using the same id is still listed');
   } finally {
     mac.cleanup();
@@ -1308,7 +1310,7 @@ test('update-mac.sh: when chosen, the newest Homebrew is downloaded, checked, in
     // Checked before the password is asked, and again as root on a copy, which is installed.
     assert.equal(mac.log('pkg').filter((l) => /^pkgutil --check-signature /.test(l)).length, 2);
     assert.equal(mac.log('pkg').filter((l) => /^spctl -a -vv -t install /.test(l)).length, 2);
-    assert.deepEqual(mac.log('admin'), ['QAC Mac Guardian wants to install Homebrew, a free tool that keeps apps up to date.']);
+    assert.deepEqual(mac.log('admin'), ['Guard & Guide wants to install Homebrew, a free tool that keeps apps up to date.']);
     assert.deepEqual(mac.log('installer').map((l) => l.replace(/qac-homebrew\.[^/]+/, 'X')), ['-pkg ' + posix(mac.stub) + '/vartmp/X/Homebrew.pkg -target /']);
     assert.deepEqual(fs.readdirSync(path.join(mac.stub, 'vartmp')), [], 'the copy is removed');
     // Then Firefox: the old one to the Trash, the newest from Homebrew, which can never ask for a password.

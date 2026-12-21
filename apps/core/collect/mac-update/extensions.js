@@ -1,4 +1,4 @@
-// QAC Mac Guardian: reads browser extension details (read-only).
+// Guard & Guide for Mac: reads browser extension details (read-only).
 // Runs under macOS JXA (osascript -l JavaScript FILE ARGS), in the app's own
 // JavaScriptCore (its --run-js mode, for Macs where JXA cannot start) and under node (tests).
 // collect/assess-mac.sh runs it.

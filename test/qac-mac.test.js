@@ -1,6 +1,6 @@
 'use strict';
 /*
- * QAC Mac Guardian (apps/mac/): the native app (Objective-C, AppKit, no web pages) that holds the
+ * Guard & Guide for Mac (apps/mac/): the native app (Objective-C, AppKit, no web pages) that holds the
  * check, the updates, the report and the history in one window. What can be proved off a Mac is
  * proved here: the plain-text rules for the files, that the sources are native (no web view) and
  * use the files and messages the scripts do, that the prebuilt app in apps/mac/bin is the one
@@ -75,7 +75,7 @@ test('apps/mac: the app is native (no web view), draws the shared report model a
   assert.ok(!/system\(|popen\(|NSAppleScript|\/usr\/bin\/osascript/.test(all), 'no shell commands built from text');
   assert.ok(!/NSTask[\s\S]{0,40}Terminal/.test(all) && !/com\.apple\.Terminal/.test(all), 'never Terminal');
   // The data folder and its files, and the test settings, are the design's.
-  for (const part of ['/checks/', 'scan.json', 'update.json', 'settings.json', 'Library/Application Support/QAC Mac Guardian']) assert.ok(all.includes(part), part);
+  for (const part of ['/checks/', 'scan.json', 'update.json', 'settings.json', 'Library/Application Support/Guard and Guide']) assert.ok(all.includes(part), part);
   for (const v of ['QAC_DATA_DIR', 'QAC_AGENTS_DIR', 'QAC_TEST_SAVE_TO', 'QAC_QUICK', 'QAC_UPDATE_DRY_RUN']) assert.ok(all.includes(v), v);
   // The reminder: only with --reminder, only when it is on, and only when the computer was not
   // checked recently (that day, under 6 days or under 25 days, by how often it is set).
@@ -134,10 +134,10 @@ test('apps/mac/bin: the prebuilt app is the one these sources and the shared fil
   const want = new Map(rec.map(([h, f]) => [f, h]));
   for (const f of SOURCES) assert.equal(want.get('apps/mac/src/' + f), sha(lf(path.join(SRC, f))), f + ' changed since the app was built (run apps/mac/build-app.sh on a Mac)');
   assert.equal([...want.keys()].filter((f) => f.startsWith('apps/mac/src/')).length, SOURCES.length, 'a source was added or removed since the app was built');
-  const exe = 'apps/mac/bin/QAC Mac Guardian.app/Contents/MacOS/QAC Mac Guardian';
+  const exe = 'apps/mac/bin/Guard & Guide.app/Contents/MacOS/Guard and Guide';
   assert.equal(want.get(exe), sha(fs.readFileSync(path.join(ROOT, exe))), 'the program is not the one that was built');
   // What is inside it is the shared files as they are now.
-  const res = path.join(MAC, 'bin', 'QAC Mac Guardian.app', 'Contents', 'Resources');
+  const res = path.join(MAC, 'bin', 'Guard & Guide.app', 'Contents', 'Resources');
   // [inside the app, in the repository]
   const pairs = [['collect/assess-mac.sh', 'apps/core/collect/assess-mac.sh'], ['collect/update-mac.sh', 'apps/core/collect/update-mac.sh'], ['collect/rules.json', 'apps/core/collect/rules.json'],
     ['collect/mac-update/helper.js', 'apps/core/collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'apps/core/collect/mac-update/jxa-check.js'],
@@ -147,13 +147,18 @@ test('apps/mac/bin: the prebuilt app is the one these sources and the shared fil
   // ...always with LF line ends, whatever checkout it was built from.
   for (const [inside] of pairs) assert.ok(!fs.readFileSync(path.join(res, inside)).includes(13), inside + ' in the app has CR line ends');
   for (const gone of ['collect/mac-update/window.html', 'collect/mac-update/window.js', 'collect/mac-update/start.html']) assert.ok(!fs.existsSync(path.join(res, gone)), gone + ' is not part of the app');
-  const info = read(path.join(MAC, 'bin', 'QAC Mac Guardian.app', 'Contents', 'Info.plist'));
+  const info = read(path.join(MAC, 'bin', 'Guard & Guide.app', 'Contents', 'Info.plist'));
   assert.match(info, /com\.qac\.macupdater/);
+  // the name people see, with & written &amp;; the program's own name has no &
+  assert.match(info, /<key>CFBundleExecutable<\/key>\s*<string>Guard and Guide<\/string>/);
+  assert.match(info, /<key>CFBundleName<\/key>\s*<string>Guard &amp; Guide<\/string>/);
+  assert.match(info, /<key>CFBundleDisplayName<\/key>\s*<string>Guard &amp; Guide<\/string>/);
+  assert.ok(!/&(?!amp;|lt;|gt;)/.test(info), 'every & in the Info.plist is written &amp;');
   assert.match(info, /<key>LSMinimumSystemVersion<\/key>\s*<string>10\.12<\/string>/);
   // The program itself says the same: its Intel part opens on macOS 10.12 (Sierra).
   assert.equal(machoMinMacOS(fs.readFileSync(path.join(ROOT, exe)), 0x01000007), '10.12', 'the Intel program runs on macOS 10.12');
   assert.ok(fs.existsSync(path.join(res, 'AppIcon.icns')));
-  assert.equal(sha(fs.readFileSync(path.join(res, 'AppIcon.icns'))), sha(fs.readFileSync(path.join(ROOT, 'apps', 'brand', 'QAC.icns'))), 'the app has the QAC icon');
+  assert.equal(sha(fs.readFileSync(path.join(res, 'AppIcon.icns'))), sha(fs.readFileSync(path.join(ROOT, 'apps', 'brand', 'QAC.icns'))), 'the app has the icon');
 });
 
 test('apps/mac: the Updates page draws its own choices and tabs, in the QAC look on every macOS (the system control is blue on 10.13 and older)', () => {
@@ -285,33 +290,33 @@ test('reminder.sh: writes the LaunchAgent (10:00 daily, weekly or on day 1 to 28
     const plist = path.join(dir, 'LaunchAgents', 'com.qac.macupdater.reminder.plist');
     const sh = posix(path.join(MAC, 'reminder.sh'));
     assert.equal(bash(sh, ['status'], env).stdout.trim(), 'off');
-    const on = bash(sh, ['on', '/Applications/QAC Mac Guardian.app', '15'], env);
+    const on = bash(sh, ['on', '/Applications/Guard & Guide.app', '15'], env);
     assert.equal(on.status, 0, on.stderr);
     const text = read(plist);
     assert.match(text, /<key>Label<\/key>\s*<string>com\.qac\.macupdater\.reminder<\/string>/);
-    assert.match(text, /<string>\/usr\/bin\/open<\/string>\s*<string>-a<\/string>\s*<string>\/Applications\/QAC Mac Guardian\.app<\/string>\s*<string>--args<\/string>\s*<string>--reminder<\/string>/);
+    assert.match(text, /<string>\/usr\/bin\/open<\/string>\s*<string>-a<\/string>\s*<string>\/Applications\/Guard &amp; Guide\.app<\/string>\s*<string>--args<\/string>\s*<string>--reminder<\/string>/);
     assert.match(text, /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Day<\/key>\s*<integer>15<\/integer>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
     assert.match(text, /<key>RunAtLoad<\/key>\s*<false\/>/);
     assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on 15');
     // A day outside the month is brought in; the app path is escaped; changing the day replaces the agent.
-    bash(sh, ['on', '/Applications/Pat & Co/QAC Mac Guardian.app', '31'], env);
+    bash(sh, ['on', '/Applications/Pat & Co/Guard & Guide.app', '31'], env);
     assert.match(read(plist), /<integer>28<\/integer>/);
     assert.match(read(plist), /Pat &amp; Co/);
-    bash(sh, ['on', '/Applications/QAC Mac Guardian.app', '0'], env);
+    bash(sh, ['on', '/Applications/Guard & Guide.app', '0'], env);
     assert.match(read(plist), /<integer>1<\/integer>/);
     assert.equal(fs.readdirSync(path.join(dir, 'LaunchAgents')).length, 1);
     // Weekly: launchd's Weekday (1 Monday to 7 Sunday), no Day. Daily: the hour alone.
-    bash(sh, ['on', '/Applications/QAC Mac Guardian.app', '15', 'week', '7'], env);
+    bash(sh, ['on', '/Applications/Guard & Guide.app', '15', 'week', '7'], env);
     assert.match(read(plist), /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Weekday<\/key>\s*<integer>7<\/integer>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
     assert.doesNotMatch(read(plist), /<key>Day<\/key>/);
     assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on week 7');
-    bash(sh, ['on', '/Applications/QAC Mac Guardian.app', '15', 'week', '9'], env);
+    bash(sh, ['on', '/Applications/Guard & Guide.app', '15', 'week', '9'], env);
     assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on week 7', 'a weekday outside 1 to 7 is brought in');
-    bash(sh, ['on', '/Applications/QAC Mac Guardian.app', '15', 'day'], env);
+    bash(sh, ['on', '/Applications/Guard & Guide.app', '15', 'day'], env);
     assert.match(read(plist), /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
     assert.doesNotMatch(read(plist), /<key>(Day|Weekday)<\/key>/);
     assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on day');
-    bash(sh, ['on', '/Applications/QAC Mac Guardian.app', '15', 'yearly'], env);
+    bash(sh, ['on', '/Applications/Guard & Guide.app', '15', 'yearly'], env);
     assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on 15', 'an unknown choice is monthly');
     assert.equal(bash(sh, ['off'], env).status, 0);
     assert.equal(fs.existsSync(plist), false);
@@ -423,7 +428,7 @@ test('qac-check.sh: it always ends with a last line the app can show: a missing 
   try {
     // the app's own files are not all there
     assert.equal(await exited(c.start({}, path.join(c.dir, 'nothing'))), 2);
-    assert.deepEqual(c.progress(), [{ t: 'end', error: 'The check could not start because part of the app is missing. Install QAC Mac Guardian again.' }]);
+    assert.deepEqual(c.progress(), [{ t: 'end', error: 'The check could not start because part of the app is missing. Install Guard & Guide again.' }]);
     // the disk is almost full (df says 50 MB free) when the check stops
     const stub = path.join(c.dir, 'stub');
     write(path.join(stub, 'df'), '#!/bin/bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/disk1 100000000 99948800 51200 100% /"\n', 0o755);
@@ -712,9 +717,9 @@ test('build-app.sh: on a Mac it makes a universal native app for macOS 10.12 or 
   try {
     const r = spawnSync('/bin/bash', [path.join(MAC, 'build-app.sh'), dir], { encoding: 'utf8', timeout: 300000 });
     assert.equal(r.status, 0, r.stderr);
-    const app = path.join(dir, 'QAC Mac Guardian.app');
+    const app = path.join(dir, 'Guard & Guide.app');
     assert.equal(r.stdout.trim(), app);
-    const exe = path.join(app, 'Contents', 'MacOS', 'QAC Mac Guardian');
+    const exe = path.join(app, 'Contents', 'MacOS', 'Guard and Guide');
     const archs = spawnSync('/usr/bin/lipo', ['-archs', exe], { encoding: 'utf8' }).stdout.trim().split(/\s+/).sort();
     assert.deepEqual(archs, ['arm64', 'x86_64'], 'Intel and Apple Silicon');
     const ver = spawnSync('/usr/bin/otool', ['-arch', 'x86_64', '-l', exe], { encoding: 'utf8' }).stdout;
@@ -742,7 +747,7 @@ test('apps/mac: nothing the app says, and none of the Mac scripts, use only the 
     }
   }
   // 2. What update-mac.sh says when the app runs it and there is no check yet: plain words.
-  assert.match(fs.readFileSync(path.join(MAC, 'qac-update.sh'), 'utf8'), /QAC_HOST="QAC Mac Guardian"/);
+  assert.match(fs.readFileSync(path.join(MAC, 'qac-update.sh'), 'utf8'), /QAC_HOST="Guard & Guide"/);
   const r = spawnSync(bashPath, [path.join(ROOT, 'apps', 'core', 'collect', 'update-mac.sh'), '--embed', path.join(os.tmpdir(), 'qac-no-such-state'), '--data-dir', path.join(os.tmpdir(), 'qac-no-such-data')], { encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.match(r.stdout, /Choose Check my Mac first/);
@@ -1219,7 +1224,7 @@ test('apps/mac: the scripts\' JavaScript runs in the app\'s own engine (--run-js
     assert.match(line, /\[ -z "\$JS_HOST" \] && jxa_bad/, 'assess-mac.sh line ' + (i + 1) + ': ' + line.trim());
   });
   assert.match(chk, /if \[ "\$QUICK" = "1" \] \|\| ! js_ok \|\| \[ "\$OFFLINE" = "1" \]; then/, 'program updates are looked up with the app\'s engine');
-  for (const f of ['qac-update.sh', 'qac-check.sh']) assert.match(read(path.join(MAC, f)), /JSH="\$\(cd "\$RES\/\.\." 2>\/dev\/null && pwd -P\)\/MacOS\/QAC Mac Guardian"[\s\S]*QAC_JS_HOST="\$JSH"/, f);
+  for (const f of ['qac-update.sh', 'qac-check.sh']) assert.match(read(path.join(MAC, f)), /JSH="\$\(cd "\$RES\/\.\." 2>\/dev\/null && pwd -P\)\/MacOS\/Guard and Guide"[\s\S]*QAC_JS_HOST="\$JSH"/, f);
 });
 
 // macOS 10.12's awk (version 20070501) matches [[:cntrl:]] between every two characters: an empty
@@ -1254,20 +1259,20 @@ test('apps/mac: --run-js gives the same answers as node, writes files, and refus
     if (fs.existsSync('/usr/bin/arch') && spawnSync('/usr/bin/arch', ['-x86_64', '/usr/bin/true']).status === 0) {
       assert.equal(spawnSync('/usr/bin/arch', ['-x86_64', exe, '--run-js', 'check'], { encoding: 'utf8' }).stdout, 'ok\n', 'Intel as well');
     }
-    // helper.js: the state of an update log, and a merge written to a file.
+    // helper.js: an update log read back (its mode 'log'), and a merge written to a file.
     const upd = path.join(dir, 'update.json');
     fs.writeFileSync(upd, JSON.stringify({ version: 1, runs: [{ startedAt: '2026-12-16T05:00:00Z', programs: [{ name: 'Zoom', action: 'update', result: 'done' }, { name: 'X', action: 'update', result: 'failed' }], steps: [] }] }));
-    const st = runHost(['helper', 'state', upd]);
+    const st = runHost(['helper', 'log', upd]);
     assert.equal(st.status, 0, st.stderr);
-    assert.equal(st.stdout, runNode('helper.js', ['state', upd]).stdout);
-    assert.match(st.stdout, /"bad":1/);
+    assert.equal(st.stdout, runNode('helper.js', ['log', upd]).stdout);
+    assert.match(st.stdout, /"result":"failed"/);
     const runF = path.join(dir, 'run.json');
     fs.writeFileSync(runF, JSON.stringify({ startedAt: '2026-12-16T06:00:00Z', programs: [] }));
     const out = path.join(dir, 'merged.json');
     const mg = runHost(['helper', '-o', out, 'merge', upd, runF]);
     assert.equal(mg.status, 0, mg.stderr);
     assert.equal(read(out), runNode('helper.js', ['merge', upd, runF]).stdout, 'written as node prints it');
-    assert.equal(runHost(['helper', 'state', path.join(dir, 'none.json')]).stdout, 'null\n');
+    assert.equal(runHost(['helper', 'log', path.join(dir, 'none.json')]).stdout, 'null\n');
     assert.equal(runHost(['helper', 'nosuchmode']).status, 1, 'a thrown error is exit 1');
     // extensions.js: a Firefox profile.
     const prof = path.join(dir, 'Profiles');
@@ -1343,8 +1348,8 @@ test('apps/mac: no "Need a hand?" box: nothing shows a helper or reads "QAC help
   }
 });
 
-// About (2.6.3): a small "About" at the end of Settings' footer line, and the app menu's "About QAC
-// Mac Guardian", open one sheet: the app's name, its version and release day, what it does, that
+// About (2.6.3): a small "About" at the end of Settings' footer line, and the app menu's "About Guard
+// & Guide", open one sheet: its title the app's name "for Mac" (2.7.0), the app's name, its version and release day, what it does, that
 // the checks stay on this Mac, then who made it (its name only, centred on a line of its own), and
 // Close. No email, phone or web address.
 test('apps/mac: About: a small button at the end of the Settings footer and the app menu open one sheet, with exactly its words', () => {
@@ -1359,8 +1364,8 @@ test('apps/mac: About: a small button at the end of the Settings footer and the 
   assert.match(foot, /initWithString:@"About" attributes:@\{NSFontAttributeName: QF\(13, YES\), NSForegroundColorAttributeName: QC\(kQGreen\)\}\]/);
   assert.match(foot, /ab\.frame = NSMakeRect\(QW - ab\.frame\.size\.width, y - 1,/, 'at the end of the line');
   assert.match(foot, /QLine\(col, @"Made to help keep your Mac safe and up to date", QF\(13, NO\), QC\(kQText4\), QW - 404 - ab\.frame\.size\.width - 12, y, 400, NSTextAlignmentRight\);/, 'the footer words end before it');
-  // the app menu: "About QAC Mac Guardian" first, the same sheet (never the standard panel)
-  assert.match(main, /static NSString \*const kName = @"QAC Mac Guardian";/);
+  // the app menu: "About Guard & Guide" first, the same sheet (never the standard panel)
+  assert.match(main, /static NSString \*const kName = @"Guard & Guide";/);
   assert.match(main, /\[appMenu addItemWithTitle:\[@"About " stringByAppendingString:kName\] action:@selector\(aboutPressed:\) keyEquivalent:@""\]\.target = self;\s*\[appMenu addItem:\[NSMenuItem separatorItem\]\];\s*\[appMenu addItemWithTitle:\[@"Hide "/);
   assert.ok(!main.includes('orderFrontStandardAboutPanel'), 'never the standard About panel');
   // the sheet: its own small one (an alert's words are not centred before macOS 11), every line
@@ -1368,11 +1373,13 @@ test('apps/mac: About: a small button at the end of the Settings footer and the 
   const about = between(main, '- (void)aboutPressed:(id)s {', '\n}\n');
   assert.match(about, /if \(!self\.win \|\| self\.win\.attachedSheet\) return;/, 'never over another question');
   assert.match(about, /NSString \*line = QAboutVersion\(QAC_RELEASE_DATE\);/);
-  assert.ok(about.includes('NSArray *texts = @[kName, line, @"Checks this Mac, helps keep it up to date, and teaches how to stay safe online.",\n                     @"Your checks stay on this Mac. They are never sent anywhere.", @"Craft and Logic Studio"];'), 'its words, exactly, in this order');
+  assert.ok(about.includes('NSArray *texts = @[[kName stringByAppendingString:@" for Mac"], line, @"Checks this Mac, helps keep it up to date, and teaches how to stay safe online.",\n                     @"Your checks stay on this Mac. They are never sent anywhere.", @"Free and open source, under the MIT License.",\n                     @"Craft and Logic Studio"];'), 'its words, exactly, in this order');
   assert.match(about, /NSImageView \*icon = \[NSImageView imageViewWithImage:\[NSApp applicationIconImage\]\];/);
-  for (let k = 0; k < 5; k++) assert.match(about, new RegExp('NSTextField \\*t' + k + ' = AboutLine\\(v, texts\\[' + k + '\\],'), 'line ' + k + ' is a centred line');
-  assert.match(about, /NSTextField \*t4 = AboutLine\(v, texts\[4\], QF\(13, NO\), QC\(kQText4\), NSMaxY\(t3\.frame\) \+ 20, iw\);/, 'the credit: a line of its own, a little apart');
-  assert.match(about, /QButton \*b = QBtn\(v, @"Close", 0, self, @selector\(aboutClose:\), 0, NSMaxY\(t4\.frame\) \+ 22\);\s*\[b setFrameOrigin:NSMakePoint\(floor\(\(w - b\.frame\.size\.width\) \/ 2\), b\.frame\.origin\.y\)\];\s*b\.keyEquivalent = @"\\r";/);
+  for (let k = 0; k < 6; k++) assert.match(about, new RegExp('NSTextField \\*t' + k + ' = AboutLine\\(v, texts\\[' + k + '\\],'), 'line ' + k + ' is a centred line');
+  assert.match(about, /NSTextField \*t4 = AboutLine\(v, texts\[4\], QF\(13, NO\), QC\(kQText3\), NSMaxY\(t3\.frame\) \+ 10, iw\);/, 'the licence: a secondary line under the others');
+  assert.match(about, /NSTextField \*t5 = AboutLine\(v, texts\[5\], QF\(13, NO\), QC\(kQText4\), NSMaxY\(t4\.frame\) \+ 20, iw\);/, 'the credit: a line of its own, a little apart');
+  assert.match(about, /self\.aboutCredit = t5;/);
+  assert.match(about, /QButton \*b = QBtn\(v, @"Close", 0, self, @selector\(aboutClose:\), 0, NSMaxY\(t5\.frame\) \+ 22\);\s*\[b setFrameOrigin:NSMakePoint\(floor\(\(w - b\.frame\.size\.width\) \/ 2\), b\.frame\.origin\.y\)\];\s*b\.keyEquivalent = @"\\r";/);
   assert.equal((about.match(/QBtn\(/g) || []).length, 1, 'one button');
   assert.match(about, /\[self\.win beginSheet:p completionHandler:/, 'a sheet on the window');
   const line = between(main, 'static NSTextField *AboutLine(', '\n}\n');

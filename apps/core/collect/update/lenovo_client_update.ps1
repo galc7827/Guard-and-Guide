@@ -1,4 +1,4 @@
-# QAC Computer Guardian: Lenovo driver and firmware updates, run by the update step.
+# Guard & Guide: Lenovo driver and firmware updates, run by the update step.
 [CmdletBinding()]
 param()
 
@@ -104,7 +104,7 @@ function Get-LenovoProtectedRoot {
     if ($programFiles -notmatch '\A[A-Za-z]:\\' -or -not (Test-SafePathComponents $programFiles)) {
         throw 'The protected Program Files location is unavailable.'
     }
-    return (Join-Path $programFiles 'QAC Computer Guardian\VendorModules\Lenovo.Client.Update')
+    return (Join-Path $programFiles 'Guard and Guide\VendorModules\Lenovo.Client.Update')
 }
 
 function Assert-LenovoProtectedDirectory {
@@ -131,7 +131,7 @@ function Initialize-LenovoProtectedDirectory {
 
 # The pinned module quotes a package path that contains spaces and then appends
 # a backslash, so its extract/install commands end in \" and Windows reads that
-# as a literal quote. Under "C:\Program Files\QAC Computer Guardian" every Lenovo
+# as a literal quote. Under "C:\Program Files\QAC Computer Guardian" (now "Guard and Guide") every Lenovo
 # installer was "not found". Payloads therefore live in a space-free folder that
 # is created with an administrators-only DACL (ProgramData itself lets users
 # create files, so an inherited DACL would not be protected).

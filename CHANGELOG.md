@@ -3,6 +3,20 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.7.0 - 2026-12-21
+
+- **A new name: Guard & Guide.** QAC Computer Guardian is now **Guard & Guide** (for Windows),
+  and QAC Mac Guardian is **Guard & Guide** (for Mac). The name says both halves: it guards the
+  computer (checks and updates) and guides you (the scam, password and AI lessons).
+- **A new icon:** the score ring closing on a tick, in place of the "QAC" letters.
+- **Installing moves the app over.** Installing 2.7.0 over QAC Computer Guardian or QAC Mac Guardian
+  (or the even older QAC Computer Updater and QAC Mac Updater) keeps the past checks and settings,
+  moves the reminder to the new name, and removes the app under its old name.
+- **"Craft and Logic Studio"** is named as the maker in Windows' Apps & features and in the
+  programs' details, as in About. The sidebar line now says what the app does: "Keeps this PC (or
+  Mac) up to date and teaches you to stay safe online".
+- **Open source under the MIT License,** said in About (and in `LICENSE`).
+
 ## 2.6.3 - 2026-12-20
 
 - **The screens follow the work.** While updates install or a check runs, the screen scrolls to keep

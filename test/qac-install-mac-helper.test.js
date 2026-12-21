@@ -18,14 +18,14 @@ const onWindows = process.platform === 'win32';
 
 function sandbox() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-mac-helper-'));
-  const src = path.join(dir, 'QAC Guardian');               // the folder the installer is in
+  const src = path.join(dir, 'Guard and Guide');            // the folder the installer is in
   fs.mkdirSync(path.join(src, 'qac', 'install'), { recursive: true });
   for (const f of ['install-qac-mac.sh', 'uninstall-qac-mac.sh']) fs.copyFileSync(path.join(INSTALL, f), path.join(src, 'qac', 'install', f));
-  const pre = path.join(src, 'qac', 'mac', 'bin', 'QAC Mac Guardian.app', 'Contents');
+  const pre = path.join(src, 'qac', 'mac', 'bin', 'Guard & Guide.app', 'Contents');
   fs.mkdirSync(path.join(pre, 'MacOS'), { recursive: true });
-  fs.writeFileSync(path.join(pre, 'MacOS', 'QAC Mac Guardian'), '#!/bin/bash\nexit 0\n');
+  fs.writeFileSync(path.join(pre, 'MacOS', 'Guard and Guide'), '#!/bin/bash\nexit 0\n');
   fs.writeFileSync(path.join(pre, 'Info.plist'), '<plist/>\n');
-  const data = path.join(dir, 'Support', 'QAC Mac Guardian');
+  const data = path.join(dir, 'Support', 'Guard and Guide');
   const env = { QAC_APPS_DIR: path.join(dir, 'Applications'), QAC_AGENTS_DIR: path.join(dir, 'LaunchAgents'), QAC_DATA_DIR: data, QAC_NO_GUI: '1' };
   const run = (script, args) => spawnSync('bash', [path.join(src, 'qac', 'install', script)].concat(args || []),
     { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, env) });
@@ -106,5 +106,7 @@ test('Mac installer source: no helper file is read from beside the installer; th
   assert.equal((sh.match(/QAC helper\.json/g) || []).length, 1, 'the file is named once: where it is removed');
   assert.match(sh, /\nrm -f "\$DATA\/QAC helper\.json" > \/dev\/null 2>&1 \|\| true\n/);
   const un = fs.readFileSync(path.join(INSTALL, 'uninstall-qac-mac.sh'), 'utf8');
-  assert.match(un, /rm -f "\$DATA\/settings\.json" "\$DATA\/lessons-progress\.json" "\$DATA\/uninstall-qac-mac\.sh" "\$DATA\/QAC helper\.json"/);
+  // each data folder (the current one, then any under an earlier name) in turn
+  assert.match(un, /DATAS=\("\$DATA"\)[\s\S]*for D in "\$\{DATAS\[@\]\}"; do/);
+  assert.match(un, /rm -f "\$D\/settings\.json" "\$D\/lessons-progress\.json" "\$D\/uninstall-qac-mac\.sh" "\$D\/QAC helper\.json"/);
 });

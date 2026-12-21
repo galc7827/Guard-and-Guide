@@ -1,4 +1,4 @@
-# QAC Computer Guardian: the work behind the update step on Windows. Dot-sourced by
+# Guard & Guide: the work behind the update step on Windows. Dot-sourced by
 # Update-Windows.ps1 and, while the update screens are open, by their background worker.
 # All settings are in $global:QacCoreUpd (see Initialize-Upd); progress goes to task hashtables
 # that the screens read, or to the console when there is no window.
@@ -45,7 +45,7 @@ function Start-UpdLog($Tasks) {
             if ([int]$cv.CurrentBuild -ge 22000) { $win = $win -replace '^Windows 10', 'Windows 11' }
         } catch {}
         $head = @(
-            'QAC Computer Guardian: technical log of one update run',
+            'Guard & Guide: technical log of one update run',
             ('Started  ' + $now.ToString('yyyy-MM-dd HH:mm:ss zzz')),
             ('Computer ' + $env:COMPUTERNAME + ', ' + $win),
             ('Account  ' + $me.Name + $(if ($admin) { ' (administrator)' } else { ' (not administrator)' })),
@@ -182,7 +182,7 @@ $FirmwareHoldWords = 'A firmware update may still be finishing. Leave this PC on
 # A step that found nothing to do (the same rule as the app's engine, updNoop).
 $NoopPattern = '(?i)^bypassed\b|already (up to date|there|on the newest)|no (office )?change was needed|found no updates|nothing to (do|install|download)|had started no update'
 
-# The scripts' words, for the people who use QAC Computer Guardian: no error codes, package ids or
+# The scripts' words, for the people who use Guard & Guide: no error codes, package ids or
 # specialist wording ("verify before handoff", "SoftPaqs"), and a next step they can take.
 # Only what the window shows is changed: update.json keeps the scripts' own words for the history.
 function Get-PlainStepText([string]$Text) {
@@ -1125,8 +1125,9 @@ function Get-RunAs($P) {
 # Removes the one-off tasks a stopped earlier run may have left (Invoke-AsUser removes its own).
 function Remove-StaleTasks {
     try {
-        foreach ($t in @(Get-ScheduledTask -TaskName 'QAC Computer Guardian *' -ErrorAction Stop)) {
-            if ($t.TaskName -match '^QAC Computer Guardian [0-9a-f]{32}$') { Unregister-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -Confirm:$false -ErrorAction SilentlyContinue }
+        # Also those of versions before 2.7.0, named after the app's earlier name.
+        foreach ($t in @(Get-ScheduledTask -TaskName 'Guard and Guide *' -ErrorAction SilentlyContinue) + @(Get-ScheduledTask -TaskName 'QAC Computer Guardian *' -ErrorAction SilentlyContinue)) {
+            if ($t.TaskName -match '^(Guard and Guide|QAC Computer Guardian) [0-9a-f]{32}$') { Unregister-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -Confirm:$false -ErrorAction SilentlyContinue }
         }
     } catch {}
 }
@@ -1176,7 +1177,7 @@ function Get-HiddenCommand([string]$Exe, [string]$Arguments, [string]$Sid = '') 
 }
 
 function Invoke-AsUser([string]$Exe, [string]$Arguments, [int]$TimeoutSec, [string]$Sid, $Task = $null) {
-    $name = 'QAC Computer Guardian ' + [guid]::NewGuid().ToString('N')
+    $name = 'Guard and Guide ' + [guid]::NewGuid().ToString('N')
     $hidden = $null
     $t0 = Get-Date
     $code = $null
@@ -1952,7 +1953,7 @@ function New-VerifiedRestorePoint([string]$Description) {
 }
 
 function Get-RestorePointName {
-    return 'Before QAC Computer Guardian updates'
+    return 'Before Guard & Guide updates'
 }
 
 function New-QacCoreRestorePoint($Task) {

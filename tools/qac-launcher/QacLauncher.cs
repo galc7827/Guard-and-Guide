@@ -1,4 +1,4 @@
-// QAC Computer Guardian: "QAC Computer Guardian.exe", the program that opens the app on Windows.
+// Guard & Guide: "Guard and Guide.exe", the program that opens the app on Windows.
 // It asks for administrator permission (checking and updating need it), starts the app window
 // (qac\windows\QacApp.ps1 when installed, in PowerShell) with no console window, and shows plain messages:
 // when permission is refused (Try again / Close), when the app's files are missing, and the
@@ -26,16 +26,17 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("QAC Computer Guardian")]
-[assembly: AssemblyDescription("QAC Computer Guardian")]
-[assembly: AssemblyProduct("QAC Computer Guardian")]
-[assembly: AssemblyVersion("2.6.3.0")]
-[assembly: AssemblyFileVersion("2.6.3.0")]
-[assembly: AssemblyInformationalVersion("2.6.3")]
+[assembly: AssemblyTitle("Guard & Guide")]
+[assembly: AssemblyDescription("Guard & Guide")]
+[assembly: AssemblyProduct("Guard & Guide")]
+[assembly: AssemblyCompany("Craft and Logic Studio")]
+[assembly: AssemblyVersion("2.7.0.0")]
+[assembly: AssemblyFileVersion("2.7.0.0")]
+[assembly: AssemblyInformationalVersion("2.7.0")]
 
 internal static class QacLauncher
 {
-    private const string Title = "QAC Computer Guardian";
+    private const string Title = "Guard & Guide";
     private const string AppId = "QAC.ComputerUpdater";
     private const string MutexName = @"Local\QAC.ComputerUpdater.Window";
     private const int ReminderDaysMonth = 25;   // Every month: quiet while the last check is under 25 days old
@@ -58,7 +59,7 @@ internal static class QacLauncher
         try { return Run(args); }
         catch (Exception)
         {
-            Say("QAC Computer Guardian could not start.", "Restart the computer and try again.");
+            Say("Guard & Guide could not start.", "Restart the computer and try again.");
             return 1;
         }
     }
@@ -75,7 +76,7 @@ internal static class QacLauncher
         string root = FindRoot(self);
         if (root == null)
         {
-            Say("Some of the app's files are missing, so it cannot start.", "Install QAC Computer Guardian again, then open it from the Start menu.");
+            Say("Some of the app's files are missing, so it cannot start.", "Install Guard & Guide again, then open it from the Start menu.");
             return 2;
         }
         if (Has(args, "--reminder")) { return Reminder(self, root, args); }
@@ -103,12 +104,12 @@ internal static class QacLauncher
                 {
                     if (ex.NativeErrorCode != 1223)
                     {
-                        Say("QAC Computer Guardian could not start.", "Restart the computer and try again.");
+                        Say("Guard & Guide could not start.", "Restart the computer and try again.");
                         return 1;
                     }
                     // No at the permission prompt.
                     if (!Ask("Permission needed",
-                        "QAC Computer Guardian needs your permission to check and update this computer.\n\nWhen Windows asks, choose Yes. Nothing is changed until you press a button.",
+                        "Guard & Guide needs your permission to check and update this computer.\n\nWhen Windows asks, choose Yes. Nothing is changed until you press a button.",
                         "Try again", "Close", false, null)) { return 0; }
                 }
             }
@@ -146,7 +147,7 @@ internal static class QacLauncher
                 p.WaitForExit();
                 if (p.ExitCode != 0)
                 {
-                    Say("QAC Computer Guardian closed unexpectedly.", "Open it again. If this keeps happening, restart the computer first.\n\nIf this is a work or school computer, it may not allow the app to run.");
+                    Say("Guard & Guide closed unexpectedly.", "Open it again. If this keeps happening, restart the computer first.\n\nIf this is a work or school computer, it may not allow the app to run.");
                     return 1;
                 }
             }
@@ -197,13 +198,13 @@ internal static class QacLauncher
         return false;
     }
 
-    // C:\ProgramData\QAC Computer Guardian. QAC_DATA_DIR changes it for tests, but never for a
+    // C:\ProgramData\Guard and Guide. QAC_DATA_DIR changes it for tests, but never for a
     // copy installed in Program Files (that one runs as administrator).
     private static string DataDir(string root)
     {
         string over = Environment.GetEnvironmentVariable("QAC_DATA_DIR");
         if (!string.IsNullOrEmpty(over) && !UnderProgramFiles(root)) { return over; }
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "QAC Computer Guardian");
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Guard and Guide");
     }
 
     private static string PowerShellPath()
@@ -452,6 +453,7 @@ internal static class QacLauncher
         f.Controls.Add(pic);
 
         Label head = new Label();
+        head.UseMnemonic = false;
         head.Text = heading;
         head.Font = new Font("Segoe UI Semibold", 13f);
         head.ForeColor = Color.FromArgb(16, 24, 40);
@@ -462,6 +464,7 @@ internal static class QacLauncher
         Size hs = head.PreferredSize;
 
         Label body = new Label();
+        body.UseMnemonic = false;
         body.Text = text;
         body.ForeColor = Color.FromArgb(71, 84, 103);
         body.AutoSize = true;
@@ -559,6 +562,7 @@ internal static class QacLauncher
         f.Controls.Add(pic);
 
         Label head = new Label();
+        head.UseMnemonic = false;
         head.Text = Title;
         head.Font = new Font("Segoe UI Semibold", 13f);
         head.ForeColor = Color.FromArgb(16, 24, 40);
@@ -568,6 +572,7 @@ internal static class QacLauncher
         Size hs = head.PreferredSize;
 
         Label body = new Label();
+        body.UseMnemonic = false;
         body.Text = "Starting. This takes a few seconds.";
         body.ForeColor = Color.FromArgb(71, 84, 103);
         body.AutoSize = true;
@@ -650,8 +655,8 @@ internal static class QacLauncher
         Form f;
         if (which == "starting") { f = MakeStarting(); }
         else if (which == "reminder") { f = MakeDialog("Time to check your computer", ReminderText(31), "Check now", "Not now", true); }
-        else if (which == "permission") { f = MakeDialog("Permission needed", "QAC Computer Guardian needs your permission to check and update this computer.\n\nWhen Windows asks, choose Yes. Nothing is changed until you press a button.", "Try again", "Close", false); }
-        else { f = MakeDialog("Some of the app's files are missing, so it cannot start.", "Install QAC Computer Guardian again, then open it from the Start menu.", "OK", null, false); }
+        else if (which == "permission") { f = MakeDialog("Permission needed", "Guard & Guide needs your permission to check and update this computer.\n\nWhen Windows asks, choose Yes. Nothing is changed until you press a button.", "Try again", "Close", false); }
+        else { f = MakeDialog("Some of the app's files are missing, so it cannot start.", "Install Guard & Guide again, then open it from the Start menu.", "OK", null, false); }
         using (f)
         {
             f.Show();

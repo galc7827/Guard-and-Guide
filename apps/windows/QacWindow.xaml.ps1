@@ -1,4 +1,4 @@
-# QAC Computer Guardian (Windows): the window's layout (XAML), as one text for QacApp.ps1.
+# Guard & Guide (Windows): the window's layout (XAML), as one text for QacApp.ps1.
 # The QAC look (docs\DESIGN.md, "The QAC look", Clear): a light grey sidebar, pale pages, white
 # cards, one teal accent, and Segoe UI Variable Display (semibold) for headings. Pure ASCII. Dot-sourced by
 # QacApp.ps1.
@@ -6,7 +6,7 @@
 $script:QacXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="QAC Computer Guardian" Width="1180" Height="800" MinWidth="720" MinHeight="600"
+        Title="Guard &amp; Guide" Width="1180" Height="800" MinWidth="720" MinHeight="600"
         WindowStartupLocation="CenterScreen" Background="#F7F8FA"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="#101828"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -439,8 +439,8 @@ $script:QacXaml = @'
             <!-- The app icon itself (qac.ico), so the logo here is the same picture as everywhere else. -->
             <Image x:Name="BrandLogo" Width="40" Height="40" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
             <StackPanel x:Name="BrandText" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-              <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="Computer Guardian" FontSize="15" FontWeight="SemiBold" Foreground="#101828"/></Viewbox>
-              <TextBlock Text="Keeps this PC safer by keeping it up to date" FontSize="12" Foreground="#667085" TextWrapping="Wrap" Margin="0,2,0,0"/>
+              <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="Guard &amp; Guide" FontSize="15" FontWeight="SemiBold" Foreground="#101828"/></Viewbox>
+              <TextBlock Text="Keeps this PC up to date and teaches you to stay safe online" FontSize="12" Foreground="#667085" TextWrapping="Wrap" Margin="0,2,0,0"/>
             </StackPanel>
           </Grid>
           <!-- In a short window the list scrolls, so the version line below always shows. -->
@@ -589,7 +589,7 @@ $script:QacXaml = @'
           <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
             <StackPanel>
               <TextBlock Text="Uninstall" Style="{StaticResource H2}"/>
-              <TextBlock Text="To remove this app and its reminder, open Windows Settings, then Apps (on Windows 10: Apps and features). Find QAC Computer Guardian in the list and choose Uninstall. You can choose to keep your past checks." Style="{StaticResource Body}" Margin="0,4,0,0"/>
+              <TextBlock Text="To remove this app and its reminder, open Windows Settings, then Apps (on Windows 10: Apps and features). Find Guard &amp; Guide in the list and choose Uninstall. You can choose to keep your past checks." Style="{StaticResource Body}" Margin="0,4,0,0"/>
             </StackPanel>
           </Border>
 
@@ -614,10 +614,11 @@ $script:QacXaml = @'
         <Border.Effect><DropShadowEffect BlurRadius="34" ShadowDepth="8" Direction="270" Opacity="0.22"/></Border.Effect>
         <StackPanel>
           <Image x:Name="AboutLogo" Width="56" Height="56" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
-          <TextBlock x:Name="AboutTitle" Text="QAC Computer Guardian" Style="{StaticResource H2}" FontSize="22" Margin="0,16,0,0"/>
+          <TextBlock x:Name="AboutTitle" Text="Guard &amp; Guide for Windows" Style="{StaticResource H2}" FontSize="22" Margin="0,16,0,0"/>
           <TextBlock x:Name="AboutVersion" FontSize="14" Foreground="#667085" Margin="0,4,0,0"/>
           <TextBlock Text="Checks this computer, helps keep it up to date, and teaches how to stay safe online." Style="{StaticResource Body}" Foreground="#344054" Margin="0,16,0,0"/>
           <TextBlock Text="Your checks stay on this computer. They are never sent anywhere." Style="{StaticResource Body}" Foreground="#344054" Margin="0,8,0,0"/>
+          <TextBlock Text="Free and open source, under the MIT License." Style="{StaticResource Body}" Foreground="#667085" Margin="0,8,0,0"/>
           <TextBlock x:Name="AboutCredit" Text="Craft and Logic Studio" Style="{StaticResource Body}" Foreground="#667085" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,20,0,0"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
             <Button x:Name="BtnAboutClose" Style="{StaticResource Primary}" Content="Close" AutomationProperties.AutomationId="AboutClose"/>

@@ -1,4 +1,4 @@
-// QAC Mac Guardian: shared declarations. A native AppKit app (Objective-C, macOS 10.12 or later);
+// Guard & Guide for Mac: shared declarations. A native AppKit app (Objective-C, macOS 10.12 or later);
 // nothing here is a web page. The report comes from the shared app/engine.js, run by Apple's
 // JavaScriptCore inside the app (reportModel); the check and the updates are shell scripts
 // (collect/), run with no window of their own.
@@ -7,13 +7,13 @@
 #import <QuartzCore/QuartzCore.h>
 #include <string.h>
 
-// QacJsHost.m: "QAC Mac Guardian --run-js NAME ARGS" runs one of the shared JavaScript programs.
+// QacJsHost.m: "Guard and Guide --run-js NAME ARGS" runs one of the shared JavaScript programs.
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.6.3"
+#define QAC_VERSION @"2.7.0"
 // The day it was released (written here by tools/set-version.js from CHANGELOG.md).
-#define QAC_RELEASE_DATE @"2026-12-20"
+#define QAC_RELEASE_DATE @"2026-12-21"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
@@ -156,7 +156,7 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @property NSInteger rowTag;
 @property BOOL topRule;
 @end
-// The sidebar (a soft grey, a line at its right edge), and the QAC badge (the app icon's own plate).
+// The sidebar (a soft grey, a line at its right edge), and the badge (the app icon's own plate).
 @interface QRail : QFlip
 @property (copy) void (^onLayout)(void);   // after its height changed
 @end

@@ -5,7 +5,7 @@
   "description": "Guard & Guide (Windows and Mac): keeps a computer up to date and teaches how to stay safe online.",
   "license": "UNLICENSED",
   "scripts": {
-    "test": "node --test"
+    "test": "node tools/run-tests.js"
   },
   "engines": { "node": ">=18" }
 }

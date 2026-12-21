@@ -1,12 +1,13 @@
 'use strict';
 // The Windows update step (collect/Update-Windows.ps1, UpdateCore.ps1, UpdateWindow.ps1) and the
 // program rules it shares with the app's check (collect/rules.json from apps/core/app/kb.js).
-const test = require('node:test');
+// Split into 4 parts under npm test (tools/test-split.js).
+const test = require('../tools/test-split.js')(4);
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const UPDATE = path.join(ROOT, 'apps', 'core', 'collect', 'Update-Windows.ps1');
@@ -1179,7 +1180,25 @@ test('following the work: the update work screen follows the running step and st
   assert.equal((uw.match(/Reset-QacFollow \$S\.workFollow\r?\n\s*\$S\.WorkScreen\.ScrollToTop\(\)/g) || []).length, 2, 'done (both looks): no more following, the result at the top');
 });
 
-test('embedded mode: the update screens run inside another window (choose, confirm, work, done), nothing opens on its own', { skip: !onWindows && 'Windows only', timeout: 400000 }, () => {
+// Runs a program without blocking, so several can run at once; resolves to what spawnSync returns.
+const runAsync = (cmd, args, opts) => new Promise((resolve) => {
+  const child = spawn(cmd, args, Object.assign({ windowsHide: true }, opts));
+  const out = [], err = [];
+  child.stdout.on('data', (d) => out.push(d));
+  child.stderr.on('data', (d) => err.push(d));
+  child.on('error', (e) => resolve({ status: null, stdout: '', stderr: String(e) }));
+  child.on('close', (status) => resolve({ status, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }));
+});
+// Runs the jobs (functions that return a promise), at most n at a time; the results in job order.
+const atMost = async (n, jobs) => {
+  const results = new Array(jobs.length);
+  let next = 0;
+  const worker = async () => { while (next < jobs.length) { const i = next++; results[i] = await jobs[i](); } };
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
+  return results;
+};
+
+test('embedded mode: the update screens run inside another window (choose, confirm, work, done), nothing opens on its own', { skip: !onWindows && 'Windows only', timeout: 400000 }, async () => {
   const f = fixtures();
   try {
     fs.writeFileSync(path.join(f.app, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
@@ -1187,8 +1206,18 @@ test('embedded mode: the update screens run inside another window (choose, confi
     fs.mkdirSync(dir);
     fs.writeFileSync(path.join(dir, 'host.ps1'), EMBED_HOST, 'utf8');
     const shots = process.env.QAC_SHOTS || f.tmp;
-    const run = (mode, dataDir, net, appRoot) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-Update', UPDATE, '-Apps', f.apps, '-Winget', f.winget, '-AppRoot', appRoot || f.app, '-DataDir', dataDir, '-Out', shots, '-Mode', mode],
-      { encoding: 'utf8', timeout: 200000, env: Object.assign({}, process.env, { QAC_NET_URL: net || ONLINE }) });
+    // The flow runs first and on its own (it times how fast the window answers); the other runs are
+    // independent and then run a few at a time. Each saves its pictures in a folder of its own (every
+    // run takes a "loading" picture, under the same name); they are copied into shots afterwards in the
+    // order the runs are listed, so a later run's picture wins, as one after another.
+    const runs = [];
+    const host = (label, mode, dataDir, net, appRoot, look) => {
+      const out = path.join(f.tmp, 'shots-' + runs.length);
+      fs.mkdirSync(out);
+      const start = () => runAsync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-Update', UPDATE, '-Apps', f.apps, '-Winget', f.winget, '-AppRoot', appRoot || f.app, '-DataDir', dataDir, '-Out', out, '-Mode', mode].concat(look ? ['-Look', look] : []),
+        { timeout: 200000, env: Object.assign({}, process.env, { QAC_NET_URL: net || ONLINE }) });
+      runs.push({ label, out, start });
+    };
     const dataDir = path.join(f.tmp, 'data');
     fs.mkdirSync(dataDir);
     fs.writeFileSync(path.join(dataDir, 'update.json'), JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs: [{ name: 'CCleaner', id: 'Piriform.CCleaner', action: 'ignore', result: 'done' }] }] }));
@@ -1200,7 +1229,25 @@ test('embedded mode: the update screens run inside another window (choose, confi
       for (const l of lines) { const p = l.split('|'); assert.equal(p[2], 'True', mode + ': ' + p[1] + ' ' + (p[3] || '')); }
       assert.match(r.stdout, /DONE/);
     };
-    check(run('flow', dataDir), 'flow');
+    host('flow', 'flow', dataDir);
+    for (const [screen, net] of [['risk'], ['win11'], ['open'], ['offline', OFFLINE]]) {
+      const v = path.join(f.tmp, 'data-' + screen);
+      fs.mkdirSync(v);
+      host(screen, screen, v, net);
+    }
+    // No Windows 11 files installed: the card says so in the app's words.
+    fs.mkdirSync(path.join(f.tmp, 'data-nofiles'));
+    fs.mkdirSync(path.join(f.tmp, 'app2', 'Windows 11'), { recursive: true });
+    host('no Windows 11 files', 'choose', path.join(f.tmp, 'data-nofiles'), ONLINE, path.join(f.tmp, 'app2'));
+    // The same screens in the QAC app's look: the flow, the restart card, and nothing was updated.
+    for (const mode of ['flow', 'done', 'norestore', 'hold']) {
+      const v = path.join(f.tmp, 'data-qac-' + mode);
+      fs.mkdirSync(v);
+      if (mode === 'flow') fs.writeFileSync(path.join(v, 'update.json'), JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs: [{ name: 'CCleaner', id: 'Piriform.CCleaner', action: 'ignore', result: 'done' }] }] }));
+      host('QAC look ' + mode, mode, v, ONLINE, null, 'qac');
+    }
+    const results = [await runs[0].start()].concat(await atMost(3, runs.slice(1).map((r) => r.start)));
+    check(results[0], 'flow');
     // The window's background worker writes the run's technical log, and the saved run names it.
     const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'update.json'), 'utf8').replace(/^\uFEFF/, '')).runs.filter((x) => x.dryRun);
     assert.equal(saved.length, 1, 'the dry run was saved');
@@ -1210,26 +1257,12 @@ test('embedded mode: the update screens run inside another window (choose, confi
     assert.match(logText, /\r\nDry run  nothing is changed\r\n/);
     assert.match(logText, /  Result: done - Dry run: would run winget /);
     assert.match(logText, /  Finished\. Restart needed: (yes|no)\r\n$/);
-    for (const [screen, net] of [['risk'], ['win11'], ['open'], ['offline', OFFLINE]]) {
-      const v = path.join(f.tmp, 'data-' + screen);
-      fs.mkdirSync(v);
-      check(run(screen, v, net), screen);
-    }
-    // No Windows 11 files installed: the card says so in the app's words.
-    fs.mkdirSync(path.join(f.tmp, 'data-nofiles'));
-    fs.mkdirSync(path.join(f.tmp, 'app2', 'Windows 11'), { recursive: true });
-    check(run('choose', path.join(f.tmp, 'data-nofiles'), ONLINE, path.join(f.tmp, 'app2')), 'no Windows 11 files');
-    // The same screens in the QAC app's look: the flow, the restart card, and nothing was updated.
-    const qac = (mode) => {
-      const v = path.join(f.tmp, 'data-qac-' + mode);
-      fs.mkdirSync(v);
-      if (mode === 'flow') fs.writeFileSync(path.join(v, 'update.json'), JSON.stringify({ version: 1, runs: [{ id: 'a', dryRun: false, programs: [{ name: 'CCleaner', id: 'Piriform.CCleaner', action: 'ignore', result: 'done' }] }] }));
-      const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-Update', UPDATE, '-Apps', f.apps, '-Winget', f.winget, '-AppRoot', f.app, '-DataDir', v, '-Out', shots, '-Mode', mode, '-Look', 'qac'],
-        { encoding: 'utf8', timeout: 200000, env: Object.assign({}, process.env, { QAC_NET_URL: ONLINE }) });
-      check(r, 'QAC look ' + mode);
-      assert.match(r.stdout, /CHECK\|QAC look: /, 'QAC look ' + mode + ' checked its look');
-    };
-    for (const mode of ['flow', 'done', 'norestore', 'hold']) qac(mode);
+    runs.forEach((r, i) => {
+      if (r.label === 'flow') return;
+      check(results[i], r.label);
+      if (r.label.startsWith('QAC look ')) assert.match(results[i].stdout, /CHECK\|QAC look: /, r.label + ' checked its look');
+    });
+    for (const r of runs) for (const n of fs.readdirSync(r.out)) fs.copyFileSync(path.join(r.out, n), path.join(shots, n));
     for (const n of ['loading', 'choose', 'confirm', 'work', 'done', 'risk', 'win11', 'open', 'offline', 'qac-choose', 'qac-work', 'qac-done', 'qac-norestore']) {
       const b = fs.readFileSync(path.join(shots, 'embed-' + n + '.png'));
       assert.equal(b.subarray(1, 4).toString(), 'PNG', n);

@@ -3,7 +3,8 @@
 // opens it, the plain helpers (settings, page messages, links, the data the page is given), the
 // lock-down of the web page, the reminder, pictures of each page, and a real check saved by the app.
 // Windows-only parts skip on other systems.
-const test = require('node:test');
+// Split into 3 parts under npm test (tools/test-split.js).
+const test = require('../tools/test-split.js')(3);
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');

@@ -4,7 +4,8 @@
 // installer app and scripts (run with bash and a stand-in prebuilt app), and the folder the build makes.
 // Nothing here touches the real Program Files, ProgramData, Start menu, Apps & features, Task
 // Scheduler, /Applications or LaunchAgents: every test moves them with the QAC_* variables.
-const test = require('node:test');
+// Split into 6 parts under npm test (tools/test-split.js).
+const test = require('../tools/test-split.js')(6);
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');

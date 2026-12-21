@@ -80,7 +80,7 @@ Installing again updates the app and keeps the checks and settings. It also repl
 - **Windows:** run `tools\qac-launcher\build.ps1`, then `tools\qac-installer\build.ps1`.
 - **Mac:** run `apps/mac/build-app.sh` on a Mac with the Xcode command line tools.
 - **Both installers in one folder:** `tools\qac-build\build.ps1 -Out Release`.
-- **Tests:** `npm test` (Node.js 18 or newer).
+- **Tests:** `npm test` (Node.js 18 or newer). The slowest test files are split into parts that run at the same time (`tools/run-tests.js`, `tools/test-split.js`); `node --test test/<name>.test.js` still runs one file whole.
 - **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`.
 - **A release:** make a GitHub release for the tag with the two signed installers, which these make from the last commit (commit first) into `Release`:
   - `tools\qac-build\release-windows.ps1` makes `Install Guard and Guide X.Y.Z.exe`, app and installer signed with Microsoft Artifact Signing. Sign in first: see `tools\signing\sign-windows.ps1`.

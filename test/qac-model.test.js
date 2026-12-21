@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
-const { spawnSync } = require('child_process');
+const { spawnSync, spawn } = require('child_process');
 const Engine = require('../apps/core/app/engine.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -567,13 +567,29 @@ test('JS report model: first run, one check, ignored programs', () => {
   assert.ok(!m.programs.flagged.some((x) => /utorrent/i.test(x.name)));
 });
 
-test('PowerShell model equals the JavaScript model on every scenario', { skip: PS ? false : 'needs Windows PowerShell 5.1, which the app runs on' }, (t) => {
+// Runs a program without blocking, so several can run at once; resolves to what spawnSync returns.
+const run = (cmd, args, opts) => new Promise((resolve) => {
+  const child = spawn(cmd, args, Object.assign({ windowsHide: true }, opts));
+  const out = [], err = [];
+  child.stdout.on('data', (d) => out.push(d));
+  child.stderr.on('data', (d) => err.push(d));
+  child.on('error', (e) => resolve({ status: null, stdout: '', stderr: String(e) }));
+  child.on('close', (status) => resolve({ status, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }));
+});
+
+test('PowerShell model equals the JavaScript model on every scenario', { skip: PS ? false : 'needs Windows PowerShell 5.1, which the app runs on' }, async (t) => {
   const cases = scenarios();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-model-'));
   try {
-    const input = path.join(tmp, 'cases.json');
-    fs.writeFileSync(input, JSON.stringify(cases.map(([name, checks, updates]) => ({ name, checks, updates }))));
-    const script = path.join(tmp, 'run.ps1');
+    // The scenarios are shared out over a few PowerShell processes that run at once (the slowest
+    // part of the suite when one process made them all); each makes every model for its share.
+    const parts = Math.max(1, Math.min(4, Math.ceil(cases.length / 8)));
+    const shares = [];
+    for (let p = 0; p < parts; p++) shares.push(cases.filter((_, i) => i % parts === p));
+    const scriptFor = (p) => {
+    const input = path.join(tmp, 'cases-' + p + '.json');
+    fs.writeFileSync(input, JSON.stringify(shares[p].map(([name, checks, updates]) => ({ name, checks, updates }))));
+    const script = path.join(tmp, 'run-' + p + '.ps1');
     fs.writeFileSync(script, [
       '$ErrorActionPreference = "Stop"',
       '. ' + JSON.stringify(PS_FILE).replace(/^"|"$/g, "'"),
@@ -599,11 +615,23 @@ test('PowerShell model equals the JavaScript model on every scenario', { skip: P
       '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
       '[Console]::Out.Write((Q-JsonText ([ordered]@{ cases = $out.ToArray(); raw = $raw.ToArray(); turkish = $turkish.ToArray() })))'
     ].join('\r\n'));
-    const r = spawnSync(PS, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
-    assert.equal(r.status, 0, 'PowerShell failed: ' + (r.stderr || '').slice(0, 2000));
-    const all = JSON.parse(r.stdout);
+    return script;
+    };
+    const results = await Promise.all(shares.map((_, p) => run(PS, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptFor(p)])));
+    const all = { cases: [], raw: [], turkish: [] };
+    for (const r of results) {
+      assert.equal(r.status, 0, 'PowerShell failed: ' + (r.stderr || '').slice(0, 2000));
+      const one = JSON.parse(r.stdout);
+      all.cases.push(...one.cases);
+      all.raw.push(...one.raw);
+      all.turkish.push(...one.turkish);
+    }
+    // Back in the scenarios' own order.
+    const order = new Map(cases.map((c, i) => [c[0], i]));
+    all.cases.sort((a, b) => order.get(a.name) - order.get(b.name));
     const got = all.cases;
     assert.equal(got.length, cases.length);
+    assert.deepEqual(got.map((g) => g.name), cases.map((c) => c[0]));
     const bad = [];
     let slowest = 0, slowName = '';
     cases.forEach(([name, checks, updates], i) => {

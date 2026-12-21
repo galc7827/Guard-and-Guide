@@ -486,6 +486,8 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     # themselves), so the screen scrolls first.
     $S.ChooseScroll.Add_PreviewMouseWheel({ param($s, $e) if ($script:UW.compact) { $s.ScrollToVerticalOffset($s.VerticalOffset - $e.Delta * 0.4); $e.Handled = $true } })
     $S.SystemList.Add_SizeChanged({ Update-SystemListWidth })
+    # The work screen keeps the step being worked on in view, but never fights the person's scrolling.
+    $S.workFollow = New-QacFollow $S.WorkScreen
     # Buttons give a little press (once for the whole program; nothing without motion).
     Register-QacPressFeedback
     $S.facts = $Facts
@@ -1286,6 +1288,7 @@ function Show-WorkScreen($Tasks) {
     $S.tasks = $Tasks
     $S.ChooseScreen.Visibility = 'Collapsed'
     $S.WorkScreen.Visibility = 'Visible'
+    Reset-QacFollow $S.workFollow
     Set-Stepper 2
     $S.WorkTitle.Text = 'Updating ' + $S.label
     $S.WorkSub.Text = 'Keep the PC plugged in and awake. You can leave it to run; this window shows each step as it goes.'
@@ -1395,9 +1398,6 @@ function Update-TaskRows {
             if ($state -eq 'done' -and $r.shown -ne '') { Invoke-QacPop $r.icon.Content }
             if ($state -eq 'running') {
                 $r.el.Background = Get-Brush $(if ($r.qac) { '#F9FAFB' } else { '#F5F8FF' })
-                # Keep the running step in view, once the window has laid it out.
-                $el = $r.el
-                try { [void]$el.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Loaded, [Action]{ try { $el.BringIntoView() } catch {} }.GetNewClosure()) } catch {}
             } else { $r.el.Background = Get-Brush '#00FFFFFF' }
             $r.shown = $state
         }
@@ -1420,6 +1420,8 @@ function Update-TaskRows {
     $total = [Math]::Max(1, $S.taskRows.Count)
     Set-OverallBar ([Math]::Min(1.0, $doneCount / $total))
     if ($current) { $S.OverallText.Text = ('Step {0} of {1}' -f $current, $S.taskRows.Count) }
+    # The running step stays in view as it changes and grows (unless the person has scrolled away).
+    if ($current -and -not $S.finished) { Invoke-QacFollow $S.workFollow $S.taskRows[$current - 1].el }
     if ($S.qac) { Update-QacProgress $current ([Math]::Min(1.0, $doneCount / $total)) }
 }
 
@@ -1609,6 +1611,8 @@ function Show-DoneScreen {
     elseif ($S.result.restart) { $S.NextText.Text = 'Restart the PC to finish installing the updates. Press Later and this app checks your computer now; after the restart, open this app again and press Check again to see everything that changed.' }
     else { $S.NextText.Text = 'Press Continue. This app checks your computer again by itself and shows what changed.' }
     if ($noRestore) { $S.NextText.Text = 'Press Continue. You can run the updates again once a restore point can be made.' }
+    # Done: the result at the top, and no more following.
+    Reset-QacFollow $S.workFollow
     $S.WorkScreen.ScrollToTop()
     $S.Summary.Text = 'Saved in your history.'
     if ($global:QacCoreUpd.DryRun) { $S.Summary.Text = 'Dry run: nothing was changed.' }
@@ -1639,7 +1643,7 @@ function Set-PreviewState([string]$Screen) {
     # doneok: the end when everything went well.
     $ok = $Screen -eq 'doneok'
     if ($ok) { $Screen = 'done' }
-    if ($Screen -ne 'work' -and $Screen -ne 'done' -and $Screen -ne 'hold' -and $Screen -ne 'open' -and $Screen -ne 'win11' -and $Screen -ne 'norestore') { return }
+    if ($Screen -ne 'work' -and $Screen -ne 'worklate' -and $Screen -ne 'done' -and $Screen -ne 'hold' -and $Screen -ne 'open' -and $Screen -ne 'win11' -and $Screen -ne 'norestore') { return }
     $plan = Get-Plan
     $tasks = Get-PlanTasks $plan $S.facts
     Show-WorkScreen $tasks
@@ -1655,6 +1659,8 @@ function Set-PreviewState([string]$Screen) {
         return
     }
     for ($i = 0; $i -lt $n; $i++) { if ($tasks[$i].kind -eq 'program' -and $tasks[$i].item.action -eq 'update') { $at = $i; break } }
+    # worklate: a step low in the list is running (the Windows updates), so the screen has followed it down.
+    if ($Screen -eq 'worklate') { for ($i = 0; $i -lt $n; $i++) { if ($tasks[$i].kind -eq 'windows') { $at = $i } } }
     for ($i = 0; $i -lt $n; $i++) {
         $t = $tasks[$i]
         if ($Screen -eq 'done' -or $Screen -eq 'win11' -or $Screen -eq 'hold' -or $i -lt $at) {
@@ -1669,6 +1675,7 @@ function Set-PreviewState([string]$Screen) {
             $t.state = 'running'
             $t.stage = 'Download'; $t.percent = 0.42; $t.detail = 'Version ' + $t.item.available
             $t.startedAt = (Get-Date).AddSeconds(-130); $t.newsAt = (Get-Date)
+            if ($t.kind -ne 'program') { $t.stage = ''; $t.detail = 'Installing 1 of 3 updates' }
             if ($Screen -eq 'open') {
                 $t.stage = ''; $t.percent = $null; $t.canClose = $true
                 $t.detail = 'EA app is running (it may be hidden in the tray: the small icons at the bottom right, next to the clock). Right-click its icon there and choose Quit, or press Close it for me.'
@@ -2092,6 +2099,7 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
     $card.Child = $list
     for ($i = 0; $i -lt $tasks.Count; $i++) { [void]$list.Children.Add((New-QacDoneRow $tasks[$i] ($i -eq 0))) }
     [void]$S.TaskList.Children.Add($card)
+    Reset-QacFollow $S.workFollow
     $S.WorkScreen.ScrollToTop()
     Invoke-QacStagger $S.TaskList 40
 }

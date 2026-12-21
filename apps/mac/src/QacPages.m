@@ -1118,6 +1118,7 @@ static void RowStatus(NSView *r, NSString *state, CGFloat rightX, CGFloat midY) 
     QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
     QIcon *ic = QMakeIcon(c, failed ? @"failed" : @"done", 32, 28, 64);
     if (done && !self.checkDoneShown) { self.checkDoneShown = YES; [ic drawInAfter:0]; }
+    [self followRow:nil key:@"check end"];
     CGFloat x0 = 32 + 64 + 28, w = QW - x0 - 32;
     NSTextField *h = QText(c, failed ? (self.checkErr.length ? @"The check could not be finished" : @"The check stopped before it finished") : @"All done", QSignFont(34), QC(kQInk), x0, 28, w);
     NSTextField *s = QText(c, failed ? (self.checkErr.length ? self.checkErr : @"Try again. If it keeps happening, restart your Mac first.") : @"Opening your results.", QF(16, NO), QC(kQText2), x0, NSMaxY(h.frame) + 8, w);
@@ -1153,7 +1154,7 @@ static void RowStatus(NSView *r, NSString *state, CGFloat rightX, CGFloat midY) 
     for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
       NSString *st = self.groupStates[i];
       QRow *r = QMakeRow(c, cy, 64, i > 0, nil, NULL, i);
-      if ([st isEqualToString:@"running"]) r.fill = QC(0xF9FAFB);
+      if ([st isEqualToString:@"running"]) { r.fill = QC(0xF9FAFB); [self followRow:r key:[NSString stringWithFormat:@"check %ld", (long)i]]; }
       QMakeTile(r, GroupIcons()[i], [st isEqualToString:@"pending"] ? @"grey" : @"green", 22, 12, 40);
       QLine(r, titles[i], QF(16, YES), [st isEqualToString:@"pending"] ? QC(kQText4) : QC(kQInk), 78, 21, QW - 78 - 200, NSTextAlignmentLeft);
       RowStatus(r, st, QW - 22, 32);

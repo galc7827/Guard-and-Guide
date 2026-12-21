@@ -466,7 +466,7 @@ $script:QacXaml = @'
           </Grid>
           <!-- In a short window the list scrolls, so the card and the version line below always show. -->
           <ScrollViewer x:Name="NavScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <StackPanel x:Name="NavList" Margin="0,28,0,0">
+          <StackPanel x:Name="NavList" Margin="0,46,0,0">
             <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" GroupName="nav" Content="Home" IsChecked="True" Tag="M3 10.5 L12 3 L21 10.5 M5 9.5 V21 H19 V9.5 M10 21 V15 H14 V21"/>
             <RadioButton x:Name="NavOverview" Style="{StaticResource Nav}" GroupName="nav" Content="Last report" Tag="M7 3 H17 A2 2 0 0 1 19 5 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V5 A2 2 0 0 1 7 3 Z M9 8 H15 M9 12 H15 M9 16 H13"/>
             <RadioButton x:Name="NavUpdates" Style="{StaticResource Nav}" GroupName="nav" Content="Updates" Tag="M20 11 A8 8 0 0 0 5.1 7.5 M4 4 V8 H8 M4 13 A8 8 0 0 0 18.9 16.5 M20 20 V16 H16"/>

@@ -21,7 +21,7 @@
 #       saves a picture of one page (with a sample of Pat's laptop as the data) and stops.
 #       lesson: one step of a lesson, QAC_PREVIEW_LESSON=<lessonId>:<stepIndex>[:pick<N>] (or <lessonId>:done for the
 #       finish screen); QAC_PREVIEW_DONE=ai,voice shows those lessons as done (nothing is saved).
-#       updates-choose|updates-confirm|updates-work|updates-done|updates-doneok|updates-norestore: the update
+#       updates-choose|updates-confirm|updates-work|updates-worklate|updates-done|updates-doneok|updates-norestore: the update
 #       screens in this window, with the sample programs in the folder QAC_PREVIEW_UPDATES
 #       (apps.json, winget.txt, app root), as a dry run.
 #   -Auto check    starts a check as soon as the window opens, then closes it (exit 0 if one was saved).
@@ -518,6 +518,8 @@ function Start-QacCheck([bool]$Again) {
     $S.errorUnseen = $false
     Set-QacUpdatesLock
     Show-Page 'checking'
+    Reset-QacFollow $S.checkFollow
+    $S.CheckScreen.ScrollToTop()
     $S.BtnBackReport.Visibility = 'Collapsed'
     $S.BarPanel.Visibility = 'Visible'
     $S.ListCard.Visibility = 'Visible'
@@ -656,6 +658,9 @@ function Show-ErrorScreen([string]$Title, [string]$Text, [bool]$Later = $false) 
     $S.checking = $false
     Set-QacUpdatesLock
     if ($Later) { $S.errorUnseen = $true } else { $S.errorUnseen = $false; Show-Page 'checking' }
+    # What went wrong, at the top; no more following.
+    Reset-QacFollow $S.checkFollow
+    $S.CheckScreen.ScrollToTop()
     Set-BigIcon $S.BigIcon 'failed'
     $S.ChkTitle.Text = $Title
     $S.ChkSub.Text = $Text
@@ -672,16 +677,21 @@ function Update-GroupRows {
     $S.ListRows.Children.Clear()
     $was = $S.groupShown
     $now = @()
+    $working = $null
     for ($i = 0; $i -lt $script:ScanGroups.Count; $i++) {
         $gs = $S.groupState[$i]
         $detail = $gs.detail
         if ($gs.state -eq 'done') { $detail = 'Done' } elseif ($gs.state -eq 'pending') { $detail = '' }
         # A part that has just finished: its tick pops.
         $pop = ($gs.state -eq 'done' -and $null -ne $was -and $i -lt @($was).Count -and @($was)[$i] -ne 'done')
-        [void]$S.ListRows.Children.Add((New-ListRow $gs.state $script:ScanGroups[$i].title $detail ($i -eq 0) $pop))
+        $row = New-ListRow $gs.state $script:ScanGroups[$i].title $detail ($i -eq 0) $pop
+        [void]$S.ListRows.Children.Add($row)
+        if ($gs.state -eq 'running') { $working = $row }
         $now += $gs.state
     }
     $S.groupShown = $now
+    # The part being checked stays in view (unless the person has scrolled away).
+    if ($working -and $S.checking) { Invoke-QacFollow $S.checkFollow $working }
 }
 
 function Set-ScanStep([string]$Name) {
@@ -822,10 +832,12 @@ function Update-QacHelperCard {
         $S.HelperName.Text = $helper.name
         $S.HelperContact.Text = $helper.contact
         $S.HelperCard.Visibility = 'Visible'
+        $S.contactText = $helper.contact
     } else {
         $S.HelperName.Text = ''
         $S.HelperContact.Text = ''
         $S.HelperCard.Visibility = 'Collapsed'
+        $S.contactText = ''
     }
     # The small sign the rail shows instead (Update-QacSidebarFit): the same words, in its tooltip.
     if ($S.HelperMini) {
@@ -863,7 +875,8 @@ function Update-QacSidebarFit {
     $S.HelperCard.Margin = $(if ($tight) { '0,0,0,10' } else { '0,0,0,16' })
     $S.HelperCard.Visibility = $(if ($helper -and -not $rail) { 'Visible' } else { 'Collapsed' })
     if ($S.HelperMini) { $S.HelperMini.Visibility = $(if ($helper -and $rail) { 'Visible' } else { 'Collapsed' }) }
-    $S.NavList.Margin = $(if ($tight) { '0,14,0,0' } else { '0,28,0,0' })
+    # Clear space between the name and the first page, so the list does not crowd the title.
+    $S.NavList.Margin = $(if ($tight) { '0,30,0,0' } else { '0,46,0,0' })
     $S.NavTraining.Margin = $(if ($tight) { '14,10,0,2' } else { '14,22,0,6' })
     $S.NavTraining.Visibility = $(if ($rail) { 'Collapsed' } else { 'Visible' })
     foreach ($c in @($S.NavList.Children)) {
@@ -879,6 +892,68 @@ function Update-QacSidebarFit {
         $S.RailVersion.HorizontalAlignment = $(if ($rail) { 'Center' } else { 'Left' })
         $S.RailVersion.Margin = $(if ($rail) { '0' } else { '6,0,6,0' })
     }
+    Set-QacHelperContactFit
+}
+
+# The width a line of text takes in a TextBlock's font at a given size.
+function Measure-QacTextWidth($Tb, [string]$Text, [double]$Size) {
+    $tf = New-Object Windows.Media.Typeface ($Tb.FontFamily, $Tb.FontStyle, $Tb.FontWeight, $Tb.FontStretch)
+    $ft = New-Object Windows.Media.FormattedText ($Text, [Globalization.CultureInfo]::CurrentUICulture, [Windows.FlowDirection]::LeftToRight, $tf, $Size, [Windows.Media.Brushes]::Black)
+    return $ft.WidthIncludingTrailingWhitespace
+}
+
+# The contact line of "Need a hand?" (often a long email address) stays on one line: its size steps
+# down just enough, from 14 px to no less than 10. Still too long: an address goes on two lines,
+# broken only after the "@", never inside its domain. Longer still, the card's sides narrow (16 to
+# 10 px) before it tries again. Words with spaces that do not fit wrap as before.
+function Set-QacHelperContactFit {
+    $S = $script:QS
+    $tb = $S.HelperContact
+    if (-not $tb -or -not $S.HelperCard) { return }
+    $text = "$($S.contactText)"
+    $S.HelperCard.Padding = '16,14'
+    $tb.TextTrimming = 'None'
+    if (-not $text) { $tb.FontSize = 14; $tb.TextWrapping = 'Wrap'; $tb.Text = ''; return }
+    # The room inside the card: the sidebar's width less its right edge (1 px), the sidebar's sides,
+    # and the card's padding and edges, with 2 px to spare for rounding.
+    $col = 248.0
+    if ($S.Root) { $cw = $S.Root.ColumnDefinitions[0].Width; if ($cw.IsAbsolute) { $col = $cw.Value } }
+    $m = $S.SidebarGrid.Margin; $b = $S.HelperCard.BorderThickness
+    # Easy to read first: one line down to 12 px, then (an address) two lines after its "@" down to
+    # 12 px; only then smaller, to 10 px.
+    $bands = @(@(14.0, 13.5, 13.0, 12.5, 12.0), @(11.5, 11.0, 10.5, 10.0))
+    $at = $text.LastIndexOf('@')
+    $mail = ($at -gt 0 -and $at -lt $text.Length - 1 -and $text -notmatch '\s')
+    $a = ''; $d = ''
+    if ($mail) { $a = $text.Substring(0, $at + 1); $d = $text.Substring($at + 1) }
+    $pads = $(if ($text -match '\s') { @(16) } else { @(16, 10) })
+    foreach ($sizes in $bands) {
+    foreach ($pad in $pads) {
+        $room = $col - 1 - $m.Left - $m.Right - 2 * $pad - $b.Left - $b.Right - 2
+        foreach ($z in $sizes) {
+            if ((Measure-QacTextWidth $tb $text $z) -le $room) {
+                $S.HelperCard.Padding = "$pad,14"; $tb.FontSize = $z; $tb.TextWrapping = 'NoWrap'; $tb.Text = $text; return
+            }
+        }
+        if (-not $mail) { continue }
+        foreach ($z in $sizes) {
+            if ([Math]::Max((Measure-QacTextWidth $tb $a $z), (Measure-QacTextWidth $tb $d $z)) -le $room) {
+                $S.HelperCard.Padding = "$pad,14"; $tb.FontSize = $z; $tb.TextWrapping = 'NoWrap'; Set-QacAddressLines $tb $a $d; return
+            }
+        }
+    }
+    }
+    # Too long even so: wrapped where it must (an address breaks after its "@" first, at 10 px).
+    $tb.TextWrapping = 'Wrap'
+    if ($mail) { $tb.FontSize = 10; Set-QacAddressLines $tb $a $d } else { $tb.FontSize = 14; $tb.Text = $text }
+}
+
+# An address on two lines: the name and the "@", then the domain.
+function Set-QacAddressLines($Tb, [string]$First, [string]$Second) {
+    $Tb.Inlines.Clear()
+    $Tb.Inlines.Add((New-Object Windows.Documents.Run $First))
+    $Tb.Inlines.Add((New-Object Windows.Documents.LineBreak))
+    $Tb.Inlines.Add((New-Object Windows.Documents.Run $Second))
 }
 
 # Settings: the two boxes filled with who is set now; Remove only when someone is.
@@ -1039,6 +1114,8 @@ function Initialize-QacWindow {
     $win.Add_SizeChanged({ Update-QacSidebarFit })
     # The page's width (its own units: on a short screen it is drawn a touch smaller) decides the rail.
     $S.Root.Add_SizeChanged({ Update-QacSidebarFit })
+    # The check page keeps the part being checked in view, but never fights the person's scrolling.
+    $S.checkFollow = New-QacFollow $S.CheckScreen
     # With the keyboard, the sign's words show while it has the focus.
     $S.HelperMini.Add_GotKeyboardFocus({ param($s, $e) if ($s.ToolTip -is [Windows.Controls.ToolTip]) { $s.ToolTip.IsOpen = $true } })
     $S.HelperMini.Add_LostKeyboardFocus({ param($s, $e) if ($s.ToolTip -is [Windows.Controls.ToolTip]) { $s.ToolTip.IsOpen = $false } })

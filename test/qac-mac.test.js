@@ -1463,3 +1463,85 @@ test('apps/mac: the changes card names every cause of a score change, and every 
   const ol = Engine.reportModel([{ at: s.collectedAt, scan: s }], []).sections.find((x) => x.key === 'system').items.find((x) => x.id === 'os-latest');
   assert.deepEqual([ol.status, /^Can upgrade to/.test(ol.detail)], ['info', true], 'the engine\'s words the tile looks for: ' + ol.detail);
 });
+
+test('apps/mac: clear space under the sidebar\'s name and tagline before the pages (as on Windows), still fitting a short window', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const rail = between(main, '- (void)makeRail:(CGFloat)h {', '- (void)placeHelpCard {');
+  // 18 points more than before (24) under the tagline; 6 more (14) in a window under 700 high, where
+  // the list, "Need a hand?" and the version must still fit in 560
+  assert.match(rail, /y = MAX\(54 \+ bs\.height, NSMaxY\(tag\.frame\)\) \+ \(tight \? 20 : 42\);/);
+  // the rail of icons (no name or tagline) is as it was
+  assert.match(rail, /CGFloat y = 54 \+ bs\.height \+ \(tight \? 14 : 24\);/);
+  // with less room, "Need a hand?" becomes the small sign or moves up, never over the pages
+  const card = between(main, '- (void)layoutHelpCard {', '- (void)navClicked:');
+  assert.match(card, /BOOL small = navBottom \+ 12 \+ self\.helpCardH > self\.railVersion\.frame\.origin\.y - 8;/);
+  assert.match(card, /BOOL room = top >= navBottom \+ 12;/);
+});
+
+test('apps/mac: a long phone or email in "Need a hand?" stays on one line (a little smaller), else breaks only after its "@" before getting small', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const fit = between(main, 'static NSString *QHelpContactFit(', '\n}\n');
+  // easy to read before small: one line down to 12 points, by half points, measured as it is drawn;
+  // then two lines after the (last) "@" at 12 or more; only then one line down to 10, then two lines
+  // down to 9 (never broken inside the domain)
+  assert.match(main, /static CGFloat QContactW\(NSString \*s, CGFloat fs\) \{ return ceil\(\[s sizeWithAttributes:@\{NSFontAttributeName: QF\(fs, NO\)\}\]\.width\); \}/);
+  assert.match(fit, /NSRange at = \[s rangeOfString:@"@" options:NSBackwardsSearch\];/);
+  const steps = [
+    'for (CGFloat fs = 14; fs >= 12; fs -= 0.5) if (QContactW(s, fs) <= w) { *size = fs; return s; }',
+    'if (mail) for (CGFloat fs = 14; fs >= 12; fs -= 0.5) if (QContactW(a, fs) <= w && QContactW(b, fs) <= w) { *size = fs; return two; }',
+    'for (CGFloat fs = 11.5; fs >= 10; fs -= 0.5) if (QContactW(s, fs) <= w) { *size = fs; return s; }',
+    'while (fs > 9 && (QContactW(a, fs) > w || QContactW(b, fs) > w)) fs -= 0.5;',
+  ];
+  let at = -1;
+  for (const s of steps) { const i = fit.indexOf(s); assert.ok(i > at, 'in this order: ' + s); at = i; }
+  assert.match(fit, /NSString \*two = \[NSString stringWithFormat:@"%@\\n%@", a, b\];/);
+  // the card uses it (the room: the card less its margins and the label's own)
+  assert.match(main, /NSString \*cs = QHelpContactFit\(hp\[@"contact"\], card\.frame\.size\.width - 32 - 6, &cfs\);\s*self\.helpContact = QText\(card, cs, QF\(cfs, NO\)/);
+  // the name line is as it was
+  assert.match(main, /self\.helpName = QText\(card, hp\[@"name"\], QF\(15, YES\), QC\(kQInk\), 16, 36, card\.frame\.size\.width - 32\);/);
+  // the small sign (a narrow or short window) has the whole contact in its tooltip
+  assert.match(main, /NSString \*tip = \[NSString stringWithFormat:@"Need a hand\? %@, %@", hp\[@"name"\], hp\[@"contact"\]\];/);
+  // state: the contact read as one line, and its size and lines (checked on a Mac with savehelper)
+  assert.match(main, /\[self\.helpContact\.stringValue stringByReplacingOccurrencesOfString:@"\\n" withString:@""\]\] : @"-"\];/);
+  assert.match(main, /helpcontact=pt=%\.1f lines=%lu h=%\.0f w=%\.0f/);
+});
+
+test('apps/mac: work in progress follows itself (Updates, its search, the check), never against the person\'s own scrolling', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const upd = read(path.join(SRC, 'QacUpdates.m'));
+  const pages = read(path.join(SRC, 'QacPages.m'));
+  // the person's scrolling is seen as it happens: live scrolling (trackpad, scroll bar), the wheel
+  // over the page, the keys that scroll (not typing in a box); the app's own scrolling is none of these
+  assert.match(main, /@\[NSScrollViewWillStartLiveScrollNotification, NSScrollViewDidLiveScrollNotification, NSScrollViewDidEndLiveScrollNotification\]\)\s*\[\[NSNotificationCenter defaultCenter\] addObserver:self selector:@selector\(followLive:\) name:n object:self\.scroll\];/);
+  assert.match(main, /addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel \| NSEventMaskKeyDown handler:\^NSEvent \*\(NSEvent \*e\) \{\s*\[fme followSaw:e\];\s*return e;/);
+  const f = between(main, 'static const double kQFollowWait = 15;', '// A builder is done: the column is y tall.');
+  assert.match(f, /- \(void\)followUserScrolled \{\s*self\.followUserAt = \[\[NSDate date\] timeIntervalSince1970\];\s*self\.followPaused = YES;\s*\}/);
+  assert.match(f, /self\.followLiveOn = !\[n\.name isEqualToString:NSScrollViewDidEndLiveScrollNotification\];\s*\[self followUserScrolled\];/);
+  assert.match(f, /if \(NSPointInRect\(\[self\.scroll convertPoint:e\.locationInWindow fromView:nil\], self\.scroll\.bounds\)\) \[self followUserScrolled\];/);
+  assert.match(f, /if \(\[self\.win\.firstResponder isKindOfClass:\[NSText class\]\]/);
+  const ap = between(f, '- (void)followApply {', '\n}\n');
+  // nothing moves while they scroll (a scroll bar held still too)
+  assert.match(ap, /if \(\(self\.followLiveOn && idle < 30\) \|\| idle < 0\.5\) return;/);
+  // after they scrolled away it waits: until the working row is back in view, or 15 s without scrolling
+  assert.match(ap, /if \(self\.followPaused && \(idle >= kQFollowWait \|\| \[self followShown\]\)\) self\.followPaused = NO;\s*if \(self\.followPaused \|\| idle < 1\.0 \|\| \(!v && self\.followEndDone\)\) return;/);
+  assert.match(f, /return \(NSMinY\(r\) >= NSMinY\(b\) && NSMaxY\(r\) <= NSMaxY\(b\)\) \|\| b\.origin\.y >= maxY - 1;/, 'the whole row in view, or the foot of the page');
+  // just enough to show the row (with a little room); at the end the result at the top, once
+  assert.match(ap, /if \(NSMaxY\(r\) \+ 16 > y \+ b\.size\.height\) y = NSMaxY\(r\) \+ 16 - b\.size\.height;\s*if \(NSMinY\(r\) - 16 < y\) y = NSMinY\(r\) - 16;/);
+  assert.match(ap, /\} else \{\s*y = 0;\s*self\.followEndDone = YES;\s*\}/);
+  assert.match(ap, /\[cv scrollToPoint:NSMakePoint\(b\.origin\.x, y\)\];\s*\[self\.scroll reflectScrolledClipView:cv\];/);
+  // one helper: each drawing says again what to follow (a new screen starts with nothing waiting on
+  // the person), and the page follows after each drawing and every tick
+  const rb = between(main, '- (void)rebuild {', '// ---- Work in progress follows itself');
+  assert.match(rb, /self\.followView = nil;\s*self\.followKey = nil;\s*if \(self\.entering\) \{ self\.followPaused = NO; self\.followUserAt = 0; self\.followEndDone = NO; \}\s*for \(NSView \*v in \[self\.col\.subviews copy\]\)/);
+  assert.match(rb, /\[self followApply\];\s*if \(self\.entering\) QEnterColumn/);
+  assert.match(between(main, '- (void)tick {', '\n}\n'), /\[self followApply\];/);
+  assert.match(upd, /if \(run && i \+ 1 == current\) \[self followRow:r key:\[NSString stringWithFormat:@"work %ld", \(long\)i\]\];/);
+  assert.match(upd, /if \(ended\) \[self followRow:nil key:@"work end"\];/);
+  assert.match(upd, /\{ row\.fill = QC\(0xF9FAFB\); \[self followRow:row key:\[NSString stringWithFormat:@"look %ld", \(long\)i\]\]; \}/);
+  assert.match(pages, /\{ r\.fill = QC\(0xF9FAFB\); \[self followRow:r key:\[NSString stringWithFormat:@"check %ld", \(long\)i\]\]; \}/);
+  assert.match(pages, /\[self followRow:nil key:@"check end"\];/);
+  assert.ok(!/scrollToPoint|scrollRectToVisible/.test(upd + pages), 'no copies of the scrolling in the pages');
+  // test control: "scroll Y" is the person scrolling; state shows what is followed
+  assert.match(main, /\[s hasPrefix:@"scroll "\]\) \{ \[self followUserScrolled\];/);
+  assert.match(main, /follow=%@ paused=%d live=%d idle=%\.0f y=%\.0f view=%\.0f-%\.0f row=%@/);
+});

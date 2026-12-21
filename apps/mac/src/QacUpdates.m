@@ -186,7 +186,7 @@ static NSArray *CheckText(NSString *s) {
     if ([Str(self.checksState[r[0]]) isEqualToString:@"none"]) continue;
     NSArray *t = CheckText(self.checksState[r[0]]);
     QRow *row = QMakeRow(c, cy, 64, shown++ > 0, nil, NULL, i);
-    if ([t[0] isEqualToString:@"running"]) row.fill = QC(0xF9FAFB);
+    if ([t[0] isEqualToString:@"running"]) { row.fill = QC(0xF9FAFB); [self followRow:row key:[NSString stringWithFormat:@"look %ld", (long)i]]; }
     QMakeTile(row, r[2], [t[0] isEqualToString:@"pending"] ? @"grey" : @"green", 22, 12, 40);
     QLine(row, r[1], QF(16, YES), QC(kQInk), 78, 21, QW - 78 - 260, NSTextAlignmentLeft);
     UpdStatus(row, t[0], t[1], QW - 22, 32);
@@ -896,6 +896,7 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
     BOOL run = [st isEqualToString:@"running"] && !ended;
     QRow *r = QMakeRow(c, cy, 72, i > 0, nil, NULL, i);
     if (run) r.fill = QC(0xF9FAFB);
+    if (run && i + 1 == current) [self followRow:r key:[NSString stringWithFormat:@"work %ld", (long)i]];
     QMakeTile(r, [Str(t[@"kind"]) isEqualToString:@"program"] ? @"box" : @"monitor", @"grey", 22, 16, 40);
     // the status at the right (with, while it runs, a thin bar under it)
     CGFloat rightX = QW - 22;
@@ -938,6 +939,7 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
   self.tasksBox.frame = NSMakeRect(0, y, QW, cy);
   if (!self.tasks.count) { self.tasksBox.hidden = YES; self.tasksBox.frame = NSMakeRect(0, y, QW, 0); }
   [self endColumn:NSMaxY(self.tasksBox.frame) + 10];
+  if (ended) [self followRow:nil key:@"work end"];
   if (ended) [self setBarText:summary main:mainTitle mainOn:YES second:@"" secondOn:NO visible:YES];
   else [self setBarText:self.updStopping ? @"Stopping after the current item..." : summary main:@"" mainOn:NO second:self.updStopping ? @"Stopping..." : @"Stop after this one" secondOn:!self.updStopping visible:YES];
 }

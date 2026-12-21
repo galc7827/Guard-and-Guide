@@ -786,6 +786,9 @@ function Test-QacOldLeft($p) {
 # An old data folder becomes the new one, newest name first: only a real folder owned by
 # Administrators or SYSTEM, and only when there is no trusted new one yet (one that someone else
 # prepared is put aside first). Initialize-QacDataFolder then sets its permissions again.
+# A file held open in it (by another program, or on purpose by a standard user, who may read the
+# settings) makes the move fail: it is tried again for a few seconds, then it throws, so the
+# install stops before anything has changed and the past checks are never left behind.
 # Returns the old folder that was moved, or $null.
 function Move-QacOldData($p) {
     $trusted = Get-QacTrustedOwners
@@ -793,7 +796,10 @@ function Move-QacOldData($p) {
         if (-not (Test-QacFolderTrusted $o.Data $trusted)) { continue }
         if ((Test-QacExists $p.Data) -and -not (Test-QacFolderTrusted $p.Data $trusted)) { [void](Clear-QacUntrusted $p.Data $true $trusted) }
         if (Test-QacExists $p.Data) { return $null }
-        [IO.Directory]::Move($o.Data, $p.Data)
+        for ($try = 1; ; $try++) {
+            try { [IO.Directory]::Move($o.Data, $p.Data); break }
+            catch { if ($try -ge 6) { throw }; Start-Sleep -Milliseconds 800 }
+        }
         return $o.Data
     }
     return $null
@@ -851,7 +857,8 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     if ($running.Count) { throw ($script:QacDisplayName + ' is open. Close it, then run the installer again.') }
 
     Step 10 'Setting up the folder for your checks'
-    try { [void](Move-QacOldData $p) } catch { $warnings.Add('Your past checks could not be moved from the earlier version''s folder.') }
+    try { [void](Move-QacOldData $p) }
+    catch { throw ('Your past checks could not be moved from the earlier version''s folder, because a file in it is in use. Nothing was changed. Restart the computer, then run the installer again.') }
     try { Initialize-QacDataFolder $p.Data '{"reminder":true,"reminderDay":1}' }
     catch { throw ('The folder for your checks could not be set up safely (' + $_.Exception.Message + ').') }
 
@@ -934,7 +941,10 @@ function Invoke-QacUninstall([bool]$KeepChecks, [scriptblock]$Report = $null) {
             try {
                 if (-not (Test-QacExists $o.Data)) { continue }
                 if ((([IO.File]::GetAttributes($o.Data) -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { Remove-QacLink $o.Data }
-                elseif (Test-QacFolderTrusted $o.Data (Get-QacTrustedOwners)) { Remove-QacTree $o.Data }
+                # Only a folder an installer locked down (owned by Administrators or SYSTEM, and no one
+                # else may change it): one a standard user can write to is left as it is.
+                elseif ((Test-QacFolderTrusted $o.Data (Get-QacTrustedOwners)) -and (Test-QacAclSafe $o.Data $true)) { Remove-QacTree $o.Data }
+                else { $warnings.Add('An earlier version''s folder was left as it is, because others can change it: ' + $o.Data + '.') }
             } catch { $warnings.Add('Some of an earlier version''s saved settings could not be removed from ' + $o.Data + '.') }
         }
     }

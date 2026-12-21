@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const { spawnSync, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const INSTALL = path.join(ROOT, 'apps', 'install');
@@ -1232,12 +1232,17 @@ test('Windows: an install of 2.0.0 to 2.6.x (QAC Computer Guardian) becomes Guar
     fs.mkdirSync(oldInst, { recursive: true });
     fs.writeFileSync(path.join(oldInst, 'QAC Computer Guardian.exe'), 'old');
     fs.writeFileSync(oldLnk, 'old');
-    fs.mkdirSync(oldData, { recursive: true });
-    fs.writeFileSync(path.join(oldData, 'settings.json'), '{}');
+    // The old data folder as its installer left it (locked down), and an even older one that others
+    // can change (a plain folder): only the locked-down one is removed.
+    const olderData = path.join(sb.dir, 'ProgramData', 'QAC Computer Updater');
+    assert.equal(psCmd(". " + COMMON + "; Initialize-QacDataFolder '" + oldData + "' '{}'", sb.env).status, 0);
+    fs.mkdirSync(olderData, { recursive: true });
+    fs.writeFileSync(path.join(olderData, 'settings.json'), '{}');
     assert.equal(psCmd(oldReminder).status, 0);
-    const u = psCmd(". " + COMMON + "; $r = Invoke-QacUninstall $false; @($r.warnings).Count", sb.env);
+    const u = psCmd(". " + COMMON + "; $r = Invoke-QacUninstall $false; @($r.warnings) -join ' | '", sb.env);
     assert.equal(u.status, 0, u.stdout + u.stderr);
-    assert.equal(u.stdout.trim(), '0', 'no warnings: ' + u.stdout);
+    assert.match(u.stdout.trim(), /^An earlier version's folder was left as it is, because others can change it: .*QAC Computer Updater\.$/, 'only that warning: ' + u.stdout);
+    assert.ok(fs.existsSync(path.join(olderData, 'settings.json')), 'a folder others can change is left alone');
     assert.ok(!fs.existsSync(sb.install), 'the program is gone');
     assert.ok(!fs.existsSync(oldInst), 'the old program folder is gone');
     assert.ok(!fs.existsSync(oldLnk), 'the old shortcut is gone');
@@ -1245,6 +1250,39 @@ test('Windows: an install of 2.0.0 to 2.6.x (QAC Computer Guardian) becomes Guar
     assert.equal(count(oldTask), '0', 'the old reminder is gone');
     assert.equal(count(newTask), '0', 'the reminder is gone');
   } finally { sb.clean(); }
+});
+
+test('Windows: when the past checks cannot be moved (a file in the old folder is held open), the install stops and changes nothing; once it is free, installing again moves them', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  let holder = null;
+  const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  try {
+    const oldInst = path.join(sb.dir, 'Program Files', 'QAC Computer Guardian');
+    const oldData = path.join(sb.dir, 'ProgramData', 'QAC Computer Guardian');
+    fs.mkdirSync(oldInst, { recursive: true });
+    fs.writeFileSync(path.join(oldInst, 'QAC Computer Guardian.exe'), 'old');
+    fs.mkdirSync(path.join(oldData, 'checks'), { recursive: true });
+    fs.writeFileSync(path.join(oldData, 'settings.json'), '{"reminder":false,"reminderDay":5}');
+    // Another program holds the settings file open (sharing only reading), as a standard user could.
+    const ready = path.join(sb.dir, 'held.txt');
+    holder = spawn('powershell.exe', ['-NoProfile', '-Command', "$f = [IO.File]::Open('" + path.join(oldData, 'settings.json') + "', 'Open', 'Read', 'Read'); Set-Content -LiteralPath '" + ready + "' 'x'; Start-Sleep -Seconds 120"], { stdio: 'ignore' });
+    for (let i = 0; i < 100 && !fs.existsSync(ready); i++) sleep(200);
+    assert.ok(fs.existsSync(ready), 'the file is held open');
+    const r = runInstall(sb);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /Your past checks could not be moved from the earlier version's folder, because a file in it is in use\. Nothing was changed\./);
+    assert.ok(!fs.existsSync(sb.data), 'no fresh data folder was made');
+    assert.ok(!fs.existsSync(sb.install), 'nothing was installed');
+    assert.ok(fs.existsSync(path.join(oldInst, 'QAC Computer Guardian.exe')), 'the old program is still there');
+    holder.kill();
+    holder = null;
+    let r2 = null;
+    for (let i = 0; i < 10; i++) { sleep(500); if (!fs.existsSync(ready)) break; try { fs.renameSync(oldData, oldData + '.t'); fs.renameSync(oldData + '.t', oldData); break; } catch (e) { /* still held */ } }
+    r2 = runInstall(sb);
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.ok(!fs.existsSync(oldData), 'the old data folder became the new one');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(sb.data, 'settings.json'), 'utf8')).reminderDay, 5, 'the settings are kept');
+  } finally { if (holder) holder.kill(); sb.clean(); }
 });
 
 test('Mac: an install from before 2.0.0 (QAC Mac Updater) is moved over: its checks and settings kept, the old app gone', { skip: bashOnly }, () => {
@@ -1337,4 +1375,30 @@ test('Mac: an install of 2.0.0 to 2.6.x (QAC Mac Guardian) becomes Guard & Guide
     assert.ok(!fs.existsSync(m.env.QAC_DATA_DIR) && !fs.existsSync(oldData) && !fs.existsSync(older), 'every data folder is gone');
     assert.ok(fs.existsSync(path.join(apps, 'QAC Mac Updater.app', 'Contents', 'Info.plist')), 'another app of an old name is still left alone');
   } finally { rm(m.dir); }
+});
+
+test('Mac: when the past checks cannot be moved over, the installer stops before making a fresh data folder, never moves an older one instead, and moves them on the next run', { skip: bashOnly || (process.platform === 'win32' && 'needs real folder permissions') || (process.getuid && process.getuid() === 0 && 'root ignores folder permissions') }, () => {
+  const m = macSandbox();
+  const support = path.dirname(m.env.QAC_DATA_DIR);
+  try {
+    const oldData = path.join(support, 'QAC Mac Guardian');
+    const older = path.join(support, 'QAC Mac Updater');
+    fs.mkdirSync(path.join(oldData, 'checks'), { recursive: true });
+    fs.writeFileSync(path.join(oldData, 'settings.json'), '{"reminder":true,"reminderDay":5}');
+    fs.mkdirSync(path.join(older, 'checks'), { recursive: true });
+    fs.writeFileSync(path.join(older, 'settings.json'), '{"reminder":false,"reminderDay":1}');
+    // The folder that holds them cannot be changed, so the move fails.
+    fs.chmodSync(support, 0o555);
+    let r = bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], m.env);
+    fs.chmodSync(support, 0o755);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /Your past checks could not be moved over from the earlier version\. Restart the Mac, then run the installer again\./);
+    assert.ok(!fs.existsSync(m.env.QAC_DATA_DIR), 'no fresh data folder was made');
+    assert.ok(fs.existsSync(path.join(oldData, 'settings.json')) && fs.existsSync(path.join(older, 'settings.json')), 'both old folders are still there');
+    r = bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], m.env);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!fs.existsSync(oldData), 'the newest old folder became the new one');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(m.env.QAC_DATA_DIR, 'settings.json'), 'utf8')).reminderDay, 5, 'its settings are kept');
+    assert.ok(fs.existsSync(path.join(older, 'settings.json')), 'the older one is left as it was');
+  } finally { try { fs.chmodSync(support, 0o755); } catch (e) { /* gone */ } rm(m.dir); }
 });

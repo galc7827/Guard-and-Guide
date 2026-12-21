@@ -250,12 +250,17 @@ if [ "$APPS" = "/Applications" ]; then
   LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
   [ -x "$LSR" ] && "$LSR" -f "$APP" > /dev/null 2>&1
 fi
-# The data folder and settings (kept when upgrading). The data folder under an earlier name (the
-# newest first) becomes the new one when it is a real folder and there is no new one yet.
+# The data folder and settings (kept when upgrading). The data folder under the newest earlier
+# name that has one becomes the new one when it is a real folder and there is no new one yet (an
+# older one is never moved in its place). If the move fails, the installer stops before a fresh
+# folder is made, so running it again still moves the past checks over.
 for N in "${OLD_NAMES[@]}"; do
   OLD_DATA="$(dirname "$DATA")/$N"
-  if [ -d "$OLD_DATA" ] && [ ! -L "$OLD_DATA" ] && [ ! -e "$DATA" ] && [ ! -L "$DATA" ]; then
-    mv "$OLD_DATA" "$DATA" 2> /dev/null
+  if [ -d "$OLD_DATA" ] && [ ! -L "$OLD_DATA" ]; then
+    if [ ! -e "$DATA" ] && [ ! -L "$DATA" ]; then
+      mv "$OLD_DATA" "$DATA" 2> /dev/null || fail "Your past checks could not be moved over from the earlier version. Restart the Mac, then run the installer again."
+    fi
+    break
   fi
 done
 mkdir -p "$DATA/checks"

@@ -453,6 +453,7 @@ internal static class QacLauncher
         f.Controls.Add(pic);
 
         Label head = new Label();
+        head.UseMnemonic = false;
         head.Text = heading;
         head.Font = new Font("Segoe UI Semibold", 13f);
         head.ForeColor = Color.FromArgb(16, 24, 40);
@@ -463,6 +464,7 @@ internal static class QacLauncher
         Size hs = head.PreferredSize;
 
         Label body = new Label();
+        body.UseMnemonic = false;
         body.Text = text;
         body.ForeColor = Color.FromArgb(71, 84, 103);
         body.AutoSize = true;
@@ -560,6 +562,7 @@ internal static class QacLauncher
         f.Controls.Add(pic);
 
         Label head = new Label();
+        head.UseMnemonic = false;
         head.Text = Title;
         head.Font = new Font("Segoe UI Semibold", 13f);
         head.ForeColor = Color.FromArgb(16, 24, 40);
@@ -569,6 +572,7 @@ internal static class QacLauncher
         Size hs = head.PreferredSize;
 
         Label body = new Label();
+        body.UseMnemonic = false;
         body.Text = "Starting. This takes a few seconds.";
         body.ForeColor = Color.FromArgb(71, 84, 103);
         body.AutoSize = true;

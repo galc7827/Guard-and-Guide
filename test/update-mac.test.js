@@ -7,7 +7,8 @@
  * Windows this needs Git Bash. It proves the choices, the commands run, the safety checks and the
  * saved log, not real macOS behavior (the page itself is checked on a real Mac).
  */
-const test = require('node:test');
+// Split into 3 parts under npm test (tools/test-split.js).
+const test = require('../tools/test-split.js')(3);
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');

@@ -8,7 +8,8 @@
  *  - Windows: runs collect/Assess-Windows.ps1 for real on this PC, saving one check into a temp
  *    folder (Windows only; it only reads system settings; no update scan).
  */
-const test = require('node:test');
+// Split into 4 parts under npm test (tools/test-split.js).
+const test = require('../tools/test-split.js')(4);
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -305,7 +306,9 @@ function makeMac(opts) {
     QAC_INDEX_FILE: posix(path.join(fx.stub, 'cask-index.json'))
   });
   const run = (args, input, more) => spawnSync(bash, ['-c', 'export PATH="$CK_BIN:$PATH" HOME="$CK_HOME"; bash "$CK_SCRIPT" "$@"', 'bash'].concat(args),
-    { env: Object.assign({}, env, more || {}), encoding: 'utf8', timeout: 120000, input: input || '' });
+    // A whole check through the stub Mac starts thousands of small programs: slow under Git for Windows'
+    // bash, and slower still while the other tests run at the same time.
+    { env: Object.assign({}, env, more || {}), encoding: 'utf8', timeout: 300000, input: input || '' });
   let n = 0;
   const scan = (more, args) => {
     const file = path.join(dir, 'scan-' + (++n) + '.json');
@@ -500,22 +503,30 @@ test('Mac collector: waiting updates from macOS 10.15 and later are read by name
 // Core Storage (FileVault on Sierra, Fusion Drives): the startup disk is virtual and has no health
 // status, so health and type come from the real disks under it. Without Full Disk Access the date of
 // the last Time Machine backup cannot be read, and the collector says so instead of leaving it blank.
-test('Mac collector: drive health on Core Storage and Fusion Drives; Time Machine without Full Disk Access', { skip: !bashPath && 'bash not found' }, () => {
-  const one = (opts) => {
-    const mac = makeMac(opts);
-    try {
-      return mac.scan();
-    } finally { mac.cleanup(); }
-  };
-  const fv = one({ coreStorage: 'filevault' });
+// Three separate scans, so three tests (which npm test can run at the same time).
+const scanMac = (opts) => {
+  const mac = makeMac(opts);
+  try {
+    return mac.scan();
+  } finally { mac.cleanup(); }
+};
+
+test('Mac collector: drive health on a FileVault Core Storage drive; Time Machine with no answer is not "blocked"', { skip: !bashPath && 'bash not found' }, () => {
+  const fv = scanMac({ coreStorage: 'filevault' });
   assert.deepEqual(fv.storage.system, { name: 'APPLE HDD ST1000DM003', type: 'HDD', health: 'Verified', fileSystem: 'Journaled HFS+', bus: 'SATA',
     diskBytes: 1000204886016, sizeKB: 487350920, freeKB: 12582912 });
   assert.equal(fv.backup.timeMachine.dateUnreadable, false, 'tmutil gave no answer, but was not blocked');
-  const fusion = one({ coreStorage: 'fusion', tmBlocked: true });
+});
+
+test('Mac collector: drive health on a Fusion Drive; Time Machine without Full Disk Access', { skip: !bashPath && 'bash not found' }, () => {
+  const fusion = scanMac({ coreStorage: 'fusion', tmBlocked: true });
   assert.deepEqual(fusion.storage.system, { name: 'Fusion Drive', type: 'HDD', health: 'Verified', fileSystem: 'Journaled HFS+', bus: 'PCI',
     diskBytes: 1121537712128, sizeKB: 487350920, freeKB: 12582912 });
   assert.deepEqual(fusion.backup.timeMachine, { autoBackup: null, destinations: 1, latest: null, dateUnreadable: true });
-  const failing = one({ coreStorage: 'fusion', failing: true });
+});
+
+test('Mac collector: a failing disk inside a Fusion Drive is reported', { skip: !bashPath && 'bash not found' }, () => {
+  const failing = scanMac({ coreStorage: 'fusion', failing: true });
   assert.equal(failing.storage.system.health, 'Failing', 'a failing disk inside a Fusion Drive is reported');
   assert.equal(checksOf(failing).find((x) => x.id === 'disk-health').status, 'fail');
 });

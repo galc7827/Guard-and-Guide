@@ -1,8 +1,8 @@
 'use strict';
-// The Mac installer and "QAC helper.json" (the app's "Need a hand?" box): copied from beside the installer into
-// the data folder only when it is the small plain file the app expects, never printed, kept by a
-// reinstall without one (it may have been set in the app's Settings), removed when no
-// file found is valid and by the uninstaller. The folder above the installer comes first, as on Windows. Runs the real scripts in test folders with bash.
+// The Mac installer and "QAC helper.json": the app no longer has a "Need a hand?" box (2.6.3), so
+// the installer never reads or copies a helper file from beside it, an install over an earlier
+// version removes the one left in the data folder (quietly, never stopping the install), and the
+// uninstaller still removes it. Runs the real scripts in test folders with bash.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -29,136 +29,82 @@ function sandbox() {
   const env = { QAC_APPS_DIR: path.join(dir, 'Applications'), QAC_AGENTS_DIR: path.join(dir, 'LaunchAgents'), QAC_DATA_DIR: data, QAC_NO_GUI: '1' };
   const run = (script, args) => spawnSync('bash', [path.join(src, 'qac', 'install', script)].concat(args || []),
     { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, env) });
-  return { dir, src, data, helper: path.join(data, 'QAC helper.json'), top: path.join(dir, 'QAC helper.json'), inFolder: path.join(src, 'QAC helper.json'),
+  return { dir, src, data, env, helper: path.join(data, 'QAC helper.json'), top: path.join(dir, 'QAC helper.json'), inFolder: path.join(src, 'QAC helper.json'),
     install: () => run('install-qac-mac.sh'), uninstall: (args) => run('uninstall-qac-mac.sh', args) };
 }
 const done = (m) => fs.rmSync(m.dir, { recursive: true, force: true });
 const GOOD = '{ "name": "Alex Example", "contact": "alex@example.com" }\n';
 
-test('Mac installer: no helper file, no "Need a hand?" file', { skip }, () => {
+test('Mac installer: an install over an earlier version removes the "QAC helper.json" it left in the data folder', { skip }, () => {
   const m = sandbox();
   try {
-    const r = m.install();
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.ok(!fs.existsSync(m.helper));
-    assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
-  } finally { done(m); }
-});
-
-test('Mac installer: a good helper file in the folder above the installer is copied as it is, and never printed', { skip }, () => {
-  const m = sandbox();
-  try {
-    fs.writeFileSync(m.top, GOOD);
-    const r = m.install();
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(fs.readFileSync(m.helper, 'utf8'), GOOD);
-    assert.doesNotMatch(r.stdout + r.stderr, /Alex|example\.com/, 'its contents are not printed');
-    if (!onWindows) assert.equal(fs.statSync(m.helper).mode & 0o777, 0o600);
-    assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
-
-    // The one in the folder above comes first (as on Windows); one in the QAC Guardian folder
-    // is used only when the top one is missing or not valid.
-    const near = '{"contact":"pat@example.com",\r\n  "name":"Zoë Example"}';
-    fs.writeFileSync(m.inFolder, near);
-    assert.equal(m.install().status, 0);
-    assert.equal(fs.readFileSync(m.helper, 'utf8'), GOOD, 'the folder above wins');
-    fs.rmSync(m.top);
-    assert.equal(m.install().status, 0);
-    assert.equal(fs.readFileSync(m.helper, 'utf8'), near, 'either order, any spacing, CRLF and accents are fine');
-
-    // A reinstall without one keeps the copy there (it may have been set in the app's Settings).
-    fs.rmSync(m.inFolder);
-    assert.equal(m.install().status, 0);
-    assert.equal(fs.readFileSync(m.helper, 'utf8'), near, 'kept');
-  } finally { done(m); }
-});
-
-test('Mac installer: a helper file saved with a byte order mark (as some Windows editors do) is used, without the mark', { skip }, () => {
-  const m = sandbox();
-  try {
-    fs.writeFileSync(m.top, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(GOOD)]));
-    const r = m.install();
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(fs.readFileSync(m.helper, 'utf8'), GOOD, 'copied without the mark');
-    assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
-    // Only one mark is left out: a file that is still not plain JSON after it is not used.
-    fs.writeFileSync(m.top, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf]), Buffer.from(GOOD)]));
-    assert.equal(m.install().status, 0);
-    assert.ok(!fs.existsSync(m.helper), 'a doubled mark is not valid');
-  } finally { done(m); }
-});
-
-test('Mac installer: when the top helper file is not valid, a good one in the QAC Guardian folder is used; with none valid the old copy goes', { skip }, () => {
-  const m = sandbox();
-  try {
-    fs.mkdirSync(m.data, { recursive: true });
-    fs.writeFileSync(m.helper, '{"name":"Old","contact":"old@example.com"}');
-    fs.writeFileSync(m.top, '{"name":"Alex Example"}');
-    fs.writeFileSync(m.inFolder, GOOD);
     let r = m.install();
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(fs.readFileSync(m.helper, 'utf8'), GOOD, 'falls through to the next file');
-    fs.writeFileSync(m.inFolder, 'not JSON');
+    fs.writeFileSync(path.join(m.data, 'checks', 'keep.txt'), 'kept');
+    fs.writeFileSync(m.helper, GOOD);                       // as an earlier version left it
     r = m.install();
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.ok(!fs.existsSync(m.helper), 'no valid file: the older copy is removed');
+    assert.ok(!fs.existsSync(m.helper), 'the old helper file is removed');
+    assert.doesNotMatch(r.stdout + r.stderr, /Alex|example\.com/, 'its contents are never printed');
+    assert.equal(fs.readFileSync(path.join(m.data, 'checks', 'keep.txt'), 'utf8'), 'kept', 'the past checks stay');
+    assert.ok(fs.existsSync(path.join(m.data, 'settings.json')), 'the settings stay');
+
+    // A link of that name goes, and what it pointed at is left alone.
+    if (!onWindows) {
+      const elsewhere = path.join(m.dir, 'elsewhere.json');
+      fs.writeFileSync(elsewhere, GOOD);
+      fs.symlinkSync(elsewhere, m.helper);
+      assert.equal(m.install().status, 0);
+      assert.throws(() => fs.lstatSync(m.helper), /ENOENT/, 'the link is removed');
+      assert.equal(fs.readFileSync(elsewhere, 'utf8'), GOOD, 'its target is untouched');
+    }
+    // Something of that name that cannot be removed this way (a folder) never stops the install.
+    fs.mkdirSync(m.helper);
+    r = m.install();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  } finally { done(m); }
+});
+
+test('Mac installer: a "QAC helper.json" beside the installer, or in the folder above it, is never copied', { skip }, () => {
+  const m = sandbox();
+  try {
+    fs.writeFileSync(m.top, GOOD);
+    fs.writeFileSync(m.inFolder, GOOD);
+    const r = m.install();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!fs.existsSync(m.helper), 'nothing is copied into the data folder');
+    assert.doesNotMatch(r.stdout + r.stderr, /Alex|example\.com/, 'never printed');
+    assert.equal(fs.readFileSync(m.top, 'utf8'), GOOD, 'the file above is left as it is');
+    assert.equal(fs.readFileSync(m.inFolder, 'utf8'), GOOD, 'the file beside it is left as it is');
     assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], 'no temporary leftovers');
   } finally { done(m); }
 });
 
-test('Mac installer: anything but a small plain name-and-contact file is left out, and the install still works', { skip }, () => {
-  const bad = {
-    'not JSON': 'Alex Example, alex@example.com',
-    'empty': '',
-    'only a name': '{"name":"Alex Example"}',
-    'the same key twice': '{"name":"Alex","name":"Example"}',
-    'an extra field': '{"name":"Alex Example","contact":"alex@example.com","link":"https://example.com"}',
-    'a number': '{"name":"Alex Example","contact":5551234}',
-    'an escaped quote': '{"name":"Alex \\"Ex\\" Example","contact":"alex@example.com"}',
-    'a unicode escape': '{"name":"Alex\\u0007","contact":"alex@example.com"}',
-    'a control character': '{"name":"Alex\u0007Example","contact":"alex@example.com"}',
-    'escape sequences for the terminal': '{"name":"\u001b[31mAlex","contact":"alex@example.com"}',
-    'a NUL byte': '{"name":"Alex\u0000Example","contact":"alex@example.com"}',
-    'too big': '{"name":"' + 'A'.repeat(5000) + '","contact":"alex@example.com"}',
-    'two objects': GOOD + GOOD
-  };
+test('Mac uninstaller still removes a "QAC helper.json", also when keeping the past checks', { skip }, () => {
   const m = sandbox();
   try {
-    for (const [what, text] of Object.entries(bad)) {
-      fs.mkdirSync(m.data, { recursive: true });
-      fs.writeFileSync(m.helper, GOOD);                     // an older good copy is removed too
-      fs.writeFileSync(m.top, text);
-      const r = m.install();
-      assert.equal(r.status, 0, what + ': ' + r.stdout + r.stderr);
-      assert.ok(!fs.existsSync(m.helper), what + ' was copied');
-      assert.deepEqual(fs.readdirSync(m.data).filter((n) => n.startsWith('.')), [], what + ': no temporary leftovers');
-    }
-    if (!onWindows) {
-      // A link is not followed.
-      fs.writeFileSync(path.join(m.dir, 'elsewhere.json'), GOOD);
-      fs.rmSync(m.top);
-      fs.symlinkSync(path.join(m.dir, 'elsewhere.json'), m.top);
-      assert.equal(m.install().status, 0);
-      assert.ok(!fs.existsSync(m.helper), 'a link was followed');
-    }
-  } finally { done(m); }
-});
-
-test('Mac uninstaller removes the helper file, also when keeping the past checks', { skip }, () => {
-  const m = sandbox();
-  try {
-    fs.writeFileSync(m.top, GOOD);
     assert.equal(m.install().status, 0);
+    fs.writeFileSync(m.helper, GOOD);
     fs.mkdirSync(path.join(m.data, 'checks', '2026-12-01 100000'), { recursive: true });
     fs.writeFileSync(path.join(m.data, 'checks', '2026-12-01 100000', 'scan.json'), '{}');
     let r = spawnSync('bash', [path.join(m.data, 'uninstall-qac-mac.sh'), '--quiet', '--keep-checks'],
-      { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, { QAC_APPS_DIR: path.join(m.dir, 'Applications'), QAC_AGENTS_DIR: path.join(m.dir, 'LaunchAgents'), QAC_DATA_DIR: m.data }) });
+      { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, { QAC_APPS_DIR: m.env.QAC_APPS_DIR, QAC_AGENTS_DIR: m.env.QAC_AGENTS_DIR, QAC_DATA_DIR: m.data }) });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(!fs.existsSync(m.helper), 'removed');
     assert.ok(fs.existsSync(path.join(m.data, 'checks', '2026-12-01 100000', 'scan.json')), 'past checks kept');
     assert.equal(m.install().status, 0);
+    fs.writeFileSync(m.helper, GOOD);
     r = m.uninstall(['--quiet']);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(!fs.existsSync(m.data), 'everything removed');
   } finally { done(m); }
+});
+
+test('Mac installer source: no helper file is read from beside the installer; the old one is removed quietly', () => {
+  const sh = fs.readFileSync(path.join(INSTALL, 'install-qac-mac.sh'), 'utf8');
+  assert.doesNotMatch(sh, /helper_ok|\$FROM|"\$\(dirname "\$FROM"\)/, 'nothing looks for a helper file beside the installer');
+  assert.equal((sh.match(/QAC helper\.json/g) || []).length, 1, 'the file is named once: where it is removed');
+  assert.match(sh, /\nrm -f "\$DATA\/QAC helper\.json" > \/dev\/null 2>&1 \|\| true\n/);
+  const un = fs.readFileSync(path.join(INSTALL, 'uninstall-qac-mac.sh'), 'utf8');
+  assert.match(un, /rm -f "\$DATA\/settings\.json" "\$DATA\/lessons-progress\.json" "\$DATA\/uninstall-qac-mac\.sh" "\$DATA\/QAC helper\.json"/);
 });

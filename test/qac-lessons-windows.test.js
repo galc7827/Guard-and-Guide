@@ -376,7 +376,7 @@ test('the sidebar: Scam safety is in the Training group (after the TRAINING labe
   for (const n of ['NavLessons', 'LessonsScreen', 'LessonsPanel']) assert.ok(new RegExp("'" + n + "'").test(app), n + ' is looked up');
   assert.match(app, /\$S\.LessonsScreen, \$S\.SettingsScreen\)/, 'its scroll bar is hidden in a picture taller than the screen, like the others');
   // The preview screens.
-  assert.match(app, /passwords-empty\|ai\|lessons\|lesson\|settings\|dialog/);
+  assert.match(app, /passwords-empty\|ai\|lessons\|lesson\|settings\|(about\|)?dialog/);
   assert.match(app, /'lessons' \{ Show-Page 'lessons'; Show-QacLessonsPage \$S\.LessonsPanel/);
   assert.match(app, /'lesson' \{ Show-Page 'lessons'; Show-QacLessonPreview \$S\.LessonsPanel "\$env:QAC_PREVIEW_LESSON"/);
   // Leaving the page stops its moving picture.

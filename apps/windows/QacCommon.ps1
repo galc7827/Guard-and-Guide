@@ -3,6 +3,8 @@
 
 $script:QacAppName = 'QAC Computer Guardian'
 $script:QacVersion = '2.6.3'
+# The release date of this version (written by tools/set-version.js from CHANGELOG.md).
+$script:QacReleaseDate = '2026-12-20'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'QAC Computer Guardian reminder'
 
@@ -38,14 +40,11 @@ function Get-QacPaths([string]$ScriptDir) {
     if (-not [IO.File]::Exists($exe)) { $exe = [IO.Path]::Combine($root, 'apps\windows\bin\QAC Computer Guardian.exe') }
     $ico = [IO.Path]::Combine($root, 'qac.ico')
     if (-not [IO.File]::Exists($ico)) { $ico = [IO.Path]::Combine($root, 'apps\brand\qac.ico') }
-    # "Need a hand?": the installer's clean copy of the helper file, in the install folder.
-    $helper = Get-QacOverride $root 'QAC_HELPER_FILE'
-    if (-not $helper) { $helper = [IO.Path]::Combine($root, 'QAC helper.json') }
     return @{
         Root = $root; CoreDir = $coreDir; DataDir = $data
         ChecksDir = [IO.Path]::Combine($data, 'checks'); SettingsFile = [IO.Path]::Combine($data, 'settings.json')
         UpdateFile = [IO.Path]::Combine($data, 'update.json')
-        Exe = $exe; Icon = $ico; HelperFile = $helper
+        Exe = $exe; Icon = $ico
         AssessScript = [IO.Path]::Combine($coreDir, 'collect\Assess-Windows.ps1')
         UpdateScript = [IO.Path]::Combine($coreDir, 'collect\Update-Windows.ps1')
         TaskPrefix = (Get-QacOverride $root 'QAC_TASK_PREFIX')
@@ -80,120 +79,16 @@ function Read-QacJsonFile([string]$Path) {
     return $null
 }
 
-# ------------------------------------------------------------ need a hand --
-# The person who set the app up ("QAC helper.json": { "name": "...", "contact": "..." }, copied
-# into the install folder by the installer). The sidebar shows it as plain text, never as a link,
-# and only when the file is valid: not a link, under 4 KB, one JSON object whose name and contact
-# are both texts. Each text loses control and invisible formatting characters (such as
-# right-to-left overrides), has its runs of spaces made one, and is cut to 60 characters (the same
-# rules as the installer, apps\install\QacInstallCommon.ps1).
-
-function ConvertTo-QacHelperLine([string]$Text) {
-    $sb = New-Object Text.StringBuilder
-    $space = $false
-    for ($i = 0; $i -lt $Text.Length; $i++) {
-        $c = $Text[$i]
-        if ([char]::IsHighSurrogate($c)) {
-            if ($i + 1 -lt $Text.Length -and [char]::IsLowSurrogate($Text[$i + 1])) {
-                if ($space -and $sb.Length) { [void]$sb.Append(' ') }
-                $space = $false
-                [void]$sb.Append($c).Append($Text[$i + 1]); $i++
-            }
-            continue
-        }
-        if ($c -eq [char]0xFFFD) { continue }
-        $cat = [Globalization.CharUnicodeInfo]::GetUnicodeCategory($c)
-        if ($cat -eq 'Control' -or $cat -eq 'Format' -or $cat -eq 'Surrogate' -or $cat -eq 'LineSeparator' -or $cat -eq 'ParagraphSeparator' -or $cat -eq 'PrivateUse' -or $cat -eq 'OtherNotAssigned') {
-            if ([char]::IsWhiteSpace($c)) { $space = $true }
-            continue
-        }
-        if ([char]::IsWhiteSpace($c)) { $space = $true; continue }
-        if ($space -and $sb.Length) { [void]$sb.Append(' ') }
-        $space = $false
-        [void]$sb.Append($c)
+# ---------------------------------------------------------------- about --
+# Settings > About's version line: "Version 2.6.3, released 20 December 2026" (in English, whatever the
+# computer's language), or just "Version 2.6.3" when the release date is missing or not a date.
+function Get-QacVersionLine([string]$Version = $script:QacVersion, [string]$Released = $script:QacReleaseDate) {
+    $line = 'Version ' + $Version
+    $d = [datetime]::MinValue
+    if ($Released -and [datetime]::TryParseExact($Released, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) {
+        $line += ', released ' + $d.ToString('d MMMM yyyy', [Globalization.CultureInfo]::GetCultureInfo('en-US'))
     }
-    $t = $sb.ToString()
-    if ($t.Length -gt 60) {
-        $cut = 60
-        if ([char]::IsLowSurrogate($t[$cut])) { $cut-- }
-        $t = $t.Substring(0, $cut).TrimEnd()
-    }
-    return $t
-}
-
-# @{ name; contact } (clean texts) from the helper file, or $null when there is none or it is not valid.
-function Read-QacHelperCard([string]$Path) {
-    try {
-        if (-not $Path) { return $null }
-        $file = New-Object IO.FileInfo ([IO.Path]::GetFullPath($Path))
-        if (-not $file.Exists) { return $null }
-        if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $null }
-        if ($file.Length -lt 2 -or $file.Length -ge 4096) { return $null }
-        $o = Read-QacJsonFile $file.FullName
-        if ($null -eq $o -or -not $o.ContainsKey('name') -or -not $o.ContainsKey('contact')) { return $null }
-        if ($o['name'] -isnot [string] -or $o['contact'] -isnot [string]) { return $null }
-        $name = ConvertTo-QacHelperLine $o['name']
-        $contact = ConvertTo-QacHelperLine $o['contact']
-        if (-not $name -or -not $contact) { return $null }
-        return @{ name = $name; contact = $contact }
-    } catch {}
-    return $null
-}
-
-# Settings > "Who to ask for help" (docs\DESIGN.md, "Need a hand?"): the helper file is changeable,
-# so whoever sets the app up can name their own person to ask. The file is written as
-# {"name":"...","contact":"..."} (UTF-8, no BOM), never through a link, and never half written.
-
-# True when the helper file's place holds something that must not be written through or replaced:
-# a link (reparse point) or a folder.
-function Test-QacHelperBlocked([string]$Full) {
-    try { $a = [IO.File]::GetAttributes($Full) } catch { return $false }
-    return (($a -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or (($a -band [IO.FileAttributes]::Directory) -ne 0)
-}
-
-# Saves who to ask for help: both texts cleaned as the app does when it reads them, written to a
-# temporary file in the same folder, then put in place. 'saved'; 'missing' when either text is empty
-# after cleaning (nothing is written); 'failed' when it could not be written (nothing changed).
-function Save-QacHelperCard([string]$Path, [string]$Name, [string]$Contact) {
-    $n = ConvertTo-QacHelperLine $Name
-    $c = ConvertTo-QacHelperLine $Contact
-    if (-not $n -or -not $c) { return 'missing' }
-    $tmp = $null
-    try {
-        if (-not $Path) { return 'failed' }
-        $full = [IO.Path]::GetFullPath($Path)
-        $dir = [IO.Path]::GetDirectoryName($full)
-        if (-not [IO.Directory]::Exists($dir)) { return 'failed' }
-        if (Test-QacHelperBlocked $full) { return 'failed' }
-        # Cleaning leaves no control characters, so only the backslash and the quote need escaping.
-        $q = { param([string]$s) '"' + $s.Replace('\', '\\').Replace('"', '\"') + '"' }
-        $json = '{"name":' + (& $q $n) + ',"contact":' + (& $q $c) + '}'
-        $tmp = [IO.Path]::Combine($dir, '.QAC helper.' + [Guid]::NewGuid().ToString('N') + '.tmp')
-        [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding($false)))
-        # (No backup copy: [NullString]::Value, since PowerShell would pass $null as an empty path.)
-        if ([IO.File]::Exists($full)) { [IO.File]::Replace($tmp, $full, [NullString]::Value) } else { [IO.File]::Move($tmp, $full) }
-        $tmp = $null
-        return 'saved'
-    } catch {
-        return 'failed'
-    } finally {
-        if ($tmp) { try { [IO.File]::Delete($tmp) } catch {} }
-    }
-}
-
-# Removes who to ask for help (the sidebar then shows no "Need a hand?" card). 'removed' (also when
-# none was set) or 'failed'. A link in its place is removed itself, never what it points to.
-function Remove-QacHelperCard([string]$Path) {
-    try {
-        if (-not $Path) { return 'failed' }
-        $full = [IO.Path]::GetFullPath($Path)
-        try { $a = [IO.File]::GetAttributes($full) } catch [IO.FileNotFoundException] { return 'removed' } catch [IO.DirectoryNotFoundException] { return 'removed' }
-        if (($a -band [IO.FileAttributes]::Directory) -ne 0) { return 'failed' }
-        [IO.File]::Delete($full)
-        return 'removed'
-    } catch {
-        return 'failed'
-    }
+    return $line
 }
 
 # ------------------------------------------------------------- settings --

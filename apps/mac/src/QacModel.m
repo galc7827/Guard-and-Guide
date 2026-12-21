@@ -186,34 +186,6 @@ NSString *QNextReminder(NSString *every, NSInteger day, NSInteger weekday, NSDat
   return Fmt(d, withYear ? @"d MMMM yyyy" : @"d MMMM");
 }
 
-// "Need a hand?": who to ask, from "QAC helper.json" in the data folder (~/Library/Application
-// Support/QAC Mac Guardian; the installer writes it there, for this user only). Used only when it is
-// {"name": text, "contact": text}: control and invisible formatting characters are dropped,
-// spaces trimmed, and each is cut to 60 characters. It is only ever shown as plain text.
-static NSString *HelperText(id v) {
-  if (![v isKindOfClass:[NSString class]]) return nil;
-  NSMutableCharacterSet *bad = [[NSCharacterSet controlCharacterSet] mutableCopy];
-  [bad formUnionWithCharacterSet:[NSCharacterSet newlineCharacterSet]];
-  [bad formUnionWithCharacterSet:[NSCharacterSet illegalCharacterSet]];
-  NSString *t = [[(NSString *)v componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@""];
-  t = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-  if (t.length > 60) {
-    t = [t substringToIndex:[t rangeOfComposedCharacterSequenceAtIndex:60].location];
-    t = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-  }
-  return t.length ? t : nil;
-}
-NSDictionary *QHelperFrom(NSString *json) {
-  if (!json.length || json.length > 4096) return nil;
-  id o = QParseJSON(json);
-  if (![o isKindOfClass:[NSDictionary class]]) return nil;
-  NSString *name = HelperText(o[@"name"]), *contact = HelperText(o[@"contact"]);
-  if (!name || !contact) return nil;
-  return @{@"name": name, @"contact": contact};
-}
-// Settings saves what was typed cleaned exactly as it is when read.
-NSString *QHelperText(id v) { return HelperText(v); }
-
 @implementation QApp (Model)
 
 - (NSArray *)checkFolders {

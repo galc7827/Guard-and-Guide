@@ -31,6 +31,14 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   return MAX(kQColMin, MIN(kQColMax, floor((width - rail - sbw - 2 * 20) / 10) * 10));
 }
 
+// The About sheet's window: Escape closes it, as Close does.
+@interface QAboutPanel : NSPanel
+@end
+@implementation QAboutPanel
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (void)cancelOperation:(id)s { if (self.sheetParent) [self.sheetParent endSheet:self]; }
+@end
+
 @implementation QApp {
   NSTask *_lastTask;
   NSTask *_runTask;      // the script of the check or the updates now running (qac-check.sh, qac-update.sh)
@@ -57,61 +65,14 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
 }
 
 // ------------------------------------------------------------------ the window
-// "Need a hand?": who to ask, when the installer or Settings left a valid "QAC helper.json" in the
-// data folder (QHelperFrom checks it); otherwise nil and the card is not shown.
-- (NSDictionary *)helperInfo {
-  NSString *p = [self.dataDir stringByAppendingPathComponent:@"QAC helper.json"];
-  NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath:p error:nil];
-  if (!a || ![a.fileType isEqualToString:NSFileTypeRegular] || a.fileSize > 4096) return nil;
-  return QHelperFrom(QReadFile(p));
-}
-
-// TEXT as a JSON string ("...", escaped by NSJSONSerialization; macOS 10.12 cannot write a bare
-// string, so it writes a list of one and the brackets are taken off).
-static NSString *JSONString(NSString *t) {
-  NSData *d = [NSJSONSerialization dataWithJSONObject:@[t ?: @""] options:0 error:nil];
-  NSString *s = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
-  return s.length >= 4 ? [s substringWithRange:NSMakeRange(1, s.length - 2)] : nil;
-}
-
-// Settings > "Who to ask for help": NAME and CONTACT (already cleaned, QHelperText) become the
-// helper file {"name":"...","contact":"..."}; with NAME nil the file is removed. The file is
-// written to a temporary file in the data folder, for this user only (600), and then renamed into
-// place, so it is never half written. A link, or anything but a plain file, in its place is
-// refused and left alone. YES when the file now reads back (helperInfo) as what was asked.
-- (BOOL)writeHelperName:(NSString *)name contact:(NSString *)contact {
-  NSFileManager *fm = [NSFileManager defaultManager];
-  NSString *p = [self.dataDir stringByAppendingPathComponent:@"QAC helper.json"];
-  NSDictionary *a = [fm attributesOfItemAtPath:p error:nil];
-  if (a && ![a.fileType isEqualToString:NSFileTypeRegular]) return NO;
-  if (!name) return (!a || [fm removeItemAtPath:p error:nil]) && ![self helperInfo];
-  NSString *jn = JSONString(name), *jc = JSONString(contact);
-  if (!jn || !jc) return NO;
-  NSData *d = [[NSString stringWithFormat:@"{\"name\":%@,\"contact\":%@}", jn, jc] dataUsingEncoding:NSUTF8StringEncoding];
-  if (!d || ![fm createDirectoryAtPath:self.dataDir withIntermediateDirectories:YES attributes:nil error:nil]) return NO;
-  NSString *tmp = [self.dataDir stringByAppendingPathComponent:[NSString stringWithFormat:@".helper.%d", (int)getpid()]];
-  unlink(tmp.fileSystemRepresentation);
-  int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-  if (fd < 0) return NO;
-  BOOL ok = fchmod(fd, 0600) == 0 && write(fd, d.bytes, d.length) == (ssize_t)d.length && fsync(fd) == 0;
-  if (close(fd) != 0) ok = NO;
-  if (ok) ok = rename(tmp.fileSystemRepresentation, p.fileSystemRepresentation) == 0;
-  if (!ok) { unlink(tmp.fileSystemRepresentation); return NO; }
-  NSDictionary *h = [self helperInfo];
-  return [h[@"name"] isEqualToString:name] && [h[@"contact"] isEqualToString:contact];
-}
-
 // The sidebar: a soft grey from the top of the window (under its buttons) to the bottom, the QAC
-// badge, the pages, and at the foot who to ask.
+// badge, the pages, and at the foot the version.
 - (void)makeRail:(CGFloat)h {
   // In a narrow window a rail of icons (each page's name in its tooltip); in a short one the list
-  // is tighter, so that "Need a hand?" and the version line keep their room (docs/DESIGN.md
-  // "Small screens").
+  // is tighter, so that the version line keeps its room (docs/DESIGN.md "Small screens").
   BOOL narrow = kQRailW < kQRailWide, tight = self.railTight;
   QRail *rail = [[QRail alloc] initWithFrame:NSMakeRect(0, 0, kQRailW, h)];
   rail.autoresizingMask = NSViewHeightSizable;
-  __weak QApp *me = self;
-  rail.onLayout = ^{ [me layoutHelpCard]; };
   self.railView = rail;
   // the badge and the app's name, under the window's buttons
   CGFloat fs = narrow ? 18 : 22;
@@ -132,7 +93,7 @@ static NSString *JSONString(NSString *t) {
   tag.frame = NSMakeRect(tx, NSMaxY(n.frame) + 1, tw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
   [rail addSubview:tag];
   // (clear space under the name and tagline before the first page; a little less in a short window,
-  // so that the list and "Need a hand?" still fit there)
+  // so that the list and the version still fit there)
   y = MAX(54 + bs.height, NSMaxY(tag.frame)) + (tight ? 20 : 42);
   }
   CGFloat bh = tight ? 36 : 44;
@@ -144,7 +105,7 @@ static NSString *JSONString(NSString *t) {
   for (NSArray *it in items) {
     if ([it[0] isEqualToString:@"-"]) {
       if (narrow) { y += tight ? 8 : 14; continue; }   // the rail: a gap instead of the label
-      // a plain label, like "Need a hand?": it cannot be clicked or reached with the keyboard
+      // a plain label: it cannot be clicked or reached with the keyboard
       NSMutableAttributedString *cap = [[NSMutableAttributedString alloc] initWithString:[it[1] uppercaseString]
         attributes:@{NSFontAttributeName: QF(12, YES), NSForegroundColorAttributeName: QC(0x667085), NSKernAttributeName: @(0.7)}];
       NSTextField *tl = [NSTextField labelWithAttributedString:cap];
@@ -171,112 +132,11 @@ static NSString *JSONString(NSString *t) {
   self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
   self.railBusy.hidden = narrow;   // (no room for its words: the pages' buttons are greyed)
   [rail addSubview:self.railBusy];
-  // at the foot: the version (the number alone in the rail), and above it who to ask
+  // at the foot: the version (the number alone in the rail)
   NSTextField *v = narrow ? QLine(rail, QAC_VERSION, QF(11, NO), QC(0x667085), 4, h - 24 - 16, kQRailW - 8, NSTextAlignmentCenter)
                           : QLine(rail, @"Version " QAC_VERSION, QF(12, NO), QC(0x667085), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
   self.railVersion = v;
-  [self placeHelpCard];
-}
-
-// "Need a hand?": easy to read before small. The phone or email on one line, its letters made just
-// small enough (14 down to 12 points); else an address on two lines, broken only after its "@"
-// (never inside the domain), at 12 points or more; only then smaller: one line down to 10, then
-// two lines down to 9 (past that the domain wraps where it must). w: the room for the words.
-static CGFloat QContactW(NSString *s, CGFloat fs) { return ceil([s sizeWithAttributes:@{NSFontAttributeName: QF(fs, NO)}].width); }
-static NSString *QHelpContactFit(NSString *contact, CGFloat w, CGFloat *size) {
-  NSString *s = contact ?: @"";
-  NSRange at = [s rangeOfString:@"@" options:NSBackwardsSearch];
-  BOOL mail = at.location != NSNotFound && at.location > 0 && NSMaxRange(at) < s.length;
-  NSString *a = mail ? [s substringToIndex:NSMaxRange(at)] : @"", *b = mail ? [s substringFromIndex:NSMaxRange(at)] : @"";
-  NSString *two = [NSString stringWithFormat:@"%@\n%@", a, b];
-  for (CGFloat fs = 14; fs >= 12; fs -= 0.5) if (QContactW(s, fs) <= w) { *size = fs; return s; }
-  if (mail) for (CGFloat fs = 14; fs >= 12; fs -= 0.5) if (QContactW(a, fs) <= w && QContactW(b, fs) <= w) { *size = fs; return two; }
-  for (CGFloat fs = 11.5; fs >= 10; fs -= 0.5) if (QContactW(s, fs) <= w) { *size = fs; return s; }
-  if (!mail) { *size = 10; return s; }
-  CGFloat fs = 11.5;
-  while (fs > 9 && (QContactW(a, fs) > w || QContactW(b, fs) > w)) fs -= 0.5;
-  *size = fs;
-  return two;
-}
-
-// The "Need a hand?" card above the version, made again from the helper file (at the start, and at
-// once when Settings saves or removes it): none when there is no valid file.
-- (void)placeHelpCard {
-  [self.helpCard removeFromSuperview];
-  self.helpCard = nil;
-  self.helpName = nil;
-  self.helpContact = nil;
-  NSDictionary *hp = [self helperInfo];
-  if (hp && self.railView && self.railVersion && (kQRailW < kQRailWide || self.helpSmall)) { [self placeHelpSign:hp]; return; }
-  if (hp && self.railView && self.railVersion) {
-    QCard *card = [[QCard alloc] initWithFrame:NSMakeRect(16, 0, kQRailW - 32, 90)];
-    card.fill = [NSColor whiteColor];
-    card.border = QC(kQLine);
-    card.radius = 14;
-    NSMutableAttributedString *cap = [[NSMutableAttributedString alloc] initWithString:[@"Need a hand?" uppercaseString]
-      attributes:@{NSFontAttributeName: QF(12, YES), NSForegroundColorAttributeName: QC(0x667085), NSKernAttributeName: @(0.7)}];
-    NSTextField *c1 = [NSTextField labelWithAttributedString:cap];
-    c1.frame = NSMakeRect(16, 14, card.frame.size.width - 32, 16);
-    [card addSubview:c1];
-    // plain text, never a link: labels that cannot be clicked or followed
-    self.helpName = QText(card, hp[@"name"], QF(15, YES), QC(kQInk), 16, 36, card.frame.size.width - 32);
-    // (a label keeps 2 points each side of its words)
-    CGFloat cfs = 14;
-    NSString *cs = QHelpContactFit(hp[@"contact"], card.frame.size.width - 32 - 6, &cfs);
-    self.helpContact = QText(card, cs, QF(cfs, NO), QC(kQText3), 16, NSMaxY(self.helpName.frame) + 2, card.frame.size.width - 32);
-    for (NSTextField *t in @[self.helpName, self.helpContact]) { t.selectable = NO; t.allowsEditingTextAttributes = NO; }
-    CGFloat ch = NSMaxY(self.helpContact.frame) + 14;
-    card.frame = NSMakeRect(16, self.railVersion.frame.origin.y - 24 - ch, kQRailW - 32, ch);
-    [self.railView addSubview:card];
-    self.helpCard = card;
-    self.helpCardH = ch;
-    [self layoutHelpCard];
-  }
-}
-
-// "Need a hand?" as a small sign, its words in the tooltip (and read out by VoiceOver): in the rail
-// of a narrow window, and in a window too short for the card.
-- (void)placeHelpSign:(NSDictionary *)hp {
-  QCard *card = [[QCard alloc] initWithFrame:NSMakeRect(0, 0, 44, 44)];
-  card.fill = [NSColor whiteColor];
-  card.border = QC(kQLine);
-  card.radius = 12;
-  NSTextField *q = QLine(card, @"?", QSignFont(20), QC(kQGreen), 0, 0, 44, NSTextAlignmentCenter);
-  q.frame = NSMakeRect(0, floor((44 - q.frame.size.height) / 2), 44, q.frame.size.height);
-  // (the same words as the card, kept for the state a test reads)
-  self.helpName = QText(card, hp[@"name"], QF(15, YES), QC(kQInk), 0, 0, 44);
-  self.helpContact = QText(card, hp[@"contact"], QF(14, NO), QC(kQText3), 0, 0, 44);
-  self.helpName.hidden = self.helpContact.hidden = YES;
-  NSString *tip = [NSString stringWithFormat:@"Need a hand? %@, %@", hp[@"name"], hp[@"contact"]];
-  card.toolTip = tip;
-  [card setAccessibilityElement:YES];
-  [card setAccessibilityRole:NSAccessibilityStaticTextRole];
-  [card setAccessibilityLabel:tip];
-  [self.railView addSubview:card];
-  self.helpCard = card;
-  [self layoutHelpCard];
-}
-
-// The card sits above the version, but never over the pages' buttons: on a short window it moves
-// up to just under them, and when there is no room at all (or the words "Checking your Mac..."
-// need the place) it is not shown.
-- (void)layoutHelpCard {
-  QCard *card = self.helpCard;
-  if (!card || !self.railVersion) return;
-  CGFloat ch = card.frame.size.height, navBottom = 0;
-  for (NSString *k in self.navButtons) navBottom = MAX(navBottom, NSMaxY([self.navButtons[k] frame]));
-  // In the wide sidebar: the card when there is room for it, else the small sign.
-  if (kQRailW >= kQRailWide && self.helpCardH > 0) {
-    BOOL small = navBottom + 12 + self.helpCardH > self.railVersion.frame.origin.y - 8;
-    if (small != self.helpSmall) { self.helpSmall = small; [self placeHelpCard]; return; }
-  }
-  CGFloat top = self.railVersion.frame.origin.y - (ch < 60 ? 12 : 24) - ch;
-  BOOL room = top >= navBottom + 12;
-  if (!room && navBottom + 12 + ch <= self.railVersion.frame.origin.y - 8) { top = navBottom + 12; room = YES; }
-  [card setFrameOrigin:NSMakePoint(ch < 60 && kQRailW < kQRailWide ? floor((kQRailW - card.frame.size.width) / 2) : 16, top)];
-  BOOL busyText = !self.railBusy.hidden && self.railBusy.stringValue.length > 0 && NSIntersectsRect(card.frame, self.railBusy.frame);
-  card.hidden = !room || busyText;
 }
 
 - (void)navClicked:(QNav *)b {
@@ -294,7 +154,6 @@ static NSString *QHelpContactFit(NSString *contact, CGFloat w, CGFloat *size) {
     b.enabled = !busy;
   }
   QSetText(self.railBusy, busy ? (self.checkRunning || [self.curPage isEqualToString:@"checking"] ? @"Checking your Mac. The other pages are available again when it finishes." : @"Updating. The other pages are available again when it finishes.") : @"", nil);
-  [self layoutHelpCard];
 }
 
 - (void)setClosable:(BOOL)flag {
@@ -307,6 +166,9 @@ static NSString *QHelpContactFit(NSString *contact, CGFloat w, CGFloat *size) {
   NSMenu *bar = [[NSMenu alloc] init];
   NSMenu *appMenu = [[NSMenu alloc] init];
   appMenu.autoenablesItems = NO;
+  // About: the same sheet as the small "About" at the foot of Settings (never the standard panel)
+  [appMenu addItemWithTitle:[@"About " stringByAppendingString:kName] action:@selector(aboutPressed:) keyEquivalent:@""].target = self;
+  [appMenu addItem:[NSMenuItem separatorItem]];
   [appMenu addItemWithTitle:[@"Hide " stringByAppendingString:kName] action:@selector(hide:) keyEquivalent:@"h"];
   [appMenu addItem:[NSMenuItem separatorItem]];
   self.quitItem = [appMenu addItemWithTitle:[@"Quit " stringByAppendingString:kName] action:@selector(terminate:) keyEquivalent:@"q"];
@@ -459,8 +321,6 @@ static NSString *QHelpContactFit(NSString *contact, CGFloat w, CGFloat *size) {
   if (rw != kQRailW || tight != self.railTight) {
     kQRailW = rw;
     self.railTight = tight;
-    self.helpSmall = NO;
-    self.helpCardH = 0;
     NSView *old = self.railView;
     [self makeRail:s.height];
     [old.superview replaceSubview:old with:self.railView];
@@ -983,6 +843,83 @@ static const double kQFollowWait = 15;
 // Settings > Uninstall: the uninstaller the installer keeps in the data folder. This app asks the
 // whole question first (and Cancel changes nothing, with the app still open); the uninstaller is
 // then told the answer, so it asks nothing more, and this app closes (the uninstaller removes it).
+// About's first line: "Version X.Y.Z, released D Month YYYY" (the date in English whatever
+// the Mac's language); just "Version X.Y.Z" when QAC_RELEASE_DATE is missing or not a real day.
+static NSString *QAboutVersion(NSString *day) {
+  NSString *v = @"Version " QAC_VERSION;
+  if (![day isKindOfClass:[NSString class]] || day.length != 10) return v;
+  NSDateFormatter *fi = [[NSDateFormatter alloc] init];
+  fi.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+  fi.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+  fi.dateFormat = @"yyyy-MM-dd";
+  fi.lenient = NO;
+  NSDate *d = [fi dateFromString:day];
+  if (!d || ![[fi stringFromDate:d] isEqualToString:day]) return v;
+  NSDateFormatter *fo = [[NSDateFormatter alloc] init];
+  fo.locale = fi.locale;
+  fo.timeZone = fi.timeZone;
+  fo.dateFormat = @"d MMMM yyyy";
+  return [NSString stringWithFormat:@"%@, released %@", v, [fo stringFromDate:d]];
+}
+
+// A centred line (or lines) of the About sheet, W wide at Y: plain text, never a link.
+static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGFloat y, CGFloat w) {
+  NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
+  ps.alignment = NSTextAlignmentCenter;
+  ps.lineSpacing = round(f.pointSize * 0.28);
+  NSTextField *t = [NSTextField wrappingLabelWithString:@""];
+  t.selectable = NO;
+  t.alignment = NSTextAlignmentCenter;
+  t.attributedStringValue = [[NSAttributedString alloc] initWithString:s attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: c, NSParagraphStyleAttributeName: ps}];
+  NSSize sz = [t.cell cellSizeForBounds:NSMakeRect(0, 0, w, 100000)];
+  t.frame = NSMakeRect(24, y, w, ceil(sz.height));
+  [v addSubview:t];
+  return t;
+}
+
+// About: the app's icon and name, its version (the app's own, never typed in) and release day, what
+// it does, that the checks stay on this Mac, and on a line of its own, a little apart, who made it
+// (its name only, never a link), with Close. Its own small sheet, so that every line is centred on
+// every macOS (an alert's words are not, before macOS 11). From the small "About" at the foot of
+// Settings and from the app menu. No email, phone or web address.
+- (void)aboutPressed:(id)s {
+  if (!self.win || self.win.attachedSheet) return;
+  [self.win makeKeyAndOrderFront:nil];
+#ifdef QAC_RELEASE_DATE
+  NSString *line = QAboutVersion(QAC_RELEASE_DATE);
+#else
+  NSString *line = QAboutVersion(nil);
+#endif
+  NSArray *texts = @[kName, line, @"Checks this Mac, helps keep it up to date, and teaches how to stay safe online.",
+                     @"Your checks stay on this Mac. They are never sent anywhere.", @"Craft and Logic Studio"];
+  CGFloat w = 380, iw = w - 48;
+  QFlip *v = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w, 400)];
+  NSImageView *icon = [NSImageView imageViewWithImage:[NSApp applicationIconImage]];
+  icon.imageScaling = NSImageScaleProportionallyUpOrDown;
+  icon.frame = NSMakeRect(floor((w - 64) / 2), 28, 64, 64);
+  [v addSubview:icon];
+  NSTextField *t0 = AboutLine(v, texts[0], QSignFont(20), QC(kQInk), 104, iw);
+  NSTextField *t1 = AboutLine(v, texts[1], QF(13, NO), QC(kQText3), NSMaxY(t0.frame) + 4, iw);
+  NSTextField *t2 = AboutLine(v, texts[2], QF(14, NO), QC(kQText2), NSMaxY(t1.frame) + 16, iw);
+  NSTextField *t3 = AboutLine(v, texts[3], QF(14, NO), QC(kQText2), NSMaxY(t2.frame) + 10, iw);
+  NSTextField *t4 = AboutLine(v, texts[4], QF(13, NO), QC(kQText4), NSMaxY(t3.frame) + 20, iw);
+  QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, NSMaxY(t4.frame) + 22);
+  [b setFrameOrigin:NSMakePoint(floor((w - b.frame.size.width) / 2), b.frame.origin.y)];
+  b.keyEquivalent = @"\r";
+  CGFloat h = NSMaxY(b.frame) + 24;
+  v.frame = NSMakeRect(0, 0, w, h);
+  QAboutPanel *p = [[QAboutPanel alloc] initWithContentRect:NSMakeRect(0, 0, w, h) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+  p.backgroundColor = [NSColor whiteColor];
+  p.contentView = v;
+  [p setAccessibilityLabel:[@"About " stringByAppendingString:kName]];
+  self.aboutSheet = p;
+  self.aboutTexts = texts;
+  self.aboutCredit = t4;
+  __weak QApp *me = self;
+  [self.win beginSheet:p completionHandler:^(NSModalResponse r) { me.aboutSheet = nil; me.aboutTexts = nil; me.aboutCredit = nil; }];
+}
+- (void)aboutClose:(id)s { if (self.aboutSheet) [self.win endSheet:self.aboutSheet]; }
+
 - (void)uninstallPressed:(id)s {
   NSString *script = [self.dataDir stringByAppendingPathComponent:@"uninstall-qac-mac.sh"];
   if (!QExists(script)) return;
@@ -1075,13 +1012,13 @@ static const double kQFollowWait = 15;
 //   answer N   press the Nth button of the question on show    winsize W H   the window's content size
 //   action NAME|update|remove|keep|ignore    choose for one program    sys macos|store on|off
 //   filter suggested|updates|all    search TEXT    savereport    savesettings DAY on|off
-//   savehelper NAME|CONTACT  (types them into Settings' boxes and presses Save)    removehelper
+//   about   open the About sheet (state: its about= and aboutcredit= lines; answer 1 closes it)
 //   scroll Y  (as the person scrolling: work in progress stops following until its row is back in view, or 15 s)
 //   detail N (a History entry)    open N (a Full report row, again to close)
 //   lesson ID STEP (STEP from 0, or done: finish the lesson)  lessonpick N (from 0)  lessonnext  lessonback  lessontab
 //   state   write state.txt (with the window number a picture is taken of from outside)    quit
 //     (its follow= line: what the page follows, paused, seconds since the person scrolled, the
-//     scroll offset and the part of the page in view, the followed row; helpcontact=: its size and lines)
+//     scroll offset and the part of the page in view, the followed row)
 - (void)runControl {
   NSString *cmdPath = [self.controlDir stringByAppendingPathComponent:@"cmd.txt"];
   NSString *t = QReadFile(cmdPath);
@@ -1139,6 +1076,7 @@ static const double kQFollowWait = 15;
     } else if ([s hasPrefix:@"quitit "]) { NSButton *b = [[NSButton alloc] init]; b.tag = [[s substringFromIndex:7] integerValue]; [self quitClicked:b]; }
     else if ([s isEqualToString:@"uninstall"]) [self uninstallPressed:nil];
     else if ([s isEqualToString:@"savereport"]) [self saveReportNow];
+    else if ([s isEqualToString:@"about"]) [self aboutPressed:nil];
     else if ([s hasPrefix:@"savesettings "]) {
       NSArray *p = [[s substringFromIndex:13] componentsSeparatedByString:@" "];
       // "savesettings DAY on|off [day|week|month [WEEKDAY]]"
@@ -1149,15 +1087,6 @@ static const double kQFollowWait = 15;
                    weekday:p.count >= 4 ? [p[3] intValue] : [st[@"reminderWeekday"] intValue]];
         [self rebuild];
       }
-    } else if ([s hasPrefix:@"savehelper "]) {
-      NSArray *p = [[s substringFromIndex:11] componentsSeparatedByString:@"|"];
-      if (p.count == 2 && self.helpNameBox && [self.curPage isEqualToString:@"settings"]) {
-        self.helpNameBox.stringValue = p[0];
-        self.helpContactBox.stringValue = p[1];
-        [self helperSave:nil];
-      }
-    } else if ([s isEqualToString:@"removehelper"]) {
-      if (self.helpRemove && !self.helpRemove.hidden && [self.curPage isEqualToString:@"settings"]) [self helperRemove:nil];
     } else if ([s isEqualToString:@"state"]) {
       NSMutableString *o = [NSMutableString string];
       [o appendFormat:@"win=%ld\npage=%@\nbusy=%d\ncheck=%d\nupd=%d working=%d ended=%d saved=%d dry=%d\nscreen=%@\nrun=%@\n",
@@ -1170,17 +1099,16 @@ static const double kQFollowWait = 15;
       if (self.updActive) [o appendFormat:@"filter=%@\n", self.filter ?: @""];
       if ([self.curPage isEqualToString:@"passwords"]) [o appendString:[self pwState]];
       if ([self.curPage isEqualToString:@"lessons"]) [o appendString:[self lessonState]];
-      [o appendFormat:@"helper=%@\n", self.helpCard ? [NSString stringWithFormat:@"%@ | %@", self.helpName.stringValue,
-        [self.helpContact.stringValue stringByReplacingOccurrencesOfString:@"\n" withString:@""]] : @"-"];
-      if (self.helpContact) [o appendFormat:@"helpcontact=pt=%.1f lines=%lu h=%.0f w=%.0f\n", self.helpContact.font.pointSize,
-        (unsigned long)[self.helpContact.stringValue componentsSeparatedByString:@"\n"].count, self.helpContact.frame.size.height, self.helpContact.frame.size.width];
-      if ([self.curPage isEqualToString:@"settings"])
-        [o appendFormat:@"helpboxes=%@ | %@\nhelpremove=%d\nhelpnote=%@\n", self.helpNameBox.stringValue, self.helpContactBox.stringValue,
-          self.helpRemove && !self.helpRemove.hidden, self.helperNote ?: @""];
+      if (self.aboutSheet) {   // its words and button; whether the credit line is centred in the sheet
+        NSRect cf = self.aboutCredit.frame;
+        CGFloat sw = self.aboutSheet.contentView.bounds.size.width;
+        NSParagraphStyle *ps = [self.aboutCredit.attributedStringValue attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
+        [o appendFormat:@"about=%@ | Close\naboutcredit=centred=%d x=%.0f w=%.0f sheet=%.0f\n", [self.aboutTexts componentsJoinedByString:@" | "],
+          ps.alignment == NSTextAlignmentCenter && fabs(NSMidX(cf) - sw / 2) < 1, cf.origin.x, cf.size.width, sw];
+      }
       [o appendFormat:@"open=%@\n", [[self.openRows allObjects] componentsJoinedByString:@","] ?: @""];
       // the words on the page, top to bottom (not on the Passwords page, which may show what was typed)
       if (![self.curPage isEqualToString:@"passwords"]) [self appendTexts:self.col to:o];
-      [o appendFormat:@"helpcard=%@\n", !self.helpCard ? @"-" : self.helpCard.hidden ? @"hidden" : NSStringFromRect(self.helpCard.frame)];
       NSRect fb = self.scroll.contentView.bounds;
       NSRect fr = self.followView ? [self.followView convertRect:self.followView.bounds toView:self.doc] : NSZeroRect;
       [o appendFormat:@"follow=%@ paused=%d live=%d idle=%.0f y=%.0f view=%.0f-%.0f row=%@\n", self.followKey ?: @"-", self.followPaused, self.followLiveOn,

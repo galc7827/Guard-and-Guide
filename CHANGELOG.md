@@ -9,8 +9,12 @@ everywhere (see "Build" in README.md).
   the step being worked on in view. Scrolling by hand pauses it; it picks up again when you scroll back
   to that step, or after 15 seconds. When the work is done the result shows from the top, as before.
 - **More room under the name in the sidebar,** so the pages no longer sit right under it.
-- **A long phone or email in "Need a hand?" fits the card.** It stays on one line, a little smaller;
-  a very long address goes on two lines, broken only after the "@", never inside the name of the site.
+- **No contact in the app any more.** The "Need a hand?" box in the sidebar and Settings' "Who to
+  ask for help" are gone, so an app passed from person to person never spreads anyone's name, phone
+  or email. Installing over an older version deletes the contact it saved, and the installers no
+  longer read a "QAC helper.json" beside them.
+- **About.** A small About button at the bottom of Settings shows the app's name, its version and
+  release date, and who made it.
 
 ## 2.6.2 - 2026-12-20
 

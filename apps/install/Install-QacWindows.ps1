@@ -6,8 +6,8 @@
 #   -Unattended         no window: install now (tests, and a quiet install)
 #   -CopyWindows11      with -Unattended: also copy the Windows 11 files beside the installer (Windows 10 only)
 #   -Source <folder>    the folder with the files to install (default: two folders above this script)
-#   -From <folder>      where the installer exe was started from: "QAC helper.json" and the Windows 11
-#                       files are looked for there and one folder up (default: beside -Source)
+#   -From <folder>      where the installer exe was started from: the Windows 11 files are looked for
+#                       there and one folder up (default: beside -Source)
 #   -Preview <page>     development: show one page of the window (welcome, working, done, error)
 #   -SavePng <file>     with -Preview: save the window as a picture and exit
 #   -AutoStart          development and tests: press Install by itself and close the window when it is done (the exit code says how it went)

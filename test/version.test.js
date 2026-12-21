@@ -50,6 +50,20 @@ test('CHANGELOG.md starts with this version, and versions only go up', () => {
   assert.ok(!/[^\x00-\x7f]/.test(log), 'plain ASCII');
 });
 
+// About shows the release date: each app carries the date of this version's CHANGELOG.md heading.
+test('both apps carry the release date of this version from CHANGELOG.md', () => {
+  const v = V.readVersion();
+  const date = V.changelogDate(v);
+  assert.match(date || '', /^\d{4}-\d{2}-\d{2}$/, 'CHANGELOG.md gives ' + v + ' a date');
+  assert.equal(V.DATE_PLACES.length, 2);
+  for (const [file, re] of V.DATE_PLACES) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    const all = text.match(new RegExp(re.source, 'gm')) || [];
+    assert.equal(all.length, 1, file + ' writes the release date once');
+    assert.equal(text.match(re)[1], date, file + ' has the release date of ' + v);
+  }
+});
+
 test('set-version refuses what is not a version and changes nothing then', () => {
   for (const bad of ['1.6', 'v1.6.0', '1.6.0-beta', '01.2.3', 'one']) {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'set-version.js'), bad], { encoding: 'utf8' });

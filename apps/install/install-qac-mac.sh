@@ -2,9 +2,7 @@
 # QAC Mac Guardian: the installer. "Install QAC Mac Guardian.app" runs this (no Terminal): it asks
 # in ordinary Mac dialogs, copies the prebuilt app (inside the installer app) into /Applications (as it is, so
 # its signature stays intact), makes the data folder and the reminder (a LaunchAgent), and
-# keeps the uninstaller in the data folder. A "QAC helper.json" next to the installer (who set the app up and
-# how to reach them) is copied into the data folder for the app's "Need a hand?" box. Nothing is
-# built on this Mac. Running it again upgrades in place and keeps the settings and past checks.
+# keeps the uninstaller in the data folder. Nothing is built on this Mac. Running it again upgrades in place and keeps the settings and past checks.
 #
 # For tests, so a test never touches the real /Applications, LaunchAgents or data folder:
 #   QAC_APPS_DIR (instead of /Applications), QAC_AGENTS_DIR (instead of ~/Library/LaunchAgents),
@@ -24,12 +22,6 @@ VERSION="2.6.3"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
-# Where the installer was opened from: the folder that holds
-# "Install QAC Mac Guardian.app" when these files are inside it, else the folder they are in.
-case "$SRC" in
-  *.app/Contents/Resources) FROM=$(dirname "$(dirname "$(dirname "$SRC")")") ;;
-  *) FROM="$SRC" ;;
-esac
 # A test override (QAC_*_DIR) is believed only when it points into a temporary folder: a stray
 # or planted variable can then never make this script remove or replace anything in the real places.
 # On a Mac the folder must be under /tmp or /var/folders; anywhere else the script stops.
@@ -76,23 +68,6 @@ on run argv
   return button returned of r
 end run
 OSA
-}
-
-# helper_ok FILE: true when FILE is exactly { "name": "...", "contact": "..." } (either order, any
-# spacing), both plain text: no quotes, backslashes or control characters inside, under 4 KB.
-helper_ok() {
-  local N T S V RE
-  N=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
-  [ -n "$N" ] && [ "$N" -gt 0 ] && [ "$N" -lt 4096 ] || return 1
-  # No NUL bytes (the shell would drop them silently below).
-  [ "$(LC_ALL=C tr -d '\000' < "$1" | wc -c | tr -d ' ')" = "$N" ] || return 1
-  T=$(LC_ALL=C tr '\r\n\t' '   ' < "$1") || return 1
-  case "$T" in *[[:cntrl:]]*) return 1 ;; esac
-  S='[[:space:]]*'
-  V='"[^"\\]*"'
-  RE="^$S\\{$S\"(name|contact)\"$S:$S$V$S,$S\"(name|contact)\"$S:$S$V$S\\}$S\$"
-  [[ $T =~ $RE ]] || return 1
-  [ "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" ]
 }
 
 fail() {
@@ -263,34 +238,10 @@ chmod 700 "$DATA"
 if [ ! -f "$DATA/settings.json" ]; then
   printf '%s\n' '{"reminder":true,"reminderDay":1}' > "$DATA/settings.json"
 fi
-# "Need a hand?": QAC helper.json from the folder above the installer, else from the installer's folder
-# (the same order as on Windows): the first one that is the small plain file the app expects is
-# copied (never printed). A file saved with a byte order mark (as some Windows editors do) is fine;
-# the mark is left out. If there are helper files but none is valid, the older copy is removed.
-# With no such file at all, the one already on this Mac stays (it may have been set in
-# the app's Settings).
-HELPER="$DATA/QAC helper.json"
-OFFERED=0
-COPIED=0
-TMPH="$DATA/.helper.$$"
-for H in "$(dirname "$FROM")/QAC helper.json" "$FROM/QAC helper.json"; do
-  [ -e "$H" ] || [ -L "$H" ] || continue
-  OFFERED=1
-  [ -f "$H" ] && [ ! -L "$H" ] || continue
-  rm -f "$TMPH" "$TMPH.b"
-  if cp "$H" "$TMPH" > /dev/null 2>&1; then
-    if [ "$(head -c 3 "$TMPH" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then
-      tail -c +4 "$TMPH" > "$TMPH.b" 2>/dev/null && mv -f "$TMPH.b" "$TMPH" > /dev/null 2>&1
-    fi
-    if helper_ok "$TMPH"; then
-      chmod 600 "$TMPH"
-      mv -f "$TMPH" "$HELPER" > /dev/null 2>&1 && COPIED=1
-    fi
-  fi
-  rm -f "$TMPH" "$TMPH.b"
-  [ "$COPIED" = "1" ] && break
-done
-[ "$OFFERED" = "1" ] && [ "$COPIED" = "0" ] && rm -f "$HELPER"
+# Earlier versions kept a helper contact in the data folder; the app no longer
+# has that box, so the old file goes (quietly: it never stops the install). A file of that
+# name beside the installer is never read or copied.
+rm -f "$DATA/QAC helper.json" > /dev/null 2>&1 || true
 # The uninstaller (the app's Settings runs this one). It is not inside the app, so the app's signature stays intact.
 cp "$SRC/qac/install/uninstall-qac-mac.sh" "$DATA/uninstall-qac-mac.sh"
 chmod 755 "$DATA/uninstall-qac-mac.sh"

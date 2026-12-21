@@ -365,27 +365,6 @@ $script:QacXaml = @'
         </Setter.Value>
       </Setter>
     </Style>
-    <!-- A one-line text box (Settings > Who to ask for help): white, rounded, green when typed in. -->
-    <Style x:Key="Field" TargetType="TextBox">
-      <Setter Property="FontSize" Value="15"/>
-      <Setter Property="Foreground" Value="#101828"/>
-      <Setter Property="MinHeight" Value="44"/>
-      <Setter Property="VerticalContentAlignment" Value="Center"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="TextBox">
-            <Border x:Name="B" Background="White" BorderBrush="#D0D5DD" BorderThickness="1" CornerRadius="8" Padding="12,0">
-              <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#98A2B3"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#0F766E"/><Setter TargetName="B" Property="BorderThickness" Value="2"/><Setter TargetName="B" Property="Padding" Value="11,0"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
     <!-- Scroll bars: whenever a page or list needs one it shows, never hidden or faded: a grey
          track with a darker handle (at least 3:1 against the track). Clicking the track pages. -->
     <Style x:Key="ScrollPage" TargetType="RepeatButton">
@@ -454,7 +433,7 @@ $script:QacXaml = @'
     <Border x:Name="Sidebar" Background="#F0F2F5" BorderBrush="#E4E7EC" BorderThickness="0,0,1,0" ClipToBounds="True">
       <Grid>
         <Grid x:Name="SidebarGrid" Margin="16,24,16,22">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid x:Name="BrandRow" Margin="6,0,6,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <!-- The app icon itself (qac.ico), so the logo here is the same picture as everywhere else. -->
@@ -464,7 +443,7 @@ $script:QacXaml = @'
               <TextBlock Text="Keeps this PC safer by keeping it up to date" FontSize="12" Foreground="#667085" TextWrapping="Wrap" Margin="0,2,0,0"/>
             </StackPanel>
           </Grid>
-          <!-- In a short window the list scrolls, so the card and the version line below always show. -->
+          <!-- In a short window the list scrolls, so the version line below always shows. -->
           <ScrollViewer x:Name="NavScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <StackPanel x:Name="NavList" Margin="0,46,0,0">
             <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" GroupName="nav" Content="Home" IsChecked="True" Tag="M3 10.5 L12 3 L21 10.5 M5 9.5 V21 H19 V9.5 M10 21 V15 H14 V21"/>
@@ -479,19 +458,7 @@ $script:QacXaml = @'
             <RadioButton x:Name="NavAi" Style="{StaticResource Nav}" GroupName="nav" Content="Learn about AI" Tag="M9 18 H15 M10 21 H14 M12 3 A6 6 0 0 0 8 13.5 C8.6 14.1 9 14.9 9 16 H15 C15 14.9 15.4 14.1 16 13.5 A6 6 0 0 0 12 3 Z"/>
           </StackPanel>
           </ScrollViewer>
-          <!-- "Need a hand?": who set the app up, from "QAC helper.json" (plain text, never a link). -->
-          <Border x:Name="HelperCard" Grid.Row="3" Background="White" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="14" Padding="16,14" Visibility="Collapsed" Margin="0,0,0,16">
-            <StackPanel>
-              <TextBlock Text="NEED A HAND?" FontSize="12" FontWeight="SemiBold" Foreground="#667085"/>
-              <TextBlock x:Name="HelperName" FontSize="15" FontWeight="SemiBold" Foreground="#101828" Margin="0,6,0,0" TextWrapping="Wrap"/>
-              <TextBlock x:Name="HelperContact" FontSize="14" Foreground="#475467" Margin="0,2,0,0" TextWrapping="Wrap"/>
-            </StackPanel>
-          </Border>
-          <!-- In a narrow window (the sidebar a rail of icons): "Need a hand?" as a small sign, its words in a tooltip. -->
-          <Border x:Name="HelperMini" Grid.Row="3" Background="White" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="12" Width="44" Height="44" HorizontalAlignment="Center" Margin="0,0,0,12" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{StaticResource RingLight}">
-            <TextBlock Text="?" FontFamily="{StaticResource Sign}" FontWeight="Bold" FontSize="20" Foreground="#0F766E" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          </Border>
-          <TextBlock x:Name="RailVersion" Grid.Row="4" FontSize="12" Foreground="#667085" Margin="6,0,6,0"/>
+          <TextBlock x:Name="RailVersion" Grid.Row="2" FontSize="12" Foreground="#667085" Margin="6,0,6,0"/>
         </Grid>
       </Grid>
     </Border>
@@ -603,30 +570,6 @@ $script:QacXaml = @'
             </StackPanel>
           </Border>
 
-          <!-- Who to ask for help: the sidebar's "Need a hand?" card, changeable here (docs\DESIGN.md). -->
-          <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
-            <StackPanel>
-              <TextBlock Text="Who to ask for help" Style="{StaticResource H2}"/>
-              <TextBlock Text="Shown at the bottom of the sidebar under &quot;Need a hand?&quot;, so people know who to call or email. Whoever looks after this computer can change it here." Style="{StaticResource Body}" Margin="0,4,0,0"/>
-              <Grid Margin="0,18,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock x:Name="HelperNameLabel" Text="Name" FontSize="14" FontWeight="SemiBold" Foreground="#344054" Margin="0,0,0,6"/>
-                  <TextBox x:Name="HelperNameBox" Style="{StaticResource Field}" MaxLength="60" AcceptsReturn="False" AcceptsTab="False" AutomationProperties.LabeledBy="{Binding ElementName=HelperNameLabel}"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                  <TextBlock x:Name="HelperContactLabel" Text="Phone or email" FontSize="14" FontWeight="SemiBold" Foreground="#344054" Margin="0,0,0,6"/>
-                  <TextBox x:Name="HelperContactBox" Style="{StaticResource Field}" MaxLength="60" AcceptsReturn="False" AcceptsTab="False" AutomationProperties.LabeledBy="{Binding ElementName=HelperContactLabel}"/>
-                </StackPanel>
-              </Grid>
-              <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
-                <Button x:Name="BtnHelperSave" Style="{StaticResource Primary}" Content="Save" AutomationProperties.AutomationId="HelperSave"/>
-                <Button x:Name="BtnHelperRemove" Style="{StaticResource Secondary}" Content="Remove" Margin="12,0,0,0" Visibility="Collapsed" AutomationProperties.AutomationId="HelperRemove"/>
-              </StackPanel>
-              <TextBlock x:Name="HelperNote" Margin="0,12,0,0" Foreground="#067647" TextWrapping="Wrap" Visibility="Collapsed"/>
-            </StackPanel>
-          </Border>
-
           <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,20,0,0">
             <StackPanel>
               <TextBlock Text="Privacy" Style="{StaticResource H2}"/>
@@ -653,10 +596,34 @@ $script:QacXaml = @'
           <Grid x:Name="AboutLine" Margin="4,20,4,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock x:Name="AboutName" FontSize="13" Foreground="#667085"/>
-            <TextBlock Grid.Column="1" Text="Made to help keep your computer safe and up to date" FontSize="13" Foreground="#667085"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+              <TextBlock Text="Made to help keep your computer safe and up to date" FontSize="13" Foreground="#667085" VerticalAlignment="Center"/>
+              <!-- About: small and out of the way, at the end of the line. -->
+              <Button x:Name="BtnAbout" Style="{StaticResource Plain}" Content="About" FontSize="13" FontWeight="SemiBold" Foreground="#0F766E" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center" AutomationProperties.AutomationId="About"/>
+            </StackPanel>
           </Grid>
         </StackPanel>
       </ScrollViewer>
+    </Grid>
+
+    <!-- Settings > About: the app's name, its version and release date, and what it does. Nothing
+         personal (no email, phone or web address). Close or Esc closes it. Under the questions
+         (Overlay), so a question asked while it is open shows on top. -->
+    <Grid x:Name="AboutOverlay" Grid.ColumnSpan="2" Background="#66101828" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+      <Border Background="White" CornerRadius="16" Width="440" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="28,26">
+        <Border.Effect><DropShadowEffect BlurRadius="34" ShadowDepth="8" Direction="270" Opacity="0.22"/></Border.Effect>
+        <StackPanel>
+          <Image x:Name="AboutLogo" Width="56" Height="56" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <TextBlock x:Name="AboutTitle" Text="QAC Computer Guardian" Style="{StaticResource H2}" FontSize="22" Margin="0,16,0,0"/>
+          <TextBlock x:Name="AboutVersion" FontSize="14" Foreground="#667085" Margin="0,4,0,0"/>
+          <TextBlock Text="Checks this computer, helps keep it up to date, and teaches how to stay safe online." Style="{StaticResource Body}" Foreground="#344054" Margin="0,16,0,0"/>
+          <TextBlock Text="Your checks stay on this computer. They are never sent anywhere." Style="{StaticResource Body}" Foreground="#344054" Margin="0,8,0,0"/>
+          <TextBlock x:Name="AboutCredit" Text="Craft and Logic Studio" Style="{StaticResource Body}" Foreground="#667085" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,20,0,0"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+            <Button x:Name="BtnAboutClose" Style="{StaticResource Primary}" Content="Close" AutomationProperties.AutomationId="AboutClose"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
     </Grid>
 
     <Grid x:Name="Overlay" Grid.ColumnSpan="2" Background="#66101828" Visibility="Collapsed">

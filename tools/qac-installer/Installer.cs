@@ -4,7 +4,7 @@
 // permission, unpacks those files into a new folder that only Administrators and SYSTEM can
 // change, starts the installer window from there (qac\install\Install-QacWindows.ps1, with no
 // console window), and removes the folder afterwards. The folder it was started from is passed on
-// as -From, where the installer looks for "QAC helper.json" and the Windows 11 files. The copy of this program that
+// as -From, where the installer looks for the Windows 11 files. The copy of this program that
 // the installer puts in the install folder as "Uninstall QAC Computer Guardian.exe" (started with
 // --uninstall by Apps & features) runs the uninstaller the same way, from a temporary copy of
 // itself so that the install folder can be removed.

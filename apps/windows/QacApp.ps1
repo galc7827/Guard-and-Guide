@@ -1,7 +1,7 @@
 # QAC Computer Guardian (Windows): the one window, in the QAC look (docs\DESIGN.md "The
 # QAC look"). "QAC Computer Guardian.exe" starts this (as administrator, with no console window).
 # A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Scam safety, Learn about AI,
-# Settings, and "Need a hand?" when someone to ask is set) and the page on the right:
+# Settings) and the page on the right:
 #   Overview, the report and History: native WPF pages (QacPages.ps1) drawn from the report model.
 #   Checking: this window; runs collect\Assess-Windows.ps1 in a hidden PowerShell and shows each step.
 #   Updates: the update screens (collect\Update-Windows.ps1 -EmbedIn), inside this window.
@@ -10,14 +10,13 @@
 #       (apps\shared\LESSONS.md). Progress is kept in lessons-progress.json, on this computer only.
 #   Learn about AI: the Government of Canada's free AI course, how to check it is the government's,
 #       and buttons that open it in the person's own browser (apps\shared\AI.md).
-#   Settings: reminder (every day, week or month), Save report, who to ask for help (the "Need a hand?" card,
-#       changeable here), About, how to uninstall.
+#   Settings: reminder (every day, week or month), Save report, privacy, how to uninstall, and a small About.
 # Things move a little (pages come in, the score ring sweeps, ticks pop): see "motion" in
 # collect\WindowParts.ps1. Off when Windows' animations are off, and in pictures.
 # See docs\DESIGN.md. Nothing leaves the computer (Learn about AI only opens its four web pages).
 #
 # Development and tests:
-#   -Preview <png> -PreviewScreen home|home-first|overview|overview-next|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|ai|lessons|lesson|settings|dialog
+#   -Preview <png> -PreviewScreen home|home-first|overview|overview-next|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|ai|lessons|lesson|settings|about|dialog
 #       saves a picture of one page (with a sample of Pat's laptop as the data) and stops.
 #       lesson: one step of a lesson, QAC_PREVIEW_LESSON=<lessonId>:<stepIndex>[:pick<N>] (or <lessonId>:done for the
 #       finish screen); QAC_PREVIEW_DONE=ai,voice shows those lessons as done (nothing is saved).
@@ -232,6 +231,23 @@ function Show-QacDialog([string]$Title, [string]$Text, [string]$YesText, [string
     $S.dialogYes = $OnYes
     $S.Overlay.Visibility = 'Visible'
     [void]$S.DlgYes.Focus()
+}
+
+# Settings > About: a small box over the window with the app's name, its version and release date,
+# what it does and who made it (a name only: no email, phone or web address). Close or Esc closes it;
+# the focus goes back to About.
+function Show-QacAbout {
+    $S = $script:QS
+    $S.AboutVersion.Text = Get-QacVersionLine
+    $S.AboutOverlay.Visibility = 'Visible'
+    [void]$S.BtnAboutClose.Focus()
+}
+
+function Close-QacAbout {
+    $S = $script:QS
+    if ($S.AboutOverlay.Visibility -ne 'Visible') { return }
+    $S.AboutOverlay.Visibility = 'Collapsed'
+    [void]$S.BtnAbout.Focus()
 }
 
 function Close-QacDialog([bool]$Yes) {
@@ -816,55 +832,18 @@ function Update-SettingsPage {
     $S.DayRow.IsEnabled = [bool]$S.settings.reminder
     $S.DayRow.Opacity = $(if ($S.settings.reminder) { 1.0 } else { 0.5 })
     $S.quiet = $false
-    Update-QacHelperBoxes
-}
-
-# ------------------------------------------------------------ need a hand --
-# The sidebar's "Need a hand?" card and Settings > "Who to ask for help" (docs\DESIGN.md): plain
-# text only (never a link), from the helper file, and changeable here.
-
-# The sidebar card, from the helper file: shown only when the file is valid. Returns the helper.
-function Update-QacHelperCard {
-    $S = $script:QS
-    $paths = $S.paths
-    $helper = Read-QacHelperCard $paths.HelperFile
-    if ($helper) {
-        $S.HelperName.Text = $helper.name
-        $S.HelperContact.Text = $helper.contact
-        $S.HelperCard.Visibility = 'Visible'
-        $S.contactText = $helper.contact
-    } else {
-        $S.HelperName.Text = ''
-        $S.HelperContact.Text = ''
-        $S.HelperCard.Visibility = 'Collapsed'
-        $S.contactText = ''
-    }
-    # The small sign the rail shows instead (Update-QacSidebarFit): the same words, in its tooltip.
-    if ($S.HelperMini) {
-        $tip = $(if ($helper) { 'Need a hand? ' + $helper.name + $(if ("$($helper.contact)") { ', ' + $helper.contact } else { '' }) } else { '' })
-        $tt = New-Object Windows.Controls.ToolTip
-        $tt.Content = $tip; $tt.PlacementTarget = $S.HelperMini; $tt.Placement = 'Right'
-        $S.HelperMini.ToolTip = $tt
-        [Windows.Automation.AutomationProperties]::SetName($S.HelperMini, $tip)
-    }
-    # In a narrow window the sign shows instead of the card: decided there.
-    $S.sidebarKey = $null
-    Update-QacSidebarFit
-    return $helper
 }
 
 # The sidebar in a smaller window (docs\DESIGN.md "Small screens"). In a short window its list is a
-# little tighter, and it scrolls if it still does not fit, so the "Need a hand?" card and the version
-# line always show. In a narrow window (the page less than 960 wide) it becomes a rail of icons, each
-# page's name in a tooltip, and "Need a hand?" a small sign with its words in a tooltip.
+# little tighter, and it scrolls if it still does not fit, so the version line always shows. In a
+# narrow window (the page less than 960 wide) it becomes a rail of icons, each page's name in a tooltip.
 function Update-QacSidebarFit {
     $S = $script:QS
     if (-not $S -or -not $S.NavList -or -not $S.SidebarGrid) { return }
     $tight = ($S.win.ActualHeight -gt 0 -and $S.win.ActualHeight -lt 690)
     $lw = $(if ($S.Root) { $S.Root.ActualWidth } else { 0 })
     $rail = ($lw -gt 0 -and $lw -lt 960)
-    $helper = [bool]"$($S.HelperName.Text)"
-    $key = "$tight/$rail/$helper"
+    $key = "$tight/$rail"
     if ($S.sidebarKey -eq $key) { return }
     $S.sidebarKey = $key
     if ($S.Root) { $S.Root.ColumnDefinitions[0].Width = $(if ($rail) { '76' } else { '248' }) }
@@ -872,9 +851,6 @@ function Update-QacSidebarFit {
     $S.SidebarGrid.Margin = $(if ($tight) { $side + ',14,' + $side + ',10' } else { $side + ',24,' + $side + ',22' })
     if ($S.BrandText) { $S.BrandText.Visibility = $(if ($rail) { 'Collapsed' } else { 'Visible' }) }
     if ($S.BrandRow) { $S.BrandRow.Margin = $(if ($rail) { '0' } else { '6,0,6,0' }); $S.BrandRow.HorizontalAlignment = $(if ($rail) { 'Center' } else { 'Stretch' }) }
-    $S.HelperCard.Margin = $(if ($tight) { '0,0,0,10' } else { '0,0,0,16' })
-    $S.HelperCard.Visibility = $(if ($helper -and -not $rail) { 'Visible' } else { 'Collapsed' })
-    if ($S.HelperMini) { $S.HelperMini.Visibility = $(if ($helper -and $rail) { 'Visible' } else { 'Collapsed' }) }
     # Clear space between the name and the first page, so the list does not crowd the title.
     $S.NavList.Margin = $(if ($tight) { '0,30,0,0' } else { '0,46,0,0' })
     $S.NavTraining.Margin = $(if ($tight) { '14,10,0,2' } else { '14,22,0,6' })
@@ -892,108 +868,6 @@ function Update-QacSidebarFit {
         $S.RailVersion.HorizontalAlignment = $(if ($rail) { 'Center' } else { 'Left' })
         $S.RailVersion.Margin = $(if ($rail) { '0' } else { '6,0,6,0' })
     }
-    Set-QacHelperContactFit
-}
-
-# The width a line of text takes in a TextBlock's font at a given size.
-function Measure-QacTextWidth($Tb, [string]$Text, [double]$Size) {
-    $tf = New-Object Windows.Media.Typeface ($Tb.FontFamily, $Tb.FontStyle, $Tb.FontWeight, $Tb.FontStretch)
-    $ft = New-Object Windows.Media.FormattedText ($Text, [Globalization.CultureInfo]::CurrentUICulture, [Windows.FlowDirection]::LeftToRight, $tf, $Size, [Windows.Media.Brushes]::Black)
-    return $ft.WidthIncludingTrailingWhitespace
-}
-
-# The contact line of "Need a hand?" (often a long email address) stays on one line: its size steps
-# down just enough, from 14 px to no less than 10. Still too long: an address goes on two lines,
-# broken only after the "@", never inside its domain. Longer still, the card's sides narrow (16 to
-# 10 px) before it tries again. Words with spaces that do not fit wrap as before.
-function Set-QacHelperContactFit {
-    $S = $script:QS
-    $tb = $S.HelperContact
-    if (-not $tb -or -not $S.HelperCard) { return }
-    $text = "$($S.contactText)"
-    $S.HelperCard.Padding = '16,14'
-    $tb.TextTrimming = 'None'
-    if (-not $text) { $tb.FontSize = 14; $tb.TextWrapping = 'Wrap'; $tb.Text = ''; return }
-    # The room inside the card: the sidebar's width less its right edge (1 px), the sidebar's sides,
-    # and the card's padding and edges, with 2 px to spare for rounding.
-    $col = 248.0
-    if ($S.Root) { $cw = $S.Root.ColumnDefinitions[0].Width; if ($cw.IsAbsolute) { $col = $cw.Value } }
-    $m = $S.SidebarGrid.Margin; $b = $S.HelperCard.BorderThickness
-    # Easy to read first: one line down to 12 px, then (an address) two lines after its "@" down to
-    # 12 px; only then smaller, to 10 px.
-    $bands = @(@(14.0, 13.5, 13.0, 12.5, 12.0), @(11.5, 11.0, 10.5, 10.0))
-    $at = $text.LastIndexOf('@')
-    $mail = ($at -gt 0 -and $at -lt $text.Length - 1 -and $text -notmatch '\s')
-    $a = ''; $d = ''
-    if ($mail) { $a = $text.Substring(0, $at + 1); $d = $text.Substring($at + 1) }
-    $pads = $(if ($text -match '\s') { @(16) } else { @(16, 10) })
-    foreach ($sizes in $bands) {
-    foreach ($pad in $pads) {
-        $room = $col - 1 - $m.Left - $m.Right - 2 * $pad - $b.Left - $b.Right - 2
-        foreach ($z in $sizes) {
-            if ((Measure-QacTextWidth $tb $text $z) -le $room) {
-                $S.HelperCard.Padding = "$pad,14"; $tb.FontSize = $z; $tb.TextWrapping = 'NoWrap'; $tb.Text = $text; return
-            }
-        }
-        if (-not $mail) { continue }
-        foreach ($z in $sizes) {
-            if ([Math]::Max((Measure-QacTextWidth $tb $a $z), (Measure-QacTextWidth $tb $d $z)) -le $room) {
-                $S.HelperCard.Padding = "$pad,14"; $tb.FontSize = $z; $tb.TextWrapping = 'NoWrap'; Set-QacAddressLines $tb $a $d; return
-            }
-        }
-    }
-    }
-    # Too long even so: wrapped where it must (an address breaks after its "@" first, at 10 px).
-    $tb.TextWrapping = 'Wrap'
-    if ($mail) { $tb.FontSize = 10; Set-QacAddressLines $tb $a $d } else { $tb.FontSize = 14; $tb.Text = $text }
-}
-
-# An address on two lines: the name and the "@", then the domain.
-function Set-QacAddressLines($Tb, [string]$First, [string]$Second) {
-    $Tb.Inlines.Clear()
-    $Tb.Inlines.Add((New-Object Windows.Documents.Run $First))
-    $Tb.Inlines.Add((New-Object Windows.Documents.LineBreak))
-    $Tb.Inlines.Add((New-Object Windows.Documents.Run $Second))
-}
-
-# Settings: the two boxes filled with who is set now; Remove only when someone is.
-function Update-QacHelperBoxes {
-    $S = $script:QS
-    $h = Read-QacHelperCard $S.paths.HelperFile
-    if ($h) { $S.HelperNameBox.Text = $h.name; $S.HelperContactBox.Text = $h.contact }
-    else { $S.HelperNameBox.Text = ''; $S.HelperContactBox.Text = '' }
-    $S.BtnHelperRemove.Visibility = $(if ($h) { 'Visible' } else { 'Collapsed' })
-}
-
-function Set-QacHelperNote([string]$Text, [string]$Color) {
-    $S = $script:QS
-    $S.HelperNote.Text = $Text
-    $S.HelperNote.Foreground = Get-Brush $Color
-    $S.HelperNote.Visibility = 'Visible'
-}
-
-# Settings > Who to ask for help > Save.
-function Save-QacHelperChoice {
-    $S = $script:QS
-    $r = Save-QacHelperCard $S.paths.HelperFile $S.HelperNameBox.Text $S.HelperContactBox.Text
-    if ($r -eq 'saved') {
-        [void](Update-QacHelperCard)
-        Update-QacHelperBoxes
-        Set-QacHelperNote 'Saved. The sidebar now shows it.' '#067647'
-    } elseif ($r -eq 'missing') {
-        Set-QacHelperNote 'Fill in both the name and the phone or email.' '#93370D'
-    } else {
-        Set-QacHelperNote 'It could not be saved. Please try again.' '#B42318'
-    }
-}
-
-# Settings > Who to ask for help > Remove.
-function Remove-QacHelperChoice {
-    $r = Remove-QacHelperCard $script:QS.paths.HelperFile
-    [void](Update-QacHelperCard)
-    Update-QacHelperBoxes
-    if ($r -eq 'removed') { Set-QacHelperNote 'Removed. The sidebar no longer shows anyone to ask.' '#067647' }
-    else { Set-QacHelperNote 'It could not be saved. Please try again.' '#B42318' }
 }
 
 # How often decides which day box shows: a day of the month, a day of the week, or none (every day).
@@ -1095,10 +969,9 @@ function Initialize-QacWindow {
             frame = $null; child = $null; dialogYes = $null; dialogMode = ''; autoOk = $false; autoClose = $false; previewHold = $false
             settings = (Read-QacSettings $paths) }
     $script:QS = $S
-    foreach ($n in @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'HelperCard', 'HelperName', 'HelperContact', 'HelperMini', 'BrandRow', 'BrandText', 'NavScroll', 'AboutLine', 'Root', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
+    foreach ($n in @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'BrandRow', 'BrandText', 'NavScroll', 'AboutLine', 'Root', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
-            'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder',
-            'HelperNameBox', 'HelperContactBox', 'BtnHelperSave', 'BtnHelperRemove', 'HelperNote',
+            'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder', 'BtnAbout', 'AboutOverlay', 'AboutVersion', 'BtnAboutClose',
             'Overlay', 'DlgTitle', 'DlgText', 'DlgNo', 'DlgYes', 'BtnBackReport', 'UpdatesLock')) {
         $S[$n] = $win.FindName($n)
     }
@@ -1106,19 +979,15 @@ function Initialize-QacWindow {
     if ($icon) { try { $win.Icon = $icon } catch {} }
     # The sidebar logo: the icon's 128 px picture, drawn smaller (sharp at any display scaling).
     $logo = Get-QacFrame $paths.Icon 128
-    if ($logo) { try { $win.FindName('BrandLogo').Source = $logo } catch {} }
+    if ($logo) { try { $win.FindName('BrandLogo').Source = $logo; $win.FindName('AboutLogo').Source = $logo } catch {} }
     $S.RailVersion.Text = 'Version ' + $script:QacVersion
-    # "Need a hand?": plain text only (never a link), and only when the helper file is valid.
-    [void](Update-QacHelperCard)
+    Update-QacSidebarFit
     $win.Add_SourceInitialized({ Set-QacTitleBar $script:QS.win })
     $win.Add_SizeChanged({ Update-QacSidebarFit })
     # The page's width (its own units: on a short screen it is drawn a touch smaller) decides the rail.
     $S.Root.Add_SizeChanged({ Update-QacSidebarFit })
     # The check page keeps the part being checked in view, but never fights the person's scrolling.
     $S.checkFollow = New-QacFollow $S.CheckScreen
-    # With the keyboard, the sign's words show while it has the focus.
-    $S.HelperMini.Add_GotKeyboardFocus({ param($s, $e) if ($s.ToolTip -is [Windows.Controls.ToolTip]) { $s.ToolTip.IsOpen = $true } })
-    $S.HelperMini.Add_LostKeyboardFocus({ param($s, $e) if ($s.ToolTip -is [Windows.Controls.ToolTip]) { $s.ToolTip.IsOpen = $false } })
     Set-QacWrapRow $S.AboutLine
     $S.AboutName.Text = $script:QacAppName + ', version ' + $script:QacVersion
     $S.AboutFolder.Text = 'Saved checks: ' + $paths.DataDir
@@ -1164,12 +1033,9 @@ function Initialize-QacWindow {
     $S.WeekdayBox.Add_SelectionChanged({ Request-QacReminderSave })
     $S.EveryBox.Add_SelectionChanged({ if (-not $script:QS.quiet) { Update-QacReminderRow }; Request-QacReminderSave })
     $S.BtnSave.Add_Click({ Invoke-QacSaveLatest })
-    $S.BtnHelperSave.Add_Click({ Save-QacHelperChoice })
-    $S.BtnHelperRemove.Add_Click({ Remove-QacHelperChoice })
-    # Enter in either box saves.
-    foreach ($tb in @($S.HelperNameBox, $S.HelperContactBox)) {
-        $tb.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Save-QacHelperChoice } })
-    }
+    $S.BtnAbout.Add_Click({ Show-QacAbout })
+    $S.BtnAboutClose.Add_Click({ Close-QacAbout })
+    $win.Add_PreviewKeyDown({ param($s, $e) if ($e.Key -eq 'Escape' -and $script:QS.AboutOverlay.Visibility -eq 'Visible' -and $script:QS.Overlay.Visibility -ne 'Visible') { $e.Handled = $true; Close-QacAbout } })
     $S.DlgYes.Add_Click({ Close-QacDialog $true })
     $S.DlgNo.Add_Click({ $script:QS.dialogMode = ''; Close-QacDialog $false })
     $S.OverallBox.Add_SizeChanged({ Set-Bar $script:QS.frac $true })
@@ -1259,6 +1125,7 @@ function Set-QacPreview([string]$Screen) {
             if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.LessonsScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
         'lesson' { Show-Page 'lessons'; Show-QacLessonPreview $S.LessonsPanel "$env:QAC_PREVIEW_LESSON"
             if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.LessonsScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
+        'about' { Show-Page 'settings'; Update-SettingsPage; Show-QacAbout }
         'dialog' { Show-Page 'overview'; Show-QacOverviewPage $S.ReportPanel $S.model; Show-QacDialog 'Stop the check?' 'Nothing has been saved yet. You can check again later.' 'Stop the check' 'Keep going' $null 'stop' }
         default { Show-Page 'overview'; Show-QacOverviewPage $S.ReportPanel $S.model }
     }

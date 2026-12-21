@@ -67,12 +67,6 @@ Download the installer from [Releases](../../releases/latest). Its name ends wit
 
 Installing again updates the app and keeps the checks and settings. It also replaces **QAC Computer Updater** and **QAC Mac Updater**, the apps' names before 2.0.0.
 
-To show who helps with the computer in the app's **Need a hand?** box, type it in the app's Settings, or put a `QAC helper.json` file next to the installer:
-
-```json
-{ "name": "Alex Example", "contact": "alex@example.com" }
-```
-
 ## Build
 
 | Folder | What it is |

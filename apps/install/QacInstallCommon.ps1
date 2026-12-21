@@ -18,7 +18,8 @@ $script:QacName = 'QAC Computer Guardian'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacExeName = 'QAC Computer Guardian.exe'
 $script:QacUninstallExeName = 'Uninstall QAC Computer Guardian.exe'
-$script:QacHelperName = 'QAC helper.json'
+# The helper contact file of versions before 2.6.3 (a name and a phone or email): an upgrade removes it.
+$script:QacOldHelperName = 'QAC helper.json'
 # Its name before 2.0.0. An install under that name is moved over and its leftovers removed
 # (Move-QacOldData, Remove-QacOldInstall). The Apps & features key and the AppId never changed.
 $script:QacOldName = 'QAC Computer Updater'
@@ -355,89 +356,13 @@ function Copy-QacProgramFiles([string]$Source, [string]$Install) {
     if ($f.InstallerExe) { Copy-QacFile $f.InstallerExe (Join-Path $Install $script:QacUninstallExeName) }
 }
 
-# --- "Need a hand?" ------------------------------------------------------------------------------
-# Whoever set the app up can put "QAC helper.json" ({ "name": "...", "contact": "..." }) next to
-# the installer, or in the folder above it. It is their own file: never in the
-# repository, never made or copied by the build. The installer writes a clean copy (the two texts
-# only) into the install folder, where the app reads it and shows the "Need a hand?" card (the app's
-# Settings can change it too). A file that is a link, 4 KB or more, not JSON, or without a text name
-# and contact is skipped quietly and an older copy in the install folder removed; with no file at
-# all, the installed copy stays.
-
-# A helper text as it may be shown: control and invisible formatting characters (such as
-# right-to-left overrides) and broken surrogates dropped, runs of spaces made one, trimmed, at most
-# 60 characters.
-function ConvertTo-QacHelperText([string]$Text) {
-    $sb = New-Object Text.StringBuilder
-    $space = $false
-    for ($i = 0; $i -lt $Text.Length; $i++) {
-        $c = $Text[$i]
-        if ([char]::IsHighSurrogate($c)) {
-            if ($i + 1 -lt $Text.Length -and [char]::IsLowSurrogate($Text[$i + 1])) {
-                if ($space -and $sb.Length) { [void]$sb.Append(' ') }
-                $space = $false
-                [void]$sb.Append($c).Append($Text[$i + 1]); $i++
-            }
-            continue
-        }
-        if ($c -eq [char]0xFFFD) { continue }   # what a JSON reader puts for a broken character
-        $cat = [Globalization.CharUnicodeInfo]::GetUnicodeCategory($c)
-        if ($cat -eq 'Control' -or $cat -eq 'Format' -or $cat -eq 'Surrogate' -or $cat -eq 'LineSeparator' -or $cat -eq 'ParagraphSeparator' -or $cat -eq 'PrivateUse' -or $cat -eq 'OtherNotAssigned') {
-            if ([char]::IsWhiteSpace($c)) { $space = $true }
-            continue
-        }
-        if ([char]::IsWhiteSpace($c)) { $space = $true; continue }
-        if ($space -and $sb.Length) { [void]$sb.Append(' ') }
-        $space = $false
-        [void]$sb.Append($c)
-    }
-    $t = $sb.ToString()
-    if ($t.Length -gt 60) {
-        $cut = 60
-        if ([char]::IsLowSurrogate($t[$cut])) { $cut-- }
-        $t = $t.Substring(0, $cut).TrimEnd()
-    }
-    return $t
-}
-
-# The helper file found next to the installer, as @{ name; contact } (clean texts), or $null.
-function Read-QacHelper([string]$Source) {
-    foreach ($c in @((Join-Path $Source ('..\' + $script:QacHelperName)), (Join-Path $Source $script:QacHelperName))) {
-        try {
-            $file = New-Object IO.FileInfo ([IO.Path]::GetFullPath($c))
-            if (-not $file.Exists) { continue }
-            if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
-            if ($file.Length -lt 2 -or $file.Length -ge 4096) { continue }
-            $j = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($file.FullName)) -ErrorAction Stop
-            if ($j -isnot [Management.Automation.PSCustomObject]) { continue }
-            $n = $j.PSObject.Properties['name']
-            $k = $j.PSObject.Properties['contact']
-            if ($null -eq $n -or $null -eq $k -or $n.Value -isnot [string] -or $k.Value -isnot [string]) { continue }
-            $name = ConvertTo-QacHelperText $n.Value
-            $contact = ConvertTo-QacHelperText $k.Value
-            if (-not $name -or -not $contact) { continue }
-            return [ordered]@{ name = $name; contact = $contact }
-        } catch { continue }
-    }
-    return $null
-}
-
-# Puts the helper's clean copy into the install folder. With no helper file found, the one
-# already installed stays (it may have been set in the app's Settings); a helper file that is not
-# valid is skipped and the installed one removed. $true when copied.
-function Copy-QacHelper([string]$Source, [string]$Install) {
-    $dest = Join-Path $Install $script:QacHelperName
-    $offered = $false
-    foreach ($c in @((Join-Path $Source ('..\' + $script:QacHelperName)), (Join-Path $Source $script:QacHelperName))) {
-        if (Test-QacExists ([IO.Path]::GetFullPath($c))) { $offered = $true }
-    }
-    if (-not $offered) { return $false }
-    $h = Read-QacHelper $Source
-    if (Test-QacExists $dest) { Remove-QacTree $dest }
-    if ($null -eq $h) { return $false }
-    $json = ConvertTo-Json -InputObject $h -Compress
-    [IO.File]::WriteAllText($dest, $json, (New-Object Text.UTF8Encoding($false)))
-    return $true
+# --- The old helper contact file ---------------------------------------------------------------
+# Versions before 2.6.3 could copy "QAC helper.json" (a name and a phone or email) into the install
+# folder for a helper contact card. The card is gone: an upgrade removes that file, and the installer
+# never reads or copies one any more (one beside the installer is left alone).
+function Remove-QacOldHelper([string]$Install) {
+    $f = Join-Path $Install $script:QacOldHelperName
+    if (Test-QacExists $f) { Remove-QacTree $f }
 }
 
 # --- Data folder -------------------------------------------------------------------------------
@@ -843,8 +768,8 @@ function Move-QacOldData($p) {
     [IO.Directory]::Move($p.OldData, $p.Data)
 }
 
-# The old reminder, Start menu shortcut and program folder go. The Windows 11 files and the
-# helper file in the old program folder move to the new one first.
+# The old reminder, Start menu shortcut and program folder go. The Windows 11 files in the old
+# program folder move to the new one first.
 function Remove-QacOldInstall($p) {
     $failed = @()
     try {
@@ -855,11 +780,9 @@ function Remove-QacOldInstall($p) {
         if (Test-QacExists $p.OldInstall) {
             if (([IO.File]::GetAttributes($p.OldInstall) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Remove-QacLink $p.OldInstall }
             else {
-                foreach ($n in 'Windows 11', $script:QacHelperName) {
-                    $from = Join-Path $p.OldInstall $n
-                    $to = Join-Path $p.Install $n
-                    if ((Test-QacExists $from) -and -not (Test-QacExists $to)) { Move-Item -LiteralPath $from -Destination $to -ErrorAction Stop }
-                }
+                $from = Join-Path $p.OldInstall 'Windows 11'
+                $to = Join-Path $p.Install 'Windows 11'
+                if ((Test-QacExists $from) -and -not (Test-QacExists $to)) { Move-Item -LiteralPath $from -Destination $to -ErrorAction Stop }
                 Remove-QacTree $p.OldInstall
             }
         }
@@ -870,8 +793,7 @@ function Remove-QacOldInstall($p) {
 # --- Install -------------------------------------------------------------------------------------
 
 # Installs or upgrades. $Report is called with (percent, plain text). $From is the folder the
-# installer exe was started from: "QAC helper.json" and the
-# Windows 11 files are looked for there and one folder up; without it, beside $Source. Returns
+# installer exe was started from: the Windows 11 files are looked for there and one folder up; without it, beside $Source. Returns
 # @{ ok; warnings; upgraded; install } and throws a plain-worded error when it cannot finish.
 function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scriptblock]$Report = $null, [string]$From = '') {
     $near = $Source
@@ -903,8 +825,8 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     try { Copy-QacProgramFiles $Source $p.Install }
     catch { throw ('The program files could not be copied (' + $_.Exception.Message + '). Close any window that shows QAC Computer Guardian and try again.') }
 
-    # "Need a hand?": optional, so a problem here never stops the install.
-    try { [void](Copy-QacHelper $near $p.Install) } catch { }
+    # The old helper contact file (a name and a phone or email) goes. A problem here never stops the install.
+    try { Remove-QacOldHelper $p.Install } catch { }
 
     if ($old -or (Test-QacExists $p.OldInstall) -or (Test-QacExists $p.OldShortcut)) {
         Step 40 'Removing the old version'

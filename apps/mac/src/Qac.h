@@ -12,6 +12,8 @@ int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
 #define QAC_VERSION @"2.6.3"
+// The day it was released (written here by tools/set-version.js from CHANGELOG.md).
+#define QAC_RELEASE_DATE @"2026-12-20"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
@@ -78,8 +80,6 @@ NSFont *QF(CGFloat size, BOOL bold);
 NSFont *QFM(CGFloat size);
 NSFont *QSignFont(CGFloat size);
 void QShadow(NSView *v);
-NSDictionary *QHelperFrom(NSString *json);
-NSString *QHelperText(id v);   // a "Need a hand?" text cleaned as when it is read, or nil when empty
 NSString *QStr(id v);
 NSString *QJoin(NSArray *a);
 NSString *QPlural(NSInteger n, NSString *one, NSString *many);
@@ -242,14 +242,14 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSTextField *barText;
 @property (strong) QButton *b1, *b2;
 @property (strong) NSMenuItem *closeItem, *quitItem;
+@property (strong) NSWindow *aboutSheet;   // the About sheet while it is open
+@property (copy) NSArray *aboutTexts;      // its words, top to bottom
+@property (strong) NSTextField *aboutCredit;   // its last line (who made it), centred
 @property (copy) NSString *curPage;
 @property (strong) NSMutableDictionary *navButtons;
-@property (strong) NSTextField *railBusy, *helpName, *helpContact, *railVersion, *railTraining;
+@property (strong) NSTextField *railBusy, *railVersion, *railTraining;
 @property (strong) NSMutableSet *openRows;          // the Full report rows that are open
-@property (strong) QCard *helpCard;
 @property BOOL railTight;   // a short window: the sidebar's list is tighter (fitWindow)
-@property BOOL helpSmall;   // "Need a hand?" as the small sign: the window is too short for the card
-@property CGFloat helpCardH;   // the card's height (0 until it has been made)
 // the report
 @property (strong) JSContext *ctx;
 @property (strong) NSDictionary *model;
@@ -328,16 +328,8 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSPopUpButton *dayPop, *everyPop;  // the day (of the month or the week); how often
 @property (copy) NSString *remShown;                  // day, week or month: what the row shows now
 @property (strong) NSTextField *settingsNote;
-// Settings > "Who to ask for help": the two boxes, Remove, and the note under them
-@property (strong) NSTextField *helpNameBox, *helpContactBox, *helpNote;
-@property (strong) QButton *helpRemove;
-@property (copy) NSString *helperNote;
-@property BOOL helperNoteBad;
 
 - (NSString *)envVal:(NSString *)k;
-- (NSDictionary *)helperInfo;
-- (void)placeHelpCard;
-- (BOOL)writeHelperName:(NSString *)name contact:(NSString *)contact;
 - (BOOL)isBusy;
 - (void)show:(NSString *)page;
 - (void)rebuild;
@@ -359,8 +351,9 @@ NSColor *QStatusColor(NSString *s);
 - (void)finishClose;
 - (void)runControl;
 - (void)uninstallPressed:(id)s;
+- (void)aboutPressed:(id)s;
+- (void)aboutClose:(id)s;
 - (NSTask *)spawnScript:(NSString *)script args:(NSArray *)args extraEnv:(NSDictionary *)extra;
-- (void)layoutHelpCard;
 - (void)followRow:(NSView *)v key:(NSString *)key;
 - (void)followApply;
 - (void)mainPressed:(id)s;
@@ -383,8 +376,6 @@ NSColor *QStatusColor(NSString *s);
 - (void)buildOverview;
 - (void)buildHistory;
 - (void)buildSettings;
-- (void)helperSave:(id)s;
-- (void)helperRemove:(id)s;
 - (void)buildChecking;
 - (void)checkLine:(NSDictionary *)m;
 - (CGFloat)heading:(NSString *)t sub:(NSString *)sub y:(CGFloat)y;

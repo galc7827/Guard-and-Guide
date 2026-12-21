@@ -10,6 +10,9 @@
  *   node tools/set-version.js          write the version in VERSION everywhere again
  *   node tools/set-version.js --check  only check that every place has the version in VERSION
  *
+ * The release date shown in each app's About is written too: the date of the version's heading in
+ * CHANGELOG.md ("## 1.7.0 - 2026-12-20"), or today for a new version that has no notes yet.
+ *
  * After a new version: add its notes at the top of CHANGELOG.md, rebuild the programs
  * (tools\qac-launcher\build.ps1, then tools\qac-installer\build.ps1 on Windows;
  * apps/mac/build-app.sh on a Mac) and run the tests (test/version.test.js checks all of this).
@@ -46,6 +49,27 @@ const PLACES = [
   ['README.md', /\*\*Install QAC Mac Guardian ([0-9.]+)\.zip\*\*/]
 ];
 
+// Every place the release date is written (YYYY-MM-DD), the same way.
+const DATE_PLACES = [
+  ['apps/windows/QacCommon.ps1', /^\$script:QacReleaseDate = '([^']*)'$/m],
+  ['apps/mac/src/Qac.h', /^#define QAC_RELEASE_DATE @"([^"]*)"/m]
+];
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+// The date of the version's heading in CHANGELOG.md, or null when it has none yet.
+function changelogDate(version) {
+  const text = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
+  const esc = version.replace(/\./g, '\\.');
+  const m = text.match(new RegExp('^## ' + esc + ' - (\\d{4}-\\d{2}-\\d{2})\\s*$', 'm'));
+  return m ? m[1] : null;
+}
+
+// Today on this computer, as YYYY-MM-DD.
+function today() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 function readVersion() {
   const v = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
   if (!SEMVER.test(v)) throw new Error('VERSION must be MAJOR.MINOR.PATCH, such as 1.6.0 (it is "' + v + '").');
@@ -53,18 +77,20 @@ function readVersion() {
 }
 
 // [{ file, want, found }] for every place.
-function survey(version) {
-  return PLACES.map(([file, re, form]) => {
+function survey(version, date) {
+  const places = PLACES.map((p) => [p[0], p[1], p[2], version]);
+  if (date) for (const [file, re] of DATE_PLACES) places.push([file, re, null, date]);
+  return places.map(([file, re, form, value]) => {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
     const all = text.match(new RegExp(re.source, re.flags.replace('g', '') + 'g')) || [];
     if (all.length !== 1) throw new Error(file + ': the version should be written once (' + re + '), found ' + all.length + '.');
-    return { file, re, want: (form || String)(version), found: text.match(re)[1] };
+    return { file, re, want: (form || String)(value), found: text.match(re)[1] };
   });
 }
 
-function write(version) {
+function write(version, date) {
   const changed = [];
-  survey(version).forEach((p) => {
+  survey(version, date).forEach((p) => {
     if (p.found === p.want) return;
     const f = path.join(ROOT, p.file);
     const text = fs.readFileSync(f, 'utf8');
@@ -79,7 +105,7 @@ function write(version) {
 function main(args) {
   if (args[0] === '--check') {
     const v = readVersion();
-    const off = survey(v).filter((p) => p.found !== p.want);
+    const off = survey(v, changelogDate(v)).filter((p) => p.found !== p.want);
     off.forEach((p) => console.error(p.file + ' has ' + p.found + ', not ' + p.want));
     if (off.length) { console.error('Run: node tools/set-version.js'); return 1; }
     console.log('Every place has version ' + v + '.');
@@ -91,11 +117,15 @@ function main(args) {
     v = args[0];
     fs.writeFileSync(path.join(ROOT, 'VERSION'), v + '\n');
   } else v = readVersion();
-  const changed = write(v);
+  // The release date: the version's CHANGELOG.md heading; a new version without notes yet: today
+  // (rewrite it, with the notes, by running this again).
+  const date = changelogDate(v) || (args[0] ? today() : null);
+  if (date && !ISO.test(date)) { console.error('CHANGELOG.md: the date of ' + v + ' must be YYYY-MM-DD.'); return 2; }
+  const changed = write(v, date);
   console.log('Version ' + v + (changed.length ? ': updated ' + Array.from(new Set(changed)).join(', ') : ': every place already had it') + '.');
   console.log('Next: notes in CHANGELOG.md, rebuild the programs, run the tests.');
   return 0;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { readVersion, survey, PLACES, SEMVER };
+module.exports = { readVersion, survey, changelogDate, PLACES, DATE_PLACES, SEMVER };

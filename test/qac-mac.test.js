@@ -258,7 +258,7 @@ test('apps/mac: the QAC look (docs/DESIGN.md): a soft grey sidebar over the page
   assert.match(ui, /static BOOL IsTitleFont\(NSFont \*f\) \{ return f && f\.pointSize >= 18 && \[f isEqual:QSignFont\(f\.pointSize\)\]; \}/);
   assert.match(ui, /void QSignLines\(NSMutableParagraphStyle \*ps, NSFont \*f\) \{\s*if \(!IsTitleFont\(f\)\) return;\s*ps\.lineSpacing = 0;\s*ps\.minimumLineHeight = ps\.maximumLineHeight = ceil\(f\.pointSize \* 1\.2\);/);
   for (const fn of ['NSTextField *QAttrText(', 'NSTextField *QLine(', 'void QSetText(']) assert.match(ui.slice(ui.indexOf(fn), ui.indexOf('\n}\n', ui.indexOf(fn))), /QSignLines\(ps, f\);/, fn);
-  const inputs = /^(\[self pwField\]|self\.pwSecure|self\.pwPlain|self\.search|self\.helpNameBox|self\.helpContactBox|was|now|f)$/;
+  const inputs = /^(\[self pwField\]|self\.pwSecure|self\.pwPlain|self\.search|was|now|f)$/;
   for (const f of SOURCES) {
     for (const m of read(path.join(SRC, f)).matchAll(/([\w.\]\[ ]+?)\.stringValue = /g)) assert.match(m[1].trim(), inputs, `${f}: ${m[0]} (use QSetText for a label)`);
   }
@@ -270,145 +270,6 @@ test('apps/mac: the QAC look (docs/DESIGN.md): a soft grey sidebar over the page
   assert.ok(at > 0 && at < pw.indexOf('// ---- examples,'), 'the card comes before the examples');
   assert.match(pw, /QMakeCard\(col, y, QW, 0xFFFFFF, 0x0F766E\)/);
   for (const k of ['title', 'text', 'points', 'note']) assert.ok(pw.includes('mfa[@"' + k + '"]'), 'shows ' + k);
-});
-
-test('apps/mac: "Need a hand?" shows only a valid QAC helper.json from the data folder, as plain text', () => {
-  const main = read(path.join(SRC, 'QacMain.m'));
-  const model = read(path.join(SRC, 'QacModel.m'));
-  // the installer's file, by its exact name, in the data folder; a regular file of at most 4 KB
-  assert.match(main, /- \(NSDictionary \*\)helperInfo \{\s*NSString \*p = \[self\.dataDir stringByAppendingPathComponent:@"QAC helper\.json"\];\s*NSDictionary \*a = \[\[NSFileManager defaultManager\] attributesOfItemAtPath:p error:nil\];\s*if \(!a \|\| !\[a\.fileType isEqualToString:NSFileTypeRegular\] \|\| a\.fileSize > 4096\) return nil;\s*return QHelperFrom\(QReadFile\(p\)\);/);
-  assert.match(main, /Library\/Application Support\/QAC Mac Guardian/);
-  // {"name", "contact"}: both needed, control and line characters dropped, trimmed, 60 characters at most
-  const fn = model.slice(model.indexOf('static NSString *HelperText('), model.indexOf('@implementation QApp (Model)'));
-  assert.match(fn, /if \(!\[v isKindOfClass:\[NSString class\]\]\) return nil;/);
-  for (const set of ['controlCharacterSet', 'newlineCharacterSet', 'illegalCharacterSet']) assert.ok(fn.includes(set), set);
-  assert.match(fn, /if \(t\.length > 60\) \{\s*t = \[t substringToIndex:\[t rangeOfComposedCharacterSequenceAtIndex:60\]\.location\];/, 'cut at 60, never inside a character');
-  assert.match(fn, /if \(!json\.length \|\| json\.length > 4096\) return nil;/);
-  assert.match(fn, /if \(!\[o isKindOfClass:\[NSDictionary class\]\]\) return nil;/);
-  assert.match(fn, /NSString \*name = HelperText\(o\[@"name"\]\), \*contact = HelperText\(o\[@"contact"\]\);\s*if \(!name \|\| !contact\) return nil;/);
-  // shown as plain words: not selectable, no styled text, no links
-  assert.match(main, /for \(NSTextField \*t in @\[self\.helpName, self\.helpContact\]\) \{ t\.selectable = NO; t\.allowsEditingTextAttributes = NO; \}/);
-  const card = main.slice(main.indexOf('NSDictionary *hp = [self helperInfo]'), main.indexOf('self.helpCard = card;'));
-  assert.ok(card.length > 0 && !/NSLinkAttributeName|openURL|NSDataDetector|mailto/.test(card), 'no links made from it');
-});
-
-test('apps/mac: Settings > "Who to ask for help" changes the "Need a hand?" card (docs/DESIGN.md): its words, a safe write, Remove only when someone is set', () => {
-  const main = read(path.join(SRC, 'QacMain.m'));
-  const pages = read(path.join(SRC, 'QacPages.m'));
-  const model = read(path.join(SRC, 'QacModel.m'));
-  const design = read(path.join(ROOT, 'docs', 'DESIGN.md')).replace(/\r\n/g, '\n');
-  const settings = pages.slice(pages.indexOf('- (void)buildSettings {'), pages.indexOf('// ------------------------------------------------------------------ Checking'));
-  // The words of docs/DESIGN.md, in the app as Objective-C strings (a quote is \").
-  const words = ['Who to ask for help',
-    'Shown at the bottom of the sidebar under "Need a hand?", so people know who to call or email. Whoever looks after this computer can change it here.',
-    'Name', 'Phone or email', 'Save', 'Remove',
-    'Saved. The sidebar now shows it.', 'Removed. The sidebar no longer shows anyone to ask.',
-    'Fill in both the name and the phone or email.', 'It could not be saved. Please try again.'];
-  const flat = design.replace(/\s*\n\s*/g, ' ');
-  for (const w of words) {
-    assert.ok(flat.includes(w), 'DESIGN.md says: ' + w);
-    assert.ok(pages.includes('@"' + w.replace(/"/g, '\\"') + '"'), 'the app says: ' + w);
-  }
-  // the card comes after "Save a report" and before Privacy
-  const at = (s) => settings.indexOf(s);
-  assert.ok(at('@"Save a report"') < at('@"Who to ask for help"') && at('@"Who to ask for help"') < at('@"Privacy"'));
-  // the boxes: what is set now, one line of plain text, 60 characters at most, Return saves
-  assert.match(settings, /NSDictionary \*hp = \[self helperInfo\];\s*NSString \*hn = hp\[@"name"\], \*hc = hp\[@"contact"\];/);
-  const box = pages.slice(pages.indexOf('@interface QMaxLen'), pages.indexOf('static NSString *KindLabel('));
-  assert.match(box, /if \(t\.length > 60\) t = \[t substringToIndex:\[t rangeOfComposedCharacterSequenceAtIndex:60\]\.location\];/);
-  assert.match(box, /componentsSeparatedByCharactersInSet:\[NSCharacterSet newlineCharacterSet\]\] componentsJoinedByString:@" "\]/);
-  for (const s of ['f.formatter = [[QMaxLen alloc] init];', 'f.allowsEditingTextAttributes = NO;', 'f.importsGraphics = NO;', 'f.cell.usesSingleLineMode = YES;', 'f.cell.wraps = NO;']) assert.ok(box.includes(s), s);
-  assert.ok(!/NSTextView|NSLinkAttributeName|openURL/.test(box), 'plain text boxes, no links');
-  // Remove only when someone is set
-  assert.match(settings, /self\.helpRemove\.hidden = hp == nil;/);
-  // Save: both texts cleaned as when they are read (the reader's own HelperText); nothing is written unless both are there
-  assert.match(model, /NSString \*QHelperText\(id v\) \{ return HelperText\(v\); \}/);
-  const save = pages.slice(pages.indexOf('- (void)helperSave:'), pages.indexOf('- (void)helperRemove:'));
-  assert.match(save, /NSString \*name = QHelperText\(self\.helpNameBox\.stringValue\), \*contact = QHelperText\(self\.helpContactBox\.stringValue\);\s*if \(!name \|\| !contact\) \{ \[self helperSay:@"Fill in both the name and the phone or email\." bad:YES\]; return; \}\s*if \(!\[self writeHelperName:name contact:contact\]\)/);
-  // the sidebar card is made again at once after Save and Remove, from the file, in one place
-  const remove = pages.slice(pages.indexOf('- (void)helperRemove:'), pages.indexOf('@end', pages.indexOf('- (void)helperRemove:')));
-  for (const [what, f] of [['Save', save], ['Remove', remove]]) assert.match(f, /\[self placeHelpCard\];/, what + ' changes the sidebar at once');
-  assert.match(remove, /if \(!\[self writeHelperName:nil contact:nil\]\)/);
-  assert.equal((main.match(/\[\[QCard alloc\] initWithFrame:NSMakeRect\(16, 0, kQRailW - 32, 90\)\]/g) || []).length, 1, 'one place makes the card');
-  assert.match(main, /self\.railVersion = v;\s*\[self placeHelpCard\];/);
-  assert.match(main, /- \(void\)placeHelpCard \{\s*\[self\.helpCard removeFromSuperview\];\s*self\.helpCard = nil;\s*self\.helpName = nil;\s*self\.helpContact = nil;\s*NSDictionary \*hp = \[self helperInfo\];/);
-  // The write: a link or anything but a plain file in its place is refused (before removing or
-  // writing anything); a temporary file in the data folder, made new for this user only (600, not
-  // through a link), then renamed into place; it must read back as what was asked.
-  const w = main.slice(main.indexOf('- (BOOL)writeHelperName:'), main.indexOf('// The sidebar:'));
-  const steps = [
-    'NSDictionary *a = [fm attributesOfItemAtPath:p error:nil];',
-    'if (a && ![a.fileType isEqualToString:NSFileTypeRegular]) return NO;',
-    'if (!name) return (!a || [fm removeItemAtPath:p error:nil]) && ![self helperInfo];',
-    '[NSString stringWithFormat:@"{\\"name\\":%@,\\"contact\\":%@}", jn, jc]',
-    '[self.dataDir stringByAppendingPathComponent:[NSString stringWithFormat:@".helper.%d", (int)getpid()]]',
-    'open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);',
-    'fchmod(fd, 0600) == 0',
-    'rename(tmp.fileSystemRepresentation, p.fileSystemRepresentation) == 0',
-    'if (!ok) { unlink(tmp.fileSystemRepresentation); return NO; }',
-    'NSDictionary *h = [self helperInfo];',
-    'return [h[@"name"] isEqualToString:name] && [h[@"contact"] isEqualToString:contact];'];
-  let last = -1;
-  for (const s of steps) { const i = w.indexOf(s); assert.ok(i > last, 'in order: ' + s); last = i; }
-  assert.match(main, /static NSString \*JSONString\(NSString \*t\) \{\s*NSData \*d = \[NSJSONSerialization dataWithJSONObject:@\[t \?: @""\] options:0 error:nil\];/, 'the texts are escaped by NSJSONSerialization');
-  // test control: savehelper NAME|CONTACT and removehelper go through the page's own buttons
-  assert.match(main, /\[s hasPrefix:@"savehelper "\][\s\S]{0,400}\[self helperSave:nil\];/);
-  assert.match(main, /\[s isEqualToString:@"removehelper"\][\s\S]{0,200}\[self helperRemove:nil\];/);
-});
-
-test('apps/mac: Settings saves and removes "QAC helper.json" safely (the real code, compiled and run on a Mac)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
-  // writeHelperName:contact: and helperInfo, taken from QacMain.m into a small program with the
-  // reader of QacModel.m, run in a test folder.
-  const main = read(path.join(SRC, 'QacMain.m'));
-  const model = read(path.join(SRC, 'QacModel.m'));
-  const grab = (src, from, to) => { const i = src.indexOf(from); const j = src.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return src.slice(i, j); };
-  const reader = grab(model, 'static NSString *HelperText(', '@implementation QApp (Model)');   // HelperText, QHelperFrom, QHelperText
-  const info = grab(main, '- (NSDictionary *)helperInfo {', '// TEXT as a JSON string');
-  const jsonString = grab(main, 'static NSString *JSONString(', '// Settings > "Who to ask for help"');
-  const writeHelper = grab(main, '- (BOOL)writeHelperName:', '// The sidebar:');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-helper-write-'));
-  try {
-    const prog = [
-      '#import <Foundation/Foundation.h>', '#include <fcntl.h>', '#include <stdio.h>', '#include <sys/stat.h>', '#include <unistd.h>',
-      'NSString *QReadFile(NSString *p) { return [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:nil]; }',
-      'id QParseJSON(NSString *t) { if (!t) return nil; NSData *d = [t dataUsingEncoding:NSUTF8StringEncoding]; return d ? [NSJSONSerialization JSONObjectWithData:d options:NSJSONReadingMutableContainers error:nil] : nil; }',
-      reader, jsonString,
-      '@interface T : NSObject', '@property (copy) NSString *dataDir;', '- (NSDictionary *)helperInfo;', '@end',
-      '@implementation T', info, writeHelper, '@end',
-      'int main(int argc, char **argv) { @autoreleasepool {',
-      '  T *t = [T new]; t.dataDir = [NSString stringWithUTF8String:argv[1]];',
-      '  NSString *p = [t.dataDir stringByAppendingPathComponent:@"QAC helper.json"];',
-      '  printf("save=%d\\n", [t writeHelperName:QHelperText(@"  Pat \\"Q\\" Smith\\u202e ") contact:QHelperText(@"pat@example.com / 555-0100")]);',
-      '  printf("file=%s\\n", [QReadFile(p) UTF8String]);',
-      '  struct stat st; lstat(p.fileSystemRepresentation, &st); printf("mode=%o\\n", st.st_mode & 0777);',
-      '  NSDictionary *h = [t helperInfo]; printf("read=%s|%s\\n", [h[@"name"] UTF8String], [h[@"contact"] UTF8String]);',
-      '  BOOL rm1 = [t writeHelperName:nil contact:nil];',
-      '  printf("remove=%d exists=%d\\n", rm1, [[NSFileManager defaultManager] fileExistsAtPath:p]);',
-      '  printf("remove-none=%d\\n", [t writeHelperName:nil contact:nil]);',
-      '  NSString *other = [t.dataDir stringByAppendingPathComponent:@"elsewhere.json"]; [@"{}" writeToFile:other atomically:NO encoding:NSUTF8StringEncoding error:nil];',
-      '  symlink(other.fileSystemRepresentation, p.fileSystemRepresentation);',
-      '  BOOL ls = [t writeHelperName:@"A" contact:@"B"];',
-      '  BOOL lr = [t writeHelperName:nil contact:nil];',
-      '  printf("link-save=%d link-remove=%d target=%s\\n", ls, lr, [QReadFile(other) UTF8String]);',
-      '  printf("leftovers=%lu\\n", (unsigned long)[[[[NSFileManager defaultManager] contentsOfDirectoryAtPath:t.dataDir error:nil] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH \'.\'"]] count]);',
-      '} return 0; }'].join('\n');
-    fs.writeFileSync(path.join(dir, 't.m'), prog);
-    const cc = spawnSync('clang', ['-fobjc-arc', '-mmacosx-version-min=10.12', '-Werror=unguarded-availability', '-framework', 'Foundation', '-o', path.join(dir, 't'), path.join(dir, 't.m')], { encoding: 'utf8' });
-    assert.equal(cc.status, 0, cc.stderr);
-    const data = path.join(dir, 'data');
-    const r = spawnSync(path.join(dir, 't'), [data], { encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    const out = Object.fromEntries(r.stdout.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
-    assert.equal(out.save, '1');
-    assert.equal(out.file, '{"name":"Pat \\"Q\\" Smith","contact":"pat@example.com \\/ 555-0100"}', 'compact JSON, name first, cleaned (no right-to-left override, trimmed)');
-    assert.deepEqual(JSON.parse(out.file), { name: 'Pat "Q" Smith', contact: 'pat@example.com / 555-0100' });
-    assert.equal(out.mode, '600');
-    assert.equal(out.read, 'Pat "Q" Smith|pat@example.com / 555-0100');
-    assert.equal(out.remove, '1 exists=0');
-    assert.equal(out['remove-none'], '1');
-    assert.equal(out['link-save'], '0 link-remove=0 target={}', 'a link in its place is refused and its target left alone');
-    assert.equal(out.leftovers, '0', 'no temporary files left');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ------------------------------------------------------------------ reminder.sh
@@ -1170,14 +1031,9 @@ test('apps/mac: small screens, the Updates item, the report, Uninstall and click
   assert.match(fit, /CGFloat rw = s\.width < 960 \? kQRailNarrow : kQRailWide;\s*BOOL tight = s\.height < 700;/);
   assert.match(fit, /if \(col != QW && !self\.win\.inLiveResize\) \{\s*QW = col;\s*if \(self\.curPage\.length\) \[self rebuild\];/, 'the page is drawn again at its new width, once a hand resize ends');
   assert.match(fit, /- \(void\)windowDidResize:\(NSNotification \*\)n \{ \[self fitWindow\]; \}\s*- \(void\)windowDidEndLiveResize:\(NSNotification \*\)n \{ \[self fitWindow\]; \}/);
-  // in the rail, each page's name is its tooltip and "Need a hand?" a small sign with its words
+  // in the rail, each page's name is its tooltip
   assert.match(main, /if \(narrow\) b\.toolTip = it\[1\];/);
-  assert.match(main, /card\.toolTip = tip;\s*\[card setAccessibilityElement:YES\];/);
   assert.match(ui, /BOOL iconOnly = b\.size\.width < 60;/);
-  const card = between(main, '- (void)layoutHelpCard {', '- (void)navClicked:');
-  assert.match(card, /BOOL room = top >= navBottom \+ 12;/);
-  assert.match(card, /card\.hidden = !room \|\| busyText;/);
-  assert.match(main, /rail\.onLayout = \^\{ \[me layoutHelpCard\]; \};/);
   // Updates clicked again while it is open keeps the choices
   // ...only while the run has not ended: on an end screen, Updates again starts a fresh search
   assert.match(main, /if \(\[page isEqualToString:@"updates"\] && self\.updActive && !self\.updEnded && \[self\.curPage isEqualToString:@"updates"\]\) \{ \[self updateRail\]; return; \}\s*if \(\[page isEqualToString:@"updates"\]\) \{ \[self checkThenUpdates:@"updates"\]; return; \}/);
@@ -1200,7 +1056,7 @@ test('apps/mac: the sidebar is Home, Last report, Updates, History, Settings, a 
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
   assert.match(main, /@\[@"home", @"Home"\], @\[@"overview", @"Last report"\], @\[@"updates", @"Updates"\], @\[@"history", @"History"\], @\[@"settings", @"Settings"\],\s*@\[@"-", @"Training"\], @\[@"lessons", @"Scam safety"\], @\[@"passwords", @"Password strength"\], @\[@"ai", @"Learn about AI"\]\];/);
-  // the label is plain text like "Need a hand?": 12 point semibold, the same grey, in line with the icons, never a button
+  // the label is plain text: 12 point semibold, the same grey, in line with the icons, never a button
   assert.match(main, /if \(\[it\[0\] isEqualToString:@"-"\]\) \{[\s\S]*?uppercaseString[\s\S]*?QF\(12, YES\), NSForegroundColorAttributeName: QC\(0x667085\)[\s\S]*?NSTextField \*tl = \[NSTextField labelWithAttributedString:cap\];\s*tl\.frame = NSMakeRect\(30, y \+ \(tight \? 10 : 18\),[\s\S]*?y = NSMaxY\(tl\.frame\) \+ \(tight \? 4 : 6\);\s*continue;/);
   assert.match(main, /else if \(\[p isEqualToString:@"ai"\]\) \[self buildAi\];/, 'the page is drawn by buildAi');
   assert.match(main, /goto home\|overview\|history\|passwords\|ai\|settings/, 'the test control opens it with goto ai');
@@ -1466,44 +1322,101 @@ test('apps/mac: the changes card names every cause of a score change, and every 
 
 test('apps/mac: clear space under the sidebar\'s name and tagline before the pages (as on Windows), still fitting a short window', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
-  const rail = between(main, '- (void)makeRail:(CGFloat)h {', '- (void)placeHelpCard {');
+  const rail = between(main, '- (void)makeRail:(CGFloat)h {', '- (void)navClicked:');
   // 18 points more than before (24) under the tagline; 6 more (14) in a window under 700 high, where
-  // the list, "Need a hand?" and the version must still fit in 560
+  // the list and the version must still fit in 560
   assert.match(rail, /y = MAX\(54 \+ bs\.height, NSMaxY\(tag\.frame\)\) \+ \(tight \? 20 : 42\);/);
   // the rail of icons (no name or tagline) is as it was
   assert.match(rail, /CGFloat y = 54 \+ bs\.height \+ \(tight \? 14 : 24\);/);
-  // with less room, "Need a hand?" becomes the small sign or moves up, never over the pages
-  const card = between(main, '- (void)layoutHelpCard {', '- (void)navClicked:');
-  assert.match(card, /BOOL small = navBottom \+ 12 \+ self\.helpCardH > self\.railVersion\.frame\.origin\.y - 8;/);
-  assert.match(card, /BOOL room = top >= navBottom \+ 12;/);
+  // the version stays at the foot, whatever the height (nothing else is placed there)
+  assert.match(rail, /v\.autoresizingMask = NSViewMinYMargin;\s*self\.railVersion = v;\s*\}\s*$/);
 });
 
-test('apps/mac: a long phone or email in "Need a hand?" stays on one line (a little smaller), else breaks only after its "@" before getting small', () => {
+// 2.6.3: no "Need a hand?" box any more (whoever shares the app need not show a name or contact):
+// no card or sign in the sidebar, no Settings card, and nothing reads "QAC helper.json".
+test('apps/mac: no "Need a hand?" box: nothing shows a helper or reads "QAC helper.json"', () => {
+  for (const f of fs.readdirSync(SRC).filter((x) => /\.(m|h)$/.test(x))) {
+    const s = read(path.join(SRC, f));
+    for (const bad of [/Need a hand/i, /Who to ask for help/i, /QAC helper\.json/, /helperInfo|placeHelpCard|placeHelpSign|layoutHelpCard|writeHelperName|QHelperFrom|QHelperText|helpCard|helpContact|helpNameBox/, /savehelper|removehelper|helpcontact=|helper=%@/]) {
+      assert.doesNotMatch(s, bad, f + ' still has ' + bad);
+    }
+  }
+});
+
+// About (2.6.3): a small "About" at the end of Settings' footer line, and the app menu's "About QAC
+// Mac Guardian", open one sheet: the app's name, its version and release day, what it does, that
+// the checks stay on this Mac, then who made it (its name only, centred on a line of its own), and
+// Close. No email, phone or web address.
+test('apps/mac: About: a small button at the end of the Settings footer and the app menu open one sheet, with exactly its words', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
-  const fit = between(main, 'static NSString *QHelpContactFit(', '\n}\n');
-  // easy to read before small: one line down to 12 points, by half points, measured as it is drawn;
-  // then two lines after the (last) "@" at 12 or more; only then one line down to 10, then two lines
-  // down to 9 (never broken inside the domain)
-  assert.match(main, /static CGFloat QContactW\(NSString \*s, CGFloat fs\) \{ return ceil\(\[s sizeWithAttributes:@\{NSFontAttributeName: QF\(fs, NO\)\}\]\.width\); \}/);
-  assert.match(fit, /NSRange at = \[s rangeOfString:@"@" options:NSBackwardsSearch\];/);
-  const steps = [
-    'for (CGFloat fs = 14; fs >= 12; fs -= 0.5) if (QContactW(s, fs) <= w) { *size = fs; return s; }',
-    'if (mail) for (CGFloat fs = 14; fs >= 12; fs -= 0.5) if (QContactW(a, fs) <= w && QContactW(b, fs) <= w) { *size = fs; return two; }',
-    'for (CGFloat fs = 11.5; fs >= 10; fs -= 0.5) if (QContactW(s, fs) <= w) { *size = fs; return s; }',
-    'while (fs > 9 && (QContactW(a, fs) > w || QContactW(b, fs) > w)) fs -= 0.5;',
-  ];
-  let at = -1;
-  for (const s of steps) { const i = fit.indexOf(s); assert.ok(i > at, 'in this order: ' + s); at = i; }
-  assert.match(fit, /NSString \*two = \[NSString stringWithFormat:@"%@\\n%@", a, b\];/);
-  // the card uses it (the room: the card less its margins and the label's own)
-  assert.match(main, /NSString \*cs = QHelpContactFit\(hp\[@"contact"\], card\.frame\.size\.width - 32 - 6, &cfs\);\s*self\.helpContact = QText\(card, cs, QF\(cfs, NO\)/);
-  // the name line is as it was
-  assert.match(main, /self\.helpName = QText\(card, hp\[@"name"\], QF\(15, YES\), QC\(kQInk\), 16, 36, card\.frame\.size\.width - 32\);/);
-  // the small sign (a narrow or short window) has the whole contact in its tooltip
-  assert.match(main, /NSString \*tip = \[NSString stringWithFormat:@"Need a hand\? %@, %@", hp\[@"name"\], hp\[@"contact"\]\];/);
-  // state: the contact read as one line, and its size and lines (checked on a Mac with savehelper)
-  assert.match(main, /\[self\.helpContact\.stringValue stringByReplacingOccurrencesOfString:@"\\n" withString:@""\]\] : @"-"\];/);
-  assert.match(main, /helpcontact=pt=%\.1f lines=%lu h=%\.0f w=%\.0f/);
+  const pages = read(path.join(SRC, 'QacPages.m'));
+  const h = read(path.join(SRC, 'Qac.h'));
+  // the release day sits right after the version, written by tools/set-version.js
+  assert.match(h, /#define QAC_VERSION @"\d+\.\d+\.\d+"\n\/\/ [^\n]*\n#define QAC_RELEASE_DATE @"\d{4}-\d{2}-\d{2}"\n/);
+  // Settings: the footer line, then a small teal word-only "About" at its end
+  const foot = between(pages, '  // a small "About" at the end of the footer line', '[self endColumn:');
+  assert.match(foot, /NSButton \*ab = \[NSButton buttonWithTitle:@"About" target:self action:@selector\(aboutPressed:\)\];\s*ab\.bordered = NO;/);
+  assert.match(foot, /initWithString:@"About" attributes:@\{NSFontAttributeName: QF\(13, YES\), NSForegroundColorAttributeName: QC\(kQGreen\)\}\]/);
+  assert.match(foot, /ab\.frame = NSMakeRect\(QW - ab\.frame\.size\.width, y - 1,/, 'at the end of the line');
+  assert.match(foot, /QLine\(col, @"Made to help keep your Mac safe and up to date", QF\(13, NO\), QC\(kQText4\), QW - 404 - ab\.frame\.size\.width - 12, y, 400, NSTextAlignmentRight\);/, 'the footer words end before it');
+  // the app menu: "About QAC Mac Guardian" first, the same sheet (never the standard panel)
+  assert.match(main, /static NSString \*const kName = @"QAC Mac Guardian";/);
+  assert.match(main, /\[appMenu addItemWithTitle:\[@"About " stringByAppendingString:kName\] action:@selector\(aboutPressed:\) keyEquivalent:@""\]\.target = self;\s*\[appMenu addItem:\[NSMenuItem separatorItem\]\];\s*\[appMenu addItemWithTitle:\[@"Hide "/);
+  assert.ok(!main.includes('orderFrontStandardAboutPanel'), 'never the standard About panel');
+  // the sheet: its own small one (an alert's words are not centred before macOS 11), every line
+  // centred, the icon on top, Close (Return or Escape)
+  const about = between(main, '- (void)aboutPressed:(id)s {', '\n}\n');
+  assert.match(about, /if \(!self\.win \|\| self\.win\.attachedSheet\) return;/, 'never over another question');
+  assert.match(about, /NSString \*line = QAboutVersion\(QAC_RELEASE_DATE\);/);
+  assert.ok(about.includes('NSArray *texts = @[kName, line, @"Checks this Mac, helps keep it up to date, and teaches how to stay safe online.",\n                     @"Your checks stay on this Mac. They are never sent anywhere.", @"Craft and Logic Studio"];'), 'its words, exactly, in this order');
+  assert.match(about, /NSImageView \*icon = \[NSImageView imageViewWithImage:\[NSApp applicationIconImage\]\];/);
+  for (let k = 0; k < 5; k++) assert.match(about, new RegExp('NSTextField \\*t' + k + ' = AboutLine\\(v, texts\\[' + k + '\\],'), 'line ' + k + ' is a centred line');
+  assert.match(about, /NSTextField \*t4 = AboutLine\(v, texts\[4\], QF\(13, NO\), QC\(kQText4\), NSMaxY\(t3\.frame\) \+ 20, iw\);/, 'the credit: a line of its own, a little apart');
+  assert.match(about, /QButton \*b = QBtn\(v, @"Close", 0, self, @selector\(aboutClose:\), 0, NSMaxY\(t4\.frame\) \+ 22\);\s*\[b setFrameOrigin:NSMakePoint\(floor\(\(w - b\.frame\.size\.width\) \/ 2\), b\.frame\.origin\.y\)\];\s*b\.keyEquivalent = @"\\r";/);
+  assert.equal((about.match(/QBtn\(/g) || []).length, 1, 'one button');
+  assert.match(about, /\[self\.win beginSheet:p completionHandler:/, 'a sheet on the window');
+  const line = between(main, 'static NSTextField *AboutLine(', '\n}\n');
+  assert.match(line, /ps\.alignment = NSTextAlignmentCenter;/);
+  assert.match(line, /t\.selectable = NO;/);
+  assert.match(line, /t\.frame = NSMakeRect\(24, y, w, ceil\(sz\.height\)\);/, 'as wide as the sheet less equal sides (380 - 2 x 24)');
+  assert.match(about, /CGFloat w = 380, iw = w - 48;/);
+  assert.doesNotMatch(line, /NSLink|allowsEditingTextAttributes = YES/, 'never a link');
+  assert.match(main, /@implementation QAboutPanel\s*- \(BOOL\)canBecomeKeyWindow \{ return YES; \}\s*- \(void\)cancelOperation:\(id\)s \{ if \(self\.sheetParent\) \[self\.sheetParent endSheet:self\]; \}/, 'Escape closes it');
+  assert.match(main, /- \(void\)aboutClose:\(id\)s \{ if \(self\.aboutSheet\) \[self\.win endSheet:self\.aboutSheet\]; \}/);
+  // the version line: "Version X.Y.Z, released 20 December 2026", in English, from the day's text
+  const ver = between(main, 'static NSString *QAboutVersion(NSString *day) {', '\n}\n');
+  assert.match(ver, /NSString \*v = @"Version " QAC_VERSION;/, 'the app\'s own version, never typed in');
+  assert.match(ver, /fi\.locale = \[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"\];/);
+  assert.match(ver, /fi\.dateFormat = @"yyyy-MM-dd";\s*fi\.lenient = NO;/);
+  assert.match(ver, /if \(!d \|\| !\[\[fi stringFromDate:d\] isEqualToString:day\]\) return v;/, 'not a real day: the version alone');
+  assert.match(ver, /fo\.dateFormat = @"d MMMM yyyy";\s*return \[NSString stringWithFormat:@"%@, released %@", v, \[fo stringFromDate:d\]\];/);
+  // who made it by name only: no email, phone number or web address, and no link
+  for (const s of [about, ver]) assert.doesNotMatch(s.replace(/@"/g, '"'), /https?:|www\.|\.(ca|com|org|net)\b|[\w.-]+@[\w-]+|\d{3}[- .]\d{4}|NSLink|openURL/i);
+  // test control: "about" opens it; state shows its words
+  assert.match(main, /\/\/   about   open the About sheet/);
+  assert.match(main, /else if \(\[s isEqualToString:@"about"\]\) \[self aboutPressed:nil\];/);
+  assert.match(main, /\[o appendFormat:@"about=%@ \| Close\\naboutcredit=centred=%d x=%\.0f w=%\.0f sheet=%\.0f\\n", \[self\.aboutTexts componentsJoinedByString:@" \| "\],/);
+});
+
+test('apps/mac: About\'s version line: the release day in English, or the version alone when the day is not real (compiled and run on a Mac)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const fn = between(main, 'static NSString *QAboutVersion(NSString *day) {', '\n}\n') + '\n}\n';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-about-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'v.m'), '#import <Foundation/Foundation.h>\n#define QAC_VERSION @"9.8.7"\n' + fn +
+      'int main(void) {\n  @autoreleasepool {\n' +
+      '    for (NSString *d in @[@"2026-12-20", @"2027-01-05", @"2026-02-30", @"2026-13-01", @"20-12-2026", @"2026-12-2", @"", @"soon"]) printf("%s\\n", QAboutVersion(d).UTF8String);\n' +
+      '    printf("%s\\n%s\\n", QAboutVersion(nil).UTF8String, QAboutVersion((NSString *)@1).UTF8String);\n' +
+      '  }\n  return 0;\n}\n');
+    const c = spawnSync('/usr/bin/clang', ['-fobjc-arc', '-Wall', '-Werror', '-mmacosx-version-min=10.12', '-Werror=unguarded-availability', '-framework', 'Foundation', path.join(dir, 'v.m'), '-o', path.join(dir, 'v')], { encoding: 'utf8' });
+    assert.equal(c.status, 0, c.stderr);
+    for (const lang of ['en_CA.UTF-8', 'fr_CA.UTF-8']) {
+      const r = spawnSync(path.join(dir, 'v'), [], { encoding: 'utf8', env: Object.assign({}, process.env, { LANG: lang, AppleLanguages: '(fr)' }) });
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(r.stdout.trim().split('\n'), ['Version 9.8.7, released 20 December 2026', 'Version 9.8.7, released 5 January 2027',
+        'Version 9.8.7', 'Version 9.8.7', 'Version 9.8.7', 'Version 9.8.7', 'Version 9.8.7', 'Version 9.8.7', 'Version 9.8.7', 'Version 9.8.7'], lang);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('apps/mac: work in progress follows itself (Updates, its search, the check), never against the person\'s own scrolling', () => {

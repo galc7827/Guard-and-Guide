@@ -120,43 +120,31 @@ Start: radius 12, 52 high). Secondary: white, edge #D0D5DD, ink text.
 QAC logo (the app icon itself, 40 px: the same picture as the icon everywhere else) beside "Computer Guardian" (or
 "Mac Guardian", ink, semibold) and "Keeps this PC (or Mac) safer by keeping it up to date"
 (#667085); the pages (Home, Last report, Updates, History, Settings; then the label "TRAINING", 12
-px semibold #667085 like "NEED A HAND?", not clickable, and Scam safety, Password strength, Learn
+px semibold #667085, not clickable, and Scam safety, Password strength, Learn
 about AI), their names #344054 and icons #667085; on hover ink at 5%; the open page a white plate
-with a #E4E7EC edge, its icon teal and its name ink, semibold. At the bottom the "Need a hand?"
-card (white, the same edge, radius 14; the name ink, the contact #475467) when a helper is set, and
-the version (#667085). The small "?" sign of the rail is white with the edge, its "?" teal.
+with a #E4E7EC edge, its icon teal and its name ink, semibold. At the bottom the version
+(#667085).
 
-**Need a hand?** Who to ask for help: a name and a phone number or email, shown in the sidebar's
-"Need a hand?" card. Without one the card is not shown. It is plain text (never a link), trimmed
-to 60 characters a line, and never in git. It is changeable, so anyone who shares the app can put
-their own name:
-- **Beside the installer:** `QAC helper.json` (`{ "name": "...", "contact": "..." }`) next to the
-  installer, or in the folder above it. The installer copies it into the app's file (Windows: the install folder; Mac: the data
-  folder), replacing the one there. With no such file, the one already on the computer
-  stays (it may have been set in Settings); a bad file is skipped and the old one removed.
-- **In the app:** Settings > "Who to ask for help", a card after "Save a report" (the words are
-  exact):
-  - Title: Who to ask for help
-  - Text: Shown at the bottom of the sidebar under "Need a hand?", so people know who to call or email. Whoever looks after this computer can change it here.
-  - Two labelled text boxes, filled with what is set now: "Name" and "Phone or email" (60
-    characters at most each; plain text).
-  - Buttons: **Save** (primary) and **Remove** (secondary, only when someone is set).
-  - The note under them (green, like the reminder's note): after Save "Saved. The sidebar now
-    shows it."; after Remove "Removed. The sidebar no longer shows anyone to ask."; when either box
-    is empty after cleaning "Fill in both the name and the phone or email." (nothing is saved); when
-    the file cannot be written "It could not be saved. Please try again."
-  - Save cleans both texts exactly as the app does when it reads them, writes
-    `{"name":"...","contact":"..."}` (UTF-8, no BOM) to a temporary file in the same folder and then
-    puts it in place (never half written; Mac: mode 600). Remove deletes the file. The sidebar card
-    changes at once.
+**No contact in the app.** The apps show no one to call or email (2.6.3 removed the "Need a hand?"
+card and Settings' "Who to ask for help"), so an app passed from person to person never spreads
+anyone's name or address. Installing over an older version deletes the `QAC helper.json` it may
+have left (Windows: the install folder; Mac: the data folder); the installers never read one.
+
+**About.** A small "About" button at the end of Settings' footer line opens a dialog (Mac: a sheet;
+the app menu's "About QAC Mac Guardian" opens the same) with the app's icon and these words, exact,
+and one button, **Close**. The version and its release date come from the app itself (the date of the
+version's heading in CHANGELOG.md, written by tools/set-version.js), in English whatever the
+computer's language; with no date it says just "Version X.Y.Z". The last line, "Craft and Logic
+Studio", is on its own, centred: plain text, no email, phone or web address, and never a link.
+- Windows: "QAC Computer Guardian", "Version X.Y.Z, released D Month YYYY", "Checks this computer, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this computer. They are never sent anywhere.", "Craft and Logic Studio"
+- Mac: "QAC Mac Guardian", "Version X.Y.Z, released D Month YYYY", "Checks this Mac, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this Mac. They are never sent anywhere.", "Craft and Logic Studio"
 
 **Small screens.** Both apps fit every window from the smallest laptop screen up and can be made as
 narrow as 720 (half a laptop screen). Windows: from 1280 x 720 at 150% scaling. On a short screen the
 whole page is drawn a touch smaller (down to 88%), as before. Then each part fits itself to its room:
 - The sidebar: in a short window its list is tighter and scrolls if it still does not fit, so the
-  "Need a hand?" card and the version line always show. When the page is less than 960 wide it
-  becomes a rail of icons (76 wide), each page's name in a tooltip, and "Need a hand?" a small "?"
-  sign with its words in a tooltip (also shown while it has the keyboard focus).
+  version line always shows. When the page is less than 960 wide it becomes a rail of icons (76
+  wide), each page's name in a tooltip.
 - Updates: in a narrow page the steps (Choose, Update, Done) go above the heading; in a short one
   the heading is smaller. When there is not room for both columns of the choose screen with a few
   programs showing (less than 760 wide or 470 high), it becomes one column that scrolls as a whole:
@@ -166,8 +154,7 @@ whole page is drawn a touch smaller (down to 88%), as before. Then each part fit
   last line) puts the second under the first rather than cutting it off.
 - Mac: the window can be as small as 720 x 560. The page column is 820 wide when there is room and
   narrows to 560; the sidebar is a rail of icons when the window is less than 960 wide and its list
-  is tighter when it is less than 700 high, with "Need a hand?" as the small sign when the card has
-  no room. Tiles go fewer to a row as on Windows; in a narrow column an app's choices go under its
+  is tighter when it is less than 700 high. Tiles go fewer to a row as on Windows; in a narrow column an app's choices go under its
   name, the search box under the tabs, and a report row's detail under its title. While the window
   is resized by hand the page keeps its width (scrolling sideways if it must) and is drawn again
   when the resize ends.

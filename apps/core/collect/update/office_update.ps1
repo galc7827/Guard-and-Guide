@@ -1,4 +1,4 @@
-# QAC Computer Guardian: Microsoft Office (Click-to-Run) update, run by the update step.
+# Guard & Guide: Microsoft Office (Click-to-Run) update, run by the update step.
 [CmdletBinding()]
 param()
 

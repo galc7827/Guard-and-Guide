@@ -1,10 +1,10 @@
 #!/bin/bash
 #
-# QAC Mac Guardian: builds the app. Run it on a Mac with the Xcode command line tools.
+# Guard & Guide for Mac: builds the app. Run it on a Mac with the Xcode command line tools.
 #
 #   bash apps/mac/build-app.sh [DEST_DIR]
 #
-# Makes "QAC Mac Guardian.app" in DEST_DIR (default: apps/mac/bin, the prebuilt app the installer
+# Makes "Guard & Guide.app" in DEST_DIR (default: apps/mac/bin, the prebuilt app the installer
 # copies): a native app (Objective-C, AppKit; no web pages) for macOS 10.12 or later, Intel and
 # Apple Silicon in one program, signed ad hoc (codesign -s -). The shared scripts it runs (from
 # apps/core) are put in Contents/Resources: collect/ (assess-mac.sh, update-mac.sh, rules.json,
@@ -14,14 +14,18 @@
 # (qac-check.sh, qac-update.sh, reminder.sh).
 # Building into apps/mac/bin also writes bin/built.sha256 (the sources and the program), which a
 # test checks, so a changed source cannot be left with an old program.
-# The app's icon is apps/brand/QAC.icns. Prints the app's path.
+# The app's icon is apps/brand/QAC.icns. Its program is Contents/MacOS/Guard and Guide (no "&" in a
+# program's name). Prints the app's path.
 
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 CORE="$REPO/apps/core"
 DEST="${1:-$HERE/bin}"
-NAME="QAC Mac Guardian"
+# The name people see (Finder, the Dock, the menu bar); in the Info.plist & is written &amp;.
+NAME="Guard & Guide"
+XNAME="Guard &amp; Guide"
+EXE="Guard and Guide"
 APP="$DEST/$NAME.app"
 VERSION="2.7.0"
 
@@ -32,7 +36,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # the program
 # (-Werror=unguarded-availability: a call macOS 10.12 does not have must be inside an @available check)
 CFLAGS=(-fobjc-arc -O2 -mmacosx-version-min=10.12 -Wall -Werror=unguarded-availability -Werror=unguarded-availability-new -Wno-deprecated-declarations -framework Cocoa -framework JavaScriptCore -framework QuartzCore -framework CoreText)
-OUT="$APP/Contents/MacOS/$NAME"
+OUT="$APP/Contents/MacOS/$EXE"
 if ! clang "${CFLAGS[@]}" -arch x86_64 -arch arm64 "$HERE"/src/*.m -o "$OUT" 2> "$DEST/build.log"; then
   # (no Apple Silicon support in these tools: Intel only)
   clang "${CFLAGS[@]}" "$HERE"/src/*.m -o "$OUT" 2>> "$DEST/build.log" || { cat "$DEST/build.log" >&2; exit 1; }
@@ -70,13 +74,13 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key>
-  <string>$NAME</string>
+  <string>$EXE</string>
   <key>CFBundleIdentifier</key>
   <string>com.qac.macupdater</string>
   <key>CFBundleName</key>
-  <string>$NAME</string>
+  <string>$XNAME</string>
   <key>CFBundleDisplayName</key>
-  <string>$NAME</string>
+  <string>$XNAME</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -87,7 +91,7 @@ $ICONKEY
   <key>LSMinimumSystemVersion</key>
   <string>10.12</string>
   <key>NSAppleEventsUsageDescription</key>
-  <string>QAC Mac Guardian asks programs to quit before it updates them, and asks Finder to move programs you remove to the Trash.</string>
+  <string>$XNAME asks programs to quit before it updates them, and asks Finder to move programs you remove to the Trash.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>
@@ -102,7 +106,7 @@ codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || { echo "codesign fail
 if [ "$DEST" = "$HERE/bin" ]; then
   {
     for f in "$HERE"/src/*; do printf '%s  apps/mac/src/%s\n' "$(shasum -a 256 "$f" | cut -d' ' -f1)" "${f##*/}"; done
-    printf '%s  apps/mac/bin/%s.app/Contents/MacOS/%s\n' "$(shasum -a 256 "$OUT" | cut -d' ' -f1)" "$NAME" "$NAME"
+    printf '%s  apps/mac/bin/%s.app/Contents/MacOS/%s\n' "$(shasum -a 256 "$OUT" | cut -d' ' -f1)" "$NAME" "$EXE"
   } > "$DEST/built.sha256"
 fi
 echo "$APP"

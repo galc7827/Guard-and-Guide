@@ -1,16 +1,22 @@
-# QAC Computer Guardian (Windows) and QAC Mac Guardian: design
+# Guard & Guide (Windows and Mac): design
 
 An app installed on each person's own computer. One window holds
 everything: how the computer is doing, checking it, updating it, the report, and past checks.
 Built for people who are not technical: plain words, one obvious next step, nothing scary.
 
-Names, exactly: **QAC Computer Guardian** (Windows), **QAC Mac Guardian** (Mac). Version: in `VERSION`.
+Names, exactly: **Guard & Guide** on both; where the two must be told apart (the About title),
+**Guard & Guide for Windows** and **Guard & Guide for Mac**. The name says both halves: it guards the
+computer (checks and updates) and guides the person (the lessons). File, folder, process and task
+names say "Guard and Guide" (an "&" breaks command lines and XML), except the two that people see:
+the Mac app `Guard & Guide.app` and the Start menu shortcut "Guard & Guide". Older names: QAC
+Computer Guardian and QAC Mac Guardian (2.0.0 to 2.6.x), QAC Computer Updater and QAC Mac Updater
+(before 2.0.0); installing over one moves it over. Version: in `VERSION`.
 
 ## Decisions
 
 - Installed with a downloaded installer: one file on Windows, a zipped installer app on the Mac.
-  Both are named with the version (`Install QAC Computer Guardian 2.4.0.exe`, `Install QAC Mac
-  Guardian 2.4.0.zip`) and attached to the GitHub release of that version.
+  Both are named with the version (`Install Guard and Guide 2.7.0.exe`, `Install Guard and Guide
+  for Mac 2.7.0.zip`) and attached to the GitHub release of that version.
 - A reminder to check the computer: every day, every week or every month (the default).
 - Nothing about the computer or the person leaves it. No sending, no telemetry. Checking and
   updating reach Microsoft, Apple, winget and Homebrew the way updating by hand does. "Save report"
@@ -87,7 +93,7 @@ asks for reduced motion and in pictures and tests.
 
 ## The QAC look (both apps)
 
-QAC looks clear and calm: a light grey sidebar, pale pages, white cards with soft edges, one teal
+Both apps look clear and calm: a light grey sidebar, pale pages, white cards with soft edges, one teal
 accent, and the score as a ring you can read from across the room. Three looks were compared on
 the private design canvas "QAC Guardian: look options" and Clear was chosen; the page layouts
 still follow the earlier boards ("Overview", "Updates", "Done", "Nothing was updated", "History",
@@ -117,8 +123,8 @@ body 15, secondary 13-14.
 Start: radius 12, 52 high). Secondary: white, edge #D0D5DD, ink text.
 
 **The sidebar** (about 248 wide): light grey #F0F2F5 with a 1 px #E4E7EC edge on its right. The
-QAC logo (the app icon itself, 40 px: the same picture as the icon everywhere else) beside "Computer Guardian" (or
-"Mac Guardian", ink, semibold) and "Keeps this PC (or Mac) safer by keeping it up to date"
+logo (the app icon itself, 40 px: the same picture as the icon everywhere else) beside "Guard & Guide" (ink,
+semibold) and "Keeps this PC (or Mac) up to date and teaches you to stay safe online"
 (#667085); the pages (Home, Last report, Updates, History, Settings; then the label "TRAINING", 12
 px semibold #667085, not clickable, and Scam safety, Password strength, Learn
 about AI), their names #344054 and icons #667085; on hover ink at 5%; the open page a white plate
@@ -131,13 +137,14 @@ anyone's name or address. Installing over an older version deletes the `QAC help
 have left (Windows: the install folder; Mac: the data folder); the installers never read one.
 
 **About.** A small "About" button at the end of Settings' footer line opens a dialog (Mac: a sheet;
-the app menu's "About QAC Mac Guardian" opens the same) with the app's icon and these words, exact,
+the app menu's "About Guard & Guide" opens the same) with the app's icon and these words, exact,
 and one button, **Close**. The version and its release date come from the app itself (the date of the
 version's heading in CHANGELOG.md, written by tools/set-version.js), in English whatever the
 computer's language; with no date it says just "Version X.Y.Z". The last line, "Craft and Logic
 Studio", is on its own, centred: plain text, no email, phone or web address, and never a link.
-- Windows: "QAC Computer Guardian", "Version X.Y.Z, released D Month YYYY", "Checks this computer, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this computer. They are never sent anywhere.", "Craft and Logic Studio"
-- Mac: "QAC Mac Guardian", "Version X.Y.Z, released D Month YYYY", "Checks this Mac, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this Mac. They are never sent anywhere.", "Craft and Logic Studio"
+The line above it names the licence (the MIT License, in `LICENSE` at the top of the repository).
+- Windows: "Guard & Guide for Windows", "Version X.Y.Z, released D Month YYYY", "Checks this computer, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this computer. They are never sent anywhere.", "Free and open source, under the MIT License.", "Craft and Logic Studio"
+- Mac: "Guard & Guide for Mac", "Version X.Y.Z, released D Month YYYY", "Checks this Mac, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this Mac. They are never sent anywhere.", "Free and open source, under the MIT License.", "Craft and Logic Studio"
 
 **Small screens.** Both apps fit every window from the smallest laptop screen up and can be made as
 narrow as 720 (half a laptop screen). Windows: from 1280 x 720 at 150% scaling. On a short screen the
@@ -169,11 +176,15 @@ the grade, A Great, B Good, C Fair, D or F Needs work). Before and after, and Hi
 the number on a soft grey plate (#F2F4F7, about 54 wide; the older score in grey) with an arrow
 between.
 
-**The app icon.** A teal plate (#0F766E; Windows corners 14/88; Mac 22/88 with a soft shadow) with
-"QAC" in white bold, no inner border. It replaced the blue shield, then the green sign, in
-`apps/brand` (qac.ico, qac-256.png, QAC.icns). Every size shows QAC: at 16, 24 and 32 px (and the
-Mac's 32 px) the letters are drawn pixel by pixel, bold, so they stay sharp. The logos inside the
-apps (the sidebar, the Mac's welcome card) are this same picture, never a separate drawing.
+**The app icon: ring and tick** (2.7.0). The score ring from Home closing on a tick: its own
+shape, not a borrowed security shield. On a 128 grid: a rounded-square plate, corners 28/128, deep
+navy #0F2A3D; a teal (#2DD4BF) ring centred, radius 34, stroke 10, round ends, a 300-degree arc whose
+60-degree gap sits in the upper right (from 80 to 20 degrees above the 3 o'clock line); a white
+tick inside, (49,65) (59,75) (80,53), stroke 9, round ends and joins. Strokes are thicker at small
+sizes (ring 12 and tick 11 at 24 and 32 px; 14 and 13 at 16 px). The Mac icon follows the macOS
+icon grid. In `apps/brand` (qac.ico, qac-256.png, QAC.icns: the file names stayed). It replaced the
+"QAC" letters on a teal plate (before that a green sign and a blue shield). The logos inside the
+apps (the sidebar, About, the Mac's welcome card) are this same picture, never a separate drawing.
 
 Every page follows its mockup: Overview (score ring, glance tiles, before and after, what needs
 attention, optional extra steps, full report rows, footer), Updates (progress card and stage
@@ -187,7 +198,7 @@ Real native apps: no web pages, no browser components, nothing downloaded by the
 
 | Part | Windows | Mac |
 |---|---|---|
-| App | WPF window from PowerShell (`apps/windows/`), started by `QAC Computer Guardian.exe` (C#, no console, asks for admin) | native AppKit app (Objective-C, so it reaches macOS 10.12), universal (arm64 + x86_64), shipped prebuilt: `apps/mac/bin/QAC Mac Guardian.app` |
+| App | WPF window from PowerShell (`apps/windows/`), started by `Guard and Guide.exe` (C#, no console, asks for admin) | native AppKit app (Objective-C, so it reaches macOS 10.12), universal (arm64 + x86_64), shipped prebuilt: `apps/mac/bin/Guard & Guide.app` |
 | Home, report, History, Checking, Settings, Training | native WPF pages | native AppKit views |
 | Updates | WPF update screens (`apps/core/collect/UpdateWindow.ps1`), embedded in the window | native AppKit views driving `apps/core/collect/update-mac.sh --embed` |
 | Check | `apps/core/collect/Assess-Windows.ps1 -ScanFile` | `apps/core/collect/assess-mac.sh --scan-file` |
@@ -203,7 +214,7 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
 
 ### Data
 
-- Windows: `C:\ProgramData\QAC Computer Guardian\` (installer sets the folder's permissions to
+- Windows: `C:\ProgramData\Guard and Guide\` (installer sets the folder's permissions to
   Administrators and SYSTEM full control; Users may only list the folder and `checks\`, and read
   `settings.json`, so the reminder can work without administrator rights). Inside:
   `checks\<yyyy-MM-dd HHmmss>\scan.json`, `update.json` (`{version:1, runs:[...]}`), `settings.json`
@@ -215,7 +226,7 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   code, also in hex) and after how long, what each printed, and winget's own log of each winget
   command (from that account's `DiagOutputDir`). History's update rows open it in Notepad
   ("Technical log").
-- Mac: `~/Library/Application Support/QAC Mac Guardian/` with the same layout.
+- Mac: `~/Library/Application Support/Guard and Guide/` with the same layout.
 - A saved check keeps the format it has always had (`"schema": "checkup/1"`, `phase`, an empty
   `visit` record), so every past check still loads in History.
 - Every path can be overridden for tests: `QAC_DATA_DIR` (both), `QAC_INSTALL_DIR`
@@ -225,22 +236,22 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
 
 ### Installed layout
 
-- Windows: `C:\Program Files\QAC Computer Guardian\` (admin-only writes, which matters because
-  the app runs elevated): `QAC Computer Guardian.exe`, `collect\` (the check and update scripts,
+- Windows: `C:\Program Files\Guard and Guide\` (admin-only writes, which matters because
+  the app runs elevated): `Guard and Guide.exe`, `collect\` (the check and update scripts,
   `collect\update\` included), `qac\`, `qac.ico`, optional `Windows 11\` (the unpacked files, for
-  the Windows 11 upgrade). Start menu shortcut "QAC Computer Guardian" (with the app's
+  the Windows 11 upgrade). Start menu shortcut "Guard & Guide" (with the app's
   AppUserModelID `QAC.ComputerUpdater`, so notifications and the taskbar show the app), Apps &
   features entry with an uninstaller.
-- Mac: `/Applications/QAC Mac Guardian.app` (prebuilt; the scripts it uses are inside
+- Mac: `/Applications/Guard & Guide.app` (prebuilt; the scripts it uses are inside
   `Contents/Resources/`), LaunchAgent `com.qac.macupdater.reminder.plist`.
 - The internal ids keep their first names (`QAC.ComputerUpdater`, `com.qac.macupdater`) so an
   upgrade finds the app it replaces.
 
 ### Reminder
 
-- Windows: scheduled task `QAC Computer Guardian reminder` at 10:00 every day, every week on the
+- Windows: scheduled task `Guard and Guide reminder` at 10:00 every day, every week on the
   chosen weekday, or every month on the chosen day (run if missed), for any signed-in user, not
-  elevated: runs `"...\QAC Computer Guardian.exe" --reminder`. Mac: the LaunchAgent runs the app
+  elevated: runs `"...\Guard and Guide.exe" --reminder`. Mac: the LaunchAgent runs the app
   with `--reminder` (`StartCalendarInterval` Hour 10, with Weekday for weekly or Day for monthly).
 - `--reminder`: exit silently if the reminder is off in `settings.json`, or the computer was
   checked recently: every day, a check that same day; every week, under 6 days ago; every month,
@@ -251,7 +262,7 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
 
 ### Windows host details
 
-- `QAC Computer Guardian.exe`: C#, built with the .NET Framework 4 `csc` (a build-and-hash test
+- `Guard and Guide.exe`: C#, built with the .NET Framework 4 `csc` (a build-and-hash test
   checks it is current), its own icon `qac.ico`, manifest asInvoker, relaunches itself elevated;
   if the person says No, it explains plainly that checking and updating need permission and
   offers to try again.
@@ -287,15 +298,15 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
 
 ### What the installers copy
 
-- Windows: `QAC Computer Guardian.exe`, `qac.ico`, `collect\` (Assess-Windows.ps1,
+- Windows: `Guard and Guide.exe`, `qac.ico`, `collect\` (Assess-Windows.ps1,
   WindowParts.ps1, Update-Windows.ps1, UpdateCore.ps1, UpdateWindow.ps1, rules.json, `update\`),
   `qac\shared\kb.json`, `qac\shared\lessons.json`, `qac\windows\` (without `bin`). The list is
   `tools/qac-build/windows-payload.ps1`; the installer exe carries all of it.
-- Mac: the prebuilt `apps/mac/bin/QAC Mac Guardian.app`, which already holds what it needs
+- Mac: the prebuilt `apps/mac/bin/Guard & Guide.app`, which already holds what it needs
   (`app/engine.js`, `app/kb.js`, `qac/shared/lessons.json`, `collect/assess-mac.sh`,
   `collect/update-mac.sh`, `collect/mac-update/`) in `Contents/Resources/`.
-- The apps start with: Windows `QAC Computer Guardian.exe [--reminder]`; Mac
-  `open -a "QAC Mac Guardian" [--args --reminder]`.
+- The apps start with: Windows `Guard and Guide.exe [--reminder]`; Mac
+  `open -a "Guard & Guide" [--args --reminder]`.
 
 ## Rules
 

@@ -1,10 +1,10 @@
-// QAC Mac Guardian: runs the update step's and the check's small JavaScript programs in the app's
+// Guard & Guide for Mac: runs the update step's and the check's small JavaScript programs in the app's
 // own JavaScriptCore, for Macs where JavaScript for Automation (osascript -l JavaScript) cannot
 // start. On some older Macs a newer iPhone and iPad support (MobileDevice) installed by a later
 // Apple update stops the JavaScript scripting part of macOS from loading at all; JavaScriptCore,
 // which the app uses for its report, is not affected.
 //
-//   "QAC Mac Guardian" --run-js NAME ARGS...
+//   "Guard and Guide" --run-js NAME ARGS...
 //
 // NAME picks one of the app's own programs (never a file from elsewhere): helper
 // (collect/mac-update/helper.js) or extensions (collect/mac-update/extensions.js); "check" only

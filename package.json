@@ -2,7 +2,7 @@
   "name": "qac-computer-guardian",
   "version": "2.7.0",
   "private": true,
-  "description": "QAC Computer Guardian (Windows) and QAC Mac Guardian: keep a computer up to date and protect your information.",
+  "description": "Guard & Guide (Windows and Mac): keeps a computer up to date and teaches how to stay safe online.",
   "license": "UNLICENSED",
   "scripts": {
     "test": "node --test"

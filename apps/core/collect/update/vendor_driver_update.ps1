@@ -1,4 +1,4 @@
-# QAC Computer Guardian: Dell and HP driver and BIOS updates, run by the update step.
+# Guard & Guide: Dell and HP driver and BIOS updates, run by the update step.
 [CmdletBinding()]
 param(
     # Fixed mode: download and verify Lenovo updates without installing them,
@@ -968,7 +968,7 @@ function Invoke-DellToolHttp {
     $request.Timeout = 60000
     $request.ReadWriteTimeout = 60000
     # Dell's CDN refuses default clients with 403; a browser-style token is accepted.
-    $request.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) QAC-Computer-Guardian'
+    $request.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guard-and-Guide'
     return $request.GetResponse()
 }
 

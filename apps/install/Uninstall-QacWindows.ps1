@@ -1,4 +1,4 @@
-# QAC Computer Guardian (Windows): removes the app. Started by "Uninstall QAC Computer Guardian.exe"
+# Guard & Guide (Windows): removes the app. Started by "Uninstall Guard and Guide.exe"
 # (Apps & features), as administrator, from a temporary copy so the install folder can go.
 # It removes the program, the Start menu shortcut, the Apps & features entry, the
 # reminder and the saved settings, and asks whether to keep the past checks.
@@ -30,16 +30,16 @@ if ($Quiet) {
 }
 
 Add-Type -AssemblyName PresentationFramework
-$title = 'Remove QAC Computer Guardian'
+$title = 'Remove Guard & Guide'
 $keep = [bool]$KeepChecks
 if (-not $KeepChecks -and -not $RemoveChecks) {
-    $q = [Windows.MessageBox]::Show("This removes QAC Computer Guardian from this computer.`n`nDo you want to keep your past computer checks, in case you install it again later?`n`nYes: remove the program but keep my past checks.`nNo: remove everything.", $title, 'YesNoCancel', 'Question')
+    $q = [Windows.MessageBox]::Show("This removes Guard & Guide from this computer.`n`nDo you want to keep your past computer checks, in case you install it again later?`n`nYes: remove the program but keep my past checks.`nNo: remove everything.", $title, 'YesNoCancel', 'Question')
     if ($q -eq 'Cancel') { exit 2 }
     $keep = ($q -eq 'Yes')
 }
 try {
     $r = Invoke-QacUninstall $keep $null
-    $text = 'QAC Computer Guardian has been removed.'
+    $text = 'Guard & Guide has been removed.'
     if ($keep) { $text += "`n`nYour past checks were kept." }
     if ($r.warnings.Count) { $text += "`n`nA few things could not be removed:`n- " + ($r.warnings -join "`n- ") }
     [void][Windows.MessageBox]::Show($text, $title, 'OK', 'Information')

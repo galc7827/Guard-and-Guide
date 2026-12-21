@@ -41,7 +41,7 @@ test('the update folder holds only the four vendor and Windows scripts, each wit
   assert.deepEqual(fs.readdirSync(dir).sort(), ['lenovo_client_update.ps1', 'office_update.ps1', 'vendor_driver_update.ps1', 'windows_update.ps1']);
   for (const f of fs.readdirSync(dir)) {
     const t = fs.readFileSync(path.join(dir, f), 'utf8');
-    assert.match(t, /^# QAC Computer Guardian: /);
+    assert.match(t, /^# Guard & Guide: /);
     assert.ok(!namesOldProduct(t), f + ' still names the old product folders');
   }
 });
@@ -213,7 +213,7 @@ const coreInit = (dataDir, scriptDir) => ". '" + CORE + "'\r\nInitialize-Upd @{ 
 
 // Windows' restore point commands, stood in for: Checkpoint-Computer behaves as $mode says.
 const rpMocks = (mode) => [
-  "$global:Points = @(@{ SequenceNumber = 40; Description = 'Before QAC Computer Guardian updates' })",
+  "$global:Points = @(@{ SequenceNumber = 40; Description = 'Before Guard & Guide updates' })",
   "$global:Freq = 1440; $global:FreqLog = @(); $global:Enabled = $false; $global:Calls = @()",
   'function Get-ComputerRestorePoint { [CmdletBinding()] param() foreach ($p in $global:Points) { New-Object PSObject -Property $p } }',
   'function Get-RestoreFrequency { return $global:Freq }',
@@ -235,7 +235,7 @@ test('restore point: made fresh and confirmed by Windows, with its daily limit l
   try {
     const run = (mode) => {
       const r = psFile(coreInit(dataDir) + rpMocks(mode) + [
-        "$r = New-VerifiedRestorePoint 'Before QAC Computer Guardian updates'",
+        "$r = New-VerifiedRestorePoint 'Before Guard & Guide updates'",
         "[Console]::Out.Write(([string]$r.ok) + '|' + $r.message + '|' + $r.help + '|' + ($global:FreqLog -join ','))", ''].join('\r\n'));
       assert.equal(r.status, 0, r.stderr + r.stdout);
       assert.equal(r.stderr.trim(), '');
@@ -729,7 +729,7 @@ test('technical log: each command of a run, as whom, how it ended and what it pr
   assert.equal(files.filter((f) => f.startsWith('update ')).length, 30, 'the newest 30 logs are kept');
   assert.ok(!files.includes('update 2026-01-01 100000.log') && !files.includes('update 2026-01-02 100000.log') && files.includes('update 2026-01-03 100000.log'), files.join());
   assert.ok(files.includes(name) && files.includes('notes.txt'), 'only old logs are removed');
-  assert.match(got[at(/^QAC Computer Guardian: technical log/) + 4], /^winget +.+winget\.cmd$/);
+  assert.match(got[at(/^Guard & Guide: technical log/) + 4], /^winget +.+winget\.cmd$/);
   assert.ok(at(/^Plan +Make a restore point; Update Teams Machine-Wide Installer$/) > 0);
   const head = at(/^\d\d:\d\d:\d\d  == Update Teams Machine-Wide Installer ==$/);
   assert.ok(head > 0, got.join('\n'));
@@ -900,7 +900,7 @@ test('update window look: plain with no theme; the QAC theme reshapes it and it 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// ---- embedded mode: the update UI inside another WPF window (the QAC Computer Guardian) ----
+// ---- embedded mode: the update UI inside another WPF window (Guard & Guide) ----
 // Words and phrases of the old tool that no screen may show (written in pieces, so this file does not name it).
 const OLD_UI_WORDS = ['ow' + 'ner', 'k' + 'it', 'sti' + 'ck', 'u' + 'sb', 'techni' + 'cian'].join('|');
 const OLD_UI_PHRASES = ['AF' + 'TER', 'Start Chec' + 'k-Up'].join('|');
@@ -910,7 +910,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $Prefix = ''
 if ($Look -eq 'qac') {
-    # As QAC Computer Guardian does: the window parts, its theme on, and its pages' parts.
+    # As Guard & Guide does: the window parts, its theme on, and its pages' parts.
     $collect = Split-Path $Update
     . ([IO.Path]::Combine($collect, 'WindowParts.ps1'))
     Set-QacTheme 'qac'
@@ -1206,7 +1206,7 @@ test('embedded mode: the update screens run inside another window (choose, confi
     assert.equal(saved.length, 1, 'the dry run was saved');
     assert.match(saved[0].log || '', /^update \d{4}-\d\d-\d\d \d{6}\.log$/);
     const logText = fs.readFileSync(path.join(dataDir, 'logs', saved[0].log), 'utf8');
-    assert.match(logText, /^\uFEFFQAC Computer Guardian: technical log of one update run\r\n/, 'it starts with a byte order mark, so Notepad reads it as UTF-8');
+    assert.match(logText, /^\uFEFFGuard & Guide: technical log of one update run\r\n/, 'it starts with a byte order mark, so Notepad reads it as UTF-8');
     assert.match(logText, /\r\nDry run  nothing is changed\r\n/);
     assert.match(logText, /  Result: done - Dry run: would run winget /);
     assert.match(logText, /  Finished\. Restart needed: (yes|no)\r\n$/);
@@ -1297,7 +1297,7 @@ test('update step: what a copied script says is true (stopped part-way, nothing 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('plain words: what QAC Computer Guardian shows has no codes, package ids or specialist words', win, () => {
+test('plain words: what Guard & Guide shows has no codes, package ids or specialist words', win, () => {
   const msgs = [
     'Bypassed - Windows found no updates for this PC, including optional, Preview and Windows version updates.',
     'Installed 1 update(s); 1 need attention: 2026-12 Cumulative Update (Download failed, 0x80070643). Restart, then run setup again for anything Windows offers next.',

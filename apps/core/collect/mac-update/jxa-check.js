@@ -1,4 +1,4 @@
-// QAC Mac Guardian: prints "ok" when JavaScript for Automation can start on this Mac
+// Guard & Guide for Mac: prints "ok" when JavaScript for Automation can start on this Mac
 // (osascript -l JavaScript jxa-check.js). Some of the Mac side uses it. On some older macOS
 // versions it loads Apple's part for iPhones and iPads (MobileDevice), and a copy of that part
 // made for a newer macOS stops it from loading at all; the scripts then say so plainly and use

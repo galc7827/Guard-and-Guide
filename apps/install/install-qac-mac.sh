@@ -1,22 +1,24 @@
 #!/bin/bash
-# QAC Mac Guardian: the installer. "Install QAC Mac Guardian.app" runs this (no Terminal): it asks
+# Guard & Guide: the installer. "Install Guard & Guide.app" runs this (no Terminal): it asks
 # in ordinary Mac dialogs, copies the prebuilt app (inside the installer app) into /Applications (as it is, so
 # its signature stays intact), makes the data folder and the reminder (a LaunchAgent), and
 # keeps the uninstaller in the data folder. Nothing is built on this Mac. Running it again upgrades in place and keeps the settings and past checks.
 #
 # For tests, so a test never touches the real /Applications, LaunchAgents or data folder:
 #   QAC_APPS_DIR (instead of /Applications), QAC_AGENTS_DIR (instead of ~/Library/LaunchAgents),
-#   QAC_DATA_DIR (instead of ~/Library/Application Support/QAC Mac Guardian),
+#   QAC_DATA_DIR (instead of ~/Library/Application Support/Guard and Guide),
 #   QAC_NO_GUI=1 (no dialogs: install, do not open the app).
 # Exit codes: 0 installed, 1 failed (it said why), 2 cancelled, 3 a newer version is already on
 # this Mac (it said so; nothing was changed).
 # Plain ASCII, LF line endings, no tabs.
 
-TITLE="QAC Mac Guardian"
-APP_NAME="QAC Mac Guardian.app"
-# Its name before 2.0.0: an app and data folder under that name are moved over (the bundle id and
-# the reminder's label never changed).
-OLD_NAME="QAC Mac Updater"
+TITLE="Guard & Guide"
+APP_NAME="Guard & Guide.app"
+# Its earlier names, the newest first: QAC Mac Guardian (2.0.0 to 2.6.x) and QAC Mac Updater (before
+# 2.0.0). An app and data folder under one of them are moved over: the bundle id and the reminder's
+# label never changed, and an old app is removed only when it is this app (its bundle id).
+OLD_NAMES=("QAC Mac Guardian" "QAC Mac Updater")
+BUNDLE_ID="com.qac.macupdater"
 LABEL="com.qac.macupdater.reminder"
 VERSION="2.7.0"
 
@@ -46,10 +48,8 @@ override() {
 }
 APPS=$(override QAC_APPS_DIR /Applications) || exit 1
 AGENTS=$(override QAC_AGENTS_DIR "$HOME/Library/LaunchAgents") || exit 1
-DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/QAC Mac Guardian") || exit 1
+DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/Guard and Guide") || exit 1
 APP="$APPS/$APP_NAME"
-OLD_APP="$APPS/$OLD_NAME.app"
-OLD_DATA="$(dirname "$DATA")/$OLD_NAME"
 PLIST="$AGENTS/$LABEL.plist"
 GUI=1
 [ "$QAC_NO_GUI" = "1" ] && GUI=0
@@ -64,7 +64,7 @@ on run argv
   set theIcon to note
   if (item 4 of argv) is "stop" then set theIcon to stop
   if (item 4 of argv) is "caution" then set theIcon to caution
-  set r to display dialog (item 1 of argv) with title "QAC Mac Guardian" buttons theButtons default button (item 3 of argv) with icon theIcon
+  set r to display dialog (item 1 of argv) with title "Guard & Guide" buttons theButtons default button (item 3 of argv) with icon theIcon
   return button returned of r
 end run
 OSA
@@ -96,17 +96,34 @@ version_cmp() {
   echo 0
 }
 
-# installed_version: the version of the app already in Applications (its Info.plist), or nothing.
-installed_version() {
-  local A="$APP" P V=""
-  [ -d "$A" ] || A="$OLD_APP"
-  P="$A/Contents/Info.plist"
+# plist_value APP KEY: a value from the app's Info.plist, or nothing.
+plist_value() {
+  local P="$1/Contents/Info.plist" V=""
   [ -f "$P" ] || return 0
-  V=$(LC_ALL=C tr -d '\r\n\t' < "$P" 2>/dev/null | sed -n 's/.*<key>CFBundleShortVersionString<\/key> *<string> *\([^<]*[^< ]\) *<\/string>.*/\1/p' | head -n 1)
+  V=$(LC_ALL=C tr -d '\r\n\t' < "$P" 2>/dev/null | sed -n "s/.*<key>$2<\\/key> *<string> *\\([^<]*[^< ]\\) *<\\/string>.*/\\1/p" | head -n 1)
   if [ -z "$V" ] && [ -x /usr/bin/defaults ]; then
-    V=$(/usr/bin/defaults read "$A/Contents/Info" CFBundleShortVersionString 2>/dev/null)
+    V=$(/usr/bin/defaults read "$1/Contents/Info" "$2" 2>/dev/null)
   fi
   printf '%s' "$V"
+}
+
+# is_ours APP: true when APP is a real folder (not a link) and this app, by its bundle id.
+is_ours() {
+  [ -d "$1" ] && [ ! -L "$1" ] && [ "$(plist_value "$1" CFBundleIdentifier)" = "$BUNDLE_ID" ]
+}
+
+# The app under an earlier name that is in Applications (the newest name first), if any.
+OLD_APPS=()
+for N in "${OLD_NAMES[@]}"; do
+  is_ours "$APPS/$N.app" && OLD_APPS+=("$APPS/$N.app")
+done
+
+# installed_version: the version of the app already in Applications (its Info.plist), or nothing.
+installed_version() {
+  local A="$APP"
+  [ -d "$A" ] || A="${OLD_APPS[0]}"
+  [ -n "$A" ] || return 0
+  plist_value "$A" CFBundleShortVersionString
 }
 
 if [ ! -d "$SRC/qac/mac/bin/$APP_NAME" ]; then
@@ -117,7 +134,7 @@ fi
 # (QAC_MACOS_VERSION stands in for this Mac's version in tests.)
 OSV="$QAC_MACOS_VERSION"
 [ -z "$OSV" ] && [ -x /usr/bin/sw_vers ] && OSV=$(/usr/bin/sw_vers -productVersion 2>/dev/null)
-TOO_OLD="QAC Mac Guardian needs macOS Sierra (10.12) or newer. This Mac has $OSV, so it cannot be installed here."
+TOO_OLD="Guard & Guide needs macOS Sierra (10.12) or newer. This Mac has $OSV, so it cannot be installed here."
 case "$OSV" in
   10.9|10.9.*|10.1[01]|10.1[01].*) fail "$TOO_OLD" ;;
   10.[0-8]|10.[0-8].*) fail "$TOO_OLD" ;;
@@ -125,13 +142,13 @@ esac
 
 UPGRADE=0
 SAME=0
-if [ -d "$APP" ] || [ -d "$OLD_APP" ]; then
+if [ -d "$APP" ] || [ "${#OLD_APPS[@]}" -gt 0 ]; then
   UPGRADE=1
   # An older installer never quietly puts an older version back.
   OLDV=$(installed_version)
   CMP=$(version_cmp "$OLDV" "$VERSION")
   if [ "$CMP" = "1" ]; then
-    NEWER="This Mac already has a newer version of QAC Mac Guardian ($OLDV). This installer has an older one ($VERSION), so nothing was changed."
+    NEWER="This Mac already has a newer version of Guard & Guide ($OLDV). This installer has an older one ($VERSION), so nothing was changed."
     echo "Stopped: $NEWER" >&2
     ask "$NEWER" "OK" "OK" "note" > /dev/null
     exit 3
@@ -139,13 +156,13 @@ if [ -d "$APP" ] || [ -d "$OLD_APP" ]; then
   [ "$CMP" = "0" ] && SAME=1
 fi
 if [ "$SAME" = "1" ]; then
-  MSG="This version of QAC Mac Guardian is already on this Mac. This will install it again. Your settings and past checks are kept."
+  MSG="This version of Guard & Guide is already on this Mac. This will install it again. Your settings and past checks are kept."
   GO="Install Again"
 elif [ "$UPGRADE" = "1" ]; then
-  MSG="QAC Mac Guardian is already on this Mac. This will update it. Your settings and past checks are kept."
+  MSG="Guard & Guide is already on this Mac. This will update it. Your settings and past checks are kept."
   GO="Update"
 else
-  MSG="QAC Mac Guardian checks this Mac for problems and helps keep it up to date.
+  MSG="Guard & Guide checks this Mac for problems, helps keep it up to date, and teaches how to stay safe online.
 
 - You will find it in your Applications folder.
 - Once a month, it reminds you to run a check. You can change how often in Settings.
@@ -155,8 +172,8 @@ fi
 CHOICE=$(ask "$MSG" "Cancel,$GO" "$GO" "note") || exit 2
 [ "$CHOICE" = "$GO" ] || exit 2
 
-# Close the app first if it is open (also under its old name).
-for A in "$APP" "$OLD_APP"; do
+# Close the app first if it is open (also under an earlier name).
+for A in "$APP" "${OLD_APPS[@]}"; do
   if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
     /usr/bin/osascript - "$A" > /dev/null 2>&1 <<'OSA'
 on run argv
@@ -168,15 +185,19 @@ OSA
       sleep 1
     done
     if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
-      fail "QAC Mac Guardian is open. Close it, then open the installer again."
+      fail "Guard & Guide is open. Close it, then open the installer again."
     fi
   fi
 done
 # The app: the prebuilt copy inside the installer, copied as it is so that its signature stays intact.
 PRE="$SRC/qac/mac/bin/$APP_NAME"
 mkdir -p "$APPS" 2>/dev/null
-NEW="$APPS/.QAC Mac Guardian.installing.app"
+NEW="$APPS/.Guard & Guide.installing.app"
 rm -rf "$NEW"
+# (half-made copies an earlier installer under an earlier name may have left go too)
+for N in "${OLD_NAMES[@]}"; do
+  rm -rf "$APPS/.$N.installing.app" "$APPS/.$N.old.app"
+done
 if command -v ditto > /dev/null 2>&1; then ditto "$PRE" "$NEW"; else cp -R "$PRE" "$NEW"; fi
 if [ $? -ne 0 ] || [ ! -d "$NEW" ]; then
   rm -rf "$NEW"
@@ -200,7 +221,7 @@ if [ -x /usr/bin/codesign ]; then
   fi
 fi
 # Swap in the new app, but keep the old one until the new one is really in place.
-OLD="$APPS/.QAC Mac Guardian.old.app"
+OLD="$APPS/.Guard & Guide.old.app"
 rm -rf "$OLD"
 if [ -e "$APP" ] && ! mv "$APP" "$OLD"; then
   rm -rf "$NEW"
@@ -212,14 +233,15 @@ if ! mv "$NEW" "$APP"; then
   fail "The app could not be put in $APPS. Make sure you are signed in as an administrator of this Mac, then try again."
 fi
 rm -rf "$OLD"
-# The app under its old name goes (the new one is in place now).
-if [ -d "$OLD_APP" ]; then
+# The app under an earlier name goes (the new one is in place now): only when it is this app.
+for A in "${OLD_APPS[@]}"; do
+  is_ours "$A" || continue
   if [ "$APPS" = "/Applications" ]; then
     LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-    [ -x "$LSR" ] && "$LSR" -u "$OLD_APP" > /dev/null 2>&1
+    [ -x "$LSR" ] && "$LSR" -u "$A" > /dev/null 2>&1
   fi
-  rm -rf "$OLD_APP"
-fi
+  rm -rf "$A"
+done
 # Make the Mac read the new app's details again. Otherwise macOS (10.12 at least) keeps what it
 # remembered about the old copy at this place, such as the old "needs macOS 10.13", and refuses to
 # open the new one. Not for a test folder (QAC_APPS_DIR), which must not be added to the Mac's list.
@@ -228,11 +250,14 @@ if [ "$APPS" = "/Applications" ]; then
   LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
   [ -x "$LSR" ] && "$LSR" -f "$APP" > /dev/null 2>&1
 fi
-# The data folder and settings (kept when upgrading). The old data folder becomes the new one
-# when it is a real folder and there is no new one yet.
-if [ -d "$OLD_DATA" ] && [ ! -L "$OLD_DATA" ] && [ ! -e "$DATA" ] && [ ! -L "$DATA" ]; then
-  mv "$OLD_DATA" "$DATA" 2> /dev/null
-fi
+# The data folder and settings (kept when upgrading). The data folder under an earlier name (the
+# newest first) becomes the new one when it is a real folder and there is no new one yet.
+for N in "${OLD_NAMES[@]}"; do
+  OLD_DATA="$(dirname "$DATA")/$N"
+  if [ -d "$OLD_DATA" ] && [ ! -L "$OLD_DATA" ] && [ ! -e "$DATA" ] && [ ! -L "$DATA" ]; then
+    mv "$OLD_DATA" "$DATA" 2> /dev/null
+  fi
+done
 mkdir -p "$DATA/checks"
 chmod 700 "$DATA"
 if [ ! -f "$DATA/settings.json" ]; then
@@ -314,16 +339,16 @@ else
   rm -f "$PLIST"
 fi
 
-if [ "$SAME" = "1" ]; then DONE="QAC Mac Guardian is installed again."
-elif [ "$UPGRADE" = "1" ]; then DONE="QAC Mac Guardian is updated."
-else DONE="QAC Mac Guardian is installed."; fi
+if [ "$SAME" = "1" ]; then DONE="Guard & Guide is installed again."
+elif [ "$UPGRADE" = "1" ]; then DONE="Guard & Guide is updated."
+else DONE="Guard & Guide is installed."; fi
 DONE="$DONE You can find it in your Applications folder."
 [ -n "$WARN" ] && DONE="$DONE
 
 $WARN"
 echo "Installed $VERSION: $APP"
-OPEN=$(ask "$DONE" "Close,Open QAC Mac Guardian" "Open QAC Mac Guardian" "note") || exit 0
-if [ "$GUI" = "1" ] && [ "$OPEN" = "Open QAC Mac Guardian" ]; then
+OPEN=$(ask "$DONE" "Close,Open Guard & Guide" "Open Guard & Guide" "note") || exit 0
+if [ "$GUI" = "1" ] && [ "$OPEN" = "Open Guard & Guide" ]; then
   /usr/bin/open "$APP" > /dev/null 2>&1
 fi
 exit 0

@@ -1,15 +1,15 @@
-# QAC Computer Guardian
+# Guard & Guide
 
 Keeps your computer up to date, and helps protect you and your information.
 
-- **QAC Computer Guardian** for Windows 10 and 11 (64-bit)
-- **QAC Mac Guardian** for macOS 10.12 or newer
+- **Guard & Guide** for Windows 10 and 11 (64-bit)
+- **Guard & Guide** for macOS 10.12 or newer
 
 Both apps have the same pages and do the same things.
 
 | Windows | Mac |
 |---|---|
-| ![QAC Computer Guardian](docs/screenshots/windows-home.png) | ![QAC Mac Guardian](docs/screenshots/mac-home.png) |
+| ![Guard & Guide on Windows](docs/screenshots/windows-home.png) | ![Guard & Guide on a Mac](docs/screenshots/mac-home.png) |
 
 ## What it does
 
@@ -42,7 +42,7 @@ Two examples after a check:
 
 | Windows 10 laptop: 69, up from 10 | Older Mac: 30, up from 20 |
 |---|---|
-| ![A Windows report with a score of 86](docs/screenshots/windows-report.png) | ![A Mac report with a score of 20](docs/screenshots/mac-report.png) |
+| ![A Windows report with a score of 86](docs/screenshots/windows-report.png) | ![A Mac report with a score of 25](docs/screenshots/mac-report.png) |
 
 ## Training
 
@@ -62,10 +62,10 @@ The lessons and pages are the same on Windows and Mac.
 
 Download the installer from [Releases](../../releases/latest). Its name ends with the version.
 
-- **Windows:** open **Install QAC Computer Guardian 2.7.0.exe** and click **Yes** when Windows asks. If Windows says it protected your PC, click **More info**, then **Run anyway**.
-- **Mac:** unzip **Install QAC Mac Guardian 2.7.0.zip** and open the installer. Click **Open** when the Mac asks.
+- **Windows:** open **Install Guard and Guide 2.7.0.exe** and click **Yes** when Windows asks. If Windows says it protected your PC, click **More info**, then **Run anyway**.
+- **Mac:** unzip **Install Guard and Guide for Mac 2.7.0.zip** and open the installer. Click **Open** when the Mac asks.
 
-Installing again updates the app and keeps the checks and settings. It also replaces **QAC Computer Updater** and **QAC Mac Updater**, the apps' names before 2.0.0.
+Installing again updates the app and keeps the checks and settings. It also replaces the apps under their older names: **QAC Computer Guardian** and **QAC Mac Guardian** (2.0.0 to 2.6.x), and **QAC Computer Updater** and **QAC Mac Updater** (before 2.0.0).
 
 ## Build
 
@@ -83,6 +83,10 @@ Installing again updates the app and keeps the checks and settings. It also repl
 - **Tests:** `npm test` (Node.js 18 or newer).
 - **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`.
 - **A release:** make a GitHub release for the tag with the two signed installers, which these make from the last commit (commit first) into `Release`:
-  - `tools\qac-build\release-windows.ps1` makes `Install QAC Computer Guardian X.Y.Z.exe`, app and installer signed with Microsoft Artifact Signing. Sign in first: see `tools\signing\sign-windows.ps1`.
-  - `tools\qac-build\release-mac.ps1` makes `Install QAC Mac Guardian X.Y.Z.zip` on the build Mac (ssh host `mac`), signed with the Developer ID and notarized by Apple. The Mac asks for its password once: see `apps/mac/sign-release.sh`.
+  - `tools\qac-build\release-windows.ps1` makes `Install Guard and Guide X.Y.Z.exe`, app and installer signed with Microsoft Artifact Signing. Sign in first: see `tools\signing\sign-windows.ps1`.
+  - `tools\qac-build\release-mac.ps1` makes `Install Guard and Guide for Mac X.Y.Z.zip` on the build Mac (ssh host `mac`), signed with the Developer ID and notarized by Apple. The Mac asks for its password once: see `apps/mac/sign-release.sh`.
   - A signed program names its signer, so it is never committed: the tests refuse one.
+
+## License
+
+MIT License: see [LICENSE](LICENSE).

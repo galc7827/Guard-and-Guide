@@ -1,4 +1,4 @@
-# QAC Computer Guardian: Windows Update, run by the update step.
+# Guard & Guide: Windows Update, run by the update step.
 [CmdletBinding()]
 param(
     [ValidateSet('Check', 'Download', 'InstallDownloaded', 'Install', 'Upgrade')]
@@ -432,7 +432,9 @@ function Save-WuaUpdates {
 # Update administrator API so Windows installs it. The registration sets no
 # approval gates, opts out of automatic restart, never replaces another
 # administrator, and is always removed in finally.
-$script:SettingsAdministratorName = 'QAC Computer Guardian'
+$script:SettingsAdministratorName = 'Guard and Guide'
+# Its name before 2.7.0: one an interrupted run of an older version left is this app's too.
+$script:SettingsAdministratorOldNames = @('QAC Computer Guardian')
 
 function Get-SettingsOfferKey {
     param([string]$UpdateId)
@@ -684,15 +686,16 @@ function Invoke-SettingsOffers {
 
     $existing = ''
     try { $existing = [string][Windows.Management.Update.WindowsUpdateAdministrator]::GetRegisteredAdministratorName() } catch { }
-    if ($existing -and $existing -ne $script:SettingsAdministratorName) {
+    $ours = ($existing -eq $script:SettingsAdministratorName -or $script:SettingsAdministratorOldNames -contains $existing)
+    if ($existing -and -not $ours) {
         foreach ($offer in $offers) { $Outcome.Pending.Add(("{0} (Windows Update on this PC is managed by {1})" -f (Get-SettingsOfferTitle -Offer $offer -Item $null), $existing)) }
         return
     }
     $registered = $false
     try {
-        if ($existing -eq $script:SettingsAdministratorName) {
-            # Left over from an interrupted run: remove it before registering.
-            [void][Windows.Management.Update.WindowsUpdateAdministrator]::UnregisterForAdministration($script:SettingsAdministratorName)
+        if ($existing -and $ours) {
+            # Left over from an interrupted run (maybe under the earlier name): remove it before registering.
+            [void][Windows.Management.Update.WindowsUpdateAdministrator]::UnregisterForAdministration($existing)
         }
         $status = [Windows.Management.Update.WindowsUpdateAdministrator]::RegisterForAdministration($script:SettingsAdministratorName, [Windows.Management.Update.WindowsUpdateAdministratorOptions]::None)
         Write-Output ("Windows Update administrator registration: {0}" -f $status)

@@ -1,6 +1,6 @@
 #!/bin/bash
-# QAC Mac Guardian: removes the app, its reminder, its settings and (unless asked to keep
-# them) its past checks. Run from the app's Settings. It asks in ordinary Mac
+# Guard & Guide: removes the app, its reminder, its settings and (unless asked to keep
+# them) its past checks, and what is left of it under an earlier name. Run from the app's Settings. It asks in ordinary Mac
 # dialogs whether to keep the past checks.
 #   --keep-checks     keep the past checks (no question)
 #   --remove-checks   remove them too (no question)
@@ -19,7 +19,11 @@ if [ -z "$QAC_UNINSTALL_COPY" ]; then
   exec /bin/bash "$TMPD/u.sh" "$@"
 fi
 
-APP_NAME="QAC Mac Guardian.app"
+APP_NAME="Guard & Guide.app"
+# Its earlier names (as in the installer): an app under one of them is removed only when it is this
+# app (its bundle id); a data folder under one of them is treated as the data folder is.
+OLD_NAMES=("QAC Mac Guardian" "QAC Mac Updater")
+BUNDLE_ID="com.qac.macupdater"
 LABEL="com.qac.macupdater.reminder"
 # A test override (QAC_*_DIR) is believed only when it points into a temporary folder: a stray
 # or planted variable can then never make this script remove or replace anything in the real places.
@@ -45,9 +49,26 @@ override() {
 }
 APPS=$(override QAC_APPS_DIR /Applications) || { rm -rf "$QAC_UNINSTALL_COPY"; exit 1; }
 AGENTS=$(override QAC_AGENTS_DIR "$HOME/Library/LaunchAgents") || { rm -rf "$QAC_UNINSTALL_COPY"; exit 1; }
-DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/QAC Mac Guardian") || { rm -rf "$QAC_UNINSTALL_COPY"; exit 1; }
+DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/Guard and Guide") || { rm -rf "$QAC_UNINSTALL_COPY"; exit 1; }
 APP="$APPS/$APP_NAME"
 PLIST="$AGENTS/$LABEL.plist"
+
+# The bundle id in an app's Info.plist, or nothing.
+bundle_id() {
+  local P="$1/Contents/Info.plist" V=""
+  [ -f "$P" ] || return 0
+  V=$(LC_ALL=C tr -d '\r\n\t' < "$P" 2>/dev/null | sed -n 's/.*<key>CFBundleIdentifier<\/key> *<string> *\([^<]*[^< ]\) *<\/string>.*/\1/p' | head -n 1)
+  if [ -z "$V" ] && [ -x /usr/bin/defaults ]; then
+    V=$(/usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null)
+  fi
+  printf '%s' "$V"
+}
+# The app under an earlier name (a real folder, not a link, that is this app).
+OLD_APPS=()
+for N in "${OLD_NAMES[@]}"; do
+  A="$APPS/$N.app"
+  [ -d "$A" ] && [ ! -L "$A" ] && [ "$(bundle_id "$A")" = "$BUNDLE_ID" ] && OLD_APPS+=("$A")
+done
 
 KEEP=ask
 QUIET=0
@@ -67,14 +88,14 @@ on run argv
   set theButtons to text items of (item 2 of argv)
   set theIcon to note
   if (item 4 of argv) is "caution" then set theIcon to caution
-  set r to display dialog (item 1 of argv) with title "QAC Mac Guardian" buttons theButtons default button (item 3 of argv) with icon theIcon
+  set r to display dialog (item 1 of argv) with title "Guard & Guide" buttons theButtons default button (item 3 of argv) with icon theIcon
   return button returned of r
 end run
 OSA
 }
 
 if [ "$KEEP" = "ask" ]; then
-  C=$(ask "This removes QAC Mac Guardian from this Mac.
+  C=$(ask "This removes Guard & Guide from this Mac.
 
 Do you want to keep your past computer checks, in case you install it again later?" "Cancel,Remove everything,Keep my checks" "Keep my checks" "note") || { rm -rf "$QAC_UNINSTALL_COPY"; exit 2; }
   case "$C" in
@@ -84,33 +105,44 @@ Do you want to keep your past computer checks, in case you install it again late
   esac
 fi
 
-# Close the app if it is open.
-if /usr/bin/pgrep -f "$APP/Contents/MacOS" > /dev/null 2>&1; then
-  /usr/bin/osascript - "$APP" > /dev/null 2>&1 <<'OSA'
+# Close the app if it is open (also under an earlier name).
+for A in "$APP" "${OLD_APPS[@]}"; do
+  if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
+    /usr/bin/osascript - "$A" > /dev/null 2>&1 <<'OSA'
 on run argv
   tell application (item 1 of argv) to quit
 end run
 OSA
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    /usr/bin/pgrep -f "$APP/Contents/MacOS" > /dev/null 2>&1 || break
-    sleep 1
-  done
-fi
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1 || break
+      sleep 1
+    done
+  fi
+done
 
 if [ -z "$QAC_AGENTS_DIR" ]; then
   /bin/launchctl bootout "gui/$(id -u)" "$PLIST" > /dev/null 2>&1 || /bin/launchctl unload "$PLIST" > /dev/null 2>&1
 fi
 rm -f "$PLIST"
 rm -rf "$APP"
-if [ "$KEEP" = "yes" ]; then
-  rm -f "$DATA/settings.json" "$DATA/lessons-progress.json" "$DATA/uninstall-qac-mac.sh" "$DATA/QAC helper.json"
-  rmdir "$DATA/checks" "$DATA" > /dev/null 2>&1
-else
-  rm -rf "$DATA"
-fi
+for A in "${OLD_APPS[@]}"; do rm -rf "$A"; done
+# The data folder, and one under an earlier name (a real folder, never a link's target).
+DATAS=("$DATA")
+for N in "${OLD_NAMES[@]}"; do
+  D="$(dirname "$DATA")/$N"
+  [ -d "$D" ] && [ ! -L "$D" ] && DATAS+=("$D")
+done
+for D in "${DATAS[@]}"; do
+  if [ "$KEEP" = "yes" ]; then
+    rm -f "$D/settings.json" "$D/lessons-progress.json" "$D/uninstall-qac-mac.sh" "$D/QAC helper.json"
+    rmdir "$D/checks" "$D" > /dev/null 2>&1
+  else
+    rm -rf "$D"
+  fi
+done
 rm -rf "$QAC_UNINSTALL_COPY"
 echo "Removed."
-MSG="QAC Mac Guardian has been removed."
+MSG="Guard & Guide has been removed."
 [ "$KEEP" = "yes" ] && MSG="$MSG Your past checks were kept."
 ask "$MSG" "OK" "OK" "note" > /dev/null
 exit 0

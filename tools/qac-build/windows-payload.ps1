@@ -1,4 +1,4 @@
-# QAC Computer Guardian, for development: the files the Windows installer installs, from the
+# Guard & Guide, for development: the files the Windows installer installs, from the
 # repository, laid out as the install script expects (the app and its icon, collect\, qac\shared,
 # qac\windows, qac\install). tools\qac-installer\build.ps1 builds them into the installer exe, so the
 # exe needs nothing beside it; the tests install from a folder this makes.
@@ -23,7 +23,7 @@ function Add-Tree([string]$RepoRel, [string]$Rel, [string[]]$SkipTop = @()) {
         Add-One (Join-Path $RepoRel $sub) (Join-Path $Rel $sub)
     }
 }
-Add-One 'apps\windows\bin\QAC Computer Guardian.exe' 'QAC Computer Guardian.exe'
+Add-One 'apps\windows\bin\Guard and Guide.exe' 'Guard and Guide.exe'
 Add-One 'apps\brand\qac.ico' 'qac.ico'
 foreach ($c in 'Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json') { Add-One "apps\core\collect\$c" "collect\$c" }
 Add-Tree 'apps\core\collect\update' 'collect\update'

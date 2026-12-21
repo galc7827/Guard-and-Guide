@@ -1,9 +1,9 @@
 #!/bin/bash
 #
-# QAC Mac Guardian: the check of this Mac (it only reads; it changes no setting)
+# Guard & Guide for Mac: the check of this Mac (it only reads; it changes no setting)
 #
 # Collects facts about this Mac's condition, security settings, updates and software, and saves
-# them as one JSON file. The QAC Mac Guardian app runs this through qac-check.sh and reads the
+# them as one JSON file. The Guard & Guide app runs this through qac-check.sh and reads the
 # progress lines it prints.
 #
 # Usage:  bash assess-mac.sh --scan-file FILE [--quick]
@@ -299,7 +299,7 @@ JXA=""; JXA_SAID=""; JXA_DONE=""
 jxa_ok() { jxa_check; [ "$JXA" = ok ]; }
 jxa_bad() { jxa_check; [ "$JXA" = mobiledevice ] || [ "$JXA" = broken ]; }
 # The JavaScript here (mac-update/helper.js, mac-update/extensions.js) runs under JavaScript for
-# Automation. In the QAC Mac Guardian app its own JavaScriptCore runs it instead (QAC_JS_HOST,
+# Automation. In the Guard & Guide app its own JavaScriptCore runs it instead (QAC_JS_HOST,
 # the app's program with --run-js), which also works where JXA cannot start.
 JS_HOST=""
 if [ -n "${QAC_JS_HOST:-}" ] && [ -x "$QAC_JS_HOST" ] && [ "$("$QAC_JS_HOST" --run-js check 2>/dev/null < /dev/null)" = "ok" ]; then

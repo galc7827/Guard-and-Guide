@@ -1,4 +1,4 @@
-# QAC Computer Guardian (Windows): the native report pages (Overview, the report, History), drawn
+# Guard & Guide (Windows): the native report pages (Overview, the report, History), drawn
 # in WPF from the report model (Get-QacReportModel, see docs\DESIGN.md), and the saved report file.
 # Needs WindowParts.ps1 (Get-Brush, New-Text, New-Glyph, New-StatusIcon). Pure ASCII.
 # Dot-sourced by QacApp.ps1. Buttons call Invoke-QacAction <name> (defined by QacApp.ps1).
@@ -1306,7 +1306,7 @@ function Add-QacNextStep($Panel) {
 function Show-QacOverviewPage($Panel, $Model, [bool]$Next = $false) {
     $Panel.Children.Clear()
     if (-not $Model) {
-        Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Welcome to QAC Computer Guardian' 'This app looks over your computer, tells you in plain words how it is doing, and helps keep it up to date.' 'A check usually takes a few minutes. It only looks: it does not change your programs, files or settings, and the results stay on this computer.' (New-QacButton 'Check my computer' $true 'check')
+        Add-QacBigCard $Panel (New-QacTile 'shield' 'green' 64) 'Welcome to Guard & Guide' 'This app looks over your computer, tells you in plain words how it is doing, and helps keep it up to date.' 'A check usually takes a few minutes. It only looks: it does not change your programs, files or settings, and the results stay on this computer.' (New-QacButton 'Check my computer' $true 'check')
         Add-QacFooter $Panel
         return
     }
@@ -1672,7 +1672,7 @@ function ConvertTo-QacReportText($Model) {
     $nl = "`r`n"
     $L = New-Object System.Collections.ArrayList
     $rule = '-' * 78
-    [void]$L.Add('QAC COMPUTER GUARDIAN')
+    [void]$L.Add('GUARD & GUIDE')
     [void]$L.Add('Computer report')
     [void]$L.Add($rule)
     if ($Model.computer -and $Model.computer.name) { [void]$L.Add("Computer:      $($Model.computer.name)") }
@@ -1754,6 +1754,6 @@ function ConvertTo-QacReportText($Model) {
     }
     [void]$L.Add('')
     [void]$L.Add($rule)
-    [void]$L.Add('Made by QAC Computer Guardian on this computer. Nothing was sent anywhere.')
+    [void]$L.Add('Made by Guard & Guide on this computer. Nothing was sent anywhere.')
     return ($L -join $nl) + $nl
 }

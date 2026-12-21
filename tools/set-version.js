@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /*
- * QAC apps - one version number for both apps.
+ * Guard & Guide - one version number for both apps.
  *
- * The version lives in the VERSION file at the top of the repository. Both QAC apps, their
+ * The version lives in the VERSION file at the top of the repository. Both apps, their
  * installers and their check and update scripts all carry the same number, so an installer, an
  * installed app and a saved check can always be told apart by version.
  *
@@ -38,15 +38,15 @@ const PLACES = [
   ['apps/install/install-qac-mac.sh', /^VERSION="([^"]*)"$/m],
   ['apps/mac/build-app.sh', /^VERSION="([^"]*)"$/m],
   ['apps/mac/src/Qac.h', /^#define QAC_VERSION @"([^"]*)"/m],
-  ['apps/install/Install QAC Mac Guardian.app/Contents/Info.plist', /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/],
-  ['apps/install/Install QAC Mac Guardian.app/Contents/Info.plist', /<key>CFBundleVersion<\/key>\s*<string>([^<]*)<\/string>/],
+  ['apps/install/Install Guard & Guide.app/Contents/Info.plist', /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/],
+  ['apps/install/Install Guard & Guide.app/Contents/Info.plist', /<key>CFBundleVersion<\/key>\s*<string>([^<]*)<\/string>/],
   ['tools/qac-installer/Installer.cs', /^\[assembly: AssemblyVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-installer/Installer.cs', /^\[assembly: AssemblyFileVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-launcher/QacLauncher.cs', /^\[assembly: AssemblyVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-launcher/QacLauncher.cs', /^\[assembly: AssemblyFileVersion\("([^"]*)"\)\]/m, four],
   ['tools/qac-launcher/QacLauncher.cs', /^\[assembly: AssemblyInformationalVersion\("([^"]*)"\)\]/m],
-  ['README.md', /\*\*Install QAC Computer Guardian ([0-9.]+)\.exe\*\*/],
-  ['README.md', /\*\*Install QAC Mac Guardian ([0-9.]+)\.zip\*\*/]
+  ['README.md', /\*\*Install Guard and Guide ([0-9.]+)\.exe\*\*/],
+  ['README.md', /\*\*Install Guard and Guide for Mac ([0-9.]+)\.zip\*\*/]
 ];
 
 // Every place the release date is written (YYYY-MM-DD), the same way.

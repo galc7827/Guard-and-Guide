@@ -431,11 +431,12 @@ function scenarios() {
         { name: 'Uninstall Torch', version: '1.0', bundleId: 'com.torch.uninstall', signer: 'unsigned', location: null },
         { name: 'Paintbrush Uninstaller', version: '1.0', bundleId: 'com.example.pbu', signer: 'unsigned', location: null }]);
     }))], []],
-    // macOS 10.12's awk once turned an empty proxy into " "; QAC Mac Guardian itself (not signed by a known
+    // macOS 10.12's awk once turned an empty proxy into " "; Guard & Guide itself (not signed by a known
     // developer) on the Mac; a Time Machine date macOS would not let the check read.
-    ['mac: blank proxy values, the QAC Mac Guardian itself, Time Machine date hidden', [check(mPost.collectedAt, mutate(mPost, (s) => {
+    ['mac: blank proxy values, Guard & Guide itself (also by its old name), Time Machine date hidden', [check(mPost.collectedAt, mutate(mPost, (s) => {
       s.network = { proxy: { enabled: false, server: ' ', autoConfigUrl: ' ' }, hosts: { total: 0, entries: [] } };
-      s.software.apps = s.software.apps.concat([{ name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
+      s.software.apps = s.software.apps.concat([{ name: 'Guard & Guide', version: '2.7.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
+        { name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
         { name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
       s.backup = { timeMachine: { destinations: 1, latest: null, dateUnreadable: true }, iCloudSignedIn: false };
     }))], []]
@@ -678,18 +679,20 @@ test('actions fit the platform: no Windows steps on a Mac, no Apple steps on Win
   acts(win).forEach((a) => assert.doesNotMatch(a, /Apple menu|macOS|Time Machine|FileVault|Trash|iCloud|Gatekeeper/, a));
 });
 
-test('engine: a blank proxy is no proxy, the QAC Mac Guardian is never an unusual program, a hidden Time Machine date is unknown', () => {
+test('engine: a blank proxy is no proxy, Guard & Guide (and its old names) is never an unusual program, a hidden Time Machine date is unknown', () => {
   const s = JSON.parse(JSON.stringify(sample('mac-2011-post.json')));
   s.network = { proxy: { enabled: false, server: ' ', autoConfigUrl: ' \t' }, hosts: { total: 0, entries: [] } };
-  s.software.apps = s.software.apps.concat([{ name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
+  s.software.apps = s.software.apps.concat([{ name: 'Guard & Guide', version: '2.7.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
+    { name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
+    { name: 'QAC Mac Updater', version: '1.0.1', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
     { name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
   s.backup = { timeMachine: { destinations: 1, latest: null, dateUnreadable: true }, iCloudSignedIn: false };
   const by = (id) => Engine.checks(Engine.prepare(s), new Date(s.collectedAt)).find((c) => c.id === id);
   assert.notEqual(by('web-redirect').status, 'warn', 'a proxy of only spaces is no proxy: ' + by('web-redirect').value);
   assert.doesNotMatch(String(by('web-redirect').value), /proxy/);
   const unusual = String(by('unusual-apps').value);
-  assert.doesNotMatch(unusual, /QAC Mac Guardian/);
-  assert.match(unusual, /Not QAC/, 'only QAC Mac Guardian itself (its ID and its name) is left out');
+  assert.doesNotMatch(unusual, /Guard & Guide|QAC Mac Guardian|QAC Mac Updater/);
+  assert.match(unusual, /Not QAC/, 'only Guard & Guide itself (its ID and one of its names) is left out');
   assert.deepEqual([by('backup').status, by('backup').value], ['unknown', 'Time Machine is set up; macOS did not let the check read when it last backed up']);
   // A real proxy is still found, and Time Machine with no destination is still "no backup".
   s.network.proxy = { enabled: true, server: ' 10.0.0.5:3128 ' };

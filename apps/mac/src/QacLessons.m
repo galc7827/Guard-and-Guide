@@ -1,4 +1,4 @@
-// QAC Mac Guardian: the "Scam safety" lessons (apps/shared/LESSONS.md), in the QAC look (docs/DESIGN.md).
+// Guard & Guide for Mac: the "Scam safety" lessons (apps/shared/LESSONS.md), in the QAC look (docs/DESIGN.md).
 // A short course on the scams AI makes more convincing: a list of lessons, a player that shows one
 // step at a time, and a finish screen. The words are never in this file: they are read, when the
 // page opens, from qac/shared/lessons.json inside the app (Contents/Resources), and each "mac"

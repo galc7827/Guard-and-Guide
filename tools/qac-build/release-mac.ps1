@@ -1,4 +1,4 @@
-# QAC, for a release: makes "Install QAC Mac Guardian <version>.zip", signed with the Developer ID
+# Guard & Guide, for a release: makes "Install Guard and Guide for Mac <version>.zip", signed with the Developer ID
 # and notarized by Apple, from the last commit.
 #   powershell -ExecutionPolicy Bypass -File tools\qac-build\release-mac.ps1 [-Out Release] [-Mac mac]
 # It takes a copy of the commit (git archive) into a temporary folder and puts the Mac installer
@@ -44,7 +44,7 @@ function Invoke-Native([string]$What, [scriptblock]$Run) {
 
 $stage = Join-Path ([IO.Path]::GetTempPath()) ('qac-release-' + [Guid]::NewGuid().ToString('N').Substring(0, 12))
 $remote = '/tmp/qac-release-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
-$inst = 'Install QAC Mac Guardian.app'
+$inst = 'Install Guard & Guide.app'
 $madeRemote = $false
 try {
     [void][IO.Directory]::CreateDirectory($stage)
@@ -57,7 +57,7 @@ try {
     if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+\z') { throw "VERSION is not a version: $version" }
 
     & (Join-Path $src 'tools\qac-build\build.ps1') -Out (Join-Path $stage 'out') -Apps Mac
-    $built = Join-Path $stage "out\QAC Guardian\$inst"
+    $built = Join-Path $stage "out\Guard and Guide\$inst"
     if (-not (Test-Path -LiteralPath $built)) { throw "build.ps1 made no $inst." }
 
     Invoke-Native 'Making the folder on the Mac' { ssh -o BatchMode=yes $Mac "mkdir -p $remote/in && chmod 700 $remote" }
@@ -71,7 +71,7 @@ try {
     Invoke-Native 'Signing and notarizing on the Mac' { ssh -t $Mac $cmd }
 
     [void][IO.Directory]::CreateDirectory($Out)
-    $outZip = Join-Path $Out "Install QAC Mac Guardian $version.zip"
+    $outZip = Join-Path $Out "Install Guard and Guide for Mac $version.zip"
     if (Test-Path -LiteralPath $outZip) { Remove-Item -LiteralPath $outZip -Force }
     Invoke-Native 'Fetching the zip' { scp -q -o BatchMode=yes "${Mac}:$remote/out.zip" $outZip }
     Write-Host "Made $outZip"

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    QAC Computer Guardian - the Windows check.
+    Guard & Guide - the Windows check.
 
 .DESCRIPTION
     Collects facts about this PC's condition, security settings, updates and
@@ -500,7 +500,7 @@ if ($SkipUpdateScan) {
             # A failed search (no internet, for one) is reported as such, not as "nothing waiting".
             try {
                 $session = New-Object -ComObject Microsoft.Update.Session
-                $session.ClientApplicationID = 'QAC Computer Guardian'
+                $session.ClientApplicationID = 'Guard and Guide'
                 $result = $session.CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
                 foreach ($u in $result.Updates) {
                     $cats = @(); foreach ($c in $u.Categories) { $cats += $c.Name }

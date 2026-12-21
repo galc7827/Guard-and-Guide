@@ -1,4 +1,4 @@
-// QAC Mac Guardian: the update step's helper on a Mac (no window, changes nothing).
+// Guard & Guide for Mac: the update step's helper on a Mac (no window, changes nothing).
 // Runs under macOS JXA (osascript -l JavaScript helper.js [-o FILE] MODE ARGS), in the app's own
 // JavaScriptCore (--run-js) and under node (tests). With -o the result is written to FILE as
 // UTF-8 instead of printed.
@@ -22,7 +22,7 @@
 // Applications folders and checked again by update-mac.sh before anything is removed, and
 // nothing here runs a command.
 var IS_NODE = (typeof process !== 'undefined') && !!process.versions && !!process.versions.node;
-// The QAC Mac Guardian app's own JavaScriptCore (its --run-js mode, see apps/mac/src/QacJsHost.m), for
+// The Guard & Guide app's own JavaScriptCore (its --run-js mode, see apps/mac/src/QacJsHost.m), for
 // Macs where JavaScript for Automation cannot start. It gives QacHost, the file functions below.
 var IS_HOST = !IS_NODE && typeof QacHost === 'object' && QacHost !== null;
 var readText, exists, plistVersion, writeText;
@@ -156,11 +156,11 @@ function anyMatch(list, re) {
 function find(list, fn) { for (var i = 0; i < list.length; i++) if (fn(list[i])) return list[i]; return undefined; }
 var ICON_RX = /^data:image\/png;base64,[A-Za-z0-9+\/]+={0,2}$/;
 function safeIcon(v) { return typeof v === 'string' && v.length < 40000 && ICON_RX.test(v) ? v : null; }
-// Apple's own apps, and QAC Mac Guardian itself (it updates through its own installer, and its
+// Apple's own apps, and Guard & Guide itself (it updates through its own installer, and its
 // signature is not a known developer's): never listed, flagged or removed.
 function isSystemApp(a) { return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || isQacApp(a); }
-// (QAC Mac Updater: its name before 2.0.0.)
-function isQacApp(a) { return a.bundleId === 'com.qac.macupdater' && (a.name === 'QAC Mac Guardian' || a.name === 'QAC Mac Updater'); }
+// (QAC Mac Guardian: its name from 2.0.0 to 2.6.x; QAC Mac Updater: before 2.0.0.)
+function isQacApp(a) { return a.bundleId === 'com.qac.macupdater' && (a.name === 'Guard & Guide' || a.name === 'QAC Mac Guardian' || a.name === 'QAC Mac Updater'); }
 function sentence(t) {
   t = clean(t);
   if (!t) return '';

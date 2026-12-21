@@ -1,12 +1,12 @@
 #!/bin/bash
 #
-# QAC Mac Guardian, for a release: signs the Mac installer with the Developer ID, has Apple notarize
+# Guard & Guide for Mac, for a release: signs the Mac installer with the Developer ID, has Apple notarize
 # it, staples the ticket and zips it. Runs on the build Mac; tools\qac-build\release-mac.ps1 copies
 # the installer there, starts this in an ssh session and fetches the zip.
 #
-#   bash sign-release.sh "<Install QAC Mac Guardian.app>" <out.zip>
+#   bash sign-release.sh "<Install Guard & Guide.app>" <out.zip>
 #
-# The installer app is the one tools\qac-build\build.ps1 puts together (the prebuilt QAC Mac Guardian
+# The installer app is the one tools\qac-build\build.ps1 puts together (the prebuilt Guard & Guide
 # app is inside it, in Contents/Resources/qac/mac/bin). Both apps are signed, the inner one first,
 # with the hardened runtime and a secure timestamp, as notarizing requires, and the entitlements in
 # QAC.entitlements (beside this script, or QAC_ENTITLEMENTS): their scripts send Apple Events.
@@ -23,9 +23,9 @@
 set -euo pipefail
 INST="${1:?usage: sign-release.sh <installer app> <out.zip>}"
 OUTZIP="${2:?usage: sign-release.sh <installer app> <out.zip>}"
-INNER="$INST/Contents/Resources/qac/mac/bin/QAC Mac Guardian.app"
+INNER="$INST/Contents/Resources/qac/mac/bin/Guard & Guide.app"
 [ -d "$INST/Contents/MacOS" ] || { echo "No installer app at: $INST" >&2; exit 1; }
-[ -d "$INNER/Contents/MacOS" ] || { echo "The installer has no QAC Mac Guardian app inside: $INNER" >&2; exit 1; }
+[ -d "$INNER/Contents/MacOS" ] || { echo "The installer has no Guard & Guide app inside: $INNER" >&2; exit 1; }
 WORK="$(cd "$(dirname "$OUTZIP")" && pwd)"
 OUTZIP="$WORK/$(basename "$OUTZIP")"
 KC="$HOME/Library/Keychains/login.keychain-db"

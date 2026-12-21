@@ -1,6 +1,6 @@
 'use strict';
 /*
- * QAC Mac Guardian: the Scam safety lessons page (apps/shared/LESSONS.md). What can be proved off a
+ * Guard & Guide for Mac: the Scam safety lessons page (apps/shared/LESSONS.md). What can be proved off a
  * Mac is proved here from the sources: the page reads its words from lessons.json inside the app
  * (and holds none of them), handles every step kind, scene frame and scene item of the contract,
  * applies the "mac" words at every level, keeps its progress in lessons-progress.json, opens no web
@@ -140,7 +140,7 @@ test('Mac lessons: build-app.sh puts lessons.json into the app, and the app is g
   const build = read(path.join(MAC, 'build-app.sh'));
   assert.match(build, /mkdir -p [^\n]*"\$R\/qac\/shared"/);
   assert.match(build, /cp "\$REPO\/apps\/shared\/lessons\.json" "\$R\/qac\/shared\/"/);
-  assert.ok(fs.existsSync(path.join(MAC, 'bin', 'QAC Mac Guardian.app', 'Contents', 'Resources', 'qac', 'shared', 'lessons.json')), 'the prebuilt app has it');
+  assert.ok(fs.existsSync(path.join(MAC, 'bin', 'Guard & Guide.app', 'Contents', 'Resources', 'qac', 'shared', 'lessons.json')), 'the prebuilt app has it');
   // no links in the lessons: no address, nothing that opens a page, nothing sent
   assert.doesNotMatch(lessonsCode, /[a-z][a-z0-9+.-]*:\/\//i, 'no web address');
   assert.doesNotMatch(lessonsCode, /openURL|URLWithString|NSWorkspace|NSURLSession|NSURLConnection|LSOpen|NSLinkAttributeName/);

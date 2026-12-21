@@ -1,4 +1,4 @@
-// QAC Mac Guardian: the drawn parts in the QAC look (docs/DESIGN.md, "The QAC look"): white cards
+// Guard & Guide for Mac: the drawn parts in the QAC look (docs/DESIGN.md, "The QAC look"): white cards
 // on a soft grey page, one teal for what to press, the score as a ring, line icons, status dots that differ by
 // shape as well as colour, pills, tiles, cards and buttons. And the small animations: quick (well
 // under half a second), never in the way, and none at all when the Mac is set to reduce motion
@@ -956,9 +956,10 @@ static NSString *NavIcon(NSString *page) {
 - (BOOL)mouseDownCanMoveWindow { return YES; }
 @end
 
-// The QAC badge: the app icon's own plate (AppIcon.icns, cut to the plate, without the Mac icon
+// The badge: the app icon's own plate (AppIcon.icns, cut to the plate, without the Mac icon
 // grid's margin and shadow), so it is the very picture of the icon (40 points for a size of 22, the
-// sidebar's). Without the icon: "QAC" in white on a teal square with rounded corners.
+// sidebar's). Without the icon: the same picture drawn here (the ring closing on a tick, on the deep
+// blue plate; apps/brand/make-mac-icon.m).
 @implementation QBadge
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)p { return nil; }
@@ -980,7 +981,7 @@ static NSString *NavIcon(NSString *page) {
   return reps;
 }
 - (void)drawRect:(NSRect)r {
-  CGFloat fs = _fontSize > 0 ? _fontSize : 22, s = MIN(self.bounds.size.width, self.bounds.size.height);
+  CGFloat s = MIN(self.bounds.size.width, self.bounds.size.height);
   // A size of the icon at least four times as big as it is drawn here (on this screen's pixels), or
   // the biggest: made much smaller with high interpolation it stays sharp at 1x and 2x (a size only a
   // little bigger comes out soft).
@@ -989,23 +990,38 @@ static NSString *NavIcon(NSString *page) {
   for (NSBitmapImageRep *x in [QBadge iconReps]) { rep = x; if (x.pixelsWide >= need * 4) break; }
   NSSize is = rep.size;
   if (rep && is.width > 0 && is.height > 0) {
-    // The plate on the icon's 1024 grid (apps/brand/make-icon.ps1): 824 square, 100 from the left
-    // and 91.808 from the top (108.192 from the bottom), its corners 22/88 of its side. Cut to its
+    // The plate on the icon's 1024 grid (apps/brand/make-mac-icon.m): 824 square, 100 from the left
+    // and 91.808 from the top (108.192 from the bottom), its corners 28/128 of its side. Cut to its
     // rounded outline, so none of the shadow round it shows at the corners.
     NSRect from = NSMakeRect(is.width * 100.0 / 1024, is.height * 108.192 / 1024, is.width * 824.0 / 1024, is.height * 824.0 / 1024);
     NSRect to = NSMakeRect(0, 0, s, s);
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext currentContext].imageInterpolation = NSImageInterpolationHigh;
-    [[NSBezierPath bezierPathWithRoundedRect:to xRadius:s * 22 / 88 yRadius:s * 22 / 88] addClip];
+    [[NSBezierPath bezierPathWithRoundedRect:to xRadius:s * 28 / 128 yRadius:s * 28 / 128] addClip];
     [rep drawInRect:to fromRect:from operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES
               hints:@{NSImageHintInterpolation: @(NSImageInterpolationHigh)}];
     [NSGraphicsContext restoreGraphicsState];
     return;
   }
-  [(_color ?: QC(kQGreen)) setFill];
-  [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, s, s) xRadius:s / 4 yRadius:s / 4] fill];
-  NSFont *f = [NSFont systemFontOfSize:round(fs * 1.14) / 2 weight:NSFontWeightBold];
-  DrawCaps(@"QAC", f, [NSColor whiteColor], fs * 0.02, s / 2, round((s - f.capHeight) / 2));
+  // (flipped: y down, as on the plate's 120-unit grid of the design)
+  CGFloat u = s / 120.0;
+  [QC(0x0F2A3D) setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, s, s) xRadius:s * 28 / 128 yRadius:s * 28 / 128] fill];
+  NSBezierPath *ring = [NSBezierPath bezierPath];
+  [ring appendBezierPathWithArcWithCenter:NSMakePoint(60 * u, 60 * u) radius:34 * u startAngle:-20 endAngle:-80 clockwise:NO];
+  ring.lineWidth = 10 * u;
+  ring.lineCapStyle = NSLineCapStyleRound;
+  [QC(0x2DD4BF) setStroke];
+  [ring stroke];
+  NSBezierPath *tick = [NSBezierPath bezierPath];
+  [tick moveToPoint:NSMakePoint(45 * u, 61 * u)];
+  [tick lineToPoint:NSMakePoint(55 * u, 71 * u)];
+  [tick lineToPoint:NSMakePoint(76 * u, 49 * u)];
+  tick.lineWidth = 9 * u;
+  tick.lineCapStyle = NSLineCapStyleRound;
+  tick.lineJoinStyle = NSLineJoinStyleRound;
+  [[NSColor whiteColor] setStroke];
+  [tick stroke];
 }
 @end
 

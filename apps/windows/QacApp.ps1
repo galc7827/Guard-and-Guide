@@ -1,5 +1,5 @@
-# QAC Computer Guardian (Windows): the one window, in the QAC look (docs\DESIGN.md "The
-# QAC look"). "QAC Computer Guardian.exe" starts this (as administrator, with no console window).
+# Guard & Guide (Windows): the one window, in the QAC look (docs\DESIGN.md "The
+# QAC look"). "Guard and Guide.exe" starts this (as administrator, with no console window).
 # A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Scam safety, Learn about AI,
 # Settings) and the page on the right:
 #   Overview, the report and History: native WPF pages (QacPages.ps1) drawn from the report model.
@@ -514,7 +514,7 @@ function Start-QacCheck([bool]$Again) {
         return
     }
     if (-not [IO.File]::Exists($S.paths.AssessScript)) {
-        Show-ErrorScreen 'The check could not start' 'Some of the app''s files are missing. Install QAC Computer Guardian again.'
+        Show-ErrorScreen 'The check could not start' 'Some of the app''s files are missing. Install Guard & Guide again.'
         return
     }
     $problem = Get-QacDataProblem $S.paths
@@ -782,7 +782,7 @@ function Start-QacUpdates {
     }
     $u = $S.paths.UpdateScript
     if (-not [IO.File]::Exists($u) -or -not ([IO.File]::ReadAllText($u)).Contains('EmbedIn')) {
-        Show-UpdatesNote 'Updates could not open' 'Some of the app''s files are missing or too old. Install QAC Computer Guardian again.'
+        Show-UpdatesNote 'Updates could not open' 'Some of the app''s files are missing or too old. Install Guard & Guide again.'
         return
     }
     if (-not $S.frame) { return }

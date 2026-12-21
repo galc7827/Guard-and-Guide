@@ -2,9 +2,9 @@
 # be tested. No window code here. Pure ASCII. Dot-sourced by QacApp.ps1.
 
 $script:QacAppName = 'QAC Computer Guardian'
-$script:QacVersion = '2.6.3'
+$script:QacVersion = '2.7.0'
 # The release date of this version (written by tools/set-version.js from CHANGELOG.md).
-$script:QacReleaseDate = '2026-12-20'
+$script:QacReleaseDate = '2026-12-21'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'QAC Computer Guardian reminder'
 

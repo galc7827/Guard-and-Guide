@@ -11,9 +11,9 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.6.3"
+#define QAC_VERSION @"2.7.0"
 // The day it was released (written here by tools/set-version.js from CHANGELOG.md).
-#define QAC_RELEASE_DATE @"2026-12-20"
+#define QAC_RELEASE_DATE @"2026-12-21"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons

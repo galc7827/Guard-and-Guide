@@ -3,6 +3,13 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.7.0 - 2026-12-21
+
+- **A new name: Guard & Guide.** QAC Computer Guardian is now **Guard & Guide** (for Windows),
+  and QAC Mac Guardian is **Guard & Guide** (for Mac). The name says both halves: it guards the
+  computer (checks and updates) and guides you (the scam, password and AI lessons).
+- **A new icon:** the score ring closing on a tick, in place of the "QAC" letters.
+
 ## 2.6.3 - 2026-12-20
 
 - **The screens follow the work.** While updates install or a check runs, the screen scrolls to keep

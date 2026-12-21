@@ -1127,6 +1127,7 @@ test('the window: a finished check moves on to the report only from the check pa
     function Update-QacData { $script:QS.model = @{ score = 1 } }
     function Start-QacUpdates { [void]$script:shown.Add('start-updates') }
     function Set-BigIcon { }
+    function Reset-QacFollow { }
     function New-Part { @{ Text = ''; Visibility = 'Collapsed'; Content = ''; IsEnabled = $true } }
     function New-S([string]$Page) {
       $dir = Join-Path $env:TEMP ('qacflow-' + [guid]::NewGuid()); [void](New-Item -ItemType Directory $dir); $file = Join-Path $dir 'scan.json'; Set-Content $file '{}'
@@ -1134,6 +1135,7 @@ test('the window: a finished check moves on to the report only from the check pa
         child = @{ file = $file; done = @{ t = 'done' }; fatal = $null; stopped = $false; proc = $null; errTask = $null; step = '' } }
       foreach ($n in 'DlgTitle', 'DlgText', 'DlgYes', 'DlgNo', 'Overlay', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'ListCard', 'BtnStop', 'BtnRetry', 'BtnBackReport', 'UpdatesHost', 'UpdatesLock') { $S[$n] = New-Part }
       $S.DlgYes = [pscustomobject]$S.DlgYes; $S.DlgYes | Add-Member -MemberType ScriptMethod -Name Focus -Value { $true }
+      $S.CheckScreen = New-Object psobject; $S.CheckScreen | Add-Member -MemberType ScriptMethod -Name ScrollToTop -Value { }
       $script:QS = $S; $script:shown.Clear(); return $S
     }
     $r = @{}
@@ -1518,6 +1520,110 @@ test('the sidebar: Home, Last report, Updates, History, Settings, then a TRAININ
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   assert.match(app, /function Update-QacSidebarFit \{/);
   assert.match(app, /\$win\.Add_SizeChanged\(\{ Update-QacSidebarFit \}\)/);
+});
+// The sidebar (2.6.3): clear space between the name and the first page, in a full window and in a short
+// one, where the list, the "Need a hand?" card and the version line still fit.
+const SIDEBAR_FNS = ['Update-QacSidebarFit', 'Set-QacHelperContactFit', 'Measure-QacTextWidth', 'Set-QacAddressLines'];
+const sidebarLab = (body) => helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
+    $ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(WIN, 'QacApp.ps1')}', [ref]$null, [ref]$null)
+    $want = @(${SIDEBAR_FNS.map((n) => "'" + n + "'").join(', ')})
+    foreach ($fd in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $a.Name }, $true)) { . ([ScriptBlock]::Create($fd.Extent.Text)) }
+    $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
+    $script:QacVersion = '9.9.9'
+    $script:QS = @{ win = @{ ActualHeight = 900 } }
+    foreach ($n in 'NavList', 'NavTraining', 'NavLessons', 'NavHome', 'SidebarGrid', 'HelperCard', 'HelperName', 'HelperContact', 'HelperMini', 'BrandRow', 'BrandText', 'NavScroll', 'Root', 'RailVersion') { $script:QS[$n] = $w.FindName($n) }
+    $S = $script:QS
+    function Lay([double]$Wd, [double]$Ht) {
+      $S.win.ActualHeight = $Ht
+      $r = $w.Content
+      foreach ($k in 1, 2) { $r.Measure((New-Object Windows.Size $Wd, $Ht)); $r.Arrange((New-Object Windows.Rect 0, 0, $Wd, $Ht)); $r.UpdateLayout(); $S.sidebarKey = $null; Update-QacSidebarFit }
+      $r.Measure((New-Object Windows.Size $Wd, $Ht)); $r.Arrange((New-Object Windows.Rect 0, 0, $Wd, $Ht)); $r.UpdateLayout()
+    }
+    function Top($el) { return $el.TranslatePoint((New-Object Windows.Point 0, 0), $S.Root).Y }
+    ${body}`);
+
+test('the sidebar: clear space between the name and the first page (a full window and a short one), and everything still fits', { skip, timeout: 120000 }, () => {
+  const out = sidebarLab(`$S.HelperName.Text = 'Pat Example'; $S.contactText = 'an.example.company.name.here@example.com'
+    $r = [ordered]@{}
+    foreach ($size in @(@(1100, 900), @(1100, 600))) {
+      Lay $size[0] $size[1]
+      $brandEnd = (Top $S.BrandRow) + $S.BrandRow.ActualHeight
+      $r['h' + $size[1]] = @{ gap = [Math]::Round((Top $S.NavHome) - $brandEnd, 1); navEnd = (Top $S.NavScroll) + $S.NavScroll.ActualHeight; card = (Top $S.HelperCard); cardEnd = (Top $S.HelperCard) + $S.HelperCard.ActualHeight
+        version = (Top $S.RailVersion); versionEnd = (Top $S.RailVersion) + $S.RailVersion.ActualHeight; navShown = $S.NavScroll.ActualHeight; cardShown = [string]$S.HelperCard.Visibility }
+    }
+    ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
+  // A full window: 46 between them (it was 28, too close); a short one: 30 (it was 14).
+  assert.ok(out.h900.gap >= 44, 'a full window: clear space under the name (' + out.h900.gap + ')');
+  assert.ok(out.h600.gap >= 28, 'a short window: still clear space under the name (' + out.h600.gap + ')');
+  for (const [k, h] of [['h900', 900], ['h600', 600]]) {
+    const o = out[k];
+    assert.equal(o.cardShown, 'Visible', k + ': the card shows');
+    assert.ok(o.navShown > 80, k + ': the page list has room (it scrolls if it needs to)');
+    assert.ok(o.navEnd <= o.card + 0.5, k + ': the list ends above the card');
+    assert.ok(o.cardEnd <= o.version + 0.5, k + ': the card ends above the version line');
+    assert.ok(o.versionEnd <= h, k + ': the version line is inside the window');
+  }
+  const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
+  assert.match(xaml, /<StackPanel x:Name="NavList" Margin="0,46,0,0">/, 'the window starts with the same space Update-QacSidebarFit gives a full window');
+});
+
+// "Need a hand?" (2.6.3): a long email address stays on one line, a little smaller (never below 10 px);
+// longer still it goes on two lines, broken only after the "@", never inside the domain. Made-up
+// addresses only (the privacy test forbids real ones).
+test('Need a hand?: a long contact fits the card on one line, a little smaller; longer still it breaks only after the "@" (a full window and a short one)', { skip, timeout: 120000 }, () => {
+  const contacts = ['555-0100', 'pat@example.com', 'help.desk.repairs@example.com', 'an.example.company.name.here@example.com',
+    'Call 555-0100 on weekday evenings after six, or leave a message', 'an.extremely.long.made.up.example.name.for.testing.only@example.com'];
+  const out = sidebarLab(`$S.HelperName.Text = 'Pat Example'
+    $r = New-Object Collections.ArrayList
+    foreach ($size in @(@(1100, 900), @(1100, 600))) {
+      foreach ($c in @(${contacts.map((c) => "'" + c + "'").join(', ')})) {
+        $S.contactText = $c
+        Lay $size[0] $size[1]
+        $tb = $S.HelperContact
+        $lines = @(); $cur = ''
+        foreach ($i in $tb.Inlines) { if ($i -is [Windows.Documents.LineBreak]) { $lines += $cur; $cur = '' } else { $cur += $i.Text } }
+        $lines += $cur
+        $widths = @($lines | ForEach-Object { [Math]::Round((Measure-QacTextWidth $tb $_ $tb.FontSize), 1) })
+        [void]$r.Add(@{ h = $size[1]; contact = $c; size = $tb.FontSize; wrap = [string]$tb.TextWrapping; lines = @($lines); widths = $widths; room = [Math]::Round($tb.ActualWidth, 1); height = $tb.ActualHeight; nameLeft = $S.HelperName.TranslatePoint((New-Object Windows.Point 0, 0), $S.HelperCard).X; contactLeft = $tb.TranslatePoint((New-Object Windows.Point 0, 0), $S.HelperCard).X })
+      }
+    }
+    ConvertTo-Json -Compress -Depth 4 -InputObject @($r)`);
+  assert.equal(out.length, contacts.length * 2);
+  for (const o of out) {
+    const at = o.h + ' tall, ' + o.contact + ': ';
+    assert.ok(o.size >= 10 && o.size <= 14, at + 'between 10 and 14 px (' + o.size + ')');
+    assert.equal(o.contactLeft, o.nameLeft, at + 'lined up with the name');
+    if (o.wrap === 'NoWrap') for (const wd of o.widths) assert.ok(wd <= o.room + 0.5, at + 'each line fits the card (' + wd + ' in ' + o.room + ')');
+  }
+  const by = (c) => out.filter((o) => o.contact === c);
+  for (const o of [...by('555-0100'), ...by('pat@example.com')]) assert.deepEqual([o.size, o.wrap, o.lines], [14, 'NoWrap', [o.contact]], 'short: as it was, 14 px on one line');
+  // Easy to read before small: one line down to 12 px, else two lines after the "@" at 12 px or more.
+  for (const o of by('help.desk.repairs@example.com')) {
+    assert.equal(o.wrap, 'NoWrap');
+    assert.ok(o.size >= 12, 'never below 12 px when two lines after the "@" fit at 12 (' + o.size + ')');
+    if (o.lines.length > 1) assert.deepEqual(o.lines, ['help.desk.repairs@', 'example.com'], 'two lines, broken only after the "@"');
+  }
+  for (const o of by('an.example.company.name.here@example.com')) {
+    assert.deepEqual(o.lines, ['an.example.company.name.here@', 'example.com'], 'two lines, broken only after the "@"');
+    assert.equal(o.wrap, 'NoWrap', 'the domain is never broken');
+  }
+  for (const o of by('Call 555-0100 on weekday evenings after six, or leave a message')) assert.deepEqual([o.size, o.wrap], [14, 'Wrap'], 'words that cannot fit wrap at their spaces, as before');
+  for (const o of by('an.extremely.long.made.up.example.name.for.testing.only@example.com')) {
+    assert.deepEqual([o.size, o.lines[0]], [10, 'an.extremely.long.made.up.example.name.for.testing.only@'], 'too long for any size: 10 px, and the first break is still after the "@"');
+  }
+});
+// Following the work (2.6.3): the check page keeps the part being checked in view, with the shared
+// rule of collect\WindowParts.ps1 (never fighting the person's scrolling; tested in update.test.js).
+test('the check page follows the part being checked, and shows a new check and what went wrong from the top', () => {
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /\$S\.checkFollow = New-QacFollow \$S\.CheckScreen/);
+  const rows = app.match(/function Update-GroupRows \{[\s\S]*?\r?\n\}/)[0];
+  assert.match(rows, /\$working = \$null/, 'no row from before');
+  assert.match(rows, /if \(\$gs\.state -eq 'running'\) \{ \$working = \$row \}/);
+  assert.match(rows, /if \(\$working -and \$S\.checking\) \{ Invoke-QacFollow \$S\.checkFollow \$working \}/);
+  assert.match(app, /Show-Page 'checking'\r?\n\s*Reset-QacFollow \$S\.checkFollow\r?\n\s*\$S\.CheckScreen\.ScrollToTop\(\)/, 'a new check starts at the top');
+  const err = app.match(/function Show-ErrorScreen[\s\S]*?\r?\n\}/)[0];
+  assert.match(err, /Reset-QacFollow \$S\.checkFollow\r?\n\s*\$S\.CheckScreen\.ScrollToTop\(\)/, 'what went wrong shows at the top');
 });
 
 // The update screens (collect\UpdateWindow.ps1) are drawn in the app's look: the theme goes on after the

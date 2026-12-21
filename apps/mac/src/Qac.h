@@ -11,7 +11,7 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.6.2"
+#define QAC_VERSION @"2.6.3"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
@@ -301,6 +301,12 @@ NSColor *QStatusColor(NSString *s);
 @property double checkFracShown, workFracShown;
 @property (strong) NSMutableArray *groupShown;
 @property BOOL celebrated, checkDoneShown;
+// work in progress follows itself (followApply), never against the person's own scrolling
+@property (weak) NSView *followView;              // the row working now (nil with a key: the result at the top)
+@property (copy) NSString *followKey;             // what is followed ("work 2", "check end"); nil: nothing
+@property BOOL followPaused, followLiveOn, followEndDone;   // they scrolled away; a live scroll; the end shown
+@property double followUserAt;                    // when the person last scrolled (seconds)
+@property (strong) id followMonitor;              // the wheel and keys, seen as they come
 // the Passwords page (QacPassword.m): what is typed lives only in the box while the page is open
 @property (strong) JSContext *pwCtx;
 @property (strong) NSDictionary *pwInfo;                // lessons, examples, page wording
@@ -355,6 +361,8 @@ NSColor *QStatusColor(NSString *s);
 - (void)uninstallPressed:(id)s;
 - (NSTask *)spawnScript:(NSString *)script args:(NSArray *)args extraEnv:(NSDictionary *)extra;
 - (void)layoutHelpCard;
+- (void)followRow:(NSView *)v key:(NSString *)key;
+- (void)followApply;
 - (void)mainPressed:(id)s;
 - (void)secondPressed:(id)s;
 @end

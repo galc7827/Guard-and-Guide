@@ -415,3 +415,102 @@ function Register-QacPressFeedback {
     }
     [Windows.EventManager]::RegisterClassHandler([Windows.Controls.Primitives.ButtonBase], [Windows.UIElement]::PreviewMouseLeftButtonDownEvent, $h, $true)
 }
+
+# ------------------------------------------------------------------------- following the work
+# A screen that shows work as it happens (the check, the updates) keeps the step being worked on in
+# view: when it changes or grows, the screen scrolls just enough to show it. It never fights the
+# person: once they scroll by hand (the mouse wheel, the scroll bar, the keys, a finger) it stops
+# following, and follows again when they scroll back to the bottom or to that step, or after 15
+# seconds without them scrolling. Only the person's own input marks a scroll as theirs: the screen's
+# own scrolls, and the list growing, come with none.
+
+# Starts following on a ScrollViewer. Returns its state, for Invoke-QacFollow and Reset-QacFollow.
+function New-QacFollow($Scroll) {
+    $st = @{ sv = $Scroll; target = $null; paused = $false; dragging = $false; touching = $false
+        lastHand = [DateTime]::MinValue; handUntil = [DateTime]::MinValue; pauseSeconds = 15.0 }
+    # The person's hand is on it: holding the scroll bar or the screen, or scrolled a moment ago.
+    $st.busy = { $st.dragging -or $st.touching -or [DateTime]::UtcNow -lt $st.handUntil }.GetNewClosure()
+    # The step being followed is in full view, or the screen is at its bottom.
+    $st.inView = {
+        $sv = $st.sv
+        if ($sv.ScrollableHeight -le 0 -or $sv.VerticalOffset -ge $sv.ScrollableHeight - 4) { return $true }
+        $el = $st.target
+        if (-not $el -or -not $el.IsVisible) { return $false }
+        try {
+            $r = $el.TransformToAncestor($sv).TransformBounds((New-Object Windows.Rect 0, 0, $el.ActualWidth, $el.ActualHeight))
+            return ($r.Top -ge -1 -and $r.Bottom -le $sv.ViewportHeight + 1)
+        } catch { return $false }
+    }.GetNewClosure()
+    # Paused: after 15 seconds without the person scrolling, it follows again.
+    $t = New-Object Windows.Threading.DispatcherTimer
+    $t.Interval = [TimeSpan]::FromMilliseconds(500)
+    $t.Add_Tick({
+        param($s, $e)
+        if (-not $st.paused) { $s.Stop(); return }
+        if ((& $st.busy) -or ([DateTime]::UtcNow - $st.lastHand).TotalSeconds -lt $st.pauseSeconds) { return }
+        $st.paused = $false
+        $s.Stop()
+        $el = $st.target
+        try { if ($el -and $el.IsVisible) { $el.BringIntoView() } } catch {}
+    }.GetNewClosure())
+    $st.timer = $t
+    # The person's input. A scroll right after it (or while they hold the bar or the screen) is theirs.
+    $soon = { param([double]$Seconds) $st.handUntil = [DateTime]::UtcNow.AddSeconds($Seconds) }.GetNewClosure()
+    $Scroll.AddHandler([Windows.UIElement]::PreviewMouseWheelEvent, [Windows.Input.MouseWheelEventHandler]{ param($s, $e) & $soon 1 }.GetNewClosure(), $true)
+    $Scroll.AddHandler([Windows.UIElement]::PreviewKeyDownEvent, [Windows.Input.KeyEventHandler]{
+        param($s, $e)
+        if (@('Up', 'Down', 'PageUp', 'PageDown', 'Home', 'End', 'Space', 'Tab') -contains [string]$e.Key) { & $soon 1 }
+    }.GetNewClosure(), $true)
+    $Scroll.AddHandler([Windows.UIElement]::PreviewMouseDownEvent, [Windows.Input.MouseButtonEventHandler]{
+        param($s, $e)
+        $d = $e.OriginalSource
+        while ($d -and -not [object]::ReferenceEquals($d, $s)) {
+            if ($d -is [Windows.Controls.Primitives.ScrollBar]) { $st.dragging = $true; return }
+            $d = $(if ($d -is [Windows.Media.Visual]) { [Windows.Media.VisualTreeHelper]::GetParent($d) } else { $null })
+        }
+    }.GetNewClosure(), $true)
+    $letGo = [Windows.Input.MouseButtonEventHandler]{ param($s, $e) if ($st.dragging) { $st.dragging = $false; & $soon 0.5 } }.GetNewClosure()
+    $Scroll.AddHandler([Windows.UIElement]::PreviewMouseUpEvent, $letGo, $true)
+    $Scroll.AddHandler([Windows.Input.Mouse]::LostMouseCaptureEvent, [Windows.Input.MouseEventHandler]{ param($s, $e) if ($st.dragging) { $st.dragging = $false; & $soon 0.5 } }.GetNewClosure(), $true)
+    $Scroll.AddHandler([Windows.UIElement]::PreviewTouchDownEvent, [EventHandler[Windows.Input.TouchEventArgs]]{ param($s, $e) $st.touching = $true }.GetNewClosure(), $true)
+    # A flick keeps the screen moving for a moment after the finger lifts.
+    $Scroll.AddHandler([Windows.UIElement]::PreviewTouchUpEvent, [EventHandler[Windows.Input.TouchEventArgs]]{ param($s, $e) $st.touching = $false; & $soon 3 }.GetNewClosure(), $true)
+    $Scroll.AddHandler([Windows.UIElement]::ManipulationDeltaEvent, [EventHandler[Windows.Input.ManipulationDeltaEventArgs]]{ param($s, $e) & $soon 3 }.GetNewClosure(), $true)
+    # A scroll of this screen (not of a list inside it) by the person: following stops, unless it
+    # left the step in view or the screen at its bottom.
+    $Scroll.Add_ScrollChanged({
+        param($s, $e)
+        if (-not [object]::ReferenceEquals($e.OriginalSource, $s) -or $e.VerticalChange -eq 0) { return }
+        if (-not (& $st.busy)) { return }
+        $st.lastHand = [DateTime]::UtcNow
+        $st.paused = -not (& $st.inView)
+        if ($st.paused) { $st.timer.Start() } else { $st.timer.Stop() }
+    }.GetNewClosure())
+    return $st
+}
+
+# Follows an element (the step being worked on): it is scrolled into view, just enough, once the
+# screen has laid it out; not while the person has taken over.
+function Invoke-QacFollow($Follow, $El) {
+    if (-not $Follow -or -not $El) { return }
+    $st = $Follow
+    $st.target = $El
+    if (& $st.busy) { return }
+    if ($st.paused) {
+        if (([DateTime]::UtcNow - $st.lastHand).TotalSeconds -lt $st.pauseSeconds) { return }
+        $st.paused = $false
+        $st.timer.Stop()
+    }
+    [void]$El.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Loaded, [Action]{
+        if ($st.paused -or (& $st.busy) -or -not [object]::ReferenceEquals($st.target, $El)) { return }
+        try { if ($El.IsVisible) { $El.BringIntoView() } } catch {}
+    }.GetNewClosure())
+}
+
+# Stops following (the work is done, or starts again): nothing followed, nothing paused.
+function Reset-QacFollow($Follow) {
+    if (-not $Follow) { return }
+    $Follow.target = $null
+    $Follow.paused = $false
+    $Follow.timer.Stop()
+}

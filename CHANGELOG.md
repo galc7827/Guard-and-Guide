@@ -3,6 +3,15 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.6.3 - 2026-12-20
+
+- **The screens follow the work.** While updates install or a check runs, the screen scrolls to keep
+  the step being worked on in view. Scrolling by hand pauses it; it picks up again when you scroll back
+  to that step, or after 15 seconds. When the work is done the result shows from the top, as before.
+- **More room under the name in the sidebar,** so the pages no longer sit right under it.
+- **A long phone or email in "Need a hand?" fits the card.** It stays on one line, a little smaller;
+  a very long address goes on two lines, broken only after the "@", never inside the name of the site.
+
 ## 2.6.2 - 2026-12-20
 
 - **The report never says two things about one program.** A program the report calls outdated

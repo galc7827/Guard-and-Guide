@@ -1050,6 +1050,135 @@ $app.Shutdown()
 [Console]::Out.WriteLine('DONE')
 `;
 
+// Following the work (2.6.3, collect\WindowParts.ps1): a screen that shows work as it happens keeps the
+// step being worked on in view, but never fights the person. A hand scroll (the wheel, the scroll bar,
+// the keys) stops it; scrolling back to the bottom or to that step, or 15 seconds without scrolling,
+// starts it again. The screen's own scrolls are never taken for the person's.
+const FOLLOW_LAB = String.raw`param([string]$Parts)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework
+. $Parts
+$w = New-Object Windows.Window
+$w.Width = 500; $w.Height = 400; $w.WindowStartupLocation = 'Manual'; $w.Left = -20000; $w.Top = -20000; $w.ShowInTaskbar = $false; $w.ShowActivated = $false
+$sv = New-Object Windows.Controls.ScrollViewer
+$sv.VerticalScrollBarVisibility = 'Auto'
+$list = New-Object Windows.Controls.StackPanel
+$rows = @()
+for ($i = 0; $i -lt 30; $i++) { $b = New-Object Windows.Controls.Border; $b.Height = 50; $t = New-Object Windows.Controls.TextBlock; $t.Text = "Row $i"; $b.Child = $t; [void]$list.Children.Add($b); $rows += $b }
+$sv.Content = $list
+$w.Content = $sv
+$w.Show()
+function Pump([double]$Sec) {
+    $end = (Get-Date).AddSeconds($Sec)
+    do {
+        $f = New-Object Windows.Threading.DispatcherFrame
+        [void]$w.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{ $f.Continue = $false }.GetNewClosure())
+        [Windows.Threading.Dispatcher]::PushFrame($f)
+        Start-Sleep -Milliseconds 30
+    } while ((Get-Date) -lt $end)
+}
+function Check([string]$Name, [bool]$Ok, [string]$Detail = '') { [Console]::Out.WriteLine('CHECK|' + $Name + '|' + $Ok + '|' + $Detail) }
+function Shown($el) { $r = $el.TransformToAncestor($sv).TransformBounds((New-Object Windows.Rect 0, 0, $el.ActualWidth, $el.ActualHeight)); return ($r.Top -ge -1 -and $r.Bottom -le $sv.ViewportHeight + 1) }
+function Bottom($el) { return $el.TransformToAncestor($sv).TransformBounds((New-Object Windows.Rect 0, 0, $el.ActualWidth, $el.ActualHeight)).Bottom }
+# The person's mouse wheel, as Windows sends it: first down through the screen, then back up to it.
+function Wheel([int]$Delta) {
+    foreach ($ev in @([Windows.UIElement]::PreviewMouseWheelEvent, [Windows.UIElement]::MouseWheelEvent)) {
+        $a = New-Object Windows.Input.MouseWheelEventArgs ([Windows.Input.Mouse]::PrimaryDevice, 0, $Delta)
+        $a.RoutedEvent = $ev
+        $rows[3].RaiseEvent($a)
+    }
+}
+function Mouse($El, $Ev) { $a = New-Object Windows.Input.MouseButtonEventArgs ([Windows.Input.Mouse]::PrimaryDevice, 0, [Windows.Input.MouseButton]::Left); $a.RoutedEvent = $Ev; $El.RaiseEvent($a) }
+function Key([string]$K) { $a = New-Object Windows.Input.KeyEventArgs ([Windows.Input.Keyboard]::PrimaryDevice, [Windows.PresentationSource]::FromVisual($w), 0, [Windows.Input.Key]$K); $a.RoutedEvent = [Windows.UIElement]::PreviewKeyDownEvent; $rows[3].RaiseEvent($a) }
+Pump 0.3
+$f = New-QacFollow $sv
+# The working row changes: it is scrolled into view, just enough (to the bottom edge, not past it).
+Invoke-QacFollow $f $rows[20]; Pump 0.3
+Check 'follows the working row' ((Shown $rows[20]) -and $sv.VerticalOffset -gt 0) $sv.VerticalOffset
+Check 'just enough: the row sits at the bottom edge' ([Math]::Abs((Bottom $rows[20]) - $sv.ViewportHeight) -lt 2) (Bottom $rows[20])
+Invoke-QacFollow $f $rows[21]; Pump 0.3
+Check 'follows the next row' (Shown $rows[21])
+# The person scrolls up with the wheel: following stops, and the next row change leaves the screen alone.
+for ($i = 0; $i -lt 6; $i++) { Wheel 120; Pump 0.05 }
+Pump 0.3
+$at = $sv.VerticalOffset
+Check 'the wheel scrolled the screen' ($at -lt 600 -and -not (Shown $rows[21])) $at
+Check 'a hand scroll pauses following' $f.paused
+Invoke-QacFollow $f $rows[22]; Pump 1.2
+Invoke-QacFollow $f $rows[22]; Pump 0.3
+Check 'paused: no auto-scroll' ($sv.VerticalOffset -eq $at -and -not (Shown $rows[22])) $sv.VerticalOffset
+# 15 seconds without scrolling: it follows again by itself.
+$f.lastHand = [DateTime]::UtcNow.AddSeconds(-16); Pump 1
+Check 'after 15 s without scrolling it follows again' ((Shown $rows[22]) -and -not $f.paused) $sv.VerticalOffset
+# Scrolled away, then back to the bottom by hand: it follows again.
+for ($i = 0; $i -lt 6; $i++) { Wheel 120; Pump 0.05 }
+Pump 0.3
+Check 'paused again' $f.paused
+for ($i = 0; $i -lt 40; $i++) { Wheel -120; Pump 0.03 }
+Pump 0.3
+Check 'scrolled back to the bottom: following again' (-not $f.paused) $sv.VerticalOffset
+Pump 1.1
+Invoke-QacFollow $f $rows[12]; Pump 0.3
+Check 'and it follows the next change' (Shown $rows[12]) $sv.VerticalOffset
+# Scrolled away, then back to the working row by hand (not the bottom): it follows again.
+for ($i = 0; $i -lt 8; $i++) { Wheel 120; Pump 0.05 }
+Pump 0.3
+$p1 = $f.paused
+Wheel -120; $sv.ScrollToVerticalOffset($rows[12].TranslatePoint((New-Object Windows.Point 0, 0), $list).Y - 20); Pump 0.3
+Check 'scrolled back to the working row: following again' ($p1 -and -not $f.paused) $sv.VerticalOffset
+# Holding the scroll bar: no auto-scroll meanwhile; dragging it away pauses.
+Pump 1.1
+$bar = $sv.Template.FindName('PART_VerticalScrollBar', $sv)
+Mouse $bar ([Windows.UIElement]::PreviewMouseDownEvent)
+$before = $sv.VerticalOffset
+Invoke-QacFollow $f $rows[29]; Pump 0.3
+Check 'holding the scroll bar: no auto-scroll' ($sv.VerticalOffset -eq $before -and $f.dragging) $sv.VerticalOffset
+$sv.ScrollToTop(); Pump 0.3
+Mouse $bar ([Windows.UIElement]::PreviewMouseUpEvent)
+Check 'dragging the bar away pauses' ($f.paused -and -not $f.dragging)
+# The keys (Page Up and so on) count as the person's too.
+Reset-QacFollow $f; Pump 0.6
+Invoke-QacFollow $f $rows[25]; Pump 0.3
+Key 'PageUp'; $sv.ScrollToTop(); Pump 0.3
+Check 'a key scroll pauses following' $f.paused
+# The screen's own scroll (no hand on it) never counts as the person's.
+Reset-QacFollow $f; Pump 1.1
+$sv.ScrollToTop(); Pump 0.3
+Check 'the screen''s own scroll is not taken for the person''s' (-not $f.paused)
+Invoke-QacFollow $f $rows[27]; Pump 0.3
+Check 'so it keeps following' (Shown $rows[27])
+# Done: nothing is followed any more, and the result shows at the top.
+Reset-QacFollow $f; $sv.ScrollToTop(); Pump 0.3
+Check 'reset: nothing followed or paused' (($null -eq $f.target) -and -not $f.paused -and $sv.VerticalOffset -eq 0)
+$w.Close()
+[Console]::Out.WriteLine('DONE')
+`;
+
+test('following the work: the working row is scrolled into view; a hand scroll (wheel, scroll bar, keys) pauses it; back at the bottom or the row, or 15 s later, it follows again', { skip: !onWindows && 'Windows only', timeout: 120000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-follow-'));
+  try {
+    const script = path.join(dir, 'follow.ps1');
+    fs.writeFileSync(script, FOLLOW_LAB, 'utf8');
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Parts', path.join(path.dirname(UPDATE), 'WindowParts.ps1')], { encoding: 'utf8', timeout: 100000 });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stderr.trim(), '', r.stderr);
+    const lines = r.stdout.split(/\r?\n/).filter((l) => l.startsWith('CHECK|'));
+    assert.equal(lines.length, 17, r.stdout);
+    for (const l of lines) { const p = l.split('|'); assert.equal(p[2], 'True', p[1] + ' ' + (p[3] || '')); }
+    assert.match(r.stdout, /DONE/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('following the work: the update work screen follows the running step and stops at the end, with the result at the top', () => {
+  const uw = fs.readFileSync(path.join(path.dirname(UPDATE), 'UpdateWindow.ps1'), 'utf8');
+  assert.match(uw, /\$S\.workFollow = New-QacFollow \$S\.WorkScreen/, 'set up once the screens are built (the window, and inside the app)');
+  assert.match(uw, /\$S\.WorkScreen\.Visibility = 'Visible'\r?\n\s*Reset-QacFollow \$S\.workFollow/, 'a new run starts afresh');
+  const rows = uw.match(/function Update-TaskRows \{[\s\S]*?\r?\n\}/)[0];
+  assert.match(rows, /if \(\$current -and -not \$S\.finished\) \{ Invoke-QacFollow \$S\.workFollow \$S\.taskRows\[\$current - 1\]\.el \}/, 'every refresh follows the running step');
+  assert.ok(!/BringIntoView/.test(rows), 'no scrolling of its own that would fight the person');
+  assert.equal((uw.match(/Reset-QacFollow \$S\.workFollow\r?\n\s*\$S\.WorkScreen\.ScrollToTop\(\)/g) || []).length, 2, 'done (both looks): no more following, the result at the top');
+});
+
 test('embedded mode: the update screens run inside another window (choose, confirm, work, done), nothing opens on its own', { skip: !onWindows && 'Windows only', timeout: 400000 }, () => {
   const f = fixtures();
   try {

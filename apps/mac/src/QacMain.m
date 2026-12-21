@@ -131,7 +131,9 @@ static NSString *JSONString(NSString *t) {
   tag.selectable = NO;
   tag.frame = NSMakeRect(tx, NSMaxY(n.frame) + 1, tw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
   [rail addSubview:tag];
-  y = MAX(54 + bs.height, NSMaxY(tag.frame)) + (tight ? 14 : 24);
+  // (clear space under the name and tagline before the first page; a little less in a short window,
+  // so that the list and "Need a hand?" still fit there)
+  y = MAX(54 + bs.height, NSMaxY(tag.frame)) + (tight ? 20 : 42);
   }
   CGFloat bh = tight ? 36 : 44;
   self.railTraining = nil;
@@ -177,6 +179,27 @@ static NSString *JSONString(NSString *t) {
   [self placeHelpCard];
 }
 
+// "Need a hand?": easy to read before small. The phone or email on one line, its letters made just
+// small enough (14 down to 12 points); else an address on two lines, broken only after its "@"
+// (never inside the domain), at 12 points or more; only then smaller: one line down to 10, then
+// two lines down to 9 (past that the domain wraps where it must). w: the room for the words.
+static CGFloat QContactW(NSString *s, CGFloat fs) { return ceil([s sizeWithAttributes:@{NSFontAttributeName: QF(fs, NO)}].width); }
+static NSString *QHelpContactFit(NSString *contact, CGFloat w, CGFloat *size) {
+  NSString *s = contact ?: @"";
+  NSRange at = [s rangeOfString:@"@" options:NSBackwardsSearch];
+  BOOL mail = at.location != NSNotFound && at.location > 0 && NSMaxRange(at) < s.length;
+  NSString *a = mail ? [s substringToIndex:NSMaxRange(at)] : @"", *b = mail ? [s substringFromIndex:NSMaxRange(at)] : @"";
+  NSString *two = [NSString stringWithFormat:@"%@\n%@", a, b];
+  for (CGFloat fs = 14; fs >= 12; fs -= 0.5) if (QContactW(s, fs) <= w) { *size = fs; return s; }
+  if (mail) for (CGFloat fs = 14; fs >= 12; fs -= 0.5) if (QContactW(a, fs) <= w && QContactW(b, fs) <= w) { *size = fs; return two; }
+  for (CGFloat fs = 11.5; fs >= 10; fs -= 0.5) if (QContactW(s, fs) <= w) { *size = fs; return s; }
+  if (!mail) { *size = 10; return s; }
+  CGFloat fs = 11.5;
+  while (fs > 9 && (QContactW(a, fs) > w || QContactW(b, fs) > w)) fs -= 0.5;
+  *size = fs;
+  return two;
+}
+
 // The "Need a hand?" card above the version, made again from the helper file (at the start, and at
 // once when Settings saves or removes it): none when there is no valid file.
 - (void)placeHelpCard {
@@ -198,7 +221,10 @@ static NSString *JSONString(NSString *t) {
     [card addSubview:c1];
     // plain text, never a link: labels that cannot be clicked or followed
     self.helpName = QText(card, hp[@"name"], QF(15, YES), QC(kQInk), 16, 36, card.frame.size.width - 32);
-    self.helpContact = QText(card, hp[@"contact"], QF(14, NO), QC(kQText3), 16, NSMaxY(self.helpName.frame) + 2, card.frame.size.width - 32);
+    // (a label keeps 2 points each side of its words)
+    CGFloat cfs = 14;
+    NSString *cs = QHelpContactFit(hp[@"contact"], card.frame.size.width - 32 - 6, &cfs);
+    self.helpContact = QText(card, cs, QF(cfs, NO), QC(kQText3), 16, NSMaxY(self.helpName.frame) + 2, card.frame.size.width - 32);
     for (NSTextField *t in @[self.helpName, self.helpContact]) { t.selectable = NO; t.allowsEditingTextAttributes = NO; }
     CGFloat ch = NSMaxY(self.helpContact.frame) + 14;
     card.frame = NSMakeRect(16, self.railVersion.frame.origin.y - 24 - ch, kQRailW - 32, ch);
@@ -353,6 +379,16 @@ static NSString *JSONString(NSString *t) {
   self.col = [[QFlip alloc] initWithFrame:NSMakeRect(0, kQTop, QW, 100)];
   [self.doc addSubview:self.col];
   [content addSubview:self.scroll];
+  // Work in progress follows itself, never against the person (followApply): their scrolling is
+  // seen as it happens: the trackpad and the scroll bar (live scrolling), the wheel, and the keys
+  // that scroll. The app's own scrolling is none of these.
+  for (NSString *n in @[NSScrollViewWillStartLiveScrollNotification, NSScrollViewDidLiveScrollNotification, NSScrollViewDidEndLiveScrollNotification])
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(followLive:) name:n object:self.scroll];
+  __weak QApp *fme = self;
+  self.followMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel | NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) {
+    [fme followSaw:e];
+    return e;
+  }];
   // the sidebar over the page (a scroll view may draw past its own edge, under a neighbour)
   [self makeRail:h];
   [root addSubview:self.railView positioned:NSWindowAbove relativeTo:nil];
@@ -544,6 +580,11 @@ static NSString *JSONString(NSString *t) {
   // drawing the same one again, as its progress changes, does not.
   if (![p isEqualToString:@"lessons"]) [self lessonsStop];
   self.entering = ![_lastKey isEqualToString:key];
+  // (what the page follows is said again by its builder: followRow:key:; a new page or screen
+  // starts with nothing waiting on the person)
+  self.followView = nil;
+  self.followKey = nil;
+  if (self.entering) { self.followPaused = NO; self.followUserAt = 0; self.followEndDone = NO; }
   for (NSView *v in [self.col.subviews copy]) [v removeFromSuperview];
   self.col.frame = NSMakeRect(self.col.frame.origin.x, kQTop, QW, 100);
   [self hideBar];
@@ -569,9 +610,84 @@ static NSString *JSONString(NSString *t) {
     [self.scroll.contentView scrollToPoint:NSMakePoint(0, 0)];
     [self.scroll reflectScrolledClipView:self.scroll.contentView];
   }
+  [self followApply];
   if (self.entering) QEnterColumn(self.col, self.scroll.contentView.bounds.size.height + 40);
   _lastKey = key;
   self.entering = NO;
+}
+
+// ---- Work in progress follows itself: the Updates list (and its search for updates) and the
+// check's parts keep the row that is working in view. When the work moves on, the page scrolls
+// just enough to show the new row; when it ends, the result at the top is shown (once). The
+// person's own scrolling always wins: while they scroll nothing moves, and once they have
+// scrolled away the page waits until the working row is back in view or until kQFollowWait
+// seconds pass without them scrolling.
+static const double kQFollowWait = 15;
+
+// A builder: v is the row working now (nil with a key: the work has ended, the result is at the top).
+- (void)followRow:(NSView *)v key:(NSString *)key {
+  self.followView = v;
+  self.followKey = key;
+  if (v) self.followEndDone = NO;
+}
+
+// The person scrolled (or is scrolling): the page stops following.
+- (void)followUserScrolled {
+  self.followUserAt = [[NSDate date] timeIntervalSince1970];
+  self.followPaused = YES;
+}
+- (void)followLive:(NSNotification *)n {
+  self.followLiveOn = ![n.name isEqualToString:NSScrollViewDidEndLiveScrollNotification];
+  [self followUserScrolled];
+}
+- (void)followSaw:(NSEvent *)e {
+  if (e.window != self.win || !self.scroll) return;
+  if (e.type == NSEventTypeScrollWheel) {
+    if (NSPointInRect([self.scroll convertPoint:e.locationInWindow fromView:nil], self.scroll.bounds)) [self followUserScrolled];
+    return;
+  }
+  // the keys that scroll a page (not while typing in a box)
+  if ([self.win.firstResponder isKindOfClass:[NSText class]] || e.charactersIgnoringModifiers.length != 1) return;
+  unichar c = [e.charactersIgnoringModifiers characterAtIndex:0];
+  if (c == NSPageUpFunctionKey || c == NSPageDownFunctionKey || c == NSHomeFunctionKey || c == NSEndFunctionKey ||
+      c == NSUpArrowFunctionKey || c == NSDownArrowFunctionKey || c == ' ') [self followUserScrolled];
+}
+
+// What is followed is in view: the whole working row (or the page's foot, under it), or the top.
+- (BOOL)followShown {
+  NSRect b = self.scroll.contentView.bounds;
+  if (!self.followView) return b.origin.y <= 1;
+  NSRect r = [self.followView convertRect:self.followView.bounds toView:self.doc];
+  CGFloat maxY = MAX(0, self.doc.frame.size.height - b.size.height);
+  return (NSMinY(r) >= NSMinY(b) && NSMaxY(r) <= NSMaxY(b)) || b.origin.y >= maxY - 1;
+}
+
+// After each drawing of the page, and every tick.
+- (void)followApply {
+  NSView *v = self.followView;
+  if (!self.followKey.length || !self.scroll || !self.doc || (v && v.window != self.win)) return;
+  double idle = [[NSDate date] timeIntervalSince1970] - self.followUserAt;
+  // they are scrolling now (a scroll bar held still counts; one never let go is given up after 30 s)
+  if ((self.followLiveOn && idle < 30) || idle < 0.5) return;
+  // back at the working row, or long enough without scrolling: the page follows again
+  if (self.followPaused && (idle >= kQFollowWait || [self followShown])) self.followPaused = NO;
+  if (self.followPaused || idle < 1.0 || (!v && self.followEndDone)) return;
+  NSClipView *cv = self.scroll.contentView;
+  NSRect b = cv.bounds;
+  CGFloat maxY = MAX(0, self.doc.frame.size.height - b.size.height), y = b.origin.y;
+  if (v) {
+    // just enough to show the row, with a little room around it
+    NSRect r = [v convertRect:v.bounds toView:self.doc];
+    if (NSMaxY(r) + 16 > y + b.size.height) y = NSMaxY(r) + 16 - b.size.height;
+    if (NSMinY(r) - 16 < y) y = NSMinY(r) - 16;
+  } else {
+    y = 0;
+    self.followEndDone = YES;
+  }
+  y = MAX(0, MIN(maxY, round(y)));
+  if (fabs(y - b.origin.y) < 1) return;
+  [cv scrollToPoint:NSMakePoint(b.origin.x, y)];
+  [self.scroll reflectScrolledClipView:cv];
 }
 
 // A builder is done: the column is y tall.
@@ -815,6 +931,7 @@ static NSString *JSONString(NSString *t) {
   if (self.gotoAt > 0 && now >= self.gotoAt) [self finishCheckAfter];
   if (self.closePending && now - self.closeSince >= 1.0) [self finishClose];
   if (now >= _nextSecond) { _nextSecond = now + 1; [self updSecondTick]; }
+  [self followApply];
   if (self.controlDir.length) [self runControl];
 }
 
@@ -959,9 +1076,12 @@ static NSString *JSONString(NSString *t) {
 //   action NAME|update|remove|keep|ignore    choose for one program    sys macos|store on|off
 //   filter suggested|updates|all    search TEXT    savereport    savesettings DAY on|off
 //   savehelper NAME|CONTACT  (types them into Settings' boxes and presses Save)    removehelper
-//   scroll Y    detail N (a History entry)    open N (a Full report row, again to close)
+//   scroll Y  (as the person scrolling: work in progress stops following until its row is back in view, or 15 s)
+//   detail N (a History entry)    open N (a Full report row, again to close)
 //   lesson ID STEP (STEP from 0, or done: finish the lesson)  lessonpick N (from 0)  lessonnext  lessonback  lessontab
 //   state   write state.txt (with the window number a picture is taken of from outside)    quit
+//     (its follow= line: what the page follows, paused, seconds since the person scrolled, the
+//     scroll offset and the part of the page in view, the followed row; helpcontact=: its size and lines)
 - (void)runControl {
   NSString *cmdPath = [self.controlDir stringByAppendingPathComponent:@"cmd.txt"];
   NSString *t = QReadFile(cmdPath);
@@ -1002,7 +1122,7 @@ static NSString *JSONString(NSString *t) {
       if (p.count == 2 && self.sysOn) { self.sysOn[p[0]] = @([p[1] isEqualToString:@"on"]); [self rebuild]; }
     } else if ([s hasPrefix:@"filter "]) { self.filter = [s substringFromIndex:7]; [self rebuild]; }
     else if ([s hasPrefix:@"search "]) { self.query = [[s substringFromIndex:7] lowercaseString]; [self rebuild]; }
-    else if ([s hasPrefix:@"scroll "]) { [self.scroll.contentView scrollToPoint:NSMakePoint(0, [[s substringFromIndex:7] doubleValue])]; [self.scroll reflectScrolledClipView:self.scroll.contentView]; }
+    else if ([s hasPrefix:@"scroll "]) { [self followUserScrolled]; [self.scroll.contentView scrollToPoint:NSMakePoint(0, [[s substringFromIndex:7] doubleValue])]; [self.scroll reflectScrolledClipView:self.scroll.contentView]; }
     else if ([s hasPrefix:@"detail "]) [self testHistDetail:[[s substringFromIndex:7] integerValue]];
     else if ([s hasPrefix:@"open "]) {
       NSString *k = [s substringFromIndex:5];
@@ -1050,7 +1170,10 @@ static NSString *JSONString(NSString *t) {
       if (self.updActive) [o appendFormat:@"filter=%@\n", self.filter ?: @""];
       if ([self.curPage isEqualToString:@"passwords"]) [o appendString:[self pwState]];
       if ([self.curPage isEqualToString:@"lessons"]) [o appendString:[self lessonState]];
-      [o appendFormat:@"helper=%@\n", self.helpCard ? [NSString stringWithFormat:@"%@ | %@", self.helpName.stringValue, self.helpContact.stringValue] : @"-"];
+      [o appendFormat:@"helper=%@\n", self.helpCard ? [NSString stringWithFormat:@"%@ | %@", self.helpName.stringValue,
+        [self.helpContact.stringValue stringByReplacingOccurrencesOfString:@"\n" withString:@""]] : @"-"];
+      if (self.helpContact) [o appendFormat:@"helpcontact=pt=%.1f lines=%lu h=%.0f w=%.0f\n", self.helpContact.font.pointSize,
+        (unsigned long)[self.helpContact.stringValue componentsSeparatedByString:@"\n"].count, self.helpContact.frame.size.height, self.helpContact.frame.size.width];
       if ([self.curPage isEqualToString:@"settings"])
         [o appendFormat:@"helpboxes=%@ | %@\nhelpremove=%d\nhelpnote=%@\n", self.helpNameBox.stringValue, self.helpContactBox.stringValue,
           self.helpRemove && !self.helpRemove.hidden, self.helperNote ?: @""];
@@ -1058,6 +1181,11 @@ static NSString *JSONString(NSString *t) {
       // the words on the page, top to bottom (not on the Passwords page, which may show what was typed)
       if (![self.curPage isEqualToString:@"passwords"]) [self appendTexts:self.col to:o];
       [o appendFormat:@"helpcard=%@\n", !self.helpCard ? @"-" : self.helpCard.hidden ? @"hidden" : NSStringFromRect(self.helpCard.frame)];
+      NSRect fb = self.scroll.contentView.bounds;
+      NSRect fr = self.followView ? [self.followView convertRect:self.followView.bounds toView:self.doc] : NSZeroRect;
+      [o appendFormat:@"follow=%@ paused=%d live=%d idle=%.0f y=%.0f view=%.0f-%.0f row=%@\n", self.followKey ?: @"-", self.followPaused, self.followLiveOn,
+        self.followUserAt > 0 ? [[NSDate date] timeIntervalSince1970] - self.followUserAt : -1, fb.origin.y, NSMinY(fb), NSMaxY(fb),
+        self.followView ? [NSString stringWithFormat:@"%.0f-%.0f", NSMinY(fr), NSMaxY(fr)] : @"-"];
       [o appendFormat:@"doc=%.0f clip=%.0f colx=%.0f\n", self.doc.frame.size.width, self.scroll.contentSize.width, self.col.frame.origin.x];
       NSScroller *vs = self.scroll.verticalScroller;
       [o appendFormat:@"macpref=%@\n", [NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? @"always" : @"fades"];

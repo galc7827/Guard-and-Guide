@@ -956,7 +956,7 @@ function Invoke-QacUninstall([bool]$KeepChecks, [scriptblock]$Report = $null) {
             } elseif (-not (Test-QacFolderTrusted $p.Data (Get-QacTrustedOwners))) {
                 $warnings.Add('The folder ' + $p.Data + ' is not owned by Administrators, so it was left alone.')
             } elseif ($KeepChecks) {
-                foreach ($n in 'settings.json', 'lessons-progress.json') { Remove-QacTree (Join-Path $p.Data $n) }
+                foreach ($n in 'settings.json', 'lessons-progress.json', 'contact.json') { Remove-QacTree (Join-Path $p.Data $n) }
                 if (-not (Get-ChildItem -LiteralPath $p.Data -Force -ErrorAction SilentlyContinue)) { Remove-QacTree $p.Data }
             } else {
                 Remove-QacTree $p.Data

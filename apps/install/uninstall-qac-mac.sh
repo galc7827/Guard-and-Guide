@@ -134,7 +134,7 @@ for N in "${OLD_NAMES[@]}"; do
 done
 for D in "${DATAS[@]}"; do
   if [ "$KEEP" = "yes" ]; then
-    rm -f "$D/settings.json" "$D/lessons-progress.json" "$D/uninstall-qac-mac.sh" "$D/QAC helper.json"
+    rm -f "$D/settings.json" "$D/lessons-progress.json" "$D/contact.json" "$D/uninstall-qac-mac.sh" "$D/QAC helper.json"
     rmdir "$D/checks" "$D" > /dev/null 2>&1
   else
     rm -rf "$D"

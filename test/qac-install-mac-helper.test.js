@@ -1,8 +1,8 @@
 'use strict';
-// The Mac installer and "QAC helper.json": the app no longer has a "Need a hand?" box (2.6.3), so
-// the installer never reads or copies a helper file from beside it, an install over an earlier
-// version removes the one left in the data folder (quietly, never stopping the install), and the
-// uninstaller still removes it. Runs the real scripts in test folders with bash.
+// The Mac installer and "QAC helper.json", where versions before 2.6.3 kept who to ask for help: the
+// installer never reads or copies one from beside it, an install over an earlier version removes the
+// one left in the data folder (quietly, never stopping the install), and the uninstaller still
+// removes it. (Today's contact.json: qac-contact.test.js.) Runs the real scripts in test folders with bash.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -108,5 +108,5 @@ test('Mac installer source: no helper file is read from beside the installer; th
   const un = fs.readFileSync(path.join(INSTALL, 'uninstall-qac-mac.sh'), 'utf8');
   // each data folder (the current one, then any under an earlier name) in turn
   assert.match(un, /DATAS=\("\$DATA"\)[\s\S]*for D in "\$\{DATAS\[@\]\}"; do/);
-  assert.match(un, /rm -f "\$D\/settings\.json" "\$D\/lessons-progress\.json" "\$D\/uninstall-qac-mac\.sh" "\$D\/QAC helper\.json"/);
+  assert.match(un, /rm -f "\$D\/settings\.json" "\$D\/lessons-progress\.json" "\$D\/contact\.json" "\$D\/uninstall-qac-mac\.sh" "\$D\/QAC helper\.json"/);
 });

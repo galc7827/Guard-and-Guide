@@ -908,6 +908,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   QButton *b = QBtn(c, @"Save report...", 1, self, @selector(setSave:), 0, 0);
   [b setFrameOrigin:NSMakePoint(QW - 28 - b.frame.size.width, (c.frame.size.height - kQBtnH) / 2)];
   y = NSMaxY(c.frame) + 20;
+  // who to ask for help: the sidebar's "Need a hand?" card (QacContact.m)
+  y = [self buildContactSettings:y] + 20;
   // privacy
   c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
   NSTextField *h = QLine(c, @"Privacy", QSignFont(20), QC(kQInk), 28, 24, QW - 56, NSTextAlignmentLeft);

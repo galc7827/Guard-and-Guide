@@ -7,7 +7,7 @@
 // talks to them through files in a folder of the run.
 //
 // Data: ~/Library/Application Support/Guard and Guide (checks/<stamp>/scan.json, update.json,
-// settings.json). Started with --reminder (by the reminder LaunchAgent) it shows a small notice
+// settings.json, contact.json). Started with --reminder (by the reminder LaunchAgent) it shows a small notice
 // instead, and only when the last check is old. Test settings, from the environment or from
 // Contents/Resources/qac-env.txt (NAME=value lines): QAC_DATA_DIR, QAC_AGENTS_DIR, QAC_QUICK,
 // QAC_UPDATE_DRY_RUN, QAC_TEST_SAVE_TO (a file the report is saved to, no panel) and
@@ -66,13 +66,16 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
 
 // ------------------------------------------------------------------ the window
 // The sidebar: a soft grey from the top of the window (under its buttons) to the bottom, the
-// badge (the app icon), the pages, and at the foot the version.
+// badge (the app icon), the pages, and at the foot who to ask (QacContact.m) and the version.
 - (void)makeRail:(CGFloat)h {
   // In a narrow window a rail of icons (each page's name in its tooltip); in a short one the list
-  // is tighter, so that the version line keeps its room (docs/DESIGN.md "Small screens").
+  // is tighter, so that "Need a hand?" and the version line keep their room (docs/DESIGN.md "Small
+  // screens").
   BOOL narrow = kQRailW < kQRailWide, tight = self.railTight;
   QRail *rail = [[QRail alloc] initWithFrame:NSMakeRect(0, 0, kQRailW, h)];
   rail.autoresizingMask = NSViewHeightSizable;
+  __weak QApp *me = self;
+  rail.onLayout = ^{ [me placeContact]; };
   self.railView = rail;
   // the badge and the app's name, under the window's buttons
   CGFloat fs = narrow ? 18 : 22;
@@ -93,7 +96,7 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   tag.frame = NSMakeRect(tx, NSMaxY(n.frame) + 1, tw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
   [rail addSubview:tag];
   // (clear space under the name and tagline before the first page; a little less in a short window,
-  // so that the list and the version still fit there)
+  // so that the list, "Need a hand?" and the version still fit there)
   y = MAX(54 + bs.height, NSMaxY(tag.frame)) + (tight ? 20 : 42);
   }
   CGFloat bh = tight ? 36 : 44;
@@ -132,11 +135,12 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
   self.railBusy.hidden = narrow;   // (no room for its words: the pages' buttons are greyed)
   [rail addSubview:self.railBusy];
-  // at the foot: the version (the number alone in the rail)
+  // at the foot: the version (the number alone in the rail), and above it who to ask
   NSTextField *v = narrow ? QLine(rail, QAC_VERSION, QF(11, NO), QC(0x667085), 4, h - 24 - 16, kQRailW - 8, NSTextAlignmentCenter)
                           : QLine(rail, @"Version " QAC_VERSION, QF(12, NO), QC(0x667085), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
   self.railVersion = v;
+  [self placeContact];
 }
 
 - (void)navClicked:(QNav *)b {
@@ -154,6 +158,7 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
     b.enabled = !busy;
   }
   QSetText(self.railBusy, busy ? (self.checkRunning || [self.curPage isEqualToString:@"checking"] ? @"Checking your Mac. The other pages are available again when it finishes." : @"Updating. The other pages are available again when it finishes.") : @"", nil);
+  [self contactBesideBusy];
 }
 
 - (void)setClosable:(BOOL)flag {
@@ -1016,6 +1021,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 //   action NAME|update|remove|keep|ignore    choose for one program    sys macos|store on|off
 //   filter suggested|updates|all    search TEXT    savereport    savesettings DAY on|off
 //   about   open the About sheet (state: its about= and aboutcredit= lines; answer 1 closes it)
+//   savecontact NAME|EMAIL    removecontact   (Settings > Who to ask for help; state: its contact= lines)
 //   scroll Y  (as the person scrolling: work in progress stops following until its row is back in view, or 15 s)
 //   detail N (a History entry)    open N (a Full report row, again to close)
 //   lesson ID STEP (STEP from 0, or done: finish the lesson)  lessonpick N (from 0)  lessonnext  lessonback  lessontab
@@ -1032,6 +1038,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
     [self logControl:[s hasPrefix:@"pw"] ? @"> pw (not logged)" : [@"> " stringByAppendingString:s]];
     if ([s hasPrefix:@"pw"]) { [self pwTest:s]; continue; }
     if ([s hasPrefix:@"lesson"]) { [self lessonTest:s]; continue; }
+    if ([self contactTest:s]) continue;
     if ([s hasPrefix:@"goto "]) {
       NSString *n = [s substringFromIndex:5];
       if ([n isEqualToString:@"updates"]) [self show:@"updates"];   // as the sidebar's Updates
@@ -1102,6 +1109,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
       if (self.updActive) [o appendFormat:@"filter=%@\n", self.filter ?: @""];
       if ([self.curPage isEqualToString:@"passwords"]) [o appendString:[self pwState]];
       if ([self.curPage isEqualToString:@"lessons"]) [o appendString:[self lessonState]];
+      [o appendString:[self contactState]];
       if (self.aboutSheet) {   // its words and button; whether the credit line is centred in the sheet
         NSRect cf = self.aboutCredit.frame;
         CGFloat sw = self.aboutSheet.contentView.bounds.size.width;
@@ -1198,6 +1206,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
     if (![st[@"reminder"] boolValue] || QRecentCheck(st[@"reminderEvery"], [self lastCheckDate], [NSDate date])) { [NSApp terminate:nil]; return; }
     if (![self remindNotice]) { [NSApp terminate:nil]; return; }
   }
+  self.contactInfo = [self readContact];
   [self makeMenus];
   [self makeWindow];
   // The window shows at once ("Getting your report ready"); the saved checks are read and the

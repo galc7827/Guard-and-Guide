@@ -579,7 +579,7 @@ const lookLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(R
 test('the QAC look: light Clear sidebar with the QAC badge and line icons, the Segoe UI Variable heading face, every named part of the window there, and a light Windows 11 title bar', { skip, timeout: 120000 }, () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   const names = app.match(/foreach \(\$n in @\(([\s\S]*?)\)\) \{\s*\$S\[\$n\] = \$win\.FindName\(\$n\)/)[1].match(/'[A-Za-z]+'/g).map((s) => s.slice(1, -1));
-  assert.ok(names.includes('NavOverview') && !names.includes('RailScore') && !names.some((n) => /Helper/.test(n)), names.join(' '));
+  assert.ok(names.includes('NavOverview') && names.includes('ContactCard') && !names.includes('RailScore'), names.join(' '));
   const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
     $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
     $missing = @(${names.map((n) => "'" + n + "'").join(', ')} | Where-Object { -not $w.FindName($_) })
@@ -603,35 +603,74 @@ test('the QAC look: light Clear sidebar with the QAC badge and line icons, the S
   assert.match(fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8'), /QacSignFontName = 'Segoe UI Variable Display, Segoe UI'/);
 });
 
-// "Need a hand?" is gone (2.6.3): the person's name and phone or email could spread with the app, so
-// the Windows app shows no helper card (nor its small sign), Settings has no "Who to ask for help",
-// and nothing reads, saves or removes a "QAC helper.json" (the installer removes an old one: see
-// qac-install.test.js).
-test('"Need a hand?" is gone: no helper card or sign in the sidebar, no "Who to ask for help" in Settings, and no helper file read or written', { skip, timeout: 120000 }, () => {
-  const files = ['QacApp.ps1', 'QacCommon.ps1', 'QacWindow.xaml.ps1', 'QacPages.ps1'].map((n) => [n, fs.readFileSync(path.join(WIN, n), 'utf8')]);
-  for (const [n, s] of files) {
-    assert.doesNotMatch(s, /need a hand/i, n + ' still says "Need a hand"');
-    assert.doesNotMatch(s, /who to ask for help/i, n + ' still has "Who to ask for help"');
-    assert.doesNotMatch(s, /helper\.json|HelperFile|QAC_HELPER_FILE|Read-QacHelperCard|Save-QacHelperCard|Remove-QacHelperCard/i, n + ' still reads or writes a helper file');
-    assert.doesNotMatch(s, /x:Name="Helper|\$S\.Helper|'Helper[A-Z]/, n + ' still has a helper part');
-  }
-  // The window itself: nothing of the kind among its named parts, and no text box anywhere (the
-  // Settings boxes were the only ones).
-  const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
-    $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
-    $script:names = New-Object System.Collections.ArrayList; $script:texts = New-Object System.Collections.ArrayList; $script:boxes = 0
-    function Read-All($el) {
-      if ($el -is [Windows.FrameworkElement] -and $el.Name) { [void]$script:names.Add($el.Name) }
-      if ($el -is [Windows.Controls.TextBlock] -and $el.Text) { [void]$script:texts.Add($el.Text) }
-      if ($el -is [Windows.Controls.TextBox]) { $script:boxes++ }
-      foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-All $ch } }
+// Settings > Who to ask for help, and the sidebar's "Need a hand?" (docs/DESIGN.md; the words, the file
+// and what may be typed: qac-contact.test.js).
+test('Who to ask for help: the boxes, the sidebar card, its small sign and Remove follow what is saved, and a note says what happened', { skip, timeout: 120000 }, () => {
+  const dir = tmpDir('qac-contact-ui-');
+  try {
+    const out = sidebarLab(`$S.paths = Get-QacPaths '${WIN}'
+      $card = $S.ContactNameBox; while ($card -and -not ($card -is [Windows.Controls.Border] -and $card.Style -eq $w.FindResource('Card'))) { $card = $card.Parent }
+      $texts = New-Object Collections.ArrayList
+      function Read-Texts($el) { if ($el -is [Windows.Controls.TextBlock] -and $el.Text) { [void]$texts.Add($el.Text) }; if ($el -is [Windows.Controls.Button]) { [void]$texts.Add([string]$el.Content) }; foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($el)) { if ($c -is [Windows.DependencyObject]) { Read-Texts $c } } }
+      Read-Texts $card
+      $state = { @{ card = [string]$S.ContactCard.Visibility; mini = [string]$S.ContactMini.Visibility; name = $S.ContactName.Text; email = $S.contactText; tip = [string]$S.ContactMini.ToolTip.Content; boxes = @($S.ContactNameBox.Text, $S.ContactEmailBox.Text)
+        remove = [string]$S.BtnContactRemove.Visibility; note = $S.ContactNote.Text; shown = [string]$S.ContactNote.Visibility; color = [string]$S.ContactNote.Foreground; help = [Windows.Automation.AutomationProperties]::GetHelpText($S.ContactEmailBox) } }
+      function Try-Save([string]$n, [string]$e) { $S.ContactNameBox.Text = $n; $S.ContactEmailBox.Text = $e; Save-QacContactChoice; return (& $state) }
+      $r = [ordered]@{ texts = @($texts); max = @($S.ContactNameBox.MaxLength, $S.ContactEmailBox.MaxLength); returns = @($S.ContactNameBox.AcceptsReturn, $S.ContactEmailBox.AcceptsReturn)
+        styles = @(($S.BtnContactSave.Style -eq $w.FindResource('Primary')), ($S.BtnContactRemove.Style -eq $w.FindResource('Secondary'))) }
+      Update-QacContactCard; Update-QacContactBoxes; Lay 1100 900; $r.none = & $state
+      $r.saved = Try-Save ' Pat  Smith ' 'pat@example.com'
+      $r.missing = Try-Save 'Sam' ' '
+      $r.wrong = Try-Save 'Sam' 'sam at example.com'
+      Lay 760 600; $r.rail = & $state; Lay 1100 900; $r.wide = & $state
+      Remove-QacContactChoice; $r.removed = & $state
+      ConvertTo-Json -Compress -Depth 4 -InputObject $r`, { QAC_DATA_DIR: dir });
+    assert.deepEqual(out.texts, ['Who to ask for help', 'Add someone you trust to help with this computer. Their name and email address then show at the bottom of the sidebar.', 'Name', 'Email address', 'Save', 'Remove', 'Kept only on this computer. It is never added to the installer or to a saved report.'], 'the exact words, in order');
+    assert.deepEqual(out.max, [60, 300], 'an address too long is refused, never cut short');
+    assert.deepEqual(out.returns, [false, false]); assert.deepEqual(out.styles, [true, true]);
+    const none = { card: 'Collapsed', mini: 'Collapsed', name: '', email: '', tip: '', boxes: ['', ''], remove: 'Collapsed' };
+    const pat = { card: 'Visible', mini: 'Collapsed', name: 'Pat Smith', email: 'pat@example.com', tip: 'Need a hand? Pat Smith, pat@example.com', boxes: ['Pat Smith', 'pat@example.com'], remove: 'Visible' };
+    const same = (a, b, what) => { for (const k of Object.keys(b)) assert.deepEqual(a[k], b[k], what + ': ' + k); };
+    same(out.none, Object.assign({ shown: 'Collapsed' }, none), 'no one set');
+    same(out.saved, Object.assign({ note: 'Saved. It now shows in the sidebar.', shown: 'Visible', color: '#FF067647', help: '' }, pat), 'saved: the sidebar shows it at once');
+    same(out.missing, Object.assign({}, pat, { boxes: ['Sam', ' '], note: 'Enter both a name and an email address.', color: '#FF93370D' }), 'missing: nothing changes, what was typed stays');
+    same(out.wrong, Object.assign({}, pat, { boxes: ['Sam', 'sam at example.com'], note: 'That does not look like an email address. It should look like name@example.com.', color: '#FF93370D' }), 'not an address');
+    assert.equal(out.wrong.help, out.wrong.note, 'a screen reader says what to change, with the box');
+    same(out.rail, { card: 'Collapsed', mini: 'Visible', tip: pat.tip }, 'the rail of icons: the small sign');
+    same(out.wide, { card: 'Visible', mini: 'Collapsed' }, 'wide again: the card');
+    same(out.removed, Object.assign({ note: 'Removed. The sidebar no longer shows anyone to ask.', color: '#FF067647' }, none), 'removed');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
+  assert.match(app, /function Update-SettingsPage \{[\s\S]*?Update-QacContactBoxes\s*\}/, 'Settings opens with who is set now');
+  assert.match(app, /foreach \(\$tb in @\(\$S\.ContactNameBox, \$S\.ContactEmailBox\)\) \{\s*\$tb\.Add_KeyDown\(\{ param\(\$s, \$e\) if \(\$e\.Key -eq 'Return'\) \{ \$e\.Handled = \$true; Save-QacContactChoice \} \}\)/, 'Enter in a box saves');
+});
+
+// A long address stays easy to read: on one line, a little smaller; then on two lines broken only after
+// the "@"; only then smaller. Made-up addresses only (the privacy test forbids real ones).
+test('Need a hand?: a long email address fits the card, never broken inside a name or a domain, never under 10', { skip, timeout: 120000 }, () => {
+  const mails = ['pat@example.com', 'help.desk.repairs@example.com', 'alexandria.thompson.helpdesk@' + 'computers.example.com', 'an.extremely.long.made.up.example.name.for.testing@example.com'];
+  const out = sidebarLab(`$r = New-Object Collections.ArrayList
+    foreach ($size in @(@(1100, 900), @(1100, 600))) {
+      foreach ($c in @(${mails.map((c) => "'" + c + "'").join(', ')})) {
+        $S.ContactName.Text = 'Pat Example'; $S.contactText = $c
+        Lay $size[0] $size[1]
+        $tb = $S.ContactEmail
+        $lines = @(); $cur = ''
+        foreach ($i in $tb.Inlines) { if ($i -is [Windows.Documents.LineBreak]) { $lines += $cur; $cur = '' } else { $cur += $i.Text } }
+        $lines += $cur
+        [void]$r.Add(@{ h = $size[1]; email = $c; size = $tb.FontSize; wrap = [string]$tb.TextWrapping; lines = @($lines); widths = @($lines | ForEach-Object { [Math]::Round((Measure-QacTextWidth $tb $_ $tb.FontSize), 1) }); room = [Math]::Round($tb.ActualWidth, 1) })
+      }
     }
-    Read-All $w
-    ConvertTo-Json -Compress -InputObject @{ names = @($script:names); texts = @($script:texts); boxes = $script:boxes }`);
-  assert.deepEqual(out.names.filter((n) => /helper/i.test(n)), [], 'no helper parts in the window');
-  assert.deepEqual(out.texts.filter((x) => /need a hand|who to ask|phone or email/i.test(x)), [], 'no helper words in the window');
-  assert.equal(out.boxes, 0, 'no text boxes left in the window');
-  assert.ok(out.texts.includes('Save a report') && out.texts.includes('Privacy'), 'Settings still has its other cards');
+    ConvertTo-Json -Compress -Depth 4 -InputObject @($r)`);
+  assert.equal(out.length, mails.length * 2);
+  for (const o of out) {
+    const at = o.email.indexOf('@') + 1;
+    assert.ok(o.lines.length === 1 ? o.lines[0] === o.email : (o.lines.length === 2 && o.lines[0] === o.email.slice(0, at) && o.lines[1] === o.email.slice(at)), o.email + ' on ' + JSON.stringify(o.lines));
+    assert.ok(o.size >= 10 && o.size <= 14, o.email + ' at ' + o.size);
+    if (o.wrap === 'NoWrap') for (const x of o.widths) assert.ok(x <= o.room + 2.5, o.email + ' fits (' + x + ' in ' + o.room + ')');
+    if (o.email === mails[0]) assert.deepEqual([o.size, o.lines.length], [14, 1], 'a short one at full size');
+    if (o.email === mails[2]) assert.ok(o.lines.length === 2 && o.size >= 11.5, 'two lines before small');
+  }
 });
 
 test('Home: one Start button for checking and then updating, the two steps joined with how they stood at the last check, and the three training pages', { skip, timeout: 120000 }, () => {
@@ -1176,6 +1215,7 @@ test('the window: no function of the app has the name of one in the update scrip
 test('the window: a reminder day still waiting to be saved is saved when Settings opens again, not lost', { skip, timeout: 120000 }, () => {
   const out = helpers(appFns(['Update-SettingsPage', 'Save-QacReminderChoice', 'Get-QacReminderEvery', 'Update-QacReminderRow']) + `
     function Get-Brush { 'brush' }
+    function Update-QacContactBoxes { }
     function Write-QacSettings($Paths, $Values) { [void]$script:writes.Add([int]$Values.reminderDay); return @{ reminder = $Values.reminder; reminderDay = $Values.reminderDay } }
     function Set-QacReminder { @{ ok = $true } }
     $script:writes = New-Object System.Collections.ArrayList
@@ -1411,17 +1451,18 @@ test('the sidebar: Home, Last report, Updates, History, Settings, then a TRAININ
   assert.match(app, /\$win\.Add_SizeChanged\(\{ Update-QacSidebarFit \}\)/);
 });
 // The sidebar (2.6.3): clear space between the name and the first page, in a full window and in a short
-// one, where the list and the version line still fit.
-const SIDEBAR_FNS = ['Update-QacSidebarFit'];
-const sidebarLab = (body) => helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
+// one, where the list, "Need a hand?" and the version line still fit.
+const SIDEBAR_FNS = ['Update-QacSidebarFit', 'Set-QacContactFit', 'Measure-QacTextWidth', 'Set-QacAddressLines', 'Update-QacContactCard', 'Update-QacContactBoxes', 'Set-QacContactNote', 'Save-QacContactChoice', 'Remove-QacContactChoice'];
+const sidebarLab = (body, env) => helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
     $ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(WIN, 'QacApp.ps1')}', [ref]$null, [ref]$null)
     $want = @(${SIDEBAR_FNS.map((n) => "'" + n + "'").join(', ')})
     foreach ($fd in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $a.Name }, $true)) { . ([ScriptBlock]::Create($fd.Extent.Text)) }
     $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
     $script:QacVersion = '9.9.9'
     $script:QS = @{ win = @{ ActualHeight = 900 } }
-    foreach ($n in 'NavList', 'NavTraining', 'NavLessons', 'NavHome', 'SidebarGrid', 'BrandRow', 'BrandText', 'NavScroll', 'Root', 'RailVersion') { $script:QS[$n] = $w.FindName($n) }
+    foreach ($n in 'NavList', 'NavTraining', 'NavLessons', 'NavHome', 'SidebarGrid', 'BrandRow', 'BrandText', 'NavScroll', 'Root', 'RailVersion', 'ContactCard', 'ContactName', 'ContactEmail', 'ContactMini', 'ContactNameBox', 'ContactEmailBox', 'BtnContactSave', 'BtnContactRemove', 'ContactNote') { $script:QS[$n] = $w.FindName($n) }
     $S = $script:QS
+    function Get-Brush([string]$c) { return (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($c))) }
     function Lay([double]$Wd, [double]$Ht) {
       $S.win.ActualHeight = $Ht
       $r = $w.Content
@@ -1429,14 +1470,15 @@ const sidebarLab = (body) => helpers(`Add-Type -AssemblyName PresentationFramewo
       $r.Measure((New-Object Windows.Size $Wd, $Ht)); $r.Arrange((New-Object Windows.Rect 0, 0, $Wd, $Ht)); $r.UpdateLayout()
     }
     function Top($el) { return $el.TranslatePoint((New-Object Windows.Point 0, 0), $S.Root).Y }
-    ${body}`);
+    ${body}`, env);
 
 test('the sidebar: clear space between the name and the first page (a full window and a short one), and everything still fits', { skip, timeout: 120000 }, () => {
   const out = sidebarLab(`$r = [ordered]@{}
+    $S.ContactName.Text = 'Alexandria Example-Thompson'; $S.contactText = 'alexandria.thompson.helpdesk@' + 'computers.example.com'
     foreach ($size in @(@(1100, 900), @(1100, 600))) {
       Lay $size[0] $size[1]
       $brandEnd = (Top $S.BrandRow) + $S.BrandRow.ActualHeight
-      $r['h' + $size[1]] = @{ gap = [Math]::Round((Top $S.NavHome) - $brandEnd, 1); navEnd = (Top $S.NavScroll) + $S.NavScroll.ActualHeight
+      $r['h' + $size[1]] = @{ gap = [Math]::Round((Top $S.NavHome) - $brandEnd, 1); navEnd = (Top $S.NavScroll) + $S.NavScroll.ActualHeight; card = (Top $S.ContactCard); cardEnd = (Top $S.ContactCard) + $S.ContactCard.ActualHeight
         version = (Top $S.RailVersion); versionEnd = (Top $S.RailVersion) + $S.RailVersion.ActualHeight; navShown = $S.NavScroll.ActualHeight }
     }
     ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
@@ -1446,7 +1488,8 @@ test('the sidebar: clear space between the name and the first page (a full windo
   for (const [k, h] of [['h900', 900], ['h600', 600]]) {
     const o = out[k];
     assert.ok(o.navShown > 80, k + ': the page list has room (it scrolls if it needs to)');
-    assert.ok(o.navEnd <= o.version + 0.5, k + ': the list ends above the version line');
+    assert.ok(o.navEnd <= o.card + 0.5, k + ': the list ends above "Need a hand?"');
+    assert.ok(o.cardEnd <= o.version + 0.5 && o.cardEnd - o.card > 80, k + ': the card ends above the version line');
     assert.ok(o.versionEnd <= h, k + ': the version line is inside the window');
   }
   const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');

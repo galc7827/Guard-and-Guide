@@ -411,6 +411,7 @@ test('Windows: the uninstaller exe removes everything and can keep the past chec
       fs.mkdirSync(path.join(sb.data, 'checks', '2026-12-01 100000'));
       fs.writeFileSync(path.join(sb.data, 'checks', '2026-12-01 100000', 'scan.json'), '{}');
       fs.writeFileSync(path.join(sb.data, 'lessons-progress.json'), '{"done":["voice"]}');
+      fs.writeFileSync(path.join(sb.data, 'contact.json'), '{"name":"Pat Smith","email":"pat@example.com"}');
       // The way Apps & features starts it (one round without --uninstall: the file name alone means uninstall): the installed Uninstall exe, which carries on from a temporary copy.
       const exe = path.join(sb.install, 'Uninstall Guard and Guide.exe');
       const run = psCmd("$p = Start-Process -FilePath '" + exe + "' -ArgumentList " + (keep ? "'-KeepChecks'" : "'--uninstall','-RemoveChecks'") + ",'-Quiet' -PassThru -Wait; $p.ExitCode; Start-Sleep 1", sb.env);
@@ -421,6 +422,7 @@ test('Windows: the uninstaller exe removes everything and can keep the past chec
       assert.equal(psCmd("Test-Path -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "'").stdout.trim(), 'False', 'Apps and features entry removed');
       assert.ok(!fs.existsSync(path.join(sb.data, 'settings.json')));
       assert.ok(!fs.existsSync(path.join(sb.data, 'lessons-progress.json')), 'lesson progress goes with the settings');
+      assert.ok(!fs.existsSync(path.join(sb.data, 'contact.json')), 'who to ask for help goes too');
       if (keep) assert.ok(fs.existsSync(path.join(sb.data, 'checks', '2026-12-01 100000', 'scan.json')), 'past checks kept');
       else assert.ok(!fs.existsSync(sb.data), 'past checks removed too');
     } finally { sb.clean(); }
@@ -892,6 +894,12 @@ test('Mac: install, upgrade and uninstall in test folders', { skip: bashOnly }, 
     assert.equal(bash(inst, [], m.env).status, 0);
     assert.match(fs.readFileSync(m.plist, 'utf8'), /<key>Day<\/key>\s*<integer>1<\/integer>/, 'a day out of range falls back to 1');
 
+    // Who to ask for help (Settings): an install over this one leaves it as it is.
+    const contact = path.join(m.env.QAC_DATA_DIR, 'contact.json');
+    fs.writeFileSync(contact, '{"name":"Pat Smith","email":"pat@example.com"}');
+    assert.equal(bash(inst, [], m.env).status, 0);
+    assert.equal(fs.readFileSync(contact, 'utf8'), '{"name":"Pat Smith","email":"pat@example.com"}');
+
     // Uninstall with the one in the data folder (as Settings does), keeping the checks.
     fs.writeFileSync(path.join(m.env.QAC_DATA_DIR, 'lessons-progress.json'), '{"done":["voice"]}');
     r = bash(m.uninstall, ['--quiet', '--keep-checks'], m.env);
@@ -900,6 +908,7 @@ test('Mac: install, upgrade and uninstall in test folders', { skip: bashOnly }, 
     assert.ok(fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'checks', '2026-12-01 100000', 'scan.json')), 'past checks kept');
     assert.ok(!fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'settings.json')) && !fs.existsSync(m.uninstall));
     assert.ok(!fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'lessons-progress.json')), 'lesson progress goes with the settings');
+    assert.ok(!fs.existsSync(contact), 'who to ask for help goes too');
     // And once more, removing everything.
     assert.equal(bash(inst, [], m.env).status, 0);
     r = bash(m.uninstall, ['--quiet'], m.env);

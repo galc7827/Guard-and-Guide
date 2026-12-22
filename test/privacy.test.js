@@ -39,7 +39,7 @@ const privateWords = () => {
 test('privacy: no real checks, helper contact or built installer folder is tracked', () => {
   const files = publicFiles();
   for (const f of files) {
-    assert.ok(!/(^|\/)QAC helper\.json$/i.test(f), 'the helper contact is never in git: ' + f);
+    assert.ok(!/(^|\/)(QAC helper|contact)\.json$/i.test(f), 'who to ask for help is never in git: ' + f);
     assert.ok(!/^Release\//i.test(f), 'no built installer folder: ' + f);
     assert.ok(!/(^|\/)\.claude\//.test(f) && !/(^|\/)\.env$/.test(f), 'no local tool settings: ' + f);
   }

@@ -1,7 +1,7 @@
 # Guard & Guide (Windows): the one window, in the QAC look (docs\DESIGN.md "The
 # QAC look"). "Guard and Guide.exe" starts this (as administrator, with no console window).
 # A green sidebar on the left (the QAC badge, Overview, Updates, History, Password strength, Scam safety, Learn about AI,
-# Settings) and the page on the right:
+# Settings, and "Need a hand?" when someone to ask was added) and the page on the right:
 #   Overview, the report and History: native WPF pages (QacPages.ps1) drawn from the report model.
 #   Checking: this window; runs collect\Assess-Windows.ps1 in a hidden PowerShell and shows each step.
 #   Updates: the update screens (collect\Update-Windows.ps1 -EmbedIn), inside this window.
@@ -10,7 +10,8 @@
 #       (apps\shared\LESSONS.md). Progress is kept in lessons-progress.json, on this computer only.
 #   Learn about AI: the Government of Canada's free AI course, how to check it is the government's,
 #       and buttons that open it in the person's own browser (apps\shared\AI.md).
-#   Settings: reminder (every day, week or month), Save report, privacy, how to uninstall, and a small About.
+#   Settings: reminder (every day, week or month), Save report, who to ask for help (the "Need a hand?" card),
+#       privacy, how to uninstall, and a small About.
 # Things move a little (pages come in, the score ring sweeps, ticks pop): see "motion" in
 # collect\WindowParts.ps1. Off when Windows' animations are off, and in pictures.
 # See docs\DESIGN.md. Nothing leaves the computer (Learn about AI only opens its four web pages).
@@ -832,18 +833,146 @@ function Update-SettingsPage {
     $S.DayRow.IsEnabled = [bool]$S.settings.reminder
     $S.DayRow.Opacity = $(if ($S.settings.reminder) { 1.0 } else { 0.5 })
     $S.quiet = $false
+    Update-QacContactBoxes
+}
+
+# ------------------------------------------------------------ need a hand --
+# The sidebar's "Need a hand?" card and Settings > "Who to ask for help" (docs\DESIGN.md): plain text
+# only, never a link, kept on this computer (QacCommon.ps1).
+
+# The sidebar card, from the saved contact: shown only when someone is set.
+function Update-QacContactCard {
+    $S = $script:QS
+    $c = Read-QacContact $S.paths
+    $S.contactText = $(if ($c) { $c.email } else { '' })
+    $S.ContactName.Text = $(if ($c) { $c.name } else { '' })
+    if (-not $c) { $S.ContactEmail.Text = '' }
+    # The small sign the rail shows instead (Update-QacSidebarFit): the same words, in its tooltip.
+    $tip = $(if ($c) { 'Need a hand? ' + $c.name + ', ' + $c.email } else { '' })
+    $tt = New-Object Windows.Controls.ToolTip
+    $tt.Content = $tip; $tt.PlacementTarget = $S.ContactMini; $tt.Placement = 'Right'
+    $S.ContactMini.ToolTip = $tt
+    [Windows.Automation.AutomationProperties]::SetName($S.ContactMini, $tip)
+    # The card or the sign, by the window's width: decided there.
+    $S.sidebarKey = $null
+    Update-QacSidebarFit
+}
+
+# The width a line of text takes in a TextBlock's font at a given size.
+function Measure-QacTextWidth($Tb, [string]$Text, [double]$Size) {
+    $tf = New-Object Windows.Media.Typeface ($Tb.FontFamily, $Tb.FontStyle, $Tb.FontWeight, $Tb.FontStretch)
+    $ft = New-Object Windows.Media.FormattedText ($Text, [Globalization.CultureInfo]::CurrentUICulture, [Windows.FlowDirection]::LeftToRight, $tf, $Size, [Windows.Media.Brushes]::Black)
+    return $ft.WidthIncludingTrailingWhitespace
+}
+
+# An address on two lines: the name and the "@", then the domain.
+function Set-QacAddressLines($Tb, [string]$First, [string]$Second) {
+    $Tb.Inlines.Clear()
+    $Tb.Inlines.Add((New-Object Windows.Documents.Run $First))
+    $Tb.Inlines.Add((New-Object Windows.Documents.LineBreak))
+    $Tb.Inlines.Add((New-Object Windows.Documents.Run $Second))
+}
+
+# The address in the card, easy to read first: on one line, its size stepping down just enough (14 to
+# 12 px), then on two lines broken only after the "@"; only then smaller, to 10 px, with the card's
+# sides a little narrower. Longer still, it wraps where it must.
+function Set-QacContactFit {
+    $S = $script:QS
+    $tb = $S.ContactEmail
+    $text = "$($S.contactText)"
+    $S.ContactCard.Padding = '16,14'
+    if (-not $text) { $tb.FontSize = 14; $tb.TextWrapping = 'Wrap'; $tb.Text = ''; return }
+    $at = $text.LastIndexOf('@') + 1
+    $a = $text.Substring(0, $at); $d = $text.Substring($at)
+    # The room inside the card: the sidebar's width less its right edge (1 px), the sidebar's sides,
+    # and the card's padding and edges, with 2 px to spare for rounding.
+    $col = 248.0
+    if ($S.Root) { $cw = $S.Root.ColumnDefinitions[0].Width; if ($cw.IsAbsolute) { $col = $cw.Value } }
+    $m = $S.SidebarGrid.Margin; $b = $S.ContactCard.BorderThickness
+    foreach ($sizes in @(@(14.0, 13.5, 13.0, 12.5, 12.0), @(11.5, 11.0, 10.5, 10.0))) {
+        foreach ($pad in 16, 10) {
+            $room = $col - 1 - $m.Left - $m.Right - 2 * $pad - $b.Left - $b.Right - 2
+            foreach ($two in $false, $true) {
+                foreach ($z in $sizes) {
+                    $w = $(if ($two) { [Math]::Max((Measure-QacTextWidth $tb $a $z), (Measure-QacTextWidth $tb $d $z)) } else { Measure-QacTextWidth $tb $text $z })
+                    if ($w -gt $room) { continue }
+                    $S.ContactCard.Padding = "$pad,14"; $tb.FontSize = $z; $tb.TextWrapping = 'NoWrap'
+                    if ($two) { Set-QacAddressLines $tb $a $d } else { $tb.Text = $text }
+                    return
+                }
+            }
+        }
+    }
+    $S.ContactCard.Padding = '10,14'; $tb.FontSize = 10; $tb.TextWrapping = 'Wrap'
+    Set-QacAddressLines $tb $a $d
+}
+
+# Settings: the two boxes filled with who is set now, no note; Remove only when someone is.
+function Update-QacContactBoxes {
+    $S = $script:QS
+    $c = Read-QacContact $S.paths
+    Set-QacContactNote '' '#067647'
+    $S.ContactNameBox.Text = $(if ($c) { $c.name } else { '' })
+    $S.ContactEmailBox.Text = $(if ($c) { $c.email } else { '' })
+    $S.BtnContactRemove.Visibility = $(if ($c) { 'Visible' } else { 'Collapsed' })
+}
+
+# The note under the buttons; $Box is the box to change, when there is one: it gets the cursor, and a
+# screen reader says the note with it.
+function Set-QacContactNote([string]$Text, [string]$Color, $Box = $null) {
+    $S = $script:QS
+    $S.ContactNote.Text = $Text
+    $S.ContactNote.Foreground = Get-Brush $Color
+    $S.ContactNote.Visibility = $(if ($Text) { 'Visible' } else { 'Collapsed' })
+    foreach ($b in @($S.ContactNameBox, $S.ContactEmailBox)) {
+        [Windows.Automation.AutomationProperties]::SetHelpText($b, $(if ($Box -and $b -eq $Box) { $Text } else { '' }))
+    }
+    if ($Box) { [void]$Box.Focus() }
+}
+
+# Settings > Who to ask for help > Save.
+function Save-QacContactChoice {
+    $S = $script:QS
+    switch (Save-QacContact $S.paths $S.ContactNameBox.Text $S.ContactEmailBox.Text) {
+        'saved' {
+            Update-QacContactCard
+            Update-QacContactBoxes
+            Set-QacContactNote 'Saved. It now shows in the sidebar.' '#067647'
+        }
+        'missing' {
+            Set-QacContactNote 'Enter both a name and an email address.' '#93370D' $(if (ConvertTo-QacContactName $S.ContactNameBox.Text) { $S.ContactEmailBox } else { $S.ContactNameBox })
+        }
+        'email' {
+            Set-QacContactNote 'That does not look like an email address. It should look like name@example.com.' '#93370D' $S.ContactEmailBox
+        }
+        default { Set-QacContactNote 'It could not be saved. Please try again.' '#B42318' }
+    }
+}
+
+# Settings > Who to ask for help > Remove.
+function Remove-QacContactChoice {
+    $S = $script:QS
+    $r = Remove-QacContact $S.paths
+    Update-QacContactCard
+    Update-QacContactBoxes
+    if ($r -eq 'removed') {
+        Set-QacContactNote 'Removed. The sidebar no longer shows anyone to ask.' '#067647'
+        [void]$S.ContactNameBox.Focus()   # (Remove, which had the focus, is gone)
+    } else { Set-QacContactNote 'It could not be removed. Please try again.' '#B42318' }
 }
 
 # The sidebar in a smaller window (docs\DESIGN.md "Small screens"). In a short window its list is a
-# little tighter, and it scrolls if it still does not fit, so the version line always shows. In a
-# narrow window (the page less than 960 wide) it becomes a rail of icons, each page's name in a tooltip.
+# little tighter, and it scrolls if it still does not fit, so "Need a hand?" and the version line always
+# show. In a narrow window (the page less than 960 wide) it becomes a rail of icons, each page's name
+# in a tooltip, and "Need a hand?" a small sign with its words in a tooltip.
 function Update-QacSidebarFit {
     $S = $script:QS
     if (-not $S -or -not $S.NavList -or -not $S.SidebarGrid) { return }
     $tight = ($S.win.ActualHeight -gt 0 -and $S.win.ActualHeight -lt 690)
     $lw = $(if ($S.Root) { $S.Root.ActualWidth } else { 0 })
     $rail = ($lw -gt 0 -and $lw -lt 960)
-    $key = "$tight/$rail"
+    $contact = [bool]"$($S.contactText)"
+    $key = "$tight/$rail/$contact"
     if ($S.sidebarKey -eq $key) { return }
     $S.sidebarKey = $key
     if ($S.Root) { $S.Root.ColumnDefinitions[0].Width = $(if ($rail) { '76' } else { '248' }) }
@@ -851,6 +980,9 @@ function Update-QacSidebarFit {
     $S.SidebarGrid.Margin = $(if ($tight) { $side + ',14,' + $side + ',10' } else { $side + ',24,' + $side + ',22' })
     if ($S.BrandText) { $S.BrandText.Visibility = $(if ($rail) { 'Collapsed' } else { 'Visible' }) }
     if ($S.BrandRow) { $S.BrandRow.Margin = $(if ($rail) { '0' } else { '6,0,6,0' }); $S.BrandRow.HorizontalAlignment = $(if ($rail) { 'Center' } else { 'Stretch' }) }
+    $S.ContactCard.Margin = $(if ($tight) { '0,0,0,10' } else { '0,0,0,16' })
+    $S.ContactCard.Visibility = $(if ($contact -and -not $rail) { 'Visible' } else { 'Collapsed' })
+    $S.ContactMini.Visibility = $(if ($contact -and $rail) { 'Visible' } else { 'Collapsed' })
     # Clear space between the name and the first page, so the list does not crowd the title.
     $S.NavList.Margin = $(if ($tight) { '0,30,0,0' } else { '0,46,0,0' })
     $S.NavTraining.Margin = $(if ($tight) { '14,10,0,2' } else { '14,22,0,6' })
@@ -868,6 +1000,7 @@ function Update-QacSidebarFit {
         $S.RailVersion.HorizontalAlignment = $(if ($rail) { 'Center' } else { 'Left' })
         $S.RailVersion.Margin = $(if ($rail) { '0' } else { '6,0,6,0' })
     }
+    if ($contact -and -not $rail) { Set-QacContactFit }
 }
 
 # How often decides which day box shows: a day of the month, a day of the week, or none (every day).
@@ -969,9 +1102,10 @@ function Initialize-QacWindow {
             frame = $null; child = $null; dialogYes = $null; dialogMode = ''; autoOk = $false; autoClose = $false; previewHold = $false
             settings = (Read-QacSettings $paths) }
     $script:QS = $S
-    foreach ($n in @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'BrandRow', 'BrandText', 'NavScroll', 'AboutLine', 'Root', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
+    foreach ($n in @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'ContactCard', 'ContactName', 'ContactEmail', 'ContactMini', 'BrandRow', 'BrandText', 'NavScroll', 'AboutLine', 'Root', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
             'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder', 'BtnAbout', 'AboutOverlay', 'AboutVersion', 'BtnAboutClose',
+            'ContactNameBox', 'ContactEmailBox', 'BtnContactSave', 'BtnContactRemove', 'ContactNote',
             'Overlay', 'DlgTitle', 'DlgText', 'DlgNo', 'DlgYes', 'BtnBackReport', 'UpdatesLock')) {
         $S[$n] = $win.FindName($n)
     }
@@ -981,13 +1115,16 @@ function Initialize-QacWindow {
     $logo = Get-QacFrame $paths.Icon 128
     if ($logo) { try { $win.FindName('BrandLogo').Source = $logo; $win.FindName('AboutLogo').Source = $logo } catch {} }
     $S.RailVersion.Text = 'Version ' + $script:QacVersion
-    Update-QacSidebarFit
+    Update-QacContactCard
     $win.Add_SourceInitialized({ Set-QacTitleBar $script:QS.win })
     $win.Add_SizeChanged({ Update-QacSidebarFit })
     # The page's width (its own units: on a short screen it is drawn a touch smaller) decides the rail.
     $S.Root.Add_SizeChanged({ Update-QacSidebarFit })
     # The check page keeps the part being checked in view, but never fights the person's scrolling.
     $S.checkFollow = New-QacFollow $S.CheckScreen
+    # With the keyboard, the "Need a hand?" sign's words show while it has the focus.
+    $S.ContactMini.Add_GotKeyboardFocus({ param($s, $e) if ($s.ToolTip -is [Windows.Controls.ToolTip]) { $s.ToolTip.IsOpen = $true } })
+    $S.ContactMini.Add_LostKeyboardFocus({ param($s, $e) if ($s.ToolTip -is [Windows.Controls.ToolTip]) { $s.ToolTip.IsOpen = $false } })
     Set-QacWrapRow $S.AboutLine
     $S.AboutName.Text = $script:QacAppName + ', version ' + $script:QacVersion
     $S.AboutFolder.Text = 'Saved checks: ' + $paths.DataDir
@@ -1033,6 +1170,12 @@ function Initialize-QacWindow {
     $S.WeekdayBox.Add_SelectionChanged({ Request-QacReminderSave })
     $S.EveryBox.Add_SelectionChanged({ if (-not $script:QS.quiet) { Update-QacReminderRow }; Request-QacReminderSave })
     $S.BtnSave.Add_Click({ Invoke-QacSaveLatest })
+    $S.BtnContactSave.Add_Click({ Save-QacContactChoice })
+    $S.BtnContactRemove.Add_Click({ Remove-QacContactChoice })
+    # Enter in either box saves.
+    foreach ($tb in @($S.ContactNameBox, $S.ContactEmailBox)) {
+        $tb.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Save-QacContactChoice } })
+    }
     $S.BtnAbout.Add_Click({ Show-QacAbout })
     $S.BtnAboutClose.Add_Click({ Close-QacAbout })
     $win.Add_PreviewKeyDown({ param($s, $e) if ($e.Key -eq 'Escape' -and $script:QS.AboutOverlay.Visibility -eq 'Visible' -and $script:QS.Overlay.Visibility -ne 'Visible') { $e.Handled = $true; Close-QacAbout } })

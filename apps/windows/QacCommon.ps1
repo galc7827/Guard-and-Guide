@@ -45,6 +45,7 @@ function Get-QacPaths([string]$ScriptDir) {
         Root = $root; CoreDir = $coreDir; DataDir = $data
         ChecksDir = [IO.Path]::Combine($data, 'checks'); SettingsFile = [IO.Path]::Combine($data, 'settings.json')
         UpdateFile = [IO.Path]::Combine($data, 'update.json')
+        ContactFile = [IO.Path]::Combine($data, 'contact.json')
         Exe = $exe; Icon = $ico
         AssessScript = [IO.Path]::Combine($coreDir, 'collect\Assess-Windows.ps1')
         UpdateScript = [IO.Path]::Combine($coreDir, 'collect\Update-Windows.ps1')
@@ -191,6 +192,115 @@ function Write-QacSettings([hashtable]$Paths, $Settings) {
     $fs = New-Object IO.FileStream($Paths.SettingsFile, $mode, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
     return $s
+}
+
+# --------------------------------------------------------- need a hand --
+# Someone to ask for help (docs\DESIGN.md, "Need a hand?"): a name and an email address, added in
+# Settings and kept in contact.json in the data folder, on this computer only. The sidebar shows them
+# as plain text, never as a link. There is none until someone adds one: the installer never reads,
+# copies or makes this file, and no report or log says what is in it.
+
+# One line of plain text: control and invisible formatting characters (such as right-to-left
+# overrides) and broken characters dropped, runs of spaces made one, trimmed.
+function ConvertTo-QacPlainLine([string]$Text) {
+    $sb = New-Object Text.StringBuilder
+    $space = $false
+    for ($i = 0; $i -lt $Text.Length; $i++) {
+        $c = $Text[$i]
+        $pair = ''
+        if ([char]::IsHighSurrogate($c)) {
+            if ($i + 1 -ge $Text.Length -or -not [char]::IsLowSurrogate($Text[$i + 1])) { continue }
+            $pair = $Text.Substring($i, 2)
+            $cat = [Globalization.CharUnicodeInfo]::GetUnicodeCategory($Text, $i)
+            $i++
+        } else {
+            if ($c -eq [char]0xFFFD) { continue }   # what a JSON reader puts for a broken character
+            if ([char]::IsWhiteSpace($c)) { $space = $true; continue }
+            $pair = [string]$c
+            $cat = [Globalization.CharUnicodeInfo]::GetUnicodeCategory($c)
+        }
+        if ($cat -eq 'Control' -or $cat -eq 'Format' -or $cat -eq 'Surrogate') { continue }
+        if ($space -and $sb.Length) { [void]$sb.Append(' ') }
+        $space = $false
+        [void]$sb.Append($pair)
+    }
+    return $sb.ToString()
+}
+
+# The name as it is kept and shown: one plain line, at most 60 characters.
+function ConvertTo-QacContactName([string]$Text) {
+    $t = ConvertTo-QacPlainLine $Text
+    if ($t.Length -gt 60) {
+        # (never cut inside a character: an accent or the second half of an emoji goes with its letter)
+        $cut = [Globalization.StringInfo]::ParseCombiningCharacters($t) | Where-Object { $_ -le 60 } | Select-Object -Last 1
+        $t = $t.Substring(0, $cut).TrimEnd()
+    }
+    return $t
+}
+
+# Is this one email address (name@example.com)? Never cut to fit: a shortened address is a wrong one.
+function Test-QacEmail([string]$Text) {
+    if ($Text.Length -gt 254) { return $false }
+    return [regex]::IsMatch($Text, '^[\p{L}\p{N}.!#$%&''*+/=?^_`{|}~-]{1,64}@[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+\z')
+}
+
+# Something in the contact file's place that must not be written through or replaced: a link or a folder.
+function Test-QacContactBlocked([string]$Path) {
+    try { $a = [IO.File]::GetAttributes($Path) } catch { return $false }
+    return (($a -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or (($a -band [IO.FileAttributes]::Directory) -ne 0)
+}
+
+# @{ name; email }, or $null when no one is set or the file is not a valid one.
+function Read-QacContact([hashtable]$Paths) {
+    try {
+        if (Get-QacDataProblem $Paths) { return $null }
+        if (Test-QacContactBlocked $Paths.ContactFile) { return $null }
+        $file = New-Object IO.FileInfo ($Paths.ContactFile)
+        if (-not $file.Exists -or $file.Length -gt 4096) { return $null }
+        $o = Read-QacJsonFile $file.FullName
+        if ($null -eq $o -or -not $o.ContainsKey('name') -or -not $o.ContainsKey('email')) { return $null }
+        if ($o['name'] -isnot [string] -or $o['email'] -isnot [string]) { return $null }
+        $name = ConvertTo-QacContactName $o['name']
+        $email = ConvertTo-QacPlainLine $o['email']
+        if (-not $name -or -not (Test-QacEmail $email)) { return $null }
+        return @{ name = $name; email = $email }
+    } catch {}
+    return $null
+}
+
+# Keeps who to ask: 'saved'; 'missing' (the name or the address is empty) or 'email' (not an email
+# address), and nothing is written; 'failed' (it could not be written, and what was there stays). The
+# file is written beside its place first, then put there whole.
+function Save-QacContact([hashtable]$Paths, [string]$Name, [string]$Email) {
+    $n = ConvertTo-QacContactName $Name
+    $e = ConvertTo-QacPlainLine $Email
+    if (-not $n -or -not $e) { return 'missing' }
+    if (-not (Test-QacEmail $e)) { return 'email' }
+    $tmp = $null
+    try {
+        if (Get-QacDataProblem $Paths) { return 'failed' }
+        $f = $Paths.ContactFile
+        if (Test-QacContactBlocked $f) { return 'failed' }
+        $tmp = [IO.Path]::Combine($Paths.DataDir, '.contact-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+        [IO.File]::WriteAllText($tmp, (Get-QacJson).Serialize([ordered]@{ name = $n; email = $e }), (New-Object Text.UTF8Encoding($false)))
+        # (No backup copy: [NullString]::Value, since PowerShell would pass $null as an empty path.)
+        if ([IO.File]::Exists($f)) { [IO.File]::Replace($tmp, $f, [NullString]::Value) } else { [IO.File]::Move($tmp, $f) }
+        $tmp = $null
+        return 'saved'
+    } catch { return 'failed' }
+    finally { if ($tmp) { try { [IO.File]::Delete($tmp) } catch {} } }
+}
+
+# Removes who to ask: 'removed' (also when no one was set) or 'failed'. A link in its place is
+# removed itself, never what it points to.
+function Remove-QacContact([hashtable]$Paths) {
+    try {
+        if (Get-QacDataProblem $Paths) { return 'failed' }
+        $f = $Paths.ContactFile
+        if ([IO.Directory]::Exists($f)) { return 'failed' }
+        [IO.File]::Delete($f)
+        return 'removed'
+    } catch { return 'failed' }
 }
 
 # ------------------------------------------------------- checks and runs --

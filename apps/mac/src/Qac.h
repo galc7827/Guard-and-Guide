@@ -80,6 +80,10 @@ NSFont *QF(CGFloat size, BOOL bold);
 NSFont *QFM(CGFloat size);
 NSFont *QSignFont(CGFloat size);
 void QShadow(NSView *v);
+NSString *QPlainLine(NSString *s);             // one line of plain text: hidden characters dropped, spaces tidied (QacContact.m)
+NSString *QContactName(id v);                  // a name as it is kept (at most 60 characters), or nil
+BOOL QIsEmail(NSString *t);
+NSDictionary *QContactFrom(NSString *json);    // the contact in contact.json's text (name, email), or nil
 NSString *QStr(id v);
 NSString *QJoin(NSArray *a);
 NSString *QPlural(NSInteger n, NSString *one, NSString *many);
@@ -250,6 +254,13 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSTextField *railBusy, *railVersion, *railTraining;
 @property (strong) NSMutableSet *openRows;          // the Full report rows that are open
 @property BOOL railTight;   // a short window: the sidebar's list is tighter (fitWindow)
+// "Need a hand?" (QacContact.m): who to ask (name, email; nil when no one is set), its card or small
+// sign in the sidebar, and Settings' two boxes and the note under them
+@property (strong) NSDictionary *contactInfo;
+@property (strong) QCard *contactView;
+@property (strong) NSTextField *contactNameBox, *contactEmailBox;
+@property (copy) NSString *contactNote;
+@property unsigned contactNoteColor;
 // the report
 @property (strong) JSContext *ctx;
 @property (strong) NSDictionary *model;
@@ -382,6 +393,20 @@ NSColor *QStatusColor(NSString *s);
 - (CGFloat)section:(NSString *)t note:(NSString *)note y:(CGFloat)y;
 - (void)buildHistoryDetail;
 - (void)testHistDetail:(NSInteger)i;
+- (QCard *)settingsCard:(NSString *)title text:(NSString *)text y:(CGFloat)y right:(CGFloat)rw;
+@end
+
+@interface QApp (Contact)
+- (NSDictionary *)readContact;
+- (NSString *)saveContact:(NSString *)name email:(NSString *)email;   // saved, missing, email or failed
+- (BOOL)removeContact;
+- (void)placeContact;           // the sidebar's card or sign, made again
+- (void)contactBesideBusy;
+- (CGFloat)buildContactSettings:(CGFloat)y;
+- (void)contactSave:(id)s;
+- (void)contactRemove:(id)s;
+- (BOOL)contactTest:(NSString *)cmd;
+- (NSString *)contactState;
 @end
 
 @interface QApp (Password)

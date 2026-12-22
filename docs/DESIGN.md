@@ -85,7 +85,7 @@ strength**, **Learn about AI**. Right: the page.
   students and teachers. Words, links and rules: `apps/shared/AI.md`.
 - **Settings**: the reminder on/off, how often (every day, every week on a chosen weekday, or every
   month on a chosen day 1 to 28; always at 10:00) and the saved note saying when it shows, "Save report" (through a save dialog: a text file on Windows, a web page
-  (.html) on the Mac), About (version), how to uninstall.
+  (.html) on the Mac), who to ask for help ("Need a hand?" below), About (version), how to uninstall.
 
 Look: the QAC look below (Clear). Window about 1100x760, resizable. Motion: short, quiet animations (pages and cards fade in and rise, the score
 ring sweeps, ticks pop, a light celebration only when updates succeed), all off when the system
@@ -128,13 +128,27 @@ semibold) and "Keeps this PC (or Mac) up to date and teaches you to stay safe on
 (#667085); the pages (Home, Last report, Updates, History, Settings; then the label "TRAINING", 12
 px semibold #667085, not clickable, and Scam safety, Password strength, Learn
 about AI), their names #344054 and icons #667085; on hover ink at 5%; the open page a white plate
-with a #E4E7EC edge, its icon teal and its name ink, semibold. At the bottom the version
-(#667085).
+with a #E4E7EC edge, its icon teal and its name ink, semibold. At the bottom "Need a hand?" (when
+someone to ask was added) and the version (#667085).
 
-**No contact in the app.** The apps show no one to call or email (2.6.3 removed the "Need a hand?"
-card and Settings' "Who to ask for help"), so an app passed from person to person never spreads
-anyone's name or address. Installing over an older version deletes the `QAC helper.json` it may
-have left (Windows: the install folder; Mac: the data folder); the installers never read one.
+**"Need a hand?"** Someone to ask for help (2.8.0): a white card (radius 14, edge #E4E7EC) at the
+bottom of the sidebar, with the small label "NEED A HAND?", the person's name (15, semibold, ink) and
+their email address (14, #475467), as plain text, never a link. There is no one until someone is
+added in Settings, on the card "Who to ask for help" after "Save a report": two boxes, Save (Enter in a box does the
+same), and Remove once someone is set. When something is missing or wrong, a note says so and the box to change
+gets the cursor.
+- It is kept in `contact.json` in the data folder, on that computer only. The installers never read,
+  copy or make one; reports and logs never have what is in it; uninstalling deletes it, even when
+  the past checks are kept. So an app passed from person to person never spreads anyone's name or
+  address. Installing over an older version still deletes the `QAC helper.json` that versions
+  before 2.6.3 left (Windows: the install folder; Mac: the data folder); nothing is read from it.
+- Both are one line of plain text: control and invisible formatting characters are dropped, spaces
+  tidied. The name is at most 60 characters. The address must look like name@example.com, is at most
+  254 characters, and is never cut: a shortened address is a wrong one. A long one stays on one line
+  a little smaller (14 to 12), then goes on two lines broken after the "@", and only then smaller (to 10).
+- Where the card has no room (the rail of icons; on the Mac also a window too short for it), a small
+  "?" sign shows instead, with the same words in its tooltip (screen readers read them).
+- Words, exact (the Mac says "this Mac" for "this computer"): "Who to ask for help", "Add someone you trust to help with this computer. Their name and email address then show at the bottom of the sidebar.", "Name", "Email address", "Save", "Remove", "Kept only on this computer. It is never added to the installer or to a saved report.", "Saved. It now shows in the sidebar.", "Removed. The sidebar no longer shows anyone to ask.", "Enter both a name and an email address.", "That does not look like an email address. It should look like name@example.com.", "It could not be saved. Please try again.", "It could not be removed. Please try again."
 
 **About.** A small "About" button at the end of Settings' footer line opens a dialog (Mac: a sheet;
 the app menu's "About Guard & Guide" opens the same) with the app's icon and these words, exact,
@@ -149,9 +163,9 @@ The line above it names the licence (the MIT License, in `LICENSE` at the top of
 **Small screens.** Both apps fit every window from the smallest laptop screen up and can be made as
 narrow as 720 (half a laptop screen). Windows: from 1280 x 720 at 150% scaling. On a short screen the
 whole page is drawn a touch smaller (down to 88%), as before. Then each part fits itself to its room:
-- The sidebar: in a short window its list is tighter and scrolls if it still does not fit, so the
-  version line always shows. When the page is less than 960 wide it becomes a rail of icons (76
-  wide), each page's name in a tooltip.
+- The sidebar: in a short window its list is tighter and scrolls if it still does not fit, so "Need
+  a hand?" and the version line always show. When the page is less than 960 wide it becomes a rail of
+  icons (76 wide), each page's name in a tooltip, and "Need a hand?" its small sign.
 - Updates: in a narrow page the steps (Choose, Update, Done) go above the heading; in a short one
   the heading is smaller. When there is not room for both columns of the choose screen with a few
   programs showing (less than 760 wide or 470 high), it becomes one column that scrolls as a whole:
@@ -219,7 +233,8 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   `settings.json`, so the reminder can work without administrator rights). Inside:
   `checks\<yyyy-MM-dd HHmmss>\scan.json`, `update.json` (`{version:1, runs:[...]}`), `settings.json`
   (`{reminder: bool, reminderEvery: "day"|"week"|"month", reminderDay: 1-28, reminderWeekday: 1-7}`,
-  1 is Monday; a missing `reminderEvery` is "month", so older files keep working).
+  1 is Monday; a missing `reminderEvery` is "month", so older files keep working), `contact.json`
+  (`{name, email}`, only when someone to ask was added; see "Need a hand?").
 - Windows also keeps a technical log of each update run, for whoever helps with the PC:
   `logs\update <yyyy-MM-dd HHmmss>.log` (the run in `update.json` names it in `log`; the newest 30
   are kept). It lists every command the run started (and as which account), how each ended (exit

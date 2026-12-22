@@ -263,7 +263,7 @@ test('apps/mac: the QAC look (docs/DESIGN.md): a soft grey sidebar over the page
   assert.match(ui, /static BOOL IsTitleFont\(NSFont \*f\) \{ return f && f\.pointSize >= 18 && \[f isEqual:QSignFont\(f\.pointSize\)\]; \}/);
   assert.match(ui, /void QSignLines\(NSMutableParagraphStyle \*ps, NSFont \*f\) \{\s*if \(!IsTitleFont\(f\)\) return;\s*ps\.lineSpacing = 0;\s*ps\.minimumLineHeight = ps\.maximumLineHeight = ceil\(f\.pointSize \* 1\.2\);/);
   for (const fn of ['NSTextField *QAttrText(', 'NSTextField *QLine(', 'void QSetText(']) assert.match(ui.slice(ui.indexOf(fn), ui.indexOf('\n}\n', ui.indexOf(fn))), /QSignLines\(ps, f\);/, fn);
-  const inputs = /^(\[self pwField\]|self\.pwSecure|self\.pwPlain|self\.search|was|now|f)$/;
+  const inputs = /^(\[self pwField\]|self\.pwSecure|self\.pwPlain|self\.search|self\.contactNameBox|self\.contactEmailBox|was|now|f)$/;
   for (const f of SOURCES) {
     for (const m of read(path.join(SRC, f)).matchAll(/([\w.\]\[ ]+?)\.stringValue = /g)) assert.match(m[1].trim(), inputs, `${f}: ${m[0]} (use QSetText for a label)`);
   }
@@ -1334,18 +1334,37 @@ test('apps/mac: clear space under the sidebar\'s name and tagline before the pag
   // the rail of icons (no name or tagline) is as it was
   assert.match(rail, /CGFloat y = 54 \+ bs\.height \+ \(tight \? 14 : 24\);/);
   // the version stays at the foot, whatever the height (nothing else is placed there)
-  assert.match(rail, /v\.autoresizingMask = NSViewMinYMargin;\s*self\.railVersion = v;\s*\}\s*$/);
+  assert.match(rail, /v\.autoresizingMask = NSViewMinYMargin;\s*self\.railVersion = v;\s*\[self placeContact\];\s*\}\s*$/);
 });
 
-// 2.6.3: no "Need a hand?" box any more (whoever shares the app need not show a name or contact):
-// no card or sign in the sidebar, no Settings card, and nothing reads "QAC helper.json".
-test('apps/mac: no "Need a hand?" box: nothing shows a helper or reads "QAC helper.json"', () => {
-  for (const f of fs.readdirSync(SRC).filter((x) => /\.(m|h)$/.test(x))) {
-    const s = read(path.join(SRC, f));
-    for (const bad of [/Need a hand/i, /Who to ask for help/i, /QAC helper\.json/, /helperInfo|placeHelpCard|placeHelpSign|layoutHelpCard|writeHelperName|QHelperFrom|QHelperText|helpCard|helpContact|helpNameBox/, /savehelper|removehelper|helpcontact=|helper=%@/]) {
-      assert.doesNotMatch(s, bad, f + ' still has ' + bad);
-    }
-  }
+// "Need a hand?" (docs/DESIGN.md; the words, the file and what may be typed: qac-contact.test.js).
+test('apps/mac: "Need a hand?": the card over the version, or a small sign where it has no room; Settings changes it at once', () => {
+  const main = read(path.join(SRC, 'QacMain.m')), c = read(path.join(SRC, 'QacContact.m')), h = read(path.join(SRC, 'Qac.h'));
+  // read once as the app starts, before the window is made; the sidebar places it, also when its height changes
+  assert.match(main, /self\.contactInfo = \[self readContact\];\s*\[self makeMenus\];\s*\[self makeWindow\];/);
+  assert.match(main, /rail\.onLayout = \^\{ \[me placeContact\]; \};/);
+  assert.match(main, /QSetText\(self\.railBusy, [^\n]*\);\s*\[self contactBesideBusy\];/, 'the words of a running check come first');
+  const place = between(c, '- (void)placeContact {', '\n}\n');
+  assert.match(place, /if \(!self\.contactInfo \|\| !self\.railView \|\| !self\.railVersion\) return;/, 'nothing when no one is set');
+  assert.match(place, /CGFloat gap = MIN\(24, foot - list - 12 - v\.frame\.size\.height\);\s*if \(gap >= 10\) [^\n]*\n\s*else v = nil;/, 'the card only with room for it under the pages');
+  assert.match(place, /if \(!v\) \{\s*v = \[self contactSignView\];/);
+  const sign = between(c, '- (QCard *)contactSignView {', '\n}\n');
+  for (const s of ['s.toolTip = tip;', '[s setAccessibilityElement:YES];', '[s setAccessibilityRole:NSAccessibilityStaticTextRole];', '[s setAccessibilityLabel:tip];']) assert.ok(sign.includes(s), s);
+  // easy to read before small: one line, then two broken after the "@", at 12 or more; only then down to 10
+  const fit = between(c, 'static NSString *EmailFit(', '\n}\n');
+  assert.match(fit, /@\[@\[@14, @13\.5, @13, @12\.5, @12\], @\[@11\.5, @11, @10\.5, @10\]\]/);
+  assert.ok(fit.indexOf('return mail;') < fit.indexOf('return two;'));
+  // Settings: one line of plain text in each box, an address too long is refused rather than cut short
+  const box = between(c, '@interface QOneLine', '// ------------------------------------------------------------------ the sidebar');
+  for (const s of ['f.allowsEditingTextAttributes = NO;', 'f.importsGraphics = NO;', 'f.cell.usesSingleLineMode = YES;', 'f.cell.sendsActionOnEndEditing = NO;']) assert.ok(box.includes(s), s);
+  assert.match(c, /Box\(c, name, @"Name", 60, [\s\S]*Box\(c, email, @"Email address", 300, /);
+  assert.match(c, /if \(self\.contactInfo\) QBtn\(c, @"Remove", 1, self, @selector\(contactRemove:\)/, 'Remove only when someone is set');
+  assert.match(between(c, '- (void)contactChanged {', '\n}\n'), /self\.contactInfo = \[self readContact\];[\s\S]*\[self placeContact\];/);
+  assert.match(c, /NSAccessibilityAnnouncementRequestedNotification/, 'VoiceOver says the note');
+  assert.match(h, /@interface QApp \(Contact\)/);
+  // test control: through the page's own boxes and buttons
+  assert.match(main, /if \(\[self contactTest:s\]\) continue;/);
+  assert.match(c, /self\.contactEmailBox\.stringValue = p\[1\];\s*\[self contactSave:nil\];/);
 });
 
 // About (2.6.3): a small "About" at the end of Settings' footer line, and the app menu's "About Guard

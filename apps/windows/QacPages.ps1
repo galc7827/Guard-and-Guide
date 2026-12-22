@@ -938,7 +938,8 @@ function Add-QacChanges($Panel, $Model) {
     $g = New-Object Windows.Controls.Grid
     Add-QacColumns $g @('Auto', '*')
     $signs = New-Object Windows.Controls.StackPanel
-    $signs.Orientation = 'Horizontal'; $signs.VerticalAlignment = 'Center'
+    # (at the top, by the heading: the list beside them can be long)
+    $signs.Orientation = 'Horizontal'; $signs.VerticalAlignment = 'Top'
     [void]$signs.Children.Add((New-QacSmallSign $ch.scoreBefore 54 24 $true))
     $ar = New-QacIcon 'arrow' 22 '#667085'
     $ar.Margin = '10,0,10,0'; $ar.VerticalAlignment = 'Center'

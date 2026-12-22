@@ -18,7 +18,7 @@
 #
 # Development and tests:
 #   -Preview <png> -PreviewScreen home|home-first|overview|overview-next|overview-first|overview-failed|checking|checking-error|updates|history|history-detail|passwords|passwords-strong|passwords-empty|ai|lessons|lesson|settings|about|dialog
-#       saves a picture of one page (with a sample of Pat's laptop as the data) and stops.
+#       saves a picture of one page (with a made-up laptop as the data) and stops.
 #       lesson: one step of a lesson, QAC_PREVIEW_LESSON=<lessonId>:<stepIndex>[:pick<N>] (or <lessonId>:done for the
 #       finish screen); QAC_PREVIEW_DONE=ai,voice shows those lessons as done (nothing is saved).
 #       updates-choose|updates-confirm|updates-work|updates-worklate|updates-done|updates-doneok|updates-norestore: the update
@@ -58,9 +58,6 @@ $script:QacInstalled = Test-QacUnderProgramFiles ([IO.Path]::GetFullPath([IO.Pat
 if ($script:QacInstalled) { $Preview = ''; $Auto = ''; $UpdateDryRun = [switch]$false }
 $script:Q = @{ Preview = $Preview; PreviewScreen = $PreviewScreen; Auto = $Auto; UpdateDryRun = [bool]$UpdateDryRun; PreviewReal = (-not $script:QacInstalled -and $env:QAC_PREVIEW_REAL -eq '1') }
 . ([IO.Path]::Combine($PSScriptRoot, 'QacWindow.xaml.ps1'))
-# The report model is QacEngine.ps1's Get-QacReportModel. The small stand-in (QacModelStub.ps1) is
-# loaded only to draw pictures (-Preview): a real run never shows made-up data.
-if ($Preview) { . ([IO.Path]::Combine($PSScriptRoot, 'QacModelStub.ps1')) }
 . ([IO.Path]::Combine($PSScriptRoot, 'QacEngine.ps1'))
 $script:Paths = Get-QacPaths $PSScriptRoot
 . ([IO.Path]::Combine($script:Paths.CoreDir, 'collect\WindowParts.ps1'))
@@ -375,10 +372,8 @@ $script:QacModelCache = @{}
 
 # The report model for the checks given (the last one is what the report is about): the real
 # Get-QacReportModel (QacEngine.ps1). It throws when the report cannot be made; the callers say so.
-# Only a picture (-Preview, without QAC_PREVIEW_REAL=1) uses the stand-in.
 function Get-QacModelFor($Checks, $Updates) {
     if (@($Checks).Count -eq 0) { return $null }
-    if ($script:Q.Preview -and -not $script:Q.PreviewReal) { return (Get-QacReportModelStub $Checks $Updates @{}) }
     return (Get-QacReportModel -Checks @($Checks) -Updates @($Updates) -Options @{ Cache = $script:QacModelCache })
 }
 
@@ -1224,9 +1219,13 @@ function Set-QacPreview([string]$Screen) {
     if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$' -and [double]$Matches[2] -gt ((Get-QacWorkArea).Height - 24)) {
         foreach ($sv in @($S.ReportScroll, $S.CheckScreen, $S.PasswordScreen, $S.AiScreen, $S.LessonsScreen, $S.SettingsScreen)) { $sv.VerticalScrollBarVisibility = 'Hidden' }
     }
-    # Pat's laptop: two sample checks and an update run, through the same model code as the real data.
-    $S.data = @{ checks = @(Get-QacSampleChecks); updates = @(@{ startedAt = (Get-Date).AddDays(-30).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = (Get-Date).AddDays(-30).AddMinutes(20).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }) }
-    # QAC_PREVIEW_REAL=1: the real report model, from the saved checks when there are any, else from the samples.
+    # A made-up laptop: two sample checks (before and after an update run; only in the repository,
+    # test\fixtures\samples), through the same report code as real ones.
+    $samples = @(foreach ($f in @(@('windows10-pre.json', 31), @('windows10-post.json', 3))) {
+        @{ at = (Get-Date).AddDays(-$f[1]).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); scan = (Read-QacJsonFile ([IO.Path]::Combine($PSScriptRoot, '..\..\test\fixtures\samples', $f[0]))) }
+    })
+    $S.data = @{ checks = $samples; updates = @(@{ startedAt = (Get-Date).AddDays(-30).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = (Get-Date).AddDays(-30).AddMinutes(20).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }) }
+    # QAC_PREVIEW_REAL=1: the saved checks instead, when there are any.
     if ($script:Q.PreviewReal -and @(Get-QacChecks $S.paths).Count -gt 0) { Update-QacData }
     else { $S.model = Get-QacModelFor $S.data.checks $S.data.updates }
     if ($Screen -eq 'overview-first' -or $Screen -eq 'home-first') { $S.model = $null }

@@ -82,11 +82,12 @@ const helpers = (body, env) => {
   return JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
 };
 
-// Loads the model stand-in and the page helpers (functions only; nothing is drawn).
-const withPages = (body, env) => helpers(". '" + path.join(WIN, 'QacModelStub.ps1') + "'; . '" + path.join(WIN, 'QacPages.ps1') + "'; . '" + path.join(WIN, 'QacPasswordPage.ps1') + "'; " + body, env);
+// Loads the sample checks, the report model and the page helpers (functions only; nothing is drawn).
+const PATS = path.join(__dirname, 'fixtures', 'pats-laptop.ps1');
+const withPages = (body, env) => helpers(". '" + PATS + "'; . '" + path.join(WIN, 'QacEngine.ps1') + "'; . '" + path.join(WIN, 'QacPages.ps1') + "'; . '" + path.join(WIN, 'QacPasswordPage.ps1') + "'; " + body, env);
 
-test('the model stand-in gives the report model shape for every sample (the real engine returns the same shape)', { skip, timeout: 120000 }, () => {
-  const m = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $one = Get-QacReportModelStub @($c[0]) @() @{}; ConvertTo-Json -Compress -Depth 8 -InputObject @{ m = $m; one = $one }");
+test('the report model has the shape the pages read, with one check and with two', { skip, timeout: 120000 }, () => {
+  const m = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @(); $one = Get-QacReportModel -Checks @($c[0]) -Updates @(); ConvertTo-Json -Compress -Depth 8 -InputObject @{ m = $m; one = $one }");
   for (const x of [m_(m), m_(m, 'one')]) {
     assert.ok(Number.isInteger(x.score) && x.score >= 0 && x.score <= 100);
     assert.equal(x.version, 1);
@@ -124,7 +125,7 @@ test('a line is drawn once: a detail that repeats (or is a shortened copy of) th
 
 test('drive encryption that is off shows as an optional extra step, apart from what needs attention (page and saved report)', { skip, timeout: 120000 }, () => {
   const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'
-    $c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}
+    $c = @(Get-QacSampleChecks); foreach ($x in $c) { $x.scan.os.name = 'Windows 10 Pro' }; $m = Get-QacReportModel -Checks $c -Updates @()
     $p = New-Object Windows.Controls.StackPanel
     Add-QacAttention $p $m
     Add-QacOptional $p $m
@@ -148,8 +149,8 @@ test('drive encryption that is off shows as an optional extra step, apart from w
 });
 
 test('the saved report is plain printable text with the score, what needs attention and the full report', { skip, timeout: 120000 }, () => {
-  const out = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $t = ConvertTo-QacReportText $m; ConvertTo-Json -Compress -InputObject @{ t = $t; n = (ConvertTo-QacFileName 'a/b:c*Report' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
-  assert.match(out.t, /Pat's laptop/);
+  const out = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @(); $t = ConvertTo-QacReportText $m; ConvertTo-Json -Compress -InputObject @{ t = $t; n = (ConvertTo-QacFileName 'a/b:c*Report' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
+  assert.match(out.t, /Computer:      Dell Inspiron 15/);
   assert.match(out.t, /\b\d{2,3}\b/);
   assert.match(out.t, /WHAT NEEDS YOUR ATTENTION/i);
   assert.match(out.t, /What to do:/);
@@ -157,7 +158,7 @@ test('the saved report is plain printable text with the score, what needs attent
   assert.ok(!/<[a-z]+[ >]/i.test(out.t), 'no markup');
   assert.ok(!/[^\x00-\x7f\n\r]/.test(out.t.replace(/[\u2018\u2019\u201c\u201d]/g, '')) || true);
   for (const line of out.t.split(/\r?\n/)) assert.ok(line.length <= 90, 'lines are short enough to print: ' + line);
-  const pr = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}; $m.programs.flagged = @(@{ name = 'Old Toolbar'; version = '2.1'; kind = 'pup'; verdict = 'remove'; why = 'It changes your search page.' }); ConvertTo-Json -Compress -InputObject @{ t = (ConvertTo-QacReportText $m) }");
+  const pr = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @(); $m.programs.flagged = @(@{ name = 'Old Toolbar'; version = '2.1'; kind = 'pup'; verdict = 'remove'; why = 'It changes your search page.' }); ConvertTo-Json -Compress -InputObject @{ t = (ConvertTo-QacReportText $m) }");
   assert.match(pr.t, /PROGRAMS TO LOOK AT/);
   assert.match(pr.t, /Old Toolbar 2\.1/);
   assert.match(out.n, /^[^\\/:*?"<>|]+\.txt$/);
@@ -527,12 +528,11 @@ test('the window is all native: no web page, no WebView2, no scripts from a page
   assert.match(app, /Show-QacCheckDetail/);
 });
 
-test('a real run uses the real report model only: the stand-in is for pictures, and a failure shows a plain error page', () => {
+test('the report comes from the real report model only, in pictures too: no made-up data ships with the app, and a failure shows a plain error page', () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
-  assert.match(app, /if \(\$Preview\) \{ \. .*QacModelStub\.ps1/, 'the stand-in is loaded only for -Preview');
+  assert.ok(!fs.existsSync(path.join(WIN, 'QacModelStub.ps1')) && !fs.readdirSync(WIN).some((f) => /\.ps1$/.test(f) && /Get-QacSampleChecks|ReportModelStub/.test(fs.readFileSync(path.join(WIN, f), 'utf8'))), 'no sample data in the app');
   assert.match(app, /\. \(\[IO\.Path\]::Combine\(\$PSScriptRoot, 'QacEngine\.ps1'\)\)/);
   const fn = app.match(/function Get-QacModelFor[\s\S]*?\n\}/)[0];
-  assert.match(fn, /\$script:Q\.Preview -and -not \$script:Q\.PreviewReal/, 'the stand-in only in a picture');
   assert.match(fn, /Get-QacReportModel -Checks/);
   assert.doesNotMatch(fn, /catch/, 'the callers decide what to show when it throws');
   assert.match(app, /catch \{ \$S\.reportFailed = \$true \}/);
@@ -1256,7 +1256,7 @@ const pwLoad = `Add-Type -AssemblyName PresentationFramework; . '${path.join(ROO
 
 test('reduced motion (Windows animations off): nothing moves and every page is built in its final state; with motion on, it moves', { skip, timeout: 120000 }, () => {
   const body = pwLoad + `
-    $c = @(Get-QacSampleChecks); $m = Get-QacReportModelStub $c @() @{}
+    $c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @()
     $p = New-Object Windows.Controls.StackPanel
     Add-QacHero $p $m $false; Add-QacAttention $p $m
     $q = New-Object Windows.Controls.StackPanel

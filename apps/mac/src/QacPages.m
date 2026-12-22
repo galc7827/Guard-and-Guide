@@ -539,11 +539,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     if (open > 0) [items addObject:@[@"warn", open == 1 ? @"1 still to look at" : [NSString stringWithFormat:@"%ld still to look at", (long)open]]];
     if (!items.count && sa == sb) [items addObject:@[@"info", @"Nothing changed"]];
     CGFloat b = DotItems(c, items, x0, NSMaxY(h.frame) + 10, w);
-    CGFloat ch2 = MAX(b, 22 + s1.plateSize.height) + 22;
-    CGFloat sy = (ch2 - s1.plateSize.height) / 2;
-    for (QSign *s in @[s1, s2]) [s setFrameOrigin:NSMakePoint(s.frame.origin.x, sy - kQSignMargin)];
-    for (NSView *v in c.subviews) if ([v isKindOfClass:[QLineIcon class]]) [v setFrameOrigin:NSMakePoint(v.frame.origin.x, sy + (s1.plateSize.height - 20) / 2)];
-    c.frame = NSMakeRect(0, y, QW, ch2);
+    c.frame = NSMakeRect(0, y, QW, MAX(b, 22 + s1.plateSize.height) + 22);
     y = NSMaxY(c.frame) + 28;
   }
 

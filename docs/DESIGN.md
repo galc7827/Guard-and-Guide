@@ -190,15 +190,16 @@ the grade, A Great, B Good, C Fair, D or F Needs work). Before and after, and Hi
 the number on a soft grey plate (#F2F4F7, about 54 wide; the older score in grey) with an arrow
 between.
 
-**The app icon: ring and tick** (2.7.0). The score ring from Home closing on a tick: its own
-shape, not a borrowed security shield. On a 128 grid: a rounded-square plate, corners 28/128, deep
-navy #0F2A3D; a teal (#2DD4BF) ring centred, radius 34, stroke 10, round ends, a 300-degree arc whose
-60-degree gap sits in the upper right (from 80 to 20 degrees above the 3 o'clock line); a white
-tick inside, (49,65) (59,75) (80,53), stroke 9, round ends and joins. Strokes are thicker at small
-sizes (ring 12 and tick 11 at 24 and 32 px; 14 and 13 at 16 px). The Mac icon follows the macOS
-icon grid. In `apps/brand` (qac.ico, qac-256.png, QAC.icns: the file names stayed). It replaced the
-"QAC" letters on a teal plate (before that a green sign and a blue shield). The logos inside the
-apps (the sidebar, About, the Mac's welcome card) are this same picture, never a separate drawing.
+**The app icon: a lighthouse** (2.8.0). A lighthouse does both halves of the name: it guards and
+it guides. It is its own shape, so it borrows nothing from the shields, ticks and rings of security
+brands (and of the fake "virus" warnings that copy them). A rounded-square plate, corners 28/128,
+deep navy #0F2A3D; on it, white, the tower, its gallery and its domed roof, and, teal (#2DD4BF), the
+lamp and one beam to the right. `apps/brand/make-icon.ps1` holds the exact shape and draws every
+size of both icons: the smallest (16, 20 and 24 px) by hand and the rest up to 96 px on whole
+pixels, so they stay sharp. The Mac icon follows the macOS icon grid. In `apps/brand` (qac.ico,
+qac-256.png, QAC.icns: the file names stayed). It replaced a ring closing on a tick (2.7.0, too much
+like other companies' marks), and before that the "QAC" letters. The logos inside the apps (the
+sidebar, About, the Mac's welcome card) are this same picture, never a separate drawing.
 
 Every page follows its mockup: Overview (score ring, glance tiles, before and after, what needs
 attention, optional extra steps, full report rows, footer), Updates (progress card and stage

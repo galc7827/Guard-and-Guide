@@ -958,8 +958,7 @@ static NSString *NavIcon(NSString *page) {
 
 // The badge: the app icon's own plate (AppIcon.icns, cut to the plate, without the Mac icon
 // grid's margin and shadow), so it is the very picture of the icon (40 points for a size of 22, the
-// sidebar's). Without the icon: the same picture drawn here (the ring closing on a tick, on the deep
-// blue plate; apps/brand/make-mac-icon.m).
+// sidebar's). Without the icon file (never in a whole app): the empty plate.
 @implementation QBadge
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)p { return nil; }
@@ -990,7 +989,7 @@ static NSString *NavIcon(NSString *page) {
   for (NSBitmapImageRep *x in [QBadge iconReps]) { rep = x; if (x.pixelsWide >= need * 4) break; }
   NSSize is = rep.size;
   if (rep && is.width > 0 && is.height > 0) {
-    // The plate on the icon's 1024 grid (apps/brand/make-mac-icon.m): 824 square, 100 from the left
+    // The plate on the icon's 1024 grid (apps/brand/make-icon.ps1): 824 square, 100 from the left
     // and 91.808 from the top (108.192 from the bottom), its corners 28/128 of its side. Cut to its
     // rounded outline, so none of the shadow round it shows at the corners.
     NSRect from = NSMakeRect(is.width * 100.0 / 1024, is.height * 108.192 / 1024, is.width * 824.0 / 1024, is.height * 824.0 / 1024);
@@ -1003,25 +1002,8 @@ static NSString *NavIcon(NSString *page) {
     [NSGraphicsContext restoreGraphicsState];
     return;
   }
-  // (flipped: y down, as on the plate's 120-unit grid of the design)
-  CGFloat u = s / 120.0;
   [QC(0x0F2A3D) setFill];
   [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, s, s) xRadius:s * 28 / 128 yRadius:s * 28 / 128] fill];
-  NSBezierPath *ring = [NSBezierPath bezierPath];
-  [ring appendBezierPathWithArcWithCenter:NSMakePoint(60 * u, 60 * u) radius:34 * u startAngle:-20 endAngle:-80 clockwise:NO];
-  ring.lineWidth = 10 * u;
-  ring.lineCapStyle = NSLineCapStyleRound;
-  [QC(0x2DD4BF) setStroke];
-  [ring stroke];
-  NSBezierPath *tick = [NSBezierPath bezierPath];
-  [tick moveToPoint:NSMakePoint(45 * u, 61 * u)];
-  [tick lineToPoint:NSMakePoint(55 * u, 71 * u)];
-  [tick lineToPoint:NSMakePoint(76 * u, 49 * u)];
-  tick.lineWidth = 9 * u;
-  tick.lineCapStyle = NSLineCapStyleRound;
-  tick.lineJoinStyle = NSLineJoinStyleRound;
-  [[NSColor whiteColor] setStroke];
-  [tick stroke];
 }
 @end
 

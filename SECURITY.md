@@ -15,5 +15,9 @@ vulnerability there.
 
 ## Supported versions
 
-Security fixes are made for the newest published release. Use the current installer from the
-repository's Releases page and verify its signature and checksum before installing it.
+Security fixes are made for the newest published release. There is no public installer release
+from this repository while the Windows and Mac publisher identities are being re-signed. Do not use
+an installer from a third-party site or an older release page.
+
+When a release is published, download it only from this repository's Releases page and verify the
+signature, publisher identity, and SHA-256 checksum recorded in that release before installing it.

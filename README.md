@@ -64,10 +64,12 @@ The lessons and pages are the same on Windows and Mac.
 
 ## Install
 
-Download the installer from [Releases](../../releases/latest). Check that the release version matches your download. The names below refer to this source version, which may be newer than the published release.
+**There is no public installer release from this repository yet.** Windows and Mac installers are being re-signed before release so the publisher information is clear and non-personal. Do not download Guard &amp; Guide installers from third-party sites or older release pages.
 
-- **Windows:** before opening **Install Guard and Guide 2.8.2.exe**, open Properties > Digital Signatures and check that Windows reports a valid signature from the expected publisher. Verify the publisher again when Windows asks for permission.
-- **Mac:** unzip **Install Guard and Guide for Mac 2.8.2.zip** and open the installer. Let macOS verify the app.
+When an installer release is published on this repository's [Releases page](../../releases), use the version, file names, publisher name, and SHA-256 checksums recorded in that release:
+
+- **Windows:** before opening the installer, open **Properties** > **Digital Signatures** and check that Windows reports a valid signature from the publisher named in the release. Verify the same publisher when Windows asks for permission.
+- **Mac:** unzip the Mac installer and let macOS verify the app. Check that the release record identifies the expected Developer ID publisher.
 
 If the publisher is unknown, the signature is missing or invalid, or your computer blocks the installer, stop. Do not bypass the warning. If the release includes a SHA-256 checksum, compare it with the downloaded file using `Get-FileHash` on Windows or `shasum -a 256` on Mac. Discard a mismatched download.
 
@@ -93,9 +95,9 @@ The programs kept in this repository (`apps/windows/bin`, `apps/mac/bin`, `apps/
 - **Tests:** `npm test` (Node.js 18 or newer). The slowest test files are split into parts that run at the same time (`tools/run-tests.js`, `tools/test-split.js`); `node --test test/<name>.test.js` still runs one file whole.
 - **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`.
 - **A release:** make a GitHub release for the tag with the two signed installers, which these make from the last commit (commit first) into `Release`:
-  - `tools\qac-build\release-windows.ps1` makes `Install Guard and Guide X.Y.Z.exe`, app and installer signed with Microsoft Artifact Signing. Sign in first: see `tools\signing\sign-windows.ps1`.
-  - `tools\qac-build\release-mac.ps1` makes `Install Guard and Guide for Mac X.Y.Z.zip` on the build Mac (ssh host `mac`), signed with the Developer ID and notarized by Apple. The Mac asks for its password once: see `apps/mac/sign-release.sh`.
-  - A signed program names its signer, so it is never committed: the tests refuse one.
+  - `tools\qac-build\release-windows.ps1` makes `Install Guard and Guide X.Y.Z.exe`. Use an organization-owned Windows code-signing identity; see `tools\signing\sign-windows.ps1`.
+  - `tools\qac-build\release-mac.ps1` makes `Install Guard and Guide for Mac X.Y.Z.zip` on the build Mac (ssh host `mac`). Use the organization's Developer ID identity and notarize the app; see `apps/mac/sign-release.sh`.
+  - Confirm the released Windows and Mac publishers are the approved organization identities, verify both signatures and SHA-256 checksums, and record those exact values in the release notes. A signed program names its signer, so it is never committed: the tests refuse one.
 
 ## License
 

@@ -3,7 +3,7 @@
 #import "Qac.h"
 
 static NSString *KindLabel(NSString *k, NSString *verdict) {
-  if ([k isEqualToString:@"pup"]) return @"Unwanted";
+  if ([k isEqualToString:@"pup"]) return @"You may not want this";
   if ([k isEqualToString:@"remote"]) return @"Remote access";
   if ([k isEqualToString:@"old"]) return [verdict isEqualToString:@"update"] ? @"Old version" : @"Outdated";
   if ([k isEqualToString:@"unknown"]) return @"Unknown maker";
@@ -43,7 +43,15 @@ static NSString *WorstTitle(NSArray *items, NSString *st) {
 static NSString *TileWords(NSDictionary *it) {
   if ([QStr(it[@"id"]) isEqualToString:@"updates-pending"] && QStr(it[@"detail"]).length) return QStr(it[@"detail"]);
   if (QStr(it[@"title"]).length) return QStr(it[@"title"]);
-  return [QStr(it[@"status"]) isEqualToString:@"fail"] ? @"Problem found" : @"Needs a look";
+  return [QStr(it[@"status"]) isEqualToString:@"fail"] ? @"Something to fix" : @"Needs a look";
+}
+// The Apps tile's words when nothing there needs a look, as the Windows app: "All up to date" only when that is
+// what the report's Program updates says.
+static NSString *AppsGood(NSDictionary *au) {
+  NSString *d = QStr(au[@"detail"]);
+  if ([d hasPrefix:@"Nothing to do (left as they are"]) return @"Nothing to do (some left as they are, by choice)";
+  for (NSString *s in @[@"No updates found", @"No other programs to update"]) if ([d hasPrefix:s]) return s;
+  return @"All up to date";
 }
 // The other problems in a tile, so none hides behind the one it names, as the Windows app:
 // "Also: Low on disk space", "Also: Firewall is off and 2 more". Waiting updates come first.
@@ -100,19 +108,38 @@ static NSString *GradeKind(NSString *g) {
   return @"problem";
 }
 
-// Items laid out in a line that wraps: a status dot and its words, each.
+// Items laid out in a line that wraps: a status dot and its words, each. One too long for a line has its own.
 static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CGFloat w) {
-  CGFloat cx = x, cy = y;
+  CGFloat cx = x, cy = y, b = y + 24;
   NSFont *f = QF(15, NO);
   for (NSArray *it in items) {
     CGFloat tw = QLabelW(it[1], f);
-    CGFloat iw = 28 + MIN(tw, w - 28);
-    if (cx > x && cx + iw > x + w) { cx = x; cy += 30; }
+    if (cx > x && cx + 28 + tw > x + w) { cx = x; cy = b + 6; b = cy + 24; }
     QMakeIcon(parent, it[0], cx, cy + 1, 20);
-    QLine(parent, it[1], f, QC(kQInk), cx + 28, cy + 1, MIN(tw, w - 28), NSTextAlignmentLeft);
-    cx += iw + 22;
+    if (tw > w - 28) b = MAX(b, NSMaxY(QText(parent, it[1], f, QC(kQInk), cx + 28, cy + 1, w - 28).frame));
+    else QLine(parent, it[1], f, QC(kQInk), cx + 28, cy + 1, tw, NSTextAlignmentLeft);
+    cx += 28 + tw + 22;
   }
-  return cy + 24;
+  return b;
+}
+
+// A status mark with no word beside it: VoiceOver says the word ("To fix").
+static void StatusMark(NSView *parent, NSString *st, CGFloat x, CGFloat y, CGFloat size) {
+  QIcon *i = QMakeIcon(parent, st, x, y, size);
+  [i setAccessibilityElement:YES];
+  [i setAccessibilityRole:NSAccessibilityImageRole];
+  [i setAccessibilityLabel:QStatusWord(st)];
+}
+
+// A small button that is only words, in teal.
+static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL action, CGFloat y) {
+  NSButton *b = [NSButton buttonWithTitle:title target:target action:action];
+  b.bordered = NO;
+  b.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{NSFontAttributeName: QF(13, YES), NSForegroundColorAttributeName: QC(kQGreen)}];
+  [b sizeToFit];
+  [b setFrameOrigin:NSMakePoint(0, y)];
+  [parent addSubview:b];
+  return b;
 }
 
 @implementation QApp (Pages)
@@ -164,23 +191,19 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
 }
 - (CGFloat)section:(NSString *)t y:(CGFloat)y { return [self section:t note:nil y:y]; }
 
-- (NSString *)nextReminderWithYear:(BOOL)yr {
-  NSDictionary *st = [self settingsDict];
-  if (![st[@"reminder"] boolValue]) return @"";
-  return QNextReminder(st[@"reminderEvery"], [st[@"reminderDay"] integerValue], [st[@"reminderWeekday"] integerValue], [self lastCheckDate], yr);
-}
-
-// The line at the foot of the Overview: where things stay, and the next reminder.
+// The line at the foot of the Overview: where things stay, and the next reminder (under it in a narrow column).
 - (CGFloat)footer:(CGFloat)y {
+  NSString *t = @"Your checks stay on this Mac. They are never sent anywhere.";
+  CGFloat w = QLabelW(t, QF(13, NO));
   QMakeLineIcon(self.col, @"lock", kQText4, 0, y + 1, 16);
-  QLine(self.col, @"Your checks stay on this Mac. They are never sent anywhere.", QF(13, NO), QC(kQText4), 24, y, 420, NSTextAlignmentLeft);
-  NSString *nr = [self nextReminderWithYear:YES];
-  if (nr.length) {
-    NSString *t = [@"Next reminder: " stringByAppendingString:nr];
-    CGFloat tw = QLabelW(t, QF(13, NO));
-    QLine(self.col, t, QF(13, NO), QC(kQText4), QW - tw, y, tw, NSTextAlignmentLeft);
-    QMakeLineIcon(self.col, @"bell", kQText4, QW - tw - 24, y + 1, 16);
-  }
+  QLine(self.col, t, QF(13, NO), QC(kQText4), 24, y, w, NSTextAlignmentLeft);
+  NSDictionary *st = [self settingsDict];
+  if (![st[@"reminder"] boolValue]) return y + 20;
+  t = [@"Next reminder: " stringByAppendingString:QNextReminder(st[@"reminderEvery"], [st[@"reminderDay"] integerValue], [st[@"reminderWeekday"] integerValue], [self lastCheckDate])];
+  CGFloat tw = QLabelW(t, QF(13, NO)), x = QW - tw;
+  if (24 + w + 24 > x - 24) { x = 24; y += 20; }
+  QLine(self.col, t, QF(13, NO), QC(kQText4), x, y, tw, NSTextAlignmentLeft);
+  QMakeLineIcon(self.col, @"bell", kQText4, x - 24, y + 1, 16);
   return y + 20;
 }
 
@@ -358,7 +381,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   QSign *sign = QMakeSign(hero, 0, score, nil, @"out of 100", 54, 32, 0, 168);
   if (self.entering) { sign.progress = QMotion() ? 0 : 1; [sign countUpAfter:0.12]; }
   NSString *pt = [NSString stringWithFormat:@"Grade %@ \u00B7 %@", grade, GradeWords(grade)];
-  CGFloat leftW = sign.plateSize.width, leftH = sign.plateSize.height + 12 + 26;
+  CGFloat leftW = sign.plateSize.width, leftH = sign.plateSize.height + 12 + 26 + 8 + 18;
   CGFloat x0 = 32 + leftW + 32, w = QW - x0 - 32;
   QFlip *right = [[QFlip alloc] initWithFrame:NSMakeRect(x0, 0, w, 10)];
   [hero addSubview:right];
@@ -366,7 +389,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   if (QStr(cmp[@"name"]).length) [line addObject:QStr(cmp[@"name"])];
   if (QStr(cmp[@"os"]).length) [line addObject:QStr(cmp[@"os"])];
   CGFloat ry = 0;
-  if (line.count) { NSTextField *l = QLine(right, [line componentsJoinedByString:@" \u00B7 "], QF(14, NO), QC(kQText3), 0, 0, w, NSTextAlignmentLeft); ry = NSMaxY(l.frame) + 8; }
+  if (line.count) { NSTextField *l = QText(right, [line componentsJoinedByString:@" \u00B7 "], QF(14, NO), QC(kQText3), 0, 0, w); ry = NSMaxY(l.frame) + 8; }
   NSTextField *hl = QText(right, QStr(m[@"headline"]), QSignFont(32), QC(kQInk), 0, ry, w);
   ry = NSMaxY(hl.frame) + 8;
   // The number of things, as the list below counts them (one card each).
@@ -377,14 +400,14 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   if (held.count) sent = [NSString stringWithFormat:@"%@ The score is held back most by this: %@.", sent, QJoin(held)];
   NSTextField *se = QText(right, sent, QF(17, NO), QC(kQText2), 0, ry, w);
   ry = NSMaxY(se.frame) + 8;
-  NSString *when = detail ? [NSString stringWithFormat:@"Checked %@", QCheckedAt(QStr(m[@"lastChecked"]))] : [NSString stringWithFormat:@"Last checked %@", QCheckedAt(QStr(m[@"lastChecked"]))];
-  NSTextField *wl = QLine(right, when, QF(13, NO), QC(kQText4), 0, ry, w, NSTextAlignmentLeft);
+  NSString *at = QStr(m[@"lastChecked"]), *when = detail ? [@"Checked on " stringByAppendingString:QNiceDate(at)] : QLastChecked(at);
+  NSTextField *wl = QText(right, when, QF(13, NO), QC(kQText4), 0, ry, w);
   ry = NSMaxY(wl.frame) + 20;
   if (detail) {
     QBtn(right, @"Back to History", 1, self, @selector(histBack:), 0, ry);
   } else {
-    QButton *b1 = QBtn(right, @"Check again", 0, self, @selector(ovCheck:), 0, ry);
-    QBtn(right, @"Look for updates", 1, self, @selector(ovUpdate:), NSMaxX(b1.frame) + 12, ry);
+    QButton *b1 = QBtn(right, @"Update now", 0, self, @selector(ovUpdate:), 0, ry);
+    QBtn(right, @"Check again", 1, self, @selector(ovCheck:), NSMaxX(b1.frame) + 12, ry);
   }
   ry += kQBtnH;
   CGFloat inner = MAX(leftH, ry), hh = inner + 56;
@@ -393,6 +416,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   [sign setFrameOrigin:NSMakePoint(32 - kQSignMargin, ly - kQSignMargin)];
   QCard *pill = QMakePill(hero, pt, GradeKind(grade), 0, ly + sign.plateSize.height + 12, 13);
   [pill setFrameOrigin:NSMakePoint(32 + floor((leftW - pill.frame.size.width) / 2), pill.frame.origin.y)];
+  NSButton *how = WordButton(hero, @"How the score works", self, @selector(scorePressed:), NSMaxY(pill.frame) + 8);
+  [how setFrameOrigin:NSMakePoint(32 + floor((leftW - how.frame.size.width) / 2), how.frame.origin.y)];
   hero.frame = NSMakeRect(0, y, QW, hh);
   y = NSMaxY(hero.frame) + 28;
 
@@ -422,10 +447,10 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     }
     NSInteger swN = 0;
     for (NSDictionary *it in sw) if ([@[@"warn", @"fail"] containsObject:QStr(it[@"status"])]) swN++;
-    NSString *swV = swN ? (swN == 1 ? @"1 thing to look at" : [NSString stringWithFormat:@"%ld things to look at", (long)swN]) : @"All up to date";
+    NSDictionary *au = ItemOf(m, @"software", @"app-updates");
+    NSString *swV = swN ? (swN == 1 ? @"1 thing to look at" : [NSString stringWithFormat:@"%ld things to look at", (long)swN]) : AppsGood(au);
     // Program updates that were not looked for (no Program updates in the report: a check made with
     // --quick, as the QAC_QUICK test hook does) are not "All up to date" either.
-    NSDictionary *au = ItemOf(m, @"software", @"app-updates");
     if (!swN && (HasUnknown(sw) || !au)) {
       swW = @"unknown";
       swV = !au || [QStr(au[@"status"]) isEqualToString:@"unknown"] ? @"Updates not checked" : @"Some apps not checked";
@@ -531,8 +556,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     // what the updates did: each line as the model says it ("Updated Firefox", "Removed MacKeeper")
     if (upd.count && upd.count <= 3) { for (id u in upd) if (QStr(u).length) [items addObject:@[@"pass", QStr(u)]]; }
     else if (upd.count) [items addObject:@[@"pass", [NSString stringWithFormat:@"%lu changes made by the updates", (unsigned long)upd.count]]];
-    for (id p in np) [items addObject:@[@"fail", [@"New: " stringByAppendingString:QStr(p)]]];
-    for (id x in list(@"worse")) if (QStr(x).length) [items addObject:@[@"fail", [@"Worse: " stringByAppendingString:QStr(x)]]];
+    for (id p in np) [items addObject:@[@"warn", [@"New: " stringByAppendingString:QStr(p)]]];
+    for (id x in list(@"worse")) if (QStr(x).length) [items addObject:@[@"warn", [@"Worse: " stringByAppendingString:QStr(x)]]];
     for (id x in list(@"leftAlone")) if (QStr(x).length) [items addObject:@[@"info", [@"Left as they are, by choice: " stringByAppendingString:QStr(x)]]];
     for (id x in list(@"notCounted")) if (QStr(x).length) [items addObject:@[@"info", [@"Not in the score this time: " stringByAppendingString:QStr(x)]]];
     NSInteger open = [ch[@"stillOpen"] integerValue];
@@ -549,26 +574,25 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   if (!att.count) {
     QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
     QMakeIcon(c, @"pass", (QW - 44) / 2, 28, 44);
-    QLine(c, @"Nothing right now", QSignFont(19), QC(kQInk), 0, 84, QW, NSTextAlignmentCenter);
-    NSString *nr = [self nextReminderWithYear:NO];
-    NSString *t = nr.length ? [NSString stringWithFormat:@"You'll get a reminder to check again on %@.", nr] : @"Check again now and then, to keep it that way.";
-    QLine(c, t, QF(15, NO), QC(kQText3), 0, 114, QW, NSTextAlignmentCenter);
+    QLine(c, @"Nothing needs your attention", QSignFont(19), QC(kQInk), 0, 84, QW, NSTextAlignmentCenter);
+    QLine(c, @"Everything we checked looks fine.", QF(15, NO), QC(kQText3), 0, 114, QW, NSTextAlignmentCenter);
     c.frame = NSMakeRect(0, y, QW, 162);
     y = NSMaxY(c.frame) + 28;
   } else {
     for (NSDictionary *it in att) {
       NSString *st = QStr(it[@"status"]);
       QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
-      QMakeIcon(c, st, 24, 22, 36);
+      NSArray *tx = QItemTexts(it);
+      StatusMark(c, st, 24, 22, 36);
       CGFloat x0 = 24 + 36 + 18, w = QW - x0 - 24;
       NSTextField *t = QText(c, QStr(it[@"title"]), QSignFont(19), QC(kQInk), x0, 22, w);
       CGFloat cy = NSMaxY(t.frame) + 6;
-      if (QStr(it[@"detail"]).length) {
+      if ([tx[0] length]) {
         NSArray *pc = @{@"problem": @[@0x9F1F14], @"attention": @[@0x93370D]}[TextColorKind(st)] ?: @[@(kQText3)];
-        NSTextField *d = QText(c, QStr(it[@"detail"]), QF(14, YES), QC([pc[0] unsignedIntValue]), x0, cy, w);
+        NSTextField *d = QText(c, tx[0], QF(14, YES), QC([pc[0] unsignedIntValue]), x0, cy, w);
         cy = NSMaxY(d.frame) + 6;
       }
-      if (QStr(it[@"explain"]).length) { NSTextField *e = QText(c, QStr(it[@"explain"]), QF(15, NO), QC(kQText2), x0, cy, w); cy = NSMaxY(e.frame) + 6; }
+      if ([tx[1] length]) { NSTextField *e = QText(c, tx[1], QF(15, NO), QC(kQText2), x0, cy, w); cy = NSMaxY(e.frame) + 6; }
       if (QStr(it[@"action"]).length) cy = QWhatToDo(c, @"What to do:", QStr(it[@"action"]), x0, cy + 8, w) + 2;
       c.frame = NSMakeRect(0, y, QW, cy + 22);
       y = NSMaxY(c.frame) + 14;
@@ -590,10 +614,11 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       QMakePill(c, @"Doesn't affect your score", @"neutral", x0 + tw + 12, 22, 12);
       CGFloat cy = NSMaxY(t.frame) + 6;
       NSMutableArray *lines = [NSMutableArray array];
-      if (QStr(it[@"detail"]).length) [lines addObject:[NSString stringWithFormat:@"Now: %@.", QStr(it[@"detail"])]];
-      if (QStr(it[@"explain"]).length) [lines addObject:QStr(it[@"explain"])];
+      NSArray *tx = QItemTexts(it);
+      if ([tx[0] length]) [lines addObject:[NSString stringWithFormat:@"Now: %@.", tx[0]]];
+      if ([tx[1] length]) [lines addObject:tx[1]];
       if (lines.count) { NSTextField *e = QText(c, [lines componentsJoinedByString:@" "], QF(15, NO), QC(kQText2), x0, cy, w); cy = NSMaxY(e.frame) + 6; }
-      if (QStr(it[@"action"]).length) cy = QWhatToDo(c, @"How:", QStr(it[@"action"]), x0, cy + 8, w) + 2;
+      if (QStr(it[@"action"]).length) cy = QWhatToDo(c, @"If you want to:", QStr(it[@"action"]), x0, cy + 8, w) + 2;
       c.frame = NSMakeRect(0, y, QW, cy + 20);
       y = NSMaxY(c.frame) + 14;
     }
@@ -613,16 +638,11 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       QMakeTile(r, @"box", @"amber", 22, 14, 40);
       NSString *lab = KindLabel(QStr(p[@"kind"]), QStr(p[@"verdict"]));
       CGFloat pw = 0;
-      if (lab.length) { QCard *pl = QMakePill(r, lab, @"attention", 0, 0, 13); pw = pl.frame.size.width; [pl setFrameOrigin:NSMakePoint(QW - 22 - pw, 22)]; }
-      NSString *nm = QStr(p[@"version"]).length ? [NSString stringWithFormat:@"%@ %@", QStr(p[@"name"]), QStr(p[@"version"])] : QStr(p[@"name"]);
-      QLine(r, nm, QF(16, YES), QC(kQInk), 78, 13, QW - 78 - pw - 40, NSTextAlignmentLeft);
-      // The verdict's advice, then why, as the Windows app ("Consider removing it. ...").
-      NSString *why = QStr(p[@"why"]);
-      NSString *say = @{@"remove": @"Consider removing it", @"ask": @"Check that you want it", @"update": @"Update it"}[QStr(p[@"verdict"])];
-      if (say.length) why = why.length ? [NSString stringWithFormat:@"%@. %@", say, why] : [say stringByAppendingString:@"."];
-      else if (why.length) why = [[[why substringToIndex:1] uppercaseString] stringByAppendingString:[why substringFromIndex:1]];
-      QLine(r, why, QF(14, NO), QC(kQText4), 78, 35, QW - 78 - pw - 40, NSTextAlignmentLeft);
-      cy += 68;
+      if (lab.length) { QCard *pl = QMakePill(r, lab, @"attention", 0, 0, 13); pw = pl.frame.size.width; [pl setFrameOrigin:NSMakePoint(QW - 22 - pw, 11)]; }
+      NSTextField *n = QText(r, QAppName(p), QF(16, YES), QC(kQInk), 78, 13, QW - 78 - pw - 40);
+      NSTextField *t = QText(r, QAppWhy(p), QF(14, NO), QC(kQText4), 78, NSMaxY(n.frame) + 4, QW - 78 - 22);
+      r.frame = NSMakeRect(0, cy, QW, MAX(68, NSMaxY(t.frame) + 14));
+      cy = NSMaxY(r.frame);
     }
     QFinishListCard(c, cy);
     y = NSMaxY(c.frame) + 28;
@@ -642,7 +662,7 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       NSArray *look = SectionLook(QStr(s[@"key"]));
       QMakeTile(r, look[0], @"green", 22, 14, 40);
       // Its counts, in the Windows app's words: "All good" only when every check in it passed;
-      // else "3 good", "1 problem", "2 to look at", "1 to note", "1 not known".
+      // else "3 good", "1 to fix", "2 to look at", "1 to note", "1 not known".
       NSInteger nPass = 0, nWarn = 0, nFail = 0, nInfo = 0, nUnk = 0;
       for (NSDictionary *it in items) {
         NSString *st = QStr(it[@"status"]);
@@ -653,36 +673,40 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
       if (items.count && nPass == (NSInteger)items.count) [pills addObject:@[@"All good", @"good"]];
       else {
         if (nPass) [pills addObject:@[[NSString stringWithFormat:@"%ld good", (long)nPass], @"good"]];
-        if (nFail) [pills addObject:@[nFail == 1 ? @"1 problem" : [NSString stringWithFormat:@"%ld problems", (long)nFail], @"problem"]];
+        if (nFail) [pills addObject:@[[NSString stringWithFormat:@"%ld to fix", (long)nFail], @"problem"]];
         if (nWarn) [pills addObject:@[[NSString stringWithFormat:@"%ld to look at", (long)nWarn], @"attention"]];
         if (nInfo) [pills addObject:@[[NSString stringWithFormat:@"%ld to note", (long)nInfo], @"neutral"]];
         if (nUnk) [pills addObject:@[[NSString stringWithFormat:@"%ld not known", (long)nUnk], @"neutral"]];
       }
-      CGFloat px = QW - 22 - 20 - 14;
       QMakeLineIcon(r, open ? @"chevrondown" : @"chevron", kQFaint, QW - 22 - 20, 24, 20);
-      for (NSArray *pd in [pills reverseObjectEnumerator]) {
-        QCard *pl = QMakePill(r, pd[0], pd[1], 0, 22, 13);
-        px -= pl.frame.size.width;
-        [pl setFrameOrigin:NSMakePoint(px, 22)];
-        px -= 6;
-      }
-      px += 6;
-      QLine(r, QStr(s[@"title"]), QF(16, YES), QC(kQInk), 78, 13, px - 78 - 12, NSTextAlignmentLeft);
-      NSString *sub = [look[1] length] ? look[1] : QPlural(items.count, @"check", @"checks");
-      QLine(r, sub, QF(14, NO), QC(kQText4), 78, 35, px - 78 - 12, NSTextAlignmentLeft);
-      cy += 68;
+      r.state = open ? @"open" : @"closed";
+      // At the right, or under the name when they would leave it too little room.
+      NSMutableArray *pv = [NSMutableArray array];
+      CGFloat pw = -6;
+      for (NSArray *pd in pills) { QCard *pl = QMakePill(r, pd[0], pd[1], 0, 22, 13); [pv addObject:pl]; pw += pl.frame.size.width + 6; }
+      NSString *name = QStr(s[@"title"]), *sub = [look[1] length] ? look[1] : QPlural(items.count, @"check", @"checks");
+      CGFloat end = QW - 22 - 20 - 14, px = end - pw;
+      BOOL low = px - 78 - 12 < MAX(QLabelW(name, QF(16, YES)), QLabelW(sub, QF(14, NO)));
+      CGFloat nw = (low ? end : px) - 78 - 12;
+      if (low) { px = 78; r.frame = NSMakeRect(0, cy, QW, 100); }
+      for (QCard *pl in pv) { [pl setFrameOrigin:NSMakePoint(px, low ? 62 : 22)]; px += pl.frame.size.width + 6; }
+      QLine(r, name, QF(16, YES), QC(kQInk), 78, 13, nw, NSTextAlignmentLeft);
+      QLine(r, sub, QF(14, NO), QC(kQText4), 78, 35, nw, NSTextAlignmentLeft);
+      cy = NSMaxY(r.frame);
       if (open) {
         QRow *box = QMakeRow(c, cy, 10, YES, nil, NULL, 0);
         box.fill = QC(kQSoft);
         CGFloat by = 8;
         for (NSDictionary *it in items) {
           NSString *st = QStr(it[@"status"]);
-          QMakeIcon(box, [st isEqualToString:@"unknown"] ? @"pending" : st, 78, by + 10, 20);
+          StatusMark(box, [st isEqualToString:@"unknown"] ? @"pending" : st, 78, by + 10, 20);
           // (in a narrow column the detail goes under the title)
           BOOL under = QW < 760;
           NSTextField *t = QText(box, QStr(it[@"title"]), QF(15, YES), QC(kQInk), 110, by + 9, under ? QW - 110 - 22 : 300);
-          NSTextField *d = QText(box, QStr(it[@"detail"]), QF(14, NO), QC(kQText4), under ? 110 : 424, under ? NSMaxY(t.frame) + 2 : by + 10, under ? QW - 110 - 22 : QW - 424 - 22);
-          by = MAX(NSMaxY(t.frame), NSMaxY(d.frame)) + 10;
+          NSString *dt = QItemTexts(it)[0];
+          CGFloat b = NSMaxY(t.frame);
+          if (dt.length) b = MAX(b, NSMaxY(QText(box, dt, QF(14, NO), QC(kQText4), under ? 110 : 424, under ? b + 2 : by + 10, under ? QW - 110 - 22 : QW - 424 - 22).frame));
+          by = b + 10;
         }
         box.frame = NSMakeRect(0, cy, QW, by + 8);
         cy = NSMaxY(box.frame);
@@ -753,11 +777,11 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     if (chk) {
       QMakeSign(r, 1, [e[@"score"] integerValue], nil, nil, 20, 22, (84 - 36) / 2, 48);
       NSInteger idx = [checks indexOfObject:e];
-      title = idx == 0 ? @"First check" : @"Check";
+      title = idx == 0 ? @"First check" : i + 1 < (NSInteger)h.count && ![QStr(h[i + 1][@"kind"]) isEqualToString:@"check"] ? @"Check after updates" : @"Check";
       if (idx != NSNotFound && idx > 0) {
         NSInteger d = [e[@"score"] integerValue] - [checks[idx - 1][@"score"] integerValue];
         if (d != 0) {
-          QCard *p = QMakePill(r, [NSString stringWithFormat:@"%@%ld", d > 0 ? @"+" : @"-", (long)labs(d)], d > 0 ? @"good" : @"problem", 0, 30, 13);
+          QCard *p = QMakePill(r, [NSString stringWithFormat:@"%@%ld", d > 0 ? @"+" : @"-", (long)labs(d)], d > 0 ? @"good" : @"attention", 0, 30, 13);
           rx -= p.frame.size.width + 16;
           [p setFrameOrigin:NSMakePoint(rx, 30)];
         }
@@ -768,8 +792,9 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     }
     QLine(r, title, QF(16, YES), QC(kQInk), 22 + 58 + 16, 21, rx - 96 - 16, NSTextAlignmentLeft);
     NSString *sub = [NSString stringWithFormat:@"%@ \u00B7 %@", QWhen(QStr(e[@"at"])), QStr(e[@"summary"])];
-    QLine(r, sub, QF(14, NO), QC(kQText4), 22 + 58 + 16, 44, rx - 96 - 16, NSTextAlignmentLeft);
-    cy += 84;
+    NSTextField *t = QText(r, sub, QF(14, NO), QC(kQText4), 22 + 58 + 16, 44, rx - 96 - 16);
+    r.frame = NSMakeRect(0, cy, QW, MAX(84, NSMaxY(t.frame) + 22));
+    cy = NSMaxY(r.frame);
   }
   QFinishListCard(c, cy);
   [self endColumn:NSMaxY(c.frame)];
@@ -837,10 +862,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
 }
 
 // ------------------------------------------------------------------ Settings
-- (void)remToggled:(id)s { self.dayPop.enabled = self.everyPop.enabled = self.remSwitch.on; [self doSaveSettings]; }
-- (void)dayChosen:(id)s { [self doSaveSettings]; }
-// How often: saved at once, then the row is drawn again with the right day choice.
-- (void)everyChosen:(id)s { [self doSaveSettings]; [self rebuild]; }
+// Any change is saved at once, and the page drawn again: the right day choice, and a line that says it is saved.
+- (void)remChanged:(id)s { [self doSaveSettings]; }
 - (void)setSave:(id)s { [self saveReportNow]; }
 
 // A settings card: its title, its words, and (at its right) a button; returns the card.
@@ -859,9 +882,10 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   // the reminder: changes are saved as they are made
   QCard *c = [self settingsCard:@"Reminder" text:@"A small notice asks if you'd like to check your Mac, unless it was checked recently. It never starts anything by itself." y:y right:90];
   self.remSwitch = [[QSwitch alloc] initWithFrame:NSMakeRect(QW - 28 - 52, 26, 52, 30)];
+  self.remSwitch.title = @"Remind me to check this Mac";
   self.remSwitch.on = [st[@"reminder"] boolValue];
   self.remSwitch.target = self;
-  self.remSwitch.action = @selector(remToggled:);
+  self.remSwitch.action = @selector(remChanged:);
   [c addSubview:self.remSwitch];
   CGFloat cy = c.frame.size.height - 8;
   // "Remind me [Every day | Every week | Every month] (on [Monday] | on day [1]) at 10:00 AM"
@@ -874,7 +898,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   self.everyPop.enabled = self.remSwitch.on;
   self.everyPop.font = QF(15, NO);
   self.everyPop.target = self;
-  self.everyPop.action = @selector(everyChosen:);
+  self.everyPop.action = @selector(remChanged:);
+  [self.everyPop.cell setAccessibilityLabel:@"How often"];
   [c addSubview:self.everyPop];
   CGFloat x = 256;
   self.dayPop = nil;
@@ -891,13 +916,16 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
     self.dayPop.enabled = self.remSwitch.on;
     self.dayPop.font = QF(15, NO);
     self.dayPop.target = self;
-    self.dayPop.action = @selector(dayChosen:);
+    self.dayPop.action = @selector(remChanged:);
+    self.dayPop.tag = 1;   // (the keyboard goes back to the right one of the two when the page is drawn again)
+    [self.dayPop.cell setAccessibilityLabel:wk ? @"Day of the week" : @"Day of the month"];
     [c addSubview:self.dayPop];
     x += self.dayPop.frame.size.width + 10;
   }
   QLine(c, @"at 10:00 AM", QF(15, NO), QC(kQInk), x, cy + 10, 120, NSTextAlignmentLeft);
-  self.settingsNote = QLine(c, self.saveNote ?: @"", QF(14, NO), QC(0x067647), 28, cy + 46, QW - 56, NSTextAlignmentLeft);
-  c.frame = NSMakeRect(0, y, QW, cy + 46 + (self.saveNote.length ? 22 : 0) + 22);
+  cy += 46;
+  if (self.saveNote.length) cy = NSMaxY(QText(c, self.saveNote, QF(14, NO), self.saveFailed ? QC(0x9F1F14) : QC(0x067647), 28, cy, QW - 56).frame) + 5;
+  c.frame = NSMakeRect(0, y, QW, cy + 22);
   y = NSMaxY(c.frame) + 20;
   // the report
   c = [self settingsCard:@"Save a report" text:@"Save your latest check as a file you can keep, print, or send to someone yourself. The app never sends anything." y:y right:170];
@@ -910,8 +938,12 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
   NSTextField *h = QLine(c, @"Privacy", QSignFont(20), QC(kQInk), 28, 24, QW - 56, NSTextAlignmentLeft);
   QMakeLineIcon(c, @"lock", kQGreen, 28, NSMaxY(h.frame) + 12, 20);
-  NSTextField *t = QText(c, @"Your checks stay on this Mac and are never sent anywhere. The app never reads your saved passwords, browsing history, cookies or personal files. From your web browsers, it notes only their add-ons, search engine and the websites allowed to send you notifications.", QF(15, NO), QC(kQText2), 60, NSMaxY(h.frame) + 10, QW - 88);
-  NSTextField *d = QText(c, [@"Saved checks: " stringByAppendingString:self.dataDir], QF(13, NO), QC(kQText4), 28, NSMaxY(t.frame) + 10, QW - 56);
+  CGFloat py = NSMaxY(h.frame) + 10;
+  for (NSString *t in @[@"Your checks stay on this Mac and are never sent anywhere, not even to the makers of this app.",
+                        @"What a check notes: this Mac's name, model and serial number; its macOS version, drives, battery and security settings; its accounts and when they were last used; its apps; its Wi-Fi and network settings; its backup; and, from its web browsers, only their add-ons, search engine and the websites allowed to send notifications.",
+                        @"It never reads your documents, photos, email, saved passwords, browsing history or cookies. It uses the internet only to look for the updates and to get the ones you choose, from Apple and the makers of your apps."])
+    py = NSMaxY(QText(c, t, QF(15, NO), QC(kQText2), 60, py, QW - 88).frame) + 10;
+  NSTextField *d = QText(c, [@"Saved checks: " stringByAppendingString:self.dataDir], QF(13, NO), QC(kQText4), 28, py, QW - 56);
   c.frame = NSMakeRect(0, y, QW, NSMaxY(d.frame) + 24);
   y = NSMaxY(c.frame) + 20;
   // uninstall
@@ -925,12 +957,8 @@ static CGFloat DotItems(NSView *parent, NSArray *items, CGFloat x, CGFloat y, CG
   y = NSMaxY(c.frame) + 20;
   QLine(col, @"Guard & Guide, version " QAC_VERSION, QF(13, NO), QC(kQText4), 4, y, 300, NSTextAlignmentLeft);
   // a small "About" at the end of the footer line: words only, in teal (it opens the About sheet)
-  NSButton *ab = [NSButton buttonWithTitle:@"About" target:self action:@selector(aboutPressed:)];
-  ab.bordered = NO;
-  ab.attributedTitle = [[NSAttributedString alloc] initWithString:@"About" attributes:@{NSFontAttributeName: QF(13, YES), NSForegroundColorAttributeName: QC(kQGreen)}];
-  [ab sizeToFit];
-  ab.frame = NSMakeRect(QW - ab.frame.size.width, y - 1, ab.frame.size.width, ab.frame.size.height);
-  [col addSubview:ab];
+  NSButton *ab = WordButton(col, @"About", self, @selector(aboutPressed:), y - 1);
+  [ab setFrameOrigin:NSMakePoint(QW - ab.frame.size.width, y - 1)];
   QLine(col, @"Made to help keep your Mac safe and up to date", QF(13, NO), QC(kQText4), QW - 404 - ab.frame.size.width - 12, y, 400, NSTextAlignmentRight);
   [self endColumn:y + 20];
 }
@@ -1056,7 +1084,7 @@ static void RowStatus(NSView *r, NSString *state, CGFloat rightX, CGFloat midY) 
     }
   }
   [self endColumn:y];
-  if (failed) [self setBarText:@"Nothing on your Mac was changed." main:@"Back to Overview" mainOn:YES second:@"" secondOn:NO visible:YES];
+  if (failed) [self setBarText:@"Nothing on your Mac was changed." main:@"Try again" mainOn:YES second:[self.model[@"score"] isKindOfClass:[NSNumber class]] ? @"Back to your report" : @"" secondOn:YES visible:YES];
   else [self setBarText:done ? @"Opening your results..." : @"This only looks; nothing is changed." main:@"" mainOn:NO second:(done ? @"" : @"Stop") secondOn:(!stopped && ![self.groupStates[5] isEqualToString:@"running"]) visible:YES];
 }
 

@@ -1,13 +1,13 @@
 #!/bin/bash
 # Guard & Guide: the installer. "Install Guard & Guide.app" runs this (no Terminal): it asks
 # in ordinary Mac dialogs, copies the prebuilt app (inside the installer app) into /Applications (as it is, so
-# its signature stays intact), makes the data folder and the reminder (a LaunchAgent), and
-# keeps the uninstaller in the data folder. Nothing is built on this Mac. Running it again upgrades in place and keeps the settings and past checks.
+# its signature stays intact), makes the data folder, sets the reminder with the app's own script, and
+# keeps the uninstaller in the data folder. Nothing is built or signed on this Mac. Running it again upgrades in place and keeps the settings and past checks.
 #
 # For tests, so a test never touches the real /Applications, LaunchAgents or data folder:
 #   QAC_APPS_DIR (instead of /Applications), QAC_AGENTS_DIR (instead of ~/Library/LaunchAgents),
 #   QAC_DATA_DIR (instead of ~/Library/Application Support/Guard and Guide),
-#   QAC_NO_GUI=1 (no dialogs: install, do not open the app).
+#   QAC_NO_GUI=1 (no dialogs: their words go to the error output; install, do not open the app).
 # Exit codes: 0 installed, 1 failed (it said why), 2 cancelled, 3 a newer version is already on
 # this Mac (it said so; nothing was changed).
 # Plain ASCII, LF line endings, no tabs.
@@ -20,7 +20,7 @@ APP_NAME="Guard & Guide.app"
 OLD_NAMES=("QAC Mac Guardian" "QAC Mac Updater")
 BUNDLE_ID="com.qac.macupdater"
 LABEL="com.qac.macupdater.reminder"
-VERSION="2.7.0"
+VERSION="2.8.0"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
@@ -47,23 +47,25 @@ override() {
   fi
 }
 APPS=$(override QAC_APPS_DIR /Applications) || exit 1
-AGENTS=$(override QAC_AGENTS_DIR "$HOME/Library/LaunchAgents") || exit 1
+override QAC_AGENTS_DIR "" > /dev/null || exit 1   # (the app's reminder.sh uses it)
 DATA=$(override QAC_DATA_DIR "$HOME/Library/Application Support/Guard and Guide") || exit 1
 APP="$APPS/$APP_NAME"
-PLIST="$AGENTS/$LABEL.plist"
 GUI=1
 [ "$QAC_NO_GUI" = "1" ] && GUI=0
 
-# ask TEXT BUTTONS DEFAULT ICON: shows a dialog; prints the button chosen. Fails if cancelled.
+# ask TEXT BUTTONS DEFAULT [stop]: shows a dialog with the logo (or the stop sign), and | between the
+# names of the buttons; prints the button chosen. Fails if cancelled.
 ask() {
-  if [ "$GUI" = "0" ]; then echo "$3"; return 0; fi
-  /usr/bin/osascript - "$1" "$2" "$3" "$4" <<'OSA' 2>/dev/null
+  if [ "$GUI" = "0" ]; then echo "$1" >&2; echo "$3"; return 0; fi
+  /usr/bin/osascript - "$1" "$2" "$3" "$4" "$SRC/AppIcon.icns" <<'OSA' 2>/dev/null
 on run argv
-  set AppleScript's text item delimiters to ","
+  set AppleScript's text item delimiters to "|"
   set theButtons to text items of (item 2 of argv)
   set theIcon to note
+  try
+    set theIcon to (POSIX file (item 5 of argv)) as alias
+  end try
   if (item 4 of argv) is "stop" then set theIcon to stop
-  if (item 4 of argv) is "caution" then set theIcon to caution
   set r to display dialog (item 1 of argv) with title "Guard & Guide" buttons theButtons default button (item 3 of argv) with icon theIcon
   return button returned of r
 end run
@@ -142,6 +144,9 @@ esac
 
 UPGRADE=0
 SAME=0
+# The earlier name it still has on this Mac, if any.
+OLD_NAME=""
+[ -d "$APP" ] || [ "${#OLD_APPS[@]}" = "0" ] || OLD_NAME=$(basename "${OLD_APPS[0]}" .app)
 if [ -d "$APP" ] || [ "${#OLD_APPS[@]}" -gt 0 ]; then
   UPGRADE=1
   # An older installer never quietly puts an older version back.
@@ -150,7 +155,7 @@ if [ -d "$APP" ] || [ "${#OLD_APPS[@]}" -gt 0 ]; then
   if [ "$CMP" = "1" ]; then
     NEWER="This Mac already has a newer version of Guard & Guide ($OLDV). This installer has an older one ($VERSION), so nothing was changed."
     echo "Stopped: $NEWER" >&2
-    ask "$NEWER" "OK" "OK" "note" > /dev/null
+    ask "$NEWER" "OK" "OK" > /dev/null
     exit 3
   fi
   [ "$CMP" = "0" ] && SAME=1
@@ -160,18 +165,25 @@ if [ "$SAME" = "1" ]; then
   GO="Install Again"
 elif [ "$UPGRADE" = "1" ]; then
   MSG="Guard & Guide is already on this Mac. This will update it. Your settings and past checks are kept."
+  [ -n "$OLD_NAME" ] && MSG="$OLD_NAME is on this Mac. This will update it to Guard & Guide, its new name. Your settings and past checks are kept."
   GO="Update"
 else
-  MSG="Guard & Guide checks this Mac for problems, helps keep it up to date, and teaches how to stay safe online.
+  MSG="Guard & Guide checks this Mac, helps keep it up to date, and teaches how to stay safe online. It is free, with no ads and nothing to buy.
 
-- You will find it in your Applications folder.
-- Once a month, it reminds you to run a check. You can change how often in Settings.
-- Your check results stay on this Mac. They are never sent anywhere."
+- It adds the app and a reminder. You can remove them any time in the app, under Settings.
+- Once a month, it reminds you to check this Mac. You can change this or turn it off in Settings.
+- Your check results stay on this Mac. They are never sent anywhere.
+
+Free to use and share, under the MIT License."
   GO="Install"
 fi
-CHOICE=$(ask "$MSG" "Cancel,$GO" "$GO" "note") || exit 2
+CHOICE=$(ask "$MSG
+
+Version $VERSION. Made by Craft and Logic Studio." "Cancel|$GO" "$GO") || exit 2
 [ "$CHOICE" = "$GO" ] || exit 2
 
+# A reminder that waits for an answer closes (it is a process of the LaunchAgent; the app is not).
+[ -z "$QAC_AGENTS_DIR" ] && /bin/launchctl kill SIGTERM "gui/$(id -u)/$LABEL" > /dev/null 2>&1 && sleep 1
 # Close the app first if it is open (also under an earlier name).
 for A in "$APP" "${OLD_APPS[@]}"; do
   if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
@@ -185,54 +197,57 @@ OSA
       sleep 1
     done
     if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
-      fail "Guard & Guide is open. Close it, then open the installer again."
+      fail "$(basename "$A" .app) is open. Close it, then open the installer again."
     fi
   fi
 done
 # The app: the prebuilt copy inside the installer, copied as it is so that its signature stays intact.
 PRE="$SRC/qac/mac/bin/$APP_NAME"
 mkdir -p "$APPS" 2>/dev/null
-NEW="$APPS/.Guard & Guide.installing.app"
-rm -rf "$NEW"
-# (half-made copies an earlier installer under an earlier name may have left go too)
-for N in "${OLD_NAMES[@]}"; do
-  rm -rf "$APPS/.$N.installing.app" "$APPS/.$N.old.app"
+# What an earlier install left goes, but not when another account owns it. So the names used now are new
+# ones each time, and such a leftover is never in the way.
+for N in "Guard & Guide" "${OLD_NAMES[@]}"; do
+  rm -rf "$APPS/.$N.installing"*.app "$APPS/.$N.old"*.app 2> /dev/null
 done
-if command -v ditto > /dev/null 2>&1; then ditto "$PRE" "$NEW"; else cp -R "$PRE" "$NEW"; fi
-if [ $? -ne 0 ] || [ ! -d "$NEW" ]; then
+NEW="$APPS/.Guard & Guide.installing-$(date +%s)-$$.app"
+OLD="$APPS/.Guard & Guide.old-$(date +%s)-$$.app"
+# cannot_put: stops, and says why the app could not be put in Applications.
+cannot_put() {
+  local ROOM
   rm -rf "$NEW"
-  fail "The app could not be put in $APPS. Make sure you are signed in as an administrator of this Mac, then try again."
-fi
-# The person chose to install it: clear the download mark so the Mac does not ask about it again.
-/usr/bin/xattr -dr com.apple.quarantine "$NEW" > /dev/null 2>&1
+  ROOM=$(df -k "$APPS" 2>/dev/null | awk 'END { for (I = 2; I <= NF; I++) if ($I ~ /%$/) { print $(I - 1); exit } }')
+  [ "${ROOM:-51200}" -lt 51200 ] && fail "There is not enough room on this Mac: Guard & Guide needs about 50 MB. Free up some space, then open the installer again."
+  fail "The app could not be put in $APPS. Make sure you are signed in as an administrator of this Mac, then open the installer again."
+}
+if command -v ditto > /dev/null 2>&1; then ditto "$PRE" "$NEW"; else cp -R "$PRE" "$NEW"; fi
+if [ $? -ne 0 ] || [ ! -d "$NEW" ]; then cannot_put; fi
 # A copy made on Windows has no permissions: the program file and the scripts inside must be able to run.
 for X in "$NEW"/Contents/MacOS/*; do
   [ -f "$X" ] && chmod 755 "$X"
 done
 find "$NEW" -type f -name "*.sh" -exec chmod 755 {} + > /dev/null 2>&1
-# The signature must still be good; if copying spoiled it, seal the app again (ad-hoc, as it was made).
-if [ -x /usr/bin/codesign ]; then
-  if ! /usr/bin/codesign --verify --deep --strict "$NEW" > /dev/null 2>&1; then
-    /usr/bin/codesign --force --deep --sign - "$NEW" > /dev/null 2>&1
-    if ! /usr/bin/codesign --verify --deep --strict "$NEW" > /dev/null 2>&1; then
-      rm -rf "$NEW"
-      fail "The app inside the installer looks damaged, so it was not installed. Download the installer again, then try once more."
-    fi
-  fi
+# Its signature must be good. An app that was damaged or changed is not installed, and never signed again here.
+if [ -x /usr/bin/codesign ] && ! /usr/bin/codesign --verify --deep --strict "$NEW" > /dev/null 2>&1; then
+  rm -rf "$NEW"
+  fail "The app inside the installer looks damaged, so it was not installed. Download the installer again, then try once more."
+fi
+# From a downloaded installer the app has the download mark too, and macOS would run it from a temporary
+# place and not from Applications. The mark goes when the Mac's own check (Gatekeeper) accepts the app
+# here and now; if not, it stays, and the Mac decides when the app is opened.
+if /usr/sbin/spctl --assess --type execute "$NEW" > /dev/null 2>&1; then
+  /usr/bin/xattr -dr com.apple.quarantine "$NEW" > /dev/null 2>&1
 fi
 # Swap in the new app, but keep the old one until the new one is really in place.
-OLD="$APPS/.Guard & Guide.old.app"
-rm -rf "$OLD"
 if [ -e "$APP" ] && ! mv "$APP" "$OLD"; then
   rm -rf "$NEW"
-  fail "The installed app could not be replaced. Close it, then try again. Nothing was changed."
+  fail "The installed app could not be replaced. Restart the Mac, then open the installer again. Nothing was changed."
 fi
 if ! mv "$NEW" "$APP"; then
-  rm -rf "$NEW"
   [ -e "$OLD" ] && mv "$OLD" "$APP"
-  fail "The app could not be put in $APPS. Make sure you are signed in as an administrator of this Mac, then try again."
+  cannot_put
 fi
-rm -rf "$OLD"
+rm -rf "$OLD" 2> /dev/null
+WARN=""
 # The app under an earlier name goes (the new one is in place now): only when it is this app.
 for A in "${OLD_APPS[@]}"; do
   is_ours "$A" || continue
@@ -240,7 +255,8 @@ for A in "${OLD_APPS[@]}"; do
     LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
     [ -x "$LSR" ] && "$LSR" -u "$A" > /dev/null 2>&1
   fi
-  rm -rf "$A"
+  rm -rf "$A" 2> /dev/null
+  [ -e "$A" ] && WARN="$(basename "$A" .app) could not be removed, because another account on this Mac installed it. You can drag it from your Applications folder to the Trash."
 done
 # Make the Mac read the new app's details again. Otherwise macOS (10.12 at least) keeps what it
 # remembered about the old copy at this place, such as the old "needs macOS 10.13", and refuses to
@@ -275,84 +291,34 @@ rm -f "$DATA/QAC helper.json" > /dev/null 2>&1 || true
 # The uninstaller (the app's Settings runs this one). It is not inside the app, so the app's signature stays intact.
 cp "$SRC/qac/install/uninstall-qac-mac.sh" "$DATA/uninstall-qac-mac.sh"
 chmod 755 "$DATA/uninstall-qac-mac.sh"
-REMINDER=true
-DAY=1
-EVERY=month
-WDAY=1
-if [ -f "$DATA/settings.json" ]; then
-  grep -q '"reminder" *: *false' "$DATA/settings.json" && REMINDER=false
-  D=$(sed -n 's/.*"reminderDay" *: *\([0-9][0-9]*\).*/\1/p' "$DATA/settings.json" | head -n 1)
-  case "$D" in [1-9]|[1-9][0-9]) DAY="$D" ;; esac
-  E=$(sed -n 's/.*"reminderEvery" *: *"\([a-z]*\)".*/\1/p' "$DATA/settings.json" | head -n 1)
-  case "$E" in day|week) EVERY="$E" ;; esac
-  W=$(sed -n 's/.*"reminderWeekday" *: *\([0-9][0-9]*\).*/\1/p' "$DATA/settings.json" | head -n 1)
-  case "$W" in [1-7]) WDAY="$W" ;; esac
-fi
-[ "$DAY" -lt 1 ] 2>/dev/null && DAY=1
-[ "$DAY" -gt 28 ] 2>/dev/null && DAY=28
-[ "$WDAY" -lt 1 ] 2>/dev/null && WDAY=1
-[ "$WDAY" -gt 7 ] 2>/dev/null && WDAY=7
-# launchd's StartCalendarInterval: the day of the month, the weekday (1 Monday to 7 Sunday), or
-# every day (the hour alone).
-WHEN="    <key>Day</key>
-    <integer>$DAY</integer>
-"
-[ "$EVERY" = "week" ] && WHEN="    <key>Weekday</key>
-    <integer>$WDAY</integer>
-"
-[ "$EVERY" = "day" ] && WHEN=""
+# The reminder, as the settings say, by the app's own script: the one that Settings in the app uses.
+# (It knows which days there are. A number of three digits or more is damage, and would wrap around.)
+setting() { sed -n "s/.*\"$1\" *: *\"\{0,1\}\([a-z0-9]*\).*/\1/p" "$DATA/settings.json" | head -n 1; }
+DAY=$(setting reminderDay)
+WDAY=$(setting reminderWeekday)
+case "$DAY" in ???*) DAY=1 ;; esac
+case "$WDAY" in ???*) WDAY=1 ;; esac
+REMINDER="$APP/Contents/Resources/qac/mac/reminder.sh"
+if [ "$(setting reminder)" = "false" ]; then
+  /bin/bash "$REMINDER" off > /dev/null 2>&1
+elif ! /bin/bash "$REMINDER" on "$APP" "$DAY" "$(setting reminderEvery)" "$WDAY" > /dev/null 2>&1; then
+  [ -n "$WARN" ] && WARN="$WARN
 
-# The reminder: a LaunchAgent that opens the app with --reminder at 10:00 on the chosen days.
-UIDN=$(id -u)
-if [ -z "$QAC_AGENTS_DIR" ]; then
-  /bin/launchctl bootout "gui/$UIDN" "$PLIST" > /dev/null 2>&1 || /bin/launchctl unload "$PLIST" > /dev/null 2>&1
-fi
-WARN=""
-if [ "$REMINDER" = "true" ]; then
-  mkdir -p "$AGENTS"
-  APPX=$(printf '%s' "$APP" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
-  cat > "$PLIST" <<PLISTEOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>$LABEL</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/usr/bin/open</string>
-    <string>-a</string>
-    <string>$APPX</string>
-    <string>--args</string>
-    <string>--reminder</string>
-  </array>
-  <key>StartCalendarInterval</key>
-  <dict>
-${WHEN}    <key>Hour</key>
-    <integer>10</integer>
-    <key>Minute</key>
-    <integer>0</integer>
-  </dict>
-</dict>
-</plist>
-PLISTEOF
-  chmod 644 "$PLIST"
-  if [ -z "$QAC_AGENTS_DIR" ]; then
-    /bin/launchctl bootstrap "gui/$UIDN" "$PLIST" > /dev/null 2>&1 || /bin/launchctl load "$PLIST" > /dev/null 2>&1 || WARN="The reminder could not be switched on. You can turn it on later in the app's Settings."
-  fi
-else
-  rm -f "$PLIST"
+"
+  WARN="${WARN}The reminder could not be set up. You can turn it on later in the app's Settings."
 fi
 
 if [ "$SAME" = "1" ]; then DONE="Guard & Guide is installed again."
+elif [ -n "$OLD_NAME" ]; then DONE="$OLD_NAME is now called Guard & Guide."
 elif [ "$UPGRADE" = "1" ]; then DONE="Guard & Guide is updated."
 else DONE="Guard & Guide is installed."; fi
 DONE="$DONE You can find it in your Applications folder."
+[ -n "$OLD_NAME" ] && DONE="$DONE If $OLD_NAME is in your Dock, drag that old icon out and put Guard & Guide there instead."
 [ -n "$WARN" ] && DONE="$DONE
 
 $WARN"
 echo "Installed $VERSION: $APP"
-OPEN=$(ask "$DONE" "Close,Open Guard & Guide" "Open Guard & Guide" "note") || exit 0
+OPEN=$(ask "$DONE" "Close|Open Guard & Guide" "Open Guard & Guide") || exit 0
 if [ "$GUI" = "1" ] && [ "$OPEN" = "Open Guard & Guide" ]; then
   /usr/bin/open "$APP" > /dev/null 2>&1
 fi

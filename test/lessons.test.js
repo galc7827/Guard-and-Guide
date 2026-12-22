@@ -35,8 +35,10 @@ const withMac = (o) => [o].concat(o.mac ? [Object.assign({}, o, o.mac)] : []);
 test('lessons.json: plain ASCII text, the page words, version 1', () => {
   assert.ok(!/[^\x00-\x7f]/.test(RAW), 'ASCII only (straight quotes and apostrophes)');
   assert.equal(L.version, 1);
-  for (const k of ['title', 'intro', 'startLine', 'allDoneLine', 'habitsTitle', 'habitsNote', 'privacyLine']) assert.ok(typeof L[k] === 'string' && L[k].length > 3, k);
+  for (const k of ['title', 'intro', 'startLine', 'allDoneLine', 'habitsTitle', 'habitsNote', 'privacyLine', 'pictureLabel']) assert.ok(typeof L[k] === 'string' && L[k].length > 3, k);
   assert.equal(L.title, 'Scam safety');
+  // Only finished lessons are kept, so the promise is no more than that.
+  assert.equal(L.startLine, 'Start with lesson 1. You can stop after any lesson and pick up where you left off.');
   assert.match(L.privacyLine, /only on this computer/);
 });
 
@@ -57,6 +59,20 @@ test('lessons.json: each lesson has an id, a title, a summary, minutes, an icon,
   }
 });
 
+test('lessons.json: the right answer is not always in the same place', () => {
+  const at = L.lessons.flatMap((l) => l.steps).filter((s) => s.kind === 'quiz').map((s) => s.answer);
+  for (const place of [0, 1, 2]) assert.ok(at.filter((x) => x === place).length <= at.length * 2 / 3, 'place ' + (place + 1) + ' in too many: ' + at);
+  assert.ok(new Set(at).size === 3, 'first, second and third: ' + at);
+});
+
+test('lessons.json: every pretend picture is called an example, and of a scam when it is one', () => {
+  assert.equal(L.pictureLabel, 'Example of a scam. Not real.');
+  const own = [];
+  for (const l of L.lessons) for (const s of l.steps) if (s.scene && s.scene.label != null) own.push([l.id, s.scene.title, s.scene.label]);
+  assert.deepEqual(own, [['accounts', 'Sign-in request', 'Example. Not real.']], 'a real sign-in request is not a scam: calling it one would teach people to refuse 2-step verification');
+  assert.ok(SPEC.includes(L.pictureLabel) && SPEC.includes('"Example. Not real."'), 'the contract has the words');
+});
+
 test('lessons.json: every step and picture is one the apps know how to show', () => {
   for (const l of L.lessons) l.steps.forEach((s0, i) => {
     const at = l.id + ' step ' + (i + 1);
@@ -72,7 +88,7 @@ test('lessons.json: every step and picture is one the apps know how to show', ()
       if (s.kind === 'act') {
         assert.ok(Array.isArray(s.actions) && s.actions.length >= 3 && s.actions.every((a) => a.title && a.text), at + ': numbered actions');
         assert.equal(s.phone, CAFC, at + ': the one real phone number');
-        assert.ok(s.phoneLabel, at + ': the number says whose it is');
+        assert.match(s.phoneLabel, /^Canadian Anti-Fraud Centre, .*Monday to Friday, 10 a\.m\. to 4:45 p\.m\. Eastern time, closed on holidays$/, at + ': the number says whose it is and when it is answered');
       }
       if (s.kind === 'spot') assert.ok(s.scene && Array.isArray(s.flags) && s.flags.length >= 1, at + ': a picture with flags');
       if (s.scene) {

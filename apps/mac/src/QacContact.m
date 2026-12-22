@@ -312,8 +312,7 @@ static QCard *Plate(NSRect r, CGFloat radius) {
   self.contactNoteColor = color;
   if (![self.curPage isEqualToString:@"settings"]) return;
   [self rebuild];
-  NSAccessibilityPostNotificationWithUserInfo(self.win, NSAccessibilityAnnouncementRequestedNotification,
-    @{NSAccessibilityAnnouncementKey: t, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh)});
+  [self announce:t];
 }
 
 // When something is missing or wrong, the box to change gets the cursor.

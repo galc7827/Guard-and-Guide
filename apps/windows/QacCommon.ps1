@@ -3,9 +3,9 @@
 
 # The name people see; file, folder and task names use 'Guard and Guide' (an '&' breaks command lines).
 $script:QacAppName = 'Guard & Guide'
-$script:QacVersion = '2.7.0'
+$script:QacVersion = '2.8.0'
 # The release date of this version (written by tools/set-version.js from CHANGELOG.md).
-$script:QacReleaseDate = '2026-12-21'
+$script:QacReleaseDate = '2026-12-22'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'Guard and Guide reminder'
 
@@ -51,6 +51,7 @@ function Get-QacPaths([string]$ScriptDir) {
         UpdateScript = [IO.Path]::Combine($coreDir, 'collect\Update-Windows.ps1')
         TaskPrefix = (Get-QacOverride $root 'QAC_TASK_PREFIX')
         AssessArgs = (Get-QacOverride $root 'QAC_ASSESS_ARGS')
+        AppDir = $ScriptDir
     }
 }
 
@@ -312,15 +313,21 @@ function ConvertFrom-QacStamp([string]$Name) {
 }
 
 # Saved checks, oldest first: @{ at = local time; dir; file }. Only folders named by their time
-# that hold a scan.json.
+# that hold a scan.json. A name that cannot be right (up to 2.7.0 it was written in the computer's own
+# calendar: 2569 or 1405 for 2026), or is later than now (another time zone), gives way to the file's
+# own time. One still ahead was saved while the clock was wrong: it is left out, or it would stay the
+# newest until that day.
 function Get-QacCheckList([hashtable]$Paths) {
     $list = @()
     if (Get-QacDataProblem $Paths) { return $list }
     if (-not [IO.Directory]::Exists($Paths.ChecksDir)) { return $list }
+    $now = Get-Date
     foreach ($d in [IO.Directory]::GetDirectories($Paths.ChecksDir)) {
         $when = ConvertFrom-QacStamp ([IO.Path]::GetFileName($d))
         $f = [IO.Path]::Combine($d, 'scan.json')
-        if ($when -and [IO.File]::Exists($f)) { $list += @{ at = $when; dir = $d; file = $f } }
+        if (-not $when -or -not [IO.File]::Exists($f)) { continue }
+        if ($when.Year -lt 2020 -or $when -gt $now) { $when = [IO.File]::GetLastWriteTime($f) }
+        if ($when -le $now) { $list += @{ at = $when; dir = $d; file = $f } }
     }
     return @($list | Sort-Object { $_.at })
 }
@@ -332,8 +339,6 @@ function Get-QacUpdateRuns([hashtable]$Paths) {
     return @()
 }
 
-# The saved checks as the report model reads them, oldest first: @( @{ at = ISO (UTC); scan = <parsed scan> } ).
-# A damaged scan is left out. At most the newest 100.
 # True when checks can be saved in this folder, which must already be there (the installer makes
 # it, the app never does). A copy installed in Program Files keeps its data in ProgramData, which
 # only an administrator can write.
@@ -347,15 +352,17 @@ function Test-QacDataWritable([string]$Dir) {
     } catch { return $false }
 }
 
-function Get-QacChecks([hashtable]$Paths) {
-    $out = @()
+# The saved checks as the report model reads them, oldest first: @( @{ at = ISO (UTC); scan = <parsed scan> } ).
+# A damaged scan is left out. Only the newest ones: at most $Most, or 100.
+$script:QacMostChecks = 100
+function Get-QacChecks([hashtable]$Paths, [int]$Most = $script:QacMostChecks) {
+    $out = New-Object System.Collections.ArrayList
     $all = @(Get-QacCheckList $Paths)
-    if ($all.Count -gt 100) { $all = @($all | Select-Object -Last 100) }
-    foreach ($c in $all) {
-        $scan = Read-QacJsonFile $c.file
-        if ($scan) { $out += @{ at = $c.at.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); scan = $scan } }
+    for ($i = $all.Count - 1; $i -ge 0 -and $out.Count -lt $Most; $i--) {
+        $scan = Read-QacJsonFile $all[$i].file
+        if ($scan) { $out.Insert(0, @{ at = $all[$i].at.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture); scan = $scan }) }
     }
-    return $out
+    return $out.ToArray()
 }
 
 function Format-QacAgo($When) {
@@ -394,12 +401,12 @@ function Get-QacScheduleXml([string]$Every, [int]$Day, [int]$Weekday) {
 
 function Get-QacReminderXml([string]$Exe, [int]$Day, [string]$Every = 'month', [int]$Weekday = 1) {
     $x = [Security.SecurityElement]
-    $start = (Get-Date).Date.ToString('yyyy-MM-dd') + 'T10:00:00'
+    $start = (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) + 'T10:00:00'
     $schedule = Get-QacScheduleXml $Every $Day $Weekday
     return @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>A friendly reminder to check this computer with Guard &amp; Guide.</Description></RegistrationInfo>
+  <RegistrationInfo><Author>Craft and Logic Studio</Author><Description>Shows the reminder you chose in Guard &amp; Guide. It never starts a check by itself. To turn it off, open Guard &amp; Guide, then Settings.</Description></RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
       <StartBoundary>$start</StartBoundary>
@@ -418,13 +425,23 @@ function Get-QacReminderXml([string]$Exe, [int]$Day, [string]$Every = 'month', [
     <AllowStartOnDemand>true</AllowStartOnDemand>
     <Enabled>true</Enabled>
     <Hidden>false</Hidden>
-    <ExecutionTimeLimit>PT2H</ExecutionTimeLimit>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
   </Settings>
   <Actions Context="Users">
     <Exec><Command>$($x::Escape($Exe))</Command><Arguments>--reminder</Arguments></Exec>
   </Actions>
 </Task>
 "@
+}
+
+# Is the reminder's task in Windows, and switched on? ($null when Windows does not say.)
+function Test-QacReminderTask([hashtable]$Paths) {
+    try {
+        $svc = New-Object -ComObject 'Schedule.Service'
+        $svc.Connect()
+        foreach ($t in $svc.GetFolder('\').GetTasks(1)) { if ($t.Name -eq ($Paths.TaskPrefix + $script:QacTaskName)) { return [bool]$t.Enabled } }
+        return $false
+    } catch { return $null }
 }
 
 # Turns the reminder on (how often, and on which day) or off. Returns @{ ok; error }.

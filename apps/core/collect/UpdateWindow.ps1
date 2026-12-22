@@ -498,14 +498,14 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     # ---- Windows and drivers
     # The restore point cannot be turned off: nothing changes until Windows has made one.
     $S.sys.restore = Add-SystemCard 'E81C' '#475467' '#F2F4F7' 'Restore point first' 'So changes can be undone if something goes wrong.' $true $false '' ''
-    $S.sys.restore.card.ToolTip = 'Always made before anything changes. If it cannot be made, nothing is changed.'
+    $S.sys.restore.card.ToolTip = 'Always made before anything changes. If System Restore is off, it is turned on. If a restore point cannot be made, nothing is changed.'
     $S.sys.restore.switch.Visibility = 'Collapsed'
     $always = New-Text 'Always' 12.5 '#027A48' 'SemiBold'
     $always.Margin = '0,8,0,0'; $always.VerticalAlignment = 'Top'
     [Windows.Controls.Grid]::SetColumn($always, 2)
     [void]$S.sys.restore.card.Child.Children.Add($always)
     # In the report's words: a Windows that no longer gets security fixes is not promised any.
-    $wuDesc = 'Security fixes from Microsoft.'
+    $wuDesc = 'Security fixes and other updates Microsoft recommends for this PC.'
     if ($Facts.support -eq 'no') { $wuDesc = 'Updates and drivers from Microsoft. This Windows no longer gets security fixes.' }
     $wu = Add-SystemCard 'E895' '#1D4ED8' '#EFF4FF' 'Windows updates' $wuDesc $true $true '' ''
     $S.sys.windows = $wu
@@ -534,9 +534,12 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
         $S.sys.office = Add-SystemCard 'E8A5' '#C4320A' '#FEF6EE' 'Microsoft Office' 'This version no longer gets security fixes, so there is nothing to update. Remove it or replace it with a newer Office.' $false $true '' ''
     } elseif ($Facts.office) { $S.sys.office = Add-SystemCard 'E8A5' '#C4320A' '#FEF6EE' 'Microsoft Office' 'Word, Excel, Outlook and the rest.' $true $true '' '' }
     if ($Facts.vendor) {
-        $tool = $VendorTool[$Facts.vendor]
-        $S.sys.vendor = Add-SystemCard 'E7F8' '#5925DC' '#F4F3FF' ($Facts.vendor + ' drivers and BIOS') 'Keep the PC plugged in.' $true $true '' ''
-        $S.sys.vendor.card.ToolTip = 'Uses ' + $tool + ', installed if needed.'
+        # The maker's program that does this is named where it is seen; when it is not here yet, the
+        # step starts off, so that it is only installed for a person who asks for it.
+        $tool = 'Uses ' + $Facts.vendor + '''s own free update program, ' + $VendorTool[$Facts.vendor] + '. If it is not on this PC, it is installed and stays here.'
+        if ($Facts.vendor -eq 'Dell') { $tool += ' An older edition is replaced.' }
+        if ($Facts.vendor -eq 'Lenovo') { $tool = 'Uses Lenovo''s own update tool. If it is missing, it is downloaded.' }
+        $S.sys.vendor = Add-SystemCard 'E7F8' '#5925DC' '#F4F3FF' ($Facts.vendor + ' drivers and BIOS') 'Keep the PC plugged in.' ([bool]$Facts.vendorReady) $true $tool 'info'
     } else {
         # No maker's tool for this PC: say so, and where its drivers and BIOS come from instead.
         $wuNote = 'Most drivers come through Windows Update, with "Include drivers" above.'
@@ -582,6 +585,7 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     if (-not $HasWinget) { $S.WingetNote.Visibility = 'Visible' }
     $S.icons = $Icons
     $S.generation = 0
+    $S.unknown = [int]$global:QacCoreUpd.Unknown
     Set-ProgramCheck $(if ($global:QacCoreUpd.CheckOk -eq $false) { 'failed' } else { 'ok' })
     $i = 0
     foreach ($r in $Rows) {
@@ -725,7 +729,7 @@ function Update-ProgramList {
         $apps = @(Get-InstalledPrograms)
         $updates = Get-WingetUpdates
         $rows = Get-Choices $apps $updates.list (Get-ProgramReview $apps)
-        @{ rows = $rows; ok = [bool]$updates.ok }
+        @{ rows = $rows; ok = [bool]$updates.ok; unknown = $updates.unknown }
     }).AddArgument($S.corePath).AddArgument($settings)
     $S.refresh = @{ ps = $ps; async = $ps.BeginInvoke() }
     $S.BtnMain.IsEnabled = $false
@@ -737,14 +741,16 @@ function Update-ProgramList {
         $S = $script:UW
         if (-not $S.refresh.async.IsCompleted) { return }
         $S.refreshTimer.Stop()
-        try {
-            $found = @($S.refresh.ps.EndInvoke($S.refresh.async))[-1]
-            Set-ProgramCheck $(if ($found.ok) { 'ok' } else { 'failed' })
-            if ($found.rows) { Set-ProgramRows $found.rows }
-        } catch {}
+        $found = $null
+        try { $found = @($S.refresh.ps.EndInvoke($S.refresh.async))[-1] } catch {}
         try { $S.refresh.ps.Runspace.Dispose(); $S.refresh.ps.Dispose() } catch {}
         $S.refresh = $null
+        $S.unknown = [int]$found.unknown
+        Set-ProgramCheck $(if ($found.ok) { 'ok' } else { 'failed' })
+        if ($found.rows) { Set-ProgramRows $found.rows } else { Update-Filter }
         Update-Summary
+        # Start was pressed meanwhile: now that the list is known, its question.
+        if ($S.askWhenListed) { $S.askWhenListed = $false; Show-StartDialog }
     })
     $t.Start()
 }
@@ -768,19 +774,25 @@ function Get-CheckFailedText {
     return 'Couldn''t check for program updates: ' + $why
 }
 
+# Which program a row is: its uninstall entry, or else its name and account (two people can have
+# the same program).
+function Get-RowKey($R) { if ($R.key) { return "$($R.key)" } return ("$($R.name)|$($R.sid)|$($R.owner)") }
+
 function Set-ProgramRows($Rows) {
     $S = $script:UW
     $chosen = @{}
-    foreach ($e in $S.rows) { if ($e.touched) { $chosen[$e.data.name] = $e.data.action } }
+    foreach ($e in $S.rows) { if ($e.touched) { $chosen[(Get-RowKey $e.data)] = $e.data.action } }
     $S.ProgramList.Children.Clear()
     $S.rows = @()
     $i = 0
     foreach ($r in $Rows) {
         $icon = $null
         if ($S.icons.ContainsKey($r.name.ToLower())) { $icon = $S.icons[$r.name.ToLower()] }
-        if ($chosen.ContainsKey($r.name)) { $r.action = $chosen[$r.name] }
+        $was = $chosen[(Get-RowKey $r)]
+        if ($was -eq 'update' -and -not $r.canUpdate) { $was = $null }
+        if ($was) { $r.action = $was }
         $entry = New-ProgramRow $r $icon $S.hasWinget ($i + 10000 * ++$S.generation)
-        $entry.touched = $chosen.ContainsKey($r.name)
+        $entry.touched = [bool]$was
         $S.rows += $entry
         $i++
     }
@@ -929,7 +941,7 @@ function Get-ShortLine([string]$Text) {
     if (-not $t) { return '' }
     $m = [regex]::Match($t, '^.+?[.!?](?=\s|$)')
     if ($m.Success) { $t = $m.Value }
-    if ($t.Length -gt 48) {
+    if ($t.Length -gt 72) {
         $c = $t.IndexOf(', ')
         if ($c -ge 12) { $t = $t.Substring(0, $c) + '.' }
     }
@@ -970,9 +982,9 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     $line.Margin = '0,3,0,0'
     $badge = $null
     switch ($R.kind) {
-        'pup' { $badge = New-Badge 'Unwanted' '#FFFAEB' '#B54708' }
+        'pup' { $badge = New-Badge 'You may not want it' '#FFFAEB' '#B54708' }
         'remote' { $badge = New-Badge 'Remote access' '#FFFAEB' '#B54708' }
-        'old' { $badge = New-Badge 'Outdated' '#FFFAEB' '#B54708' }
+        'old' { $badge = New-Badge $(if ($R.verdict -eq 'update') { 'Old version' } else { 'No security fixes' }) '#FFFAEB' '#B54708' }
         'unknown' { $badge = New-Badge 'Unknown maker' '#F2F4F7' '#344054' }
         'needed' { $badge = New-Badge 'System' '#F2F4F7' '#344054' }
         'flag' { if ($R.verdict -eq 'remove') { $badge = New-Badge 'Not needed' '#FFFAEB' '#B54708' } else { $badge = New-Badge 'Up to you' '#F2F4F7' '#344054' } }
@@ -981,6 +993,9 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     if ($badge) { $badge.VerticalAlignment = 'Top'; $badge.Margin = '0,1,8,2'; [void]$line.Children.Add($badge) }
     # Why it cannot be changed here, or why it is suggested, in a few words.
     $short = $(if ($R.lock) { Get-ShortLine $R.lock } elseif ($R.kind -ne 'unknown') { Get-ShortLine $R.why } else { '' })
+    $notLooked = ''
+    if ($R.unchecked -and -not $R.lock) { $notLooked = 'Installed for ' + $(if ($R.owner) { $R.owner } else { 'another account' }) + ' only, and not checked for updates.' }
+    if (-not $short) { $short = $notLooked }
     $it = New-Text $short 12.5 '#667085'
     $it.TextWrapping = 'Wrap'
     $it.VerticalAlignment = 'Top'
@@ -993,6 +1008,7 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     elseif ($R.version) { $tip += ('Version ' + $R.version) }
     if ($R.lock) { $tip += $R.lock }
     if ($R.why) { $tip += $R.why }
+    if ($notLooked) { $tip += $notLooked }
     if ($tip.Count) { $sp.ToolTip = ($tip -join [Environment]::NewLine) }
     [void]$g.Children.Add($sp)
 
@@ -1062,11 +1078,11 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
 }
 
 # A row's "..." menu: stop suggesting the program (it is kept as it is), or suggest it again.
-function Show-ProgramMenu($Button) {
+function New-ProgramMenu($Entry) {
     $menu = New-Object Windows.Controls.ContextMenu
     $mi = New-Object Windows.Controls.MenuItem
-    $mi.Header = $(if ($Button.Tag.data.action -eq 'ignore') { 'Suggest it again' } else { 'Don''t suggest it again' })
-    $mi.Tag = $Button.Tag
+    $mi.Header = $(if ($Entry.data.action -eq 'ignore') { 'Suggest it again' } else { 'Don''t suggest it again' })
+    $mi.Tag = $Entry
     $mi.Add_Click({
         param($sender, $e)
         $entry = $sender.Tag
@@ -1075,11 +1091,18 @@ function Show-ProgramMenu($Button) {
         if ($entry.keepBtn) { $entry.keepBtn.IsChecked = $true }
         $entry.data.action = $(if ($ignore) { 'ignore' } else { 'keep' })
         $entry.touched = $true
+        # Kept from now on, whether or not Start is pressed.
+        Save-Choice $entry.data $entry.data.action
         Set-RowLook $entry
         Update-SuggestedCount
         Update-Summary
     })
     [void]$menu.Items.Add($mi)
+    return $menu
+}
+
+function Show-ProgramMenu($Button) {
+    $menu = New-ProgramMenu $Button.Tag
     $menu.PlacementTarget = $Button
     $menu.Placement = 'Bottom'
     $menu.IsOpen = $true
@@ -1098,6 +1121,16 @@ function Set-RowLook($Entry) {
     }
 }
 
+# What the look for newer versions left out, as sentences; '' when it covered every program.
+function Get-NotCheckedText {
+    $S = $script:UW
+    $others = @($S.rows | Where-Object { $_.data.unchecked }).Count
+    $t = @()
+    if ($S.unknown) { $t += (Get-Plural $S.unknown 'program' 'programs') + ' could not be checked.' }
+    if ($others) { $t += (Get-Plural $others 'program' 'programs') + ' of another account ' + $(if ($others -eq 1) { 'was' } else { 'were' }) + ' not checked.' }
+    return ($t -join ' ')
+}
+
 function Update-Filter {
     $S = $script:UW
     $q = "$($S.Search.Text)".Trim().ToLower()
@@ -1113,8 +1146,16 @@ function Update-Filter {
         $S.EmptyState.Visibility = 'Visible'
         if ($q) { $S.EmptyTitle.Text = 'No programs match'; $S.EmptyText.Text = 'Try another name, or look under All programs.' }
         elseif ($S.programCheck -ne 'ok' -or -not $S.hasWinget) { $S.EmptyTitle.Text = 'Updates not checked'; $S.EmptyText.Text = Get-CheckFailedText }
-        elseif ($S.filter -eq 'updates') { $S.EmptyTitle.Text = 'Everything is up to date'; $S.EmptyText.Text = 'winget found no newer versions of the programs on this PC.' }
-        else { $S.EmptyTitle.Text = 'Nothing to suggest'; $S.EmptyText.Text = 'Every program is up to date and nothing looks out of place.' }
+        else {
+            $left = Get-NotCheckedText
+            if ($S.filter -eq 'updates') {
+                $S.EmptyTitle.Text = $(if ($left) { 'No updates found' } else { 'Everything is up to date' })
+                $S.EmptyText.Text = ('winget found no newer versions of the programs on this PC. ' + $left).Trim()
+            } else {
+                $S.EmptyTitle.Text = 'Nothing to suggest'
+                $S.EmptyText.Text = $(if ($left) { 'No updates were found and nothing looks out of place. ' + $left } else { 'Every program is up to date and nothing looks out of place.' })
+            }
+        }
         $good = $q -or ($S.programCheck -eq 'ok' -and $S.hasWinget)
         $S.EmptyRing.Background = Get-Brush $(if ($good) { '#ECFDF3' } else { '#FFFAEB' })
         $S.EmptyGlyph.Foreground = Get-Brush $(if ($good) { '#067647' } else { '#B54708' })
@@ -1125,10 +1166,9 @@ function Update-Filter {
 
 function Get-Selection {
     $S = $script:UW
-    $sel = @{ updates = @(); removals = @(); system = @(); ignores = @() }
+    $sel = @{ updates = @(); removals = @(); system = @() }
     foreach ($e in $S.rows) {
-        if ($e.data.action -eq 'ignore') { $sel.ignores += $e.data }
-        elseif ($e.data.action -eq 'update' -and $e.data.canUpdate -and $S.hasWinget) { $sel.updates += $e.data }
+        if ($e.data.action -eq 'update' -and $e.data.canUpdate -and $S.hasWinget) { $sel.updates += $e.data }
         elseif ($e.data.action -eq 'remove' -and $e.data.canRemove) { $sel.removals += $e.data }
     }
     if ($S.sys.windows.switch.IsChecked) { $sel.system += 'Windows updates' }
@@ -1140,7 +1180,8 @@ function Get-Selection {
 
 function Update-Summary {
     $S = $script:UW
-    if ($S.working -or $S.finished) { return }
+    # (While programs are looked up again, Start waits for the list.)
+    if ($S.working -or $S.finished -or $S.refresh) { return }
     $sel = Get-Selection
     $parts = @()
     if ($sel.updates.Count) { $parts += ('update ' + (Get-Plural $sel.updates.Count 'program' 'programs')) }
@@ -1152,9 +1193,8 @@ function Update-Summary {
     if ($sys.Count) { $parts += ('update ' + (Join-Words $sys)) }
     if ($S.sys.win11 -and $S.sys.win11.switch.IsChecked) { $parts += 'start the Windows 11 upgrade' }
     $S.BtnMain.IsEnabled = $true
-    # Short: the restore point has its own card, and programs no longer suggested change nothing.
+    # Short: the restore point has its own card.
     if ($parts.Count) { $S.Summary.Text = 'Start will ' + (Join-Words $parts) + '.' }
-    elseif (@($S.rows | Where-Object { $_.touched }).Count) { $S.Summary.Text = 'Start will change nothing on this PC.' }
     else { $S.Summary.Text = 'Nothing is chosen yet.'; $S.BtnMain.IsEnabled = $false }
     $S.Summary.ToolTip = $S.Summary.Text
 }
@@ -1215,10 +1255,16 @@ function Invoke-MainButton {
     Invoke-NetCheck {
         param($ok)
         $S = $script:UW
-        $S.BtnMain.IsEnabled = $true
+        Update-Summary
         # This check takes the place of one still running for the banner.
         $S.BtnNet.IsEnabled = $true
-        if ($ok) { $S.NetBanner.Visibility = 'Collapsed'; Show-StartDialog; return }
+        if ($ok) {
+            $S.NetBanner.Visibility = 'Collapsed'
+            # The list was made without the internet: look programs up first.
+            if ($S.programCheck -eq 'offline') { Update-ProgramList }
+            if ($S.refresh) { $S.askWhenListed = $true } else { Show-StartDialog }
+            return
+        }
         Set-ProgramCheck 'offline'
         $S.NetBanner.Visibility = 'Visible'
         Update-Filter
@@ -1226,23 +1272,35 @@ function Invoke-MainButton {
     }
 }
 
+# The names of the programs chosen; one that is on this PC twice also gets whose it is.
+function Get-ChosenNames($Items) {
+    $all = @($script:UW.rows | ForEach-Object { $_.data.name })
+    return (Join-Words @($Items | ForEach-Object { $_.name + $(if ($_.owner -and @($all -eq $_.name).Count -gt 1) { ' (' + $_.owner + ')' } else { '' }) }))
+}
+
 function Show-StartDialog {
     $S = $script:UW
     $sel = Get-Selection
+    # What Start does is exactly what is listed here.
+    $S.plan = Get-Plan
     $lines = @()
-    $lines += (New-ConfirmLine '#667085' 'Make a restore point' 'first. If it cannot be made, nothing is changed.')
-    if ($sel.removals.Count) { $lines += (New-ConfirmLine '#F79009' ('Remove ' + (Get-Plural $sel.removals.Count 'program:' 'programs:')) (Join-Words @($sel.removals | ForEach-Object { $_.name }))) }
-    if ($sel.updates.Count) { $lines += (New-ConfirmLine '#2563EB' ('Update ' + (Get-Plural $sel.updates.Count 'program:' 'programs:')) (Join-Words @($sel.updates | ForEach-Object { $_.name }))) }
+    $lines += (New-ConfirmLine '#667085' 'Make a restore point first.' 'If System Restore is off, it is turned on. If the restore point cannot be made, nothing is changed.')
+    if ($sel.removals.Count) { $lines += (New-ConfirmLine '#F79009' ('Remove ' + (Get-Plural $sel.removals.Count 'program:' 'programs:')) (Get-ChosenNames $sel.removals)) }
+    if ($sel.updates.Count) { $lines += (New-ConfirmLine '#2563EB' ('Update ' + (Get-Plural $sel.updates.Count 'program:' 'programs:')) (Get-ChosenNames $sel.updates)) }
     if ($S.sys.office -and $S.sys.office.switch.IsChecked) { $lines += (New-ConfirmLine '#C4320A' 'Update Microsoft Office.' '') }
     if ($S.sys.windows.switch.IsChecked) { $lines += (New-ConfirmLine '#1D4ED8' 'Install Windows updates' $(if ($S.sys.drivers.IsChecked) { 'and driver updates.' } else { '(no drivers).' })) }
-    if ($S.sys.vendor -and $S.sys.vendor.switch.IsChecked) { $lines += (New-ConfirmLine '#5925DC' ('Update ' + $S.facts.vendor + ' drivers, BIOS and firmware.') 'Keep the PC plugged in.') }
+    if ($S.sys.vendor -and $S.sys.vendor.switch.IsChecked) {
+        $get = @{ Dell = 'This installs Dell Command | Update from Dell, and the Microsoft .NET it needs, if they are missing, and replaces an older edition.'
+                  HP = 'This installs HP Image Assistant from HP if it is missing.'; Lenovo = 'This downloads Lenovo''s own update tool if it is missing.' }[$S.facts.vendor]
+        $lines += (New-ConfirmLine '#5925DC' ('Update ' + $S.facts.vendor + ' drivers, BIOS and firmware.') ($get + ' Keep the PC plugged in.'))
+    }
     if ($S.sys.win11 -and $S.sys.win11.switch.IsChecked) {
         $rest = 'Click through setup; it restarts the PC and takes about an hour.'
         if ($S.win11Risk) { $rest = 'Microsoft does not support it on this PC. ' + $rest }
         $lines += (New-ConfirmLine '#026AA2' 'Then start the Windows 11 upgrade.' $rest)
     }
-    if ($sel.ignores.Count) { $lines += (New-ConfirmLine '#98A2B3' 'Stop suggesting:' (Join-Words @($sel.ignores | ForEach-Object { $_.name }))) }
-    $lines += 'This can take half an hour or more. Close other programs first: a program that is open may not update. Nothing restarts without asking.'
+    $lines += 'This can take half an hour or more. A program that is open is not updated: close it first, and do not open it while it is being updated. Nothing restarts without asking.'
+    if ($sel.updates.Count -or $sel.system.Count) { $lines += 'When you press Start, you also accept the licence terms of the updates listed here.' }
     Show-Dialog 'Ready to start?' $lines 'Start' 'Go back' 'start'
 }
 
@@ -1256,7 +1314,7 @@ function Invoke-DialogYes {
     $S.Overlay.Visibility = 'Collapsed'
     if ($S.dialogMode -eq 'start') { Start-Work }
     elseif ($S.dialogMode -eq 'offline') { Invoke-MainButton }
-    elseif ($S.dialogMode -eq 'close') { $S.closeTask.closeRequest = $true }
+    elseif ($S.dialogMode -eq 'close' -and $S.closeTask.canClose) { $S.closeTask.closeRequest = $true }
 }
 
 function Get-Plan {
@@ -1270,9 +1328,7 @@ function Get-Plan {
             $progs += $p
         }
     }
-    $ignores = @((Get-Selection).ignores | ForEach-Object { @{ name = $_.name; id = $_.id; version = $_.version; available = $_.available } })
     return @{
-        ignores = $ignores
         restorePoint = $true
         windowsUpdates = [bool]$S.sys.windows.switch.IsChecked
         includeDrivers = [bool]($S.sys.windows.switch.IsChecked -and $S.sys.drivers.IsChecked)
@@ -1286,12 +1342,13 @@ function Get-Plan {
 function Show-WorkScreen($Tasks) {
     $S = $script:UW
     $S.tasks = $Tasks
+    $S.best = 0.0
     $S.ChooseScreen.Visibility = 'Collapsed'
     $S.WorkScreen.Visibility = 'Visible'
     Reset-QacFollow $S.workFollow
     Set-Stepper 2
     $S.WorkTitle.Text = 'Updating ' + $S.label
-    $S.WorkSub.Text = 'Keep the PC plugged in and awake. You can leave it to run; this window shows each step as it goes.'
+    $S.WorkSub.Text = 'Keep the PC plugged in. If it is a laptop, keep the lid open. You can leave it to run; this window shows each step as it goes.'
     $S.BigIcon.Children.Clear()
     $pulse = New-QacPulse 54
     if ($pulse) { [void]$S.BigIcon.Children.Add($pulse) }
@@ -1414,15 +1471,21 @@ function Update-TaskRows {
         Update-LiveRow $r $state
         if ($state -eq 'running') {
             $current = $i
-            if ($null -ne $t.percent) { $doneCount += [double]$t.percent }
+            # A program's download is half of its step, its installer the other half.
+            if ($t.kind -ne 'program') { $doneCount += [double]$t.percent }
+            elseif ($t.stage -eq 'Install') { $doneCount += 0.5 }
+            else { $doneCount += [double]$t.percent / 2 }
         } elseif ($state -ne 'pending') { $doneCount += 1 }
     }
-    $total = [Math]::Max(1, $S.taskRows.Count)
-    Set-OverallBar ([Math]::Min(1.0, $doneCount / $total))
+    # What is done never goes back, also when a program is tried a second time.
+    $S.best = [Math]::Max([double]$S.best, [Math]::Min(1.0, $doneCount / [Math]::Max(1, $S.taskRows.Count)))
+    Set-OverallBar $S.best
     if ($current) { $S.OverallText.Text = ('Step {0} of {1}' -f $current, $S.taskRows.Count) }
     # The running step stays in view as it changes and grows (unless the person has scrolled away).
     if ($current -and -not $S.finished) { Invoke-QacFollow $S.workFollow $S.taskRows[$current - 1].el }
-    if ($S.qac) { Update-QacProgress $current ([Math]::Min(1.0, $doneCount / $total)) }
+    if ($S.qac) { Update-QacProgress $current $S.best }
+    # The question whether to close a program goes when the step has stopped waiting for it.
+    if ($S.dialogMode -eq 'close' -and -not $S.closeTask.canClose) { $S.dialogMode = ''; $S.Overlay.Visibility = 'Collapsed' }
 }
 
 function Format-Elapsed([double]$Seconds) {
@@ -1435,8 +1498,7 @@ function Format-Elapsed([double]$Seconds) {
 # The running row's stages, bar and time, and which rows have the skip and close buttons.
 function Update-LiveRow($Row, [string]$State) {
     $t = $Row.task
-    # A running system step (Windows, Office, drivers, BIOS) is never stopped part-way.
-    $skippable = -not $t.skip -and ($State -eq 'pending' -or ($State -eq 'running' -and $t.kind -eq 'program'))
+    $skippable = -not $t.skip -and (Test-Skippable $t)
     $Row.more.Visibility = $(if ($skippable) { 'Visible' } else { 'Hidden' })
     if ($Row.qac) { $Row.bar.Visibility = $(if ($State -eq 'running') { 'Visible' } else { 'Collapsed' }) }
     $Row.close.Visibility = $(if ($State -eq 'running' -and $t.canClose -and -not $t.closeRequest) { 'Visible' } else { 'Collapsed' })
@@ -1461,6 +1523,12 @@ function Update-LiveRow($Row, [string]$State) {
     $Row.time.Text = $text
 }
 
+# A running system step (Windows, Office, drivers, BIOS) is never stopped part-way, and the restore
+# point is always made.
+function Test-Skippable($Task) {
+    return ($Task.kind -ne 'restore' -and ($Task.state -eq 'pending' -or ($Task.state -eq 'running' -and $Task.kind -eq 'program')))
+}
+
 function New-SkipMenu($Task) {
     $menu = New-Object Windows.Controls.ContextMenu
     $choices = @(, @('skip', 'Skip this one'))
@@ -1469,7 +1537,8 @@ function New-SkipMenu($Task) {
         $mi = New-Object Windows.Controls.MenuItem
         $mi.Header = $c[1]
         $mi.Tag = @{ task = $Task; how = $c[0] }
-        $mi.Add_Click({ param($sender, $e) $sender.Tag.task.skip = $sender.Tag.how; Update-TaskRows })
+        # (The step may have started, or ended, while the menu was open.)
+        $mi.Add_Click({ param($sender, $e) if (Test-Skippable $sender.Tag.task) { $sender.Tag.task.skip = $sender.Tag.how }; Update-TaskRows })
         [void]$menu.Items.Add($mi)
     }
     return $menu
@@ -1499,8 +1568,7 @@ function Set-OverallBar([double]$Fraction, [bool]$Now = $false) {
 
 function Start-Work {
     $S = $script:UW
-    $plan = Get-Plan
-    $tasks = Get-PlanTasks $plan $S.facts
+    $tasks = Get-PlanTasks $S.plan $S.facts
     Show-WorkScreen $tasks
     $S.workStartedAt = Get-Date
     $S.working = $true
@@ -1511,7 +1579,6 @@ function Start-Work {
     $settings = @{}
     foreach ($k in $global:QacCoreUpd.Keys) { $settings[$k] = $global:QacCoreUpd[$k] }
     $settings.Windowed = $true
-    $settings.Ignores = $plan.ignores
     $S.settings = $settings
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
@@ -1556,6 +1623,12 @@ function Watch-Work {
     if ($S.embed) { Send-EmbedBusy $false }
 }
 
+# Whether the person skipped everything they had chosen.
+function Test-AllSkipped($Tasks) {
+    $chosen = @($Tasks | Where-Object { $_.kind -ne 'restore' })
+    return ($chosen.Count -gt 0 -and @($chosen | Where-Object { $_.state -ne 'skipped' }).Count -eq 0)
+}
+
 function Show-DoneScreen {
     $S = $script:UW
     $S.finished = $true
@@ -1591,6 +1664,10 @@ function Show-DoneScreen {
         [void]$S.BigIcon.Children.Add((New-StatusIcon 'opened' 54))
         $S.WorkTitle.Text = 'Windows 11 setup is still running'
         $S.WorkSub.Text = 'Everything else you chose has finished. ' + $setupText
+    } elseif (Test-AllSkipped $S.tasks) {
+        [void]$S.BigIcon.Children.Add((New-StatusIcon 'skipped' 54))
+        $S.WorkTitle.Text = 'Nothing was updated'
+        $S.WorkSub.Text = 'You skipped everything you chose.'
     } else {
         # Only here, when all of it went well: the tick draws itself and a little confetti.
         if (Test-QacMotion) {
@@ -1607,7 +1684,7 @@ function Show-DoneScreen {
     # A firmware update that may still be running: no restart now (the drivers step says so too).
     $hold = [bool]$S.result.powerHold
     if ($win11) { $S.NextText.Text = 'When Windows 11 setup has finished and the PC has restarted, open this app again and press Check again. Press Continue to check it now.' }
-    elseif ($hold) { $S.NextText.Text = $FirmwareHoldWords + ' Press Continue: this app checks your computer again and shows what changed.' }
+    elseif ($hold) { $S.NextText.Text = $FirmwareHoldWords + ' Press Continue: this app checks your computer again and shows what changed. If the report asks for a restart, wait until that hour has passed.' }
     elseif ($S.result.restart) { $S.NextText.Text = 'Restart the PC to finish installing the updates. Press Later and this app checks your computer now; after the restart, open this app again and press Check again to see everything that changed.' }
     else { $S.NextText.Text = 'Press Continue. This app checks your computer again by itself and shows what changed.' }
     if ($noRestore) { $S.NextText.Text = 'Press Continue. You can run the updates again once a restore point can be made.' }
@@ -1631,12 +1708,7 @@ function Show-DoneScreen {
 # For pictures of each screen during development (-Preview).
 function Set-PreviewState([string]$Screen) {
     $S = $script:UW
-    # Checked with no dispatcher to answer to: from a timer tick (the QAC app's pictures) the check's
-    # answer would wait for this very thread, and it would always seem offline.
-    $ctx = [Threading.SynchronizationContext]::Current
-    [Threading.SynchronizationContext]::SetSynchronizationContext($null)
-    try { $online = Test-Internet } finally { [Threading.SynchronizationContext]::SetSynchronizationContext($ctx) }
-    if (-not $online) { Set-ProgramCheck 'offline'; $S.NetBanner.Visibility = 'Visible'; Update-Filter }
+    if (-not (Test-Internet)) { Set-ProgramCheck 'offline'; $S.NetBanner.Visibility = 'Visible'; Update-Filter }
     if ($Screen -eq 'confirm' -or $Screen -eq 'offline') { Invoke-MainButton; return }
     if ($Screen -eq 'risk') { if ($S.sys.win11) { $S.sys.win11.switch.IsChecked = $true }; return }
     if ($Screen -eq 'win11' -and $S.sys.win11) { $S.sys.win11.switch.IsChecked = $true; $S.Overlay.Visibility = 'Collapsed' }
@@ -1795,7 +1867,7 @@ function Get-UpdateWindowXaml {
 function Show-QacWorkLook($Tasks) {
     $S = $script:UW
     $S.HeadTitle.Text = 'Updating your computer'
-    $S.HeadSub.Text = 'You can keep using your computer while this runs. Please leave it plugged in.'
+    $S.HeadSub.Text = 'You can keep using your computer while this runs. Please leave it plugged in. If it is a laptop, keep the lid open.'
     $S.HeroCard.Visibility = 'Collapsed'
     $S.ProgressCard.Visibility = 'Visible'
     $S.FootBar.Visibility = 'Collapsed'
@@ -1991,7 +2063,7 @@ function Set-QacTaskWord($Row, [string]$State, [string]$Detail) {
     $plain = "$($t.detail)"
     if ($State -eq 'skipped' -and "$($t.state)" -ne 'skipped') { $plain = $(if ($t.skip -eq 'ignore') { 'Not suggested again' } else { '' }) }
     if ($State -eq 'skipped' -and $plain -like 'Not started*') { $plain = '' }
-    if ($State -eq 'running' -and $t.skip) { $plain = 'Stopping after this step' }
+    if ($State -eq 'running' -and $t.skip) { $plain = 'Stopping as soon as it is safe' }
     # While it waits: what it will do. Once it ends without news (skipped, for one): only the versions.
     if (-not $plain -and $t.kind -eq 'program' -and $item.action -eq 'update' -and $item.version -and $item.available) { $plain = $(if ($State -eq 'pending') { 'Will update it from version ' } else { 'Version ' }) + $item.version + ' to ' + $item.available }
     if (-not $plain -and $t.kind -eq 'program' -and $item.action -eq 'remove' -and $State -eq 'pending') { $plain = 'Will remove it' }
@@ -2016,7 +2088,7 @@ function Update-QacProgress($Current, [double]$Fraction) {
         } elseif ($t.kind -ne 'restore') { $verb = 'Installing' }
     }
     if ($Current) { $S.ProgTitle.Text = ('{0} {1} of {2}' -f $verb, $Current, $n) }
-    elseif (-not $S.finished) { $S.ProgTitle.Text = 'Getting ready' }
+    elseif (@($S.tasks | Where-Object { $_.retry -and $_.state -eq 'pending' }).Count) { $S.ProgTitle.Text = 'Trying again...' }
     $S.OverallText.Text = ('{0}% done' -f [int][Math]::Floor($Fraction * 100))
     $S.ProgNow.Inlines.Clear()
     if ($Current) {
@@ -2030,18 +2102,22 @@ function Update-QacProgress($Current, [double]$Fraction) {
 }
 
 # The done card's line when all went well: what really changed (a step that found nothing to do,
-# noop, is not an update), or that everything was already up to date.
-function Get-QacDoneLine($Tasks) {
+# noop, is not an update) and how long it took ($Time), or that everything was already up to date.
+function Get-QacDoneLine($Tasks, [string]$Time = '') {
     $changed = @($Tasks | Where-Object { $_.state -eq 'done' -and $_.kind -ne 'restore' -and -not $_.noop })
     $upd = @($changed | Where-Object { -not ($_.kind -eq 'program' -and $_.item.action -eq 'remove') }).Count
     $rem = @($changed | Where-Object { $_.kind -eq 'program' -and $_.item.action -eq 'remove' }).Count
     $noop = @($Tasks | Where-Object { $_.state -eq 'done' -and $_.kind -ne 'restore' -and $_.noop }).Count
+    $left = @($Tasks | Where-Object { $_.leftAlone }).Count
+    $skipped = @($Tasks | Where-Object { $_.state -eq 'skipped' }).Count
     $parts = @()
     if ($upd) { $parts += (Get-Plural $upd 'update' 'updates') + ' installed' }
     if ($rem) { $parts += (Get-Plural $rem 'program' 'programs') + ' removed' }
-    if ($parts.Count) { return ($parts -join ' and ') }
-    if ($noop) { return 'Everything was already up to date' }
-    return 'Everything you chose is done'
+    $tail = $(if ($skipped) { ", $skipped skipped" } else { '' })
+    if ($parts.Count) { return ($parts -join ' and ') + $Time + $tail }
+    if ($left) { return 'Nothing was installed. Below is why' }
+    if ($noop) { return $(if ($skipped) { 'Everything else was already up to date' } else { 'Everything was already up to date' }) + $tail }
+    return 'Everything you chose is done' + $Time
 }
 
 # The end, as the mockups have it: a card that says how it went (with its button), the restart
@@ -2054,8 +2130,10 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
     $S.FootBar.Visibility = 'Collapsed'
     $S.HeroCard.Visibility = 'Visible'
     $S.BigIcon.Children.Clear()
+    $skippedAll = -not $NoRestore -and (Test-AllSkipped $S.tasks)
     if ($NoRestore -or $Bad) { [void]$S.BigIcon.Children.Add((New-QacDot 'attention' 64)) }
     elseif ($Setup) { [void]$S.BigIcon.Children.Add((New-QacDot 'ready' 64)) }
+    elseif ($skippedAll) { [void]$S.BigIcon.Children.Add((New-QacDot 'info' 64)) }
     elseif (Test-QacMotion) { [void]$S.BigIcon.Children.Add((New-QacDoneMark 64)); Add-QacCelebration $S.BigIcon }
     else { [void]$S.BigIcon.Children.Add((New-QacDot 'good' 64)) }
     $tasks = @($S.tasks)
@@ -2065,11 +2143,11 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
     if ($NoRestore) {
         $S.WorkTitle.Text = 'Nothing was updated'
         $S.WorkSub.Text = 'A restore point could not be made, so nothing was changed on this PC.'
-    } elseif (-not $Bad -and -not $Setup) {
-        $line = Get-QacDoneLine $tasks
-        if ($S.workStartedAt) { $line += ' in ' + (Get-Plural ([int][Math]::Max(1, [Math]::Round(((Get-Date) - $S.workStartedAt).TotalMinutes))) 'minute' 'minutes') }
+    } elseif (-not $Bad -and -not $Setup -and -not $skippedAll) {
+        $time = ''
+        if ($S.workStartedAt) { $time = ' in ' + (Get-Plural ([int][Math]::Max(1, [Math]::Round(((Get-Date) - $S.workStartedAt).TotalMinutes))) 'minute' 'minutes') }
         $S.WorkTitle.Text = 'Your updates are done'
-        $S.WorkSub.Text = $line + '. ' + $next
+        $S.WorkSub.Text = (Get-QacDoneLine $tasks $time) + '. ' + $next
     } else { $S.WorkSub.Text = $S.WorkSub.Text + ' ' + $next }
     if ($global:QacCoreUpd.DryRun -and -not $NoRestore) { $S.WorkSub.Text += ' (Dry run: nothing was changed.)' }
     # The buttons leave the bar at the bottom: the restart card has them, or else the card above.
@@ -2091,7 +2169,7 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
         if (-not $help) { $help = 'You can run the updates again once a restore point can be made.' }
         [void]$S.TaskList.Children.Add((New-QacNoteCard 'info' 'What to do' $help @()))
     }
-    $h = New-QacSignText $(if ($NoRestore) { 'What happened' } else { 'What was updated' }) 20 '#101828'
+    $h = New-QacSignText $(if ($NoRestore -or $skippedAll) { 'What happened' } else { 'What was updated' }) 20 '#101828'
     $h.Margin = '2,26,0,10'
     [void]$S.TaskList.Children.Add($h)
     $card = New-QacCard '0'
@@ -2212,7 +2290,11 @@ function Send-EmbedBusy([bool]$Busy) {
 function Complete-Embedded([bool]$RestartNow) {
     $S = $script:UW
     if ($S.completed) { return }
-    if ($RestartNow -and -not $global:QacCoreUpd.DryRun) { Restart-QacCorePC; return }
+    if ($RestartNow -and -not $global:QacCoreUpd.DryRun) {
+        $why = Restart-QacCorePC
+        if ($why) { Show-Dialog 'This PC did not restart' @($why) 'OK' '' 'note' }
+        return
+    }
     $S.completed = $true
     if ($S.embed.onFinished) {
         $r = @{ run = $S.result.run; restart = [bool]$S.result.restart }
@@ -2252,7 +2334,7 @@ function Start-EmbeddedUpdate($Embed) {
         $rows = Get-Choices $apps $updates.list (Get-ProgramReview $apps)
         $facts = Get-Facts
         $facts.officeRetired = Test-OfficeRetired $rows
-        @{ rows = @($rows); facts = $facts; icons = @{}; winget = $U.Winget; mySid = $U.MySid; signedIn = $U.SignedIn; checkOk = [bool]$updates.ok }
+        @{ rows = @($rows); facts = $facts; icons = @{}; winget = $U.Winget; mySid = $U.MySid; signedIn = $U.SignedIn; checkOk = [bool]$updates.ok; unknown = $updates.unknown }
     }).AddArgument($Embed.corePath).AddArgument($settings)
     $E.ps = $ps
     $E.async = $ps.BeginInvoke()
@@ -2287,6 +2369,13 @@ function Show-EmbedLoading([bool]$Busy, [string]$Problem) {
         $pb.IsIndeterminate = $true; $pb.Height = 5; $pb.Width = 320; $pb.Margin = '0,22,0,0'; $pb.BorderThickness = 0
         $pb.Foreground = Get-Brush '#2563EB'; $pb.Background = Get-Brush '#DCE6FB'
         [void]$sp.Children.Add($pb)
+    } else {
+        if (Test-QacLook) { $again = New-QacLookButton 'Try again' $true }
+        else { $again = New-Object Windows.Controls.Button; $again.Content = 'Try again'; $again.Padding = '20,8' }
+        $again.HorizontalAlignment = 'Center'; $again.Margin = '0,20,0,0'
+        $again.Add_Click({ Start-EmbeddedUpdate $script:UWE.embed })
+        [void]$sp.Children.Add($again)
+        $E.again = $again
     }
     [void]$g.Children.Add($sp)
     $E.embed.host.Content = $g
@@ -2304,11 +2393,11 @@ function Watch-EmbedGather {
     try { $E.ps.Runspace.Dispose(); $E.ps.Dispose() } catch {}
     if (-not $found -or -not $found.facts) {
         if (-not $err) { $err = 'No answer came back.' }
-        Show-EmbedLoading $false ('Something went wrong (' + (Format-CleanText $err) + '). Open this page again to try once more.')
+        Show-EmbedLoading $false ('Something went wrong (' + (Format-CleanText $err) + ').')
         return
     }
     $U = $global:QacCoreUpd
-    $U.MySid = $found.mySid; $U.SignedIn = $found.signedIn; $U.Winget = $found.winget; $U.CheckOk = $found.checkOk
+    $U.MySid = $found.mySid; $U.SignedIn = $found.signedIn; $U.Winget = $found.winget; $U.CheckOk = $found.checkOk; $U.Unknown = $found.unknown
     try {
         [void](Show-UpdateWindow @($found.rows) $found.facts $found.icons $E.embed.label ([bool]$found.winget) $E.embed.corePath $E.embed $E.embed)
     } catch {

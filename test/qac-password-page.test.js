@@ -37,6 +37,9 @@ const run = (body, env) => {
     'function Read-QacFound { $o = @(); foreach ($c in $script:QacPw.foundList.Children) { if ($c -is [Windows.Controls.TextBlock]) { $o += [string]$c.Text } else { $o += [string]$c.Children[1].Text } }; return , $o }',
     // Lets the page run (its timers and the second runspace) until Done is true.
     'function Wait-QacPw([scriptblock]$Done, [int]$Ms = 20000) { $sw = [Diagnostics.Stopwatch]::StartNew(); while (-not (& $Done) -and $sw.ElapsedMilliseconds -lt $Ms) { $f = New-Object Windows.Threading.DispatcherFrame; $t = New-Object Windows.Threading.DispatcherTimer; $t.Interval = [TimeSpan]::FromMilliseconds(20); $t.Tag = $f; $t.Add_Tick({ param($s, $e) $s.Stop(); $s.Tag.Continue = $false }); $t.Start(); [Windows.Threading.Dispatcher]::PushFrame($f) }; return [bool](& $Done) }',
+    // A text's name for a screen reader, and whether a change of it is read out.
+    'function Get-QacName($el) { return [Windows.Automation.AutomationProperties]::GetName($el) }',
+    'function Get-QacLive($el) { return [string][Windows.Automation.AutomationProperties]::GetLiveSetting($el) }',
     'function Get-QacSegs { @($script:QacPw.segs | ForEach-Object { $_.Color.ToString() }) }',
     body
   ].join('\n');
@@ -54,15 +57,20 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
     $empty = New-Object System.Collections.ArrayList; Read-QacTexts $p $empty
     $emptySegs = Get-QacSegs
     Set-QacPasswordText 'Fluffy2015' $false $true
-    $weak = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; masked = (Read-QacFound); crack = $Q.crack.Text; compare = $Q.compare.Text; tip = $Q.tip.Text; segs = (Get-QacSegs) }
+    $weak = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; masked = (Read-QacFound); crack = $Q.crack.Text; compare = $Q.compare.Text; tip = $Q.tip.Text; segs = (Get-QacSegs)
+      names = @((Get-QacName $Q.label), (Get-QacName $Q.crack), (Get-QacName $Q.tipText)); live = @((Get-QacLive $Q.label), (Get-QacLive $Q.crack), (Get-QacLive $Q.tipText)); rules = @($script:QacPwRules | ForEach-Object { Get-QacName $Q.rules[$_.id].title }) }
     Set-QacPwReveal $true
     $weak.shown = (Read-QacFound)
+    # Nothing to name in it, yet every combination can be tried.
+    Set-QacPasswordText 'kT7#pQ' $false $true
+    $short = @{ level = $Q.label.Text; found = (Read-QacFound); dot = (Get-QacName $Q.foundList.Children[0].Children[0]) }
     Set-QacPasswordText 'Moon!Kettle7-Grape-Socks' $true $true
-    $strong = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; segs = (Get-QacSegs); found = (Read-QacFound) }
+    $strong = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; segs = (Get-QacSegs); found = (Read-QacFound); dot = (Get-QacName $Q.foundList.Children[0].Children[0]) }
+    $legacy = $true; $asked = [AppContext]::TryGetSwitch('Switch.UseLegacyAccessibilityFeatures', [ref]$legacy)
     $pills = @{}; foreach ($k in $Q.pills.Keys) { $pills[$k] = @{ text = [string]$Q.pills[$k].Child.Text; shown = [string]$Q.pills[$k].Visibility } }
     $all = New-Object System.Collections.ArrayList; Read-QacTexts $p $all
     $info = Get-QacPasswordPage
-    ConvertTo-Json -Compress -Depth 6 -InputObject @{ empty = @($empty); emptySegs = $emptySegs; weak = $weak; strong = $strong; pills = $pills; all = @($all)
+    ConvertTo-Json -Compress -Depth 6 -InputObject @{ empty = @($empty); emptySegs = $emptySegs; weak = $weak; short = $short; strong = $strong; hears = ($asked -and -not $legacy); pills = $pills; all = @($all)
       rules = @($script:QacPwRules | ForEach-Object { $_.title }); engine = @((Get-QacPasswordCheck -Text 'x').checks | ForEach-Object { $_.title })
       page = $info.page; examples = @($info.examples | ForEach-Object { $_.text }); lessons = @($info.lessons | ForEach-Object { $_.title }); mfa = @(@($info.mfa.title, $info.mfa.text, $info.mfa.note) + @($info.mfa.points))
       boxMax = $Q.box.MaxLength; textMax = $Q.text.MaxLength; undo = $Q.text.IsUndoEnabled; menu = [Windows.Controls.ContextMenuService]::GetIsEnabled($Q.text)
@@ -86,14 +94,21 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
   assert.ok(out.weak.masked.length > 0);
   for (const t of out.weak.masked) assert.ok(!/Fluffy|2015/.test(t), 'while hidden, no piece of the password is shown: ' + t);
   assert.ok(out.weak.shown.some((t) => t.includes('Fluffy')), 'once shown, the pieces are named');
+  // For Narrator: the result says what it is and is read out when it changes; a check says if it is met.
+  assert.deepEqual(out.weak.names, ['Strength: Very weak', 'Time to guess: Instantly', 'Next step: ' + out.weak.tip]);
+  assert.deepEqual(out.weak.live, ['Polite', 'Polite', 'Polite']);
+  assert.equal(out.hears, true, 'the .NET features Narrator needs for this are on (they are off in PowerShell)');
+  assert.deepEqual(out.weak.rules, ['12 characters or more, not met', 'Not a common password, met', 'No easy patterns, not met', 'A mix of characters, or extra length, met']);
+  assert.deepEqual(out.short, { level: 'Very weak', found: ['Nothing obvious, but a computer can try every combination.'], dot: 'Needs attention' }, 'no green tick on a very weak password');
   assert.equal(out.strong.level, 'Very strong');
   assert.deepEqual(out.strong.segs, Array(5).fill('#FF0F766E'), 'Very strong: all five parts in teal');
   assert.equal(out.strong.lock, true, 'the lock closes at Strong and up');
   assert.deepEqual(out.strong.found, ['Nothing obvious to guess.']);
+  assert.equal(out.strong.dot, 'Good');
   // Each example shows its level, from the checker.
   assert.deepEqual(Object.keys(out.pills).sort(), out.examples.slice().sort());
   assert.deepEqual(out.pills['password'], { text: 'Very weak', shown: 'Visible' });
-  assert.deepEqual(out.pills['maple-rocket-whisper-canyon'], { text: 'Strong', shown: 'Visible' }, 'four common words: strong, not very strong');
+  assert.deepEqual(out.pills['maple-rocket-whisper-canyon-tulip'], { text: 'Very strong', shown: 'Visible' });
   assert.deepEqual(out.pills['Moon!Kettle7-Grape-Socks'], { text: 'Very strong', shown: 'Visible' });
   assert.equal(out.boxMax, 64); assert.equal(out.textMax, 64);
   assert.equal(out.undo, false, 'the shown box keeps no undo history');
@@ -141,6 +156,62 @@ test('choosing an example or showing the box never shows pieces of an earlier pa
   assert.ok(out.early.length > 0 && out.early.every((t) => !/Fluffy|2015/.test(t)), 'shown before its own check: not named yet: ' + out.early);
   assert.equal(out.ok2, true, 'the changed text was checked');
   assert.ok(out.late.some((t) => t.includes('Fluffy')), 'after its own check, its pieces are named: ' + out.late);
+});
+
+test('a chosen example comes into view with its rating, and what is typed over it goes into the hidden box', { skip, timeout: 180000 }, () => {
+  const out = run(`
+    $p = New-Object Windows.Controls.StackPanel
+    $sv = New-Object Windows.Controls.ScrollViewer; $sv.Content = $p
+    # A window off the screen: the focus and the scrolling only work in one.
+    $w = New-Object Windows.Window
+    $w.WindowStyle = 'None'; $w.ShowInTaskbar = $false; $w.ShowActivated = $false; $w.WindowStartupLocation = 'Manual'
+    $w.Left = -20000; $w.Top = -20000; $w.Width = 960; $w.Height = 700; $w.Content = $sv
+    Show-QacPasswordPage $p
+    $w.Show()
+    $Q = $script:QacPw
+    function Read-Box { return @{ shown = $Q.text.Text; hidden = $Q.box.Password; reveal = $Q.reveal; button = [string]$Q.showBtn.Content; focus = [Windows.Input.Keyboard]::FocusedElement.GetType().Name } }
+    function Send-Text([string]$T) { [void][Windows.Input.TextCompositionManager]::StartComposition([Windows.Input.TextComposition]::new([Windows.Input.InputManager]::Current, [Windows.Input.Keyboard]::FocusedElement, $T)) }
+    $sv.ScrollToEnd(); $sv.UpdateLayout()
+    $far = $Q.card.TranslatePoint((New-Object Windows.Point), $sv).Y
+    Select-QacPwExample 'password'; $sv.UpdateLayout()
+    $chosen = Read-Box; $chosen.selected = $Q.text.SelectedText; $chosen.top = $Q.card.TranslatePoint((New-Object Windows.Point), $sv).Y; $chosen.height = $Q.card.ActualHeight
+    # Typed over it, letter by letter.
+    $Q.sync = $true
+    foreach ($c in 'F', 'l', 'uffy2015') { Send-Text $c }
+    $typed = Read-Box; $typed.found = (Read-QacFound); $typed.level = $Q.label.Text
+    # Another example; a letter of it deleted (it stays shown), then a password pasted in the middle.
+    Select-QacPwExample 'P@ssw0rd!'
+    $Q.text.Select(8, 1); $Q.text.SelectedText = ''
+    $deleted = Read-Box
+    $Q.text.Select(2, 0); $Q.text.SelectedText = 'MyOwn'
+    $pasted = Read-Box
+    Send-Text '1'; Send-Text '2'
+    $on = $Q.box.Password
+    # Show pressed: the box stays shown, also after an example.
+    Set-QacPwReveal $true
+    Select-QacPwExample 'password'
+    Send-Text 'mine'
+    $asked = Read-Box
+    # Hide pressed: what is typed next goes on from the same place, not in front.
+    $press = { $Q.showBtn.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
+    & $press; Send-Text '-7'; Send-Text '!'
+    $hid = Read-Box
+    $Q.sync = $false
+    Clear-QacPasswordPage $true
+    $w.Close()
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ far = $far; view = $sv.ViewportHeight; chosen = $chosen; typed = $typed; deleted = $deleted; pasted = $pasted; on = $on; asked = $asked; hid = $hid }`);
+  assert.ok(out.far < -300, 'at the examples the box is far above, out of sight: ' + out.far);
+  assert.ok(out.chosen.top >= 0 && out.chosen.top + out.chosen.height <= out.view, 'the box and its rating are in view: ' + out.chosen.top);
+  delete out.chosen.top; delete out.chosen.height;
+  assert.deepEqual(out.chosen, { shown: 'password', hidden: '', reveal: true, button: 'Hide', focus: 'TextBox', selected: 'password' });
+  assert.ok(out.typed.found.length > 0 && out.typed.found.every((t) => !/Fluffy|2015/.test(t)), 'its pieces are not named: ' + out.typed.found);
+  delete out.typed.found;
+  assert.deepEqual(out.typed, { shown: '', hidden: 'Fluffy2015', reveal: false, button: 'Show', focus: 'PasswordBox', level: 'Very weak' }, 'the person\'s own password is hidden, in the order it was typed');
+  assert.deepEqual(out.deleted, { shown: 'P@ssw0rd', hidden: '', reveal: true, button: 'Hide', focus: 'TextBox' });
+  assert.deepEqual(out.pasted, { shown: '', hidden: 'P@MyOwnssw0rd', reveal: false, button: 'Show', focus: 'PasswordBox' });
+  assert.equal(out.on, 'P@MyOwn12ssw0rd', 'typing goes on where the caret was');
+  assert.deepEqual(out.asked, { shown: 'mine', hidden: '', reveal: true, button: 'Hide', focus: 'TextBox' });
+  assert.deepEqual(out.hid, { shown: '', hidden: 'mine-7!', reveal: false, button: 'Show', focus: 'PasswordBox' });
 });
 
 test('privacy: the page is emptied when it is left and when the window closes; nothing is saved, logged, sent or copied', { skip, timeout: 180000 }, () => {

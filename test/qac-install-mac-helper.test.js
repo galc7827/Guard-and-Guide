@@ -25,6 +25,8 @@ function sandbox() {
   fs.mkdirSync(path.join(pre, 'MacOS'), { recursive: true });
   fs.writeFileSync(path.join(pre, 'MacOS', 'Guard and Guide'), '#!/bin/bash\nexit 0\n');
   fs.writeFileSync(path.join(pre, 'Info.plist'), '<plist/>\n');
+  // On a Mac the installer looks at the app's signature.
+  if (process.platform === 'darwin') assert.equal(spawnSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', path.dirname(pre)]).status, 0);
   const data = path.join(dir, 'Support', 'Guard and Guide');
   const env = { QAC_APPS_DIR: path.join(dir, 'Applications'), QAC_AGENTS_DIR: path.join(dir, 'LaunchAgents'), QAC_DATA_DIR: data, QAC_NO_GUI: '1' };
   const run = (script, args) => spawnSync('bash', [path.join(src, 'qac', 'install', script)].concat(args || []),

@@ -31,7 +31,7 @@ Add-Tree 'apps\core\collect\update' 'collect\update'
 # Scam safety lessons (apps\shared\LESSONS.md): both apps read these files.
 foreach ($j in 'kb.json', 'password.json', 'lessons.json') { Add-One "apps\shared\$j" "qac\shared\$j" }
 Add-Tree 'apps\windows' 'qac\windows' @('bin', 'lib', 'obj')
-foreach ($n in 'QacInstallCommon.ps1', 'Install-QacWindows.ps1', 'Uninstall-QacWindows.ps1') { Add-One "apps\install\$n" "qac\install\$n" }
+foreach ($n in 'QacInstallCommon.ps1', 'QacInstallWindow.ps1', 'Install-QacWindows.ps1', 'Uninstall-QacWindows.ps1') { Add-One "apps\install\$n" "qac\install\$n" }
 
 if ($Out) {
     if (-not [IO.Path]::IsPathRooted($Out)) { $Out = Join-Path (Get-Location) $Out }

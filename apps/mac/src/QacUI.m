@@ -362,6 +362,10 @@ QLineIcon *QMakeLineIcon(NSView *parent, NSString *name, unsigned color, CGFloat
 - (BOOL)isFlipped { return YES; }
 @end
 
+// The colour of an edge: C, or a darker grey when the Mac is set to increase contrast (System Settings >
+// Accessibility > Display).
+static NSColor *Edge(NSColor *c) { return [NSWorkspace sharedWorkspace].accessibilityDisplayShouldIncreaseContrast ? QC(kQText4) : c; }
+
 @implementation QCard
 - (instancetype)initWithFrame:(NSRect)f {
   self = [super initWithFrame:f];
@@ -375,7 +379,7 @@ QLineIcon *QMakeLineIcon(NSView *parent, NSString *name, unsigned color, CGFloat
   NSRect b = _border ? NSInsetRect(self.bounds, 0.5, 0.5) : self.bounds;
   NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:b xRadius:_radius yRadius:_radius];
   if (_fill) { [_fill setFill]; [p fill]; }
-  if (_border) { [_border setStroke]; p.lineWidth = 1; [p stroke]; }
+  if (_border) { [Edge(_border) setStroke]; p.lineWidth = 1; [p stroke]; }
 }
 @end
 
@@ -417,11 +421,41 @@ void QFinishListCard(QCard *c, CGFloat h) {
   [c addSubview:b];
 }
 
+// ------------------------------------------------------------------ the keyboard
+// With the Mac's keyboard navigation on, Tab reaches every button, page name and row: Space or Return
+// press it, and a teal ring shows where the keyboard is (as on the lessons' buttons). A click never takes
+// the keyboard, so a box being typed in keeps it.
+static BOOL ByMouse(void) { NSEventType t = NSApp.currentEvent.type; return t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseUp; }
+static BOOL PressKey(NSEvent *e) { return [@[@" ", @"\r", @"\x03"] containsObject:e.charactersIgnoringModifiers ?: @""]; }
+// The ring, IN from the edges B; on teal with a white line inside it.
+static void KeyRing(NSRect b, CGFloat in, CGFloat rad, BOOL onTeal) {
+  NSBezierPath *ring = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(b, in, in) xRadius:rad yRadius:rad];
+  ring.lineWidth = 2;
+  [QC(kQGreen) setStroke];
+  [ring stroke];
+  if (!onTeal) return;
+  ring = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(b, in + 2.5, in + 2.5) xRadius:rad - 3 yRadius:rad - 3];
+  ring.lineWidth = 1.5;
+  [[NSColor whiteColor] setStroke];
+  [ring stroke];
+}
+
+// What VoiceOver reads of a row that is a button: the words and marks in V, each with its place in ROW.
+static void RowWords(NSView *v, NSView *row, NSMutableArray *to) {
+  for (NSView *x in v.subviews) {
+    if (x.hidden) continue;
+    NSString *s = [x isKindOfClass:[NSTextField class]] ? ((NSTextField *)x).stringValue : x.accessibilityLabel;
+    if (s.length) { NSPoint p = [x convertPoint:NSZeroPoint toView:row]; [to addObject:@[@(p.x), @(p.y), s]]; }
+    RowWords(x, row, to);
+  }
+}
+
 // A row of a list card: a line above it (but the first), and, when it does something, the soft
-// panel colour under the pointer and a click anywhere on it.
+// panel colour under the pointer and a click anywhere on it. It is then a button for the keyboard and
+// for VoiceOver too, which reads its words from the left.
 @implementation QRow {
   NSTrackingArea *_ta;
-  BOOL _hover;
+  BOOL _hover, _ring;
 }
 - (instancetype)initWithFrame:(NSRect)f {
   self = [super initWithFrame:f];
@@ -446,20 +480,43 @@ void QFinishListCard(QCard *c, CGFloat h) {
 - (void)mouseDown:(NSEvent *)e {}
 - (void)mouseUp:(NSEvent *)e {
   NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-  if (self.action && NSPointInRect(p, self.bounds)) [NSApp sendAction:self.action to:self.target from:self];
+  if (NSPointInRect(p, self.bounds)) [self accessibilityPerformPress];
 }
 - (void)resetCursorRects { if (self.action) [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]]; }
+- (BOOL)acceptsFirstResponder { return self.action && !ByMouse(); }
+- (BOOL)canBecomeKeyView { return NSApp.isFullKeyboardAccessEnabled && [super canBecomeKeyView]; }   // (as the Mac does for a button)
+- (BOOL)becomeFirstResponder { _ring = !ByMouse(); [self setNeedsDisplay:YES]; return YES; }
+- (BOOL)resignFirstResponder { _ring = NO; [self setNeedsDisplay:YES]; return YES; }
+- (void)keyDown:(NSEvent *)e {
+  if (!self.action || !PressKey(e)) [super keyDown:e];
+  else if (!e.isARepeat) [self accessibilityPerformPress];
+}
+- (BOOL)isAccessibilityElement { return self.action != NULL; }
+- (NSAccessibilityRole)accessibilityRole { return self.action ? NSAccessibilityButtonRole : [super accessibilityRole]; }
+- (NSArray *)accessibilityChildren { return self.action ? @[] : [super accessibilityChildren]; }
+- (NSString *)accessibilityLabel {
+  if (!self.action) return nil;
+  NSMutableArray *a = [NSMutableArray array], *w = [NSMutableArray array];
+  RowWords(self, self, a);
+  [a sortUsingComparator:^NSComparisonResult(NSArray *p, NSArray *q) { NSComparisonResult c = [p[0] compare:q[0]]; return c ? c : [p[1] compare:q[1]]; }];
+  for (NSArray *x in a) [w addObject:x[2]];
+  if (self.state.length) [w addObject:self.state];
+  return [w componentsJoinedByString:@", "];
+}
+- (BOOL)accessibilityPerformPress { return self.action && [NSApp sendAction:self.action to:self.target from:self]; }
 - (void)drawRect:(NSRect)r {
   if (self.radius > 0) {   // a whole card that is a button (Home's training tiles)
     NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5) xRadius:self.radius yRadius:self.radius];
     [(_hover ? QC(kQSoft) : (self.fill ?: [NSColor whiteColor])) setFill];
     [p fill];
-    if (self.border) { [(_hover ? QC(0x98A2B3) : self.border) setStroke]; p.lineWidth = 1; [p stroke]; }
+    if (self.border) { [(_hover ? QC(0x98A2B3) : Edge(self.border)) setStroke]; p.lineWidth = 1; [p stroke]; }
+    if (_ring) KeyRing(self.bounds, 1, self.radius, NO);
     return;
   }
   [(_hover ? QC(kQSoft) : (self.fill ?: [NSColor whiteColor])) setFill];
   NSRectFill(self.bounds);
   if (self.topRule) { [QC(kQRule) setFill]; NSRectFill(NSMakeRect(0, 0, self.bounds.size.width, 1)); }
+  if (_ring) KeyRing(self.bounds, 3, 13, NO);   // (inside the card's rounded corners)
 }
 @end
 
@@ -496,7 +553,7 @@ static NSArray *PillColors(NSString *k) {
   if ([k isEqualToString:@"attention"]) return @[@0xFEF0C7, @0x93370D];
   if ([k isEqualToString:@"problem"]) return @[@0xFEE4E2, @0x9F1F14];
   if ([k isEqualToString:@"ready"]) return @[@0xE6EEF9, @0x1D4F91];
-  return @[@0xF2F4F7, @0x475467];
+  return @[@0xEAECF0, @0x475467];
 }
 
 // A rounded label: good, attention, problem, ready or neutral (anything else).
@@ -521,16 +578,20 @@ static NSArray *TileColors(NSString *k) {
   return @[@0xF2F4F7, @0x344054];   // green: the plain tile, grey with an ink icon
 }
 
-// A status as a word on a pill, as the Windows app says it: Good, Needs a look, Problem, Update
-// ready, Good to know; Not known for anything else (a part that could not be checked).
+// A status as a word, as the Windows app says it: Good, Needs a look, To fix, Update ready, Good to
+// know; Not known for anything else (a part that could not be checked).
+NSString *QStatusWord(NSString *s) {
+  if ([s isEqualToString:@"pass"] || [s isEqualToString:@"done"]) return @"Good";
+  if ([s isEqualToString:@"warn"] || [s isEqualToString:@"attention"]) return @"Needs a look";
+  if ([s isEqualToString:@"fail"] || [s isEqualToString:@"failed"]) return @"To fix";
+  if ([s isEqualToString:@"started"] || [s isEqualToString:@"ready"]) return @"Update ready";
+  return [s isEqualToString:@"info"] ? @"Good to know" : @"Not known";
+}
+// That word on a pill.
 QCard *QMakeStatusChip(NSView *parent, NSString *status, CGFloat x, CGFloat y) {
-  NSString *kind = @"neutral", *word = @"Not known";
-  if ([status isEqualToString:@"pass"] || [status isEqualToString:@"done"]) { kind = @"good"; word = @"Good"; }
-  else if ([status isEqualToString:@"warn"] || [status isEqualToString:@"attention"]) { kind = @"attention"; word = @"Needs a look"; }
-  else if ([status isEqualToString:@"fail"] || [status isEqualToString:@"failed"]) { kind = @"problem"; word = @"Problem"; }
-  else if ([status isEqualToString:@"started"] || [status isEqualToString:@"ready"]) { kind = @"ready"; word = @"Update ready"; }
-  else if ([status isEqualToString:@"info"]) word = @"Good to know";
-  return QMakePill(parent, word, kind, x, y, 12);
+  NSString *w = QStatusWord(status);
+  NSDictionary *kinds = @{@"Good": @"good", @"Needs a look": @"attention", @"To fix": @"problem", @"Update ready": @"ready"};
+  return QMakePill(parent, w, kinds[w] ?: @"neutral", x, y, 12);
 }
 
 // A square tile with a line icon on it (green: the plain grey one, blue, amber, amberstrong, grey or red).
@@ -546,7 +607,7 @@ QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFl
 
 // ------------------------------------------------------------------ buttons
 @implementation QButton {
-  BOOL _hover;
+  BOOL _hover, _ring;
   NSTrackingArea *_ta;
 }
 - (void)updateTrackingAreas {
@@ -561,6 +622,7 @@ QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFl
   self = [super initWithFrame:f];
   self.bordered = NO;
   self.buttonType = NSButtonTypeMomentaryPushIn;
+  self.focusRingType = NSFocusRingTypeNone;
   return self;
 }
 - (void)drawRect:(NSRect)r {
@@ -570,13 +632,14 @@ QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFl
   else {
     fill = down ? QC(0xF2F4F7) : hov ? QC(kQSoft) : [NSColor whiteColor];
     text = _style == 2 ? QC(0x9F1F14) : QC(kQInk);
-    stroke = hov ? QC(0xC2C8D0) : QC(0xD0D5DD);
+    stroke = Edge(hov ? QC(0xC2C8D0) : QC(0xD0D5DD));
   }
   CGFloat rad = _style == 3 ? 12 : 10;
   NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5) xRadius:rad yRadius:rad];
   [[fill colorWithAlphaComponent:fill.alphaComponent * (on ? 1 : 0.45)] setFill];
   [p fill];
   if (stroke) { [[stroke colorWithAlphaComponent:stroke.alphaComponent * (on ? 1 : 0.6)] setStroke]; [p stroke]; }
+  if (_ring) KeyRing(self.bounds, 1, rad, !stroke);
   NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
   ps.alignment = NSTextAlignmentCenter;
   NSDictionary *at = @{NSFontAttributeName: QF(_style == 3 ? 17 : 14, YES), NSForegroundColorAttributeName: [text colorWithAlphaComponent:on ? 1 : 0.55], NSParagraphStyleAttributeName: ps};
@@ -589,7 +652,13 @@ QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFl
   }
   [self.title drawInRect:NSMakeRect(0, (self.bounds.size.height - ts.height) / 2, self.bounds.size.width, ts.height) withAttributes:at];
 }
-- (BOOL)acceptsFirstResponder { return NO; }
+- (BOOL)acceptsFirstResponder { return self.isEnabled && !ByMouse(); }
+- (BOOL)becomeFirstResponder { _ring = !ByMouse(); [self setNeedsDisplay:YES]; return [super becomeFirstResponder]; }
+- (BOOL)resignFirstResponder { _ring = NO; [self setNeedsDisplay:YES]; return [super resignFirstResponder]; }
+- (void)keyDown:(NSEvent *)e {
+  if (!PressKey(e)) [super keyDown:e];
+  else if (!e.isARepeat) [self performClick:nil];
+}
 @end
 
 CGFloat QBtnWidth(NSString *title) { return MAX(84, ceil([title sizeWithAttributes:@{NSFontAttributeName: QF(14, YES)}].width) + 40); }
@@ -733,26 +802,29 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
 }
 
 // ------------------------------------------------------------------ switch
+// A check box that looks like a switch: a click, Space and VoiceOver all change it. Its title is not drawn:
+// it is its name for VoiceOver.
 @implementation QSwitch
 - (instancetype)initWithFrame:(NSRect)f {
   self = [super initWithFrame:f];
-  self.bordered = NO;
+  self.buttonType = NSButtonTypeSwitch;
   self.title = @"";
   return self;
 }
-- (void)setOn:(BOOL)on { _on = on; [self setNeedsDisplay:YES]; }
-- (void)mouseDown:(NSEvent *)e {
-  if (!self.isEnabled) return;
-  self.on = !_on;
-  [self sendAction:self.action to:self.target];
-}
+- (BOOL)on { return self.state != 0; }
+- (void)setOn:(BOOL)on { self.state = on; }
 - (void)drawRect:(NSRect)r {
+  BOOL on = self.on;
   NSRect b = NSInsetRect(self.bounds, 1, 1);
   NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:b xRadius:b.size.height / 2 yRadius:b.size.height / 2];
-  [(_on ? QC(kQGreen) : QC(0xD0D5DD)) setFill];
+  [(on ? QC(kQGreen) : QC(0xD0D5DD)) setFill];
   [p fill];
+  if (!on) {   // an edge, so that it is easy to see on white
+    [QC(kQFaint) setStroke];
+    [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(b, 0.5, 0.5) xRadius:b.size.height / 2 yRadius:b.size.height / 2] stroke];
+  }
   CGFloat d = b.size.height - 6;
-  NSRect knob = NSMakeRect(_on ? NSMaxX(b) - d - 3 : b.origin.x + 3, b.origin.y + 3, d, d);
+  NSRect knob = NSMakeRect(on ? NSMaxX(b) - d - 3 : b.origin.x + 3, b.origin.y + 3, d, d);
   [NSGraphicsContext saveGraphicsState];
   NSShadow *sh = [[NSShadow alloc] init];
   sh.shadowColor = [NSColor colorWithWhite:0 alpha:0.25];
@@ -763,7 +835,9 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
   [[NSBezierPath bezierPathWithOvalInRect:knob] fill];
   [NSGraphicsContext restoreGraphicsState];
 }
-- (BOOL)acceptsFirstResponder { return NO; }
+- (BOOL)acceptsFirstResponder { return self.isEnabled && !ByMouse(); }
+- (NSRect)focusRingMaskBounds { return self.bounds; }
+- (void)drawFocusRingMask { [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:self.bounds.size.height / 2 yRadius:self.bounds.size.height / 2] fill]; }
 @end
 
 // ------------------------------------------------------------------ choices and tabs
@@ -893,7 +967,7 @@ static NSString *NavIcon(NSString *page) {
 }
 
 @implementation QNav {
-  BOOL _hover;
+  BOOL _hover, _ring;
   NSTrackingArea *_ta;
 }
 - (void)updateTrackingAreas {
@@ -907,10 +981,12 @@ static NSString *NavIcon(NSString *page) {
 - (instancetype)initWithFrame:(NSRect)f {
   self = [super initWithFrame:f];
   self.bordered = NO;
+  self.focusRingType = NSFocusRingTypeNone;
+  [self.cell setAccessibilityRole:NSAccessibilityRadioButtonRole];   // (one of the pages: VoiceOver says which is open)
   return self;
 }
 - (BOOL)isFlipped { return YES; }
-- (void)setSelected:(BOOL)s { _selected = s; [self setNeedsDisplay:YES]; }
+- (void)setSelected:(BOOL)s { _selected = s; [self.cell setAccessibilityValue:@(s ? 1 : 0)]; [self setNeedsDisplay:YES]; }
 - (void)drawRect:(NSRect)r {
   // The page shown: a white plate with a fine edge, its icon teal. Under the pointer: a faint shade.
   NSRect b = self.bounds;
@@ -925,6 +1001,7 @@ static NSString *NavIcon(NSString *page) {
     [[QC(kQInk) colorWithAlphaComponent:self.isHighlighted ? 0.08 : 0.05] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:b xRadius:10 yRadius:10] fill];
   }
+  if (_ring) KeyRing(b, 1, 10, NO);
   NSColor *ic = _selected ? QC(kQGreen) : hov ? QC(0x344054) : QC(kQText4);
   NSColor *tc = _selected || hov ? QC(kQInk) : QC(0x344054);
   if (!self.isEnabled && !_selected) { ic = [ic colorWithAlphaComponent:0.45]; tc = [tc colorWithAlphaComponent:0.45]; }
@@ -936,7 +1013,13 @@ static NSString *NavIcon(NSString *page) {
   NSSize ts = [self.title sizeWithAttributes:at];
   [self.title drawAtPoint:NSMakePoint(46, (b.size.height - ts.height) / 2) withAttributes:at];
 }
-- (BOOL)acceptsFirstResponder { return NO; }
+- (BOOL)acceptsFirstResponder { return self.isEnabled && !ByMouse(); }
+- (BOOL)becomeFirstResponder { _ring = !ByMouse(); [self setNeedsDisplay:YES]; return [super becomeFirstResponder]; }
+- (BOOL)resignFirstResponder { _ring = NO; [self setNeedsDisplay:YES]; return [super resignFirstResponder]; }
+- (void)keyDown:(NSEvent *)e {
+  if (!PressKey(e)) [super keyDown:e];
+  else if (!e.isARepeat) [self performClick:nil];
+}
 @end
 
 // The sidebar: a soft grey, and a fine line down its right edge.
@@ -1123,6 +1206,9 @@ QSign *QMakeSign(NSView *parent, NSInteger style, NSInteger value, NSString *lab
   s.sub = sub;
   s.numberSize = ns;
   s.plateSize = NSMakeSize(pw, ph);
+  [s setAccessibilityElement:YES];
+  [s setAccessibilityRole:NSAccessibilityImageRole];
+  [s setAccessibilityLabel:[NSString stringWithFormat:@"Score %ld out of 100", (long)value]];
   [parent addSubview:s];
   return s;
 }

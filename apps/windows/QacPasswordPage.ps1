@@ -60,6 +60,23 @@ function Get-QacPasswordNow {
     return [string]$P.box.Password
 }
 
+# Narrator is only told of a text that changes by itself with WPF's newer accessibility features
+# (.NET 4.7.1), which are off in a PowerShell program unless asked for before the first window.
+try { [AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures', $false) } catch {}
+
+# A text that changes by itself, under the name Narrator knows it by. Say: Narrator reads it out now
+# (otherwise when the person goes to it). The lessons use it too.
+function Set-QacSaid($El, [string]$Name, [bool]$Say = $true) {
+    if ([Windows.Automation.AutomationProperties]::GetName($El) -ceq $Name) { return }
+    [Windows.Automation.AutomationProperties]::SetName($El, $Name)
+    if (-not [Windows.Automation.AutomationProperties].GetMethod('SetLiveSetting')) { return }
+    [Windows.Automation.AutomationProperties]::SetLiveSetting($El, 'Polite')
+    if ($Say -and [Windows.Automation.Peers.AutomationPeer]::ListenerExists('LiveRegionChanged')) {
+        $peer = [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($El)
+        if ($peer) { $peer.RaiseAutomationEvent('LiveRegionChanged') }
+    }
+}
+
 # The lock: the shackle is lifted while it is open and drops shut at Strong and up.
 function New-QacLock($Brush) {
     $g = New-Object Windows.Controls.Grid
@@ -158,6 +175,8 @@ function Set-QacPwRule($Row, $Ok, [string]$Detail) {
     if ($Row.state -eq $state) { return }
     $dot = New-QacDot $state 20
     $Row.icon.Content = $dot
+    # The dot is only drawn, so the title's name says it.
+    [Windows.Automation.AutomationProperties]::SetName($Row.title, $Row.title.Text + $(if ($state -eq 'good') { ', met' } elseif ($state -eq 'attention') { ', not met' } else { '' }))
     if ($Row.state -ne '' -and $state -ne 'pending') { Invoke-QacPop $dot 0 240 0.8 }
     $Row.state = $state
 }
@@ -173,7 +192,7 @@ function Update-QacPwFound {
         [void]$P.foundList.Children.Add((New-QacWrapText 'Type a password to see.' 14.5 '#7D8796'))
         return
     }
-    if (@($list).Count -eq 0) {
+    if (@($list).Count -eq 0 -and $P.level -ge 3) {
         $g = New-Object Windows.Controls.Grid
         $c0 = New-Object Windows.Controls.ColumnDefinition; $c0.Width = 'Auto'
         $c1 = New-Object Windows.Controls.ColumnDefinition; $c1.Width = '*'
@@ -190,7 +209,9 @@ function Update-QacPwFound {
     $named = ($P.reveal -and $P.foundGen -eq $P.gen)
     # Unnamed, the same kind of thing found more than once is one line.
     $lines = New-Object System.Collections.ArrayList
-    if ($named) { foreach ($f in @($list)) { [void]$lines.Add("$($f.shown)") } }
+    # Nothing to name, yet not strong: it is too short, or has too few kinds of characters.
+    if (@($list).Count -eq 0) { [void]$lines.Add('Nothing obvious, but a computer can try every combination.') }
+    elseif ($named) { foreach ($f in @($list)) { [void]$lines.Add("$($f.shown)") } }
     else {
         $count = [ordered]@{}
         foreach ($f in @($list)) { $h = "$($f.hidden)"; if ($count.Contains($h)) { $count[$h]++ } else { $count[$h] = 1 } }
@@ -222,6 +243,7 @@ function Update-QacPasswordView($R) {
     $P = $script:QacPw
     if (-not $P -or -not $P.panel -or $null -eq $R) { return }
     $level = [int]$R.level
+    $P.level = $level
     if ([bool]$R.empty) {
         $P.label.Text = 'Waiting for a password'
         Set-QacPwColor $script:QacPwWaiting
@@ -245,6 +267,10 @@ function Update-QacPasswordView($R) {
     }
     $P.foundGen = $P.gen
     $P.tip.Text = "$($R.tip)"
+    $say = -not [bool]$R.empty
+    Set-QacSaid $P.label $(if ($say) { "$($P.words.meterTitle): $($P.label.Text)" } else { $P.label.Text }) $say
+    Set-QacSaid $P.crack $(if ($say) { "$($P.words.crackTitle): $($P.crack.Text)" } else { "$($P.words.crackTitle)" }) $say
+    Set-QacSaid $P.tipText "Next step: $($R.tip)" $say
     Update-QacPwFound
 }
 
@@ -439,12 +465,16 @@ function Set-QacPwReveal([bool]$On) {
             $P.box.Visibility = 'Collapsed'; $P.text.Visibility = 'Visible'
             $P.text.CaretIndex = $P.text.Text.Length
         } else {
+            $at = $P.text.CaretIndex
             $P.box.Password = $P.text.Text
             $P.text.Clear()
             $P.text.Visibility = 'Collapsed'; $P.box.Visibility = 'Visible'
+            # The hidden box starts at its beginning: what is typed next belongs where the caret was.
+            for ($i = 0; $i -lt $at; $i++) { [Windows.Documents.EditingCommands]::MoveRightByCharacter.Execute($null, $P.box) }
         }
     } finally { $P.syncing = $false }
     $P.reveal = $On
+    $P.byExample = $false
     $P.showBtn.Content = $(if ($On) { "$($P.words.hide)" } else { "$($P.words.show)" })
     Update-QacPwFound
 }
@@ -464,15 +494,35 @@ function Reset-QacPwText {
     Update-QacPwFound
 }
 
-# An example goes into the box at once, shown (it is nobody's password).
+# An example goes into the box at once, shown (it is nobody's password). The box is far above the
+# examples, so it and its rating are brought into view.
 function Select-QacPwExample([string]$Text) {
     $P = $script:QacPw
     if (-not $P -or -not $P.text) { return }
+    $byExample = ($P.byExample -or -not $P.reveal)
     Reset-QacPwText
     Set-QacPwReveal $true
+    $P.byExample = $false
     $P.text.Text = $Text
-    $P.text.CaretIndex = $Text.Length
+    $P.byExample = $byExample
     $P.placeholder.Visibility = 'Collapsed'
+    $P.text.SelectAll()
+    [void]$P.text.Focus()
+    $P.card.BringIntoView([Windows.Rect]::new(0, -16, $P.card.ActualWidth, $P.card.ActualHeight + 32))
+}
+
+# The box is shown only because an example was chosen (Show was not pressed). What is then typed or
+# pasted is the person's own, so the box is hidden again.
+function Hide-QacPwTyped($Changes) {
+    $P = $script:QacPw
+    if (-not $P -or $P.syncing -or -not $P.byExample) { return }
+    foreach ($c in $Changes) {
+        if ($c.AddedLength -eq 0) { continue }
+        $P.text.CaretIndex = $c.Offset + $c.AddedLength
+        Set-QacPwReveal $false
+        [void]$P.box.Focus()
+        return
+    }
 }
 
 # Puts a text in the box (pictures and tests). Sync: checked here and now.
@@ -524,7 +574,7 @@ function Show-QacPasswordPage($Panel) {
     $info = Get-QacPasswordPage
     $words = $info.page
     $gen = 0; if ($script:QacPw) { $gen = [int]$script:QacPw.gen + 1 }
-    $P = @{ panel = $Panel; gen = $gen; reveal = $false; syncing = $false; sync = $false; want = $null; debounce = $null
+    $P = @{ panel = $Panel; gen = $gen; reveal = $false; byExample = $false; level = -1; syncing = $false; sync = $false; want = $null; debounce = $null
             lastFound = $null; foundGen = -1; words = $words; rules = @{}; pills = @{}; meterLevel = -1
             levelBrush = (New-Object Windows.Media.SolidColorBrush((Get-QacColor $script:QacPwWaiting))) }
     $script:QacPw = $P
@@ -604,8 +654,8 @@ function Show-QacPasswordPage($Panel) {
     [void]$row.Children.Add($sb)
     [void]$main.Children.Add($row)
     $box.Add_PasswordChanged({ Invoke-QacPwChanged })
-    $text.Add_TextChanged({ Invoke-QacPwChanged })
-    $P.box = $box; $P.text = $text; $P.placeholder = $ph; $P.showBtn = $sb
+    $text.Add_TextChanged({ param($sender, $e) Hide-QacPwTyped $e.Changes; Invoke-QacPwChanged })
+    $P.card = $card; $P.box = $box; $P.text = $text; $P.placeholder = $ph; $P.showBtn = $sb
 
     $line = New-Object Windows.Controls.Border
     $line.Height = 1; $line.Background = Get-Brush '#EAECF0'; $line.Margin = '0,24,0,22'
@@ -692,13 +742,14 @@ function Show-QacPasswordPage($Panel) {
         [void]$g.Children.Add($ih)
         $sp = New-Object Windows.Controls.StackPanel
         [Windows.Controls.Grid]::SetColumn($sp, 1)
-        [void]$sp.Children.Add((New-QacWrapText $rule.title 15 '#101828' 'SemiBold'))
+        $tt = New-QacWrapText $rule.title 15 '#101828' 'SemiBold'
+        [void]$sp.Children.Add($tt)
         $dt = New-QacWrapText '' 14 '#667085'
         $dt.Margin = '0,2,0,0'; $dt.Visibility = 'Collapsed'
         [void]$sp.Children.Add($dt)
         [void]$g.Children.Add($sp)
         [void]$cks.Children.Add($g)
-        $P.rules[$rule.id] = @{ icon = $ih; detail = $dt; state = '' }
+        $P.rules[$rule.id] = @{ icon = $ih; title = $tt; detail = $dt; state = '' }
         Set-QacPwRule $P.rules[$rule.id] $null ''
     }
     $ck.Child = $cks
@@ -719,7 +770,7 @@ function Show-QacPasswordPage($Panel) {
     $fc.Child = $fs
     [void]$two.Children.Add($fc)
     [void]$Panel.Children.Add($two)
-    $P.foundList = $fl; $P.tip = $tipBox.Tag.text
+    $P.foundList = $fl; $P.tip = $tipBox.Tag.text; $P.tipText = $tipBox.Child
 
     # 2-step verification (MFA): the one step that protects an account even when its password is
     # stolen. Its own card, framed in sign green, so it is not lost among the habits below.

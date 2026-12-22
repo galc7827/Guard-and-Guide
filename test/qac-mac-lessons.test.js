@@ -132,8 +132,8 @@ test('Mac lessons: progress is lessons-progress.json in the data folder, toleran
   // nothing else is kept: no answers, no times
   assert.doesNotMatch(lessonsCode, /NSUserDefaults|lsPicked.*QWriteFile|timeIntervalSince1970/);
   assert.equal((lessonsCode.match(/QWriteFile\(/g) || []).length, 1, 'one place writes');
-  // finishing a lesson saves at once
-  assert.match(lessonsSrc, /- \(void\)lsFinish \{[\s\S]*\[\[self lsDone\] addObject:l\[@"id"\]\]; \[self lsSave\];/);
+  // finishing a lesson saves at once (and keeps whether it could be)
+  assert.match(lessonsSrc, /- \(void\)lsFinish \{[^}]*\[\[self lsDone\] addObject:l\[@"id"\]\];\s*gNotSaved = !\[self lsSave\];/);
 });
 
 test('Mac lessons: build-app.sh puts lessons.json into the app, and the app is given no web address to open', () => {
@@ -173,7 +173,7 @@ test('Mac lessons: the player\'s moves, motion and test commands', () => {
   assert.match(lessonsSrc, /- \(void\)lessonsStop \{\s*\[self\.lsTimer invalidate\];/);
   assert.match(lessonsSrc, /\[self lessonsStop\];\s*NSDictionary \*book = \[self lsBook\];/, 'and when a step is drawn');
   // Back on the first step goes to the list; Next waits for an answer; the last step says Finish lesson
-  assert.match(lessonsSrc, /if \(self\.lsStep <= 0\) \{ \[self lessonsOpenHome\]; \[self rebuild\]; \}/);
+  assert.match(lessonsSrc, /if \(self\.lsStep <= 0\) \{ \[self lessonsOpenHome\]; \[self lsRedraw\]; \}/);
   assert.match(lessonsSrc, /nb\.enabled = !\(\[kind isEqualToString:@"quiz"\] && self\.lsPicked < 0\);/);
   assert.match(lessonsSrc, /last \? @"Finish lesson" : @"Next"/);
   assert.match(lessonsSrc, /BOOL more = li \+ 1 < \(NSInteger\)ls\.count;/, 'no Next lesson after the last');

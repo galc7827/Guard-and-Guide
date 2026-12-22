@@ -51,18 +51,21 @@ strength**, **Learn about AI**. Right: the page.
   whether updates were waiting, could not all be checked, or nothing was waiting at the last
   check. Below, the heading **Training** and three tiles (icon, name, one line, an arrow), each
   opening its page. Checking always comes first: Start, Update now and Updates check the computer
-  first unless it was checked in the last hour. Start's check says "Step 1 of 2: when the check is
+  first unless it was checked in the last hour, or the last page of an update run still waits for an
+  answer ("Restart now"). Start's check says "Step 1 of 2: when the check is
   done, you see your score, then the updates." and ends on the report with a card at the top ("Your
   check is done", "Step 2 of 2: choose your updates.", **Continue to updates**), so the score is
   seen before the updates; the check from Update now or Updates ends on the updates. Stopped, it
   goes back to Home.
-- **Last report** (the Overview): big status (score ring and grade, one-line plain headline, "Last
-  checked 3 days ago"), what needs attention (each with what to do, plain), two buttons:
-  **Update now** and **Check again**. Below: the full report for the latest check.
-  First run (no check yet): a welcome and **Check my computer** (Mac: **Check my Mac**).
+- **Last report** (the Overview): big status (score ring and grade, the small button **How the score
+  works** under them, one-line plain headline, "Last checked 3 days ago"), what needs attention (each
+  with what to do, plain), two buttons: **Update now** and **Check again**. Below: the full report for
+  the latest check. First run (no check yet): a welcome and **Check my computer** (Mac: **Check my Mac**).
 - **Checking** (while a check runs): progress steps and an overall bar. Usually a few minutes. Ends on Overview with the report updated. On Windows a
-  person can look at other pages meanwhile and stays there; on the Mac the sidebar waits until the
-  check or update is done.
+  person can look at other pages meanwhile and stays there; when the check ends, a line under that page
+  says so ("Your check is done.", **See your report**; "The check did not finish.", **See what
+  happened**). **Try again** does the same check, with the updates after it when it was begun that way.
+  On the Mac the sidebar waits until the check or update is done.
 - **Updates**: the update screens (choose, confirm, work, done):
   programs Update/Remove/Keep (on Windows, "Don't suggest it again" is in each row's ... menu;
   the Mac has an Ignore choice), Windows/macOS updates, Office, drivers, Windows 11,
@@ -72,20 +75,33 @@ strength**, **Learn about AI**. Right: the page.
   rules suggest removing shows why and starts on Keep, and only the person chooses Remove. An old
   Office is said to be out of support but still working (never offered an update: a newer Office is
   a purchase).
-- **History**: past checks and update runs, newest first; open any one to see its report and what
-  changed since the one before.
+- **History**: past checks (Windows: the newest 100) and update runs, newest first. A check opens to
+  its report and what changed since the one before, an update run to what was done.
 - **Password strength**: a password checker that teaches (meter, lock, guess-time sign, checklist,
   what makes it guessable, next step, examples, good habits). Contract and privacy rules: `apps/shared/PASSWORD.md`.
 - **Scam safety**: short lessons on AI-era scams (copied voices, fake videos, perfect emails, scam
-  texts and calls, fake warnings), each with a drawn picture of the scam, its warning signs, one
-  question and one habit. Words: `apps/shared/lessons.json`; contract: `apps/shared/LESSONS.md`.
-- **Learn about AI**: the Government of Canada's free course "AI for All: Essentials for Canadians"
-  (what it covers, a button that opens it in the browser), proof that it is the government's (a
-  button to its own canada.ca page, and how to tell a government website), and the free courses for
-  students and teachers. Words, links and rules: `apps/shared/AI.md`.
+  texts and calls, fake warnings), each with a drawn picture of the scam (a band over it says
+  "Example of a scam. Not real."), its warning signs, one question and one habit. Words:
+  `apps/shared/lessons.json`; contract: `apps/shared/LESSONS.md`.
+- **Learn about AI**: the free course "AI for All: Essentials for Canadians", paid for by the
+  Government of Canada (what it covers, a button that opens it in the browser), proof of that (a
+  button to the government's own canada.ca page, and how to tell a government website), that Guard &
+  Guide is part of neither, and the free courses for students and teachers. Words, links and rules:
+  `apps/shared/AI.md`.
 - **Settings**: the reminder on/off, how often (every day, every week on a chosen weekday, or every
-  month on a chosen day 1 to 28; always at 10:00) and the saved note saying when it shows, "Save report" (through a save dialog: a text file on Windows, a web page
-  (.html) on the Mac), who to ask for help ("Need a hand?" below), About (version), how to uninstall.
+  month on a chosen day 1 to 28; always at 10:00) and the saved note saying when it shows (Windows: it
+  shows as off when Windows no longer has its task), "Save report" (through a save dialog: a text file on Windows, a web page
+  (.html) on the Mac), who to ask for help ("Need a hand?" below), privacy, About (version), how to uninstall.
+  Privacy's words, exact (on Windows):
+  - "Your checks stay on this computer and are never sent anywhere, not even to the makers of this app."
+  - "What a check notes: this computer's name, model and serial number; its Windows version, drives, battery and security settings; its accounts and when they were last used; its programs; its Wi-Fi and network settings; its shared folders and backup; and, from its web browsers, only their add-ons, search engine and the websites allowed to send notifications."
+  - "It never reads your documents, photos, email, saved passwords, browsing history or cookies. It uses the internet only to look for the updates and to get the ones you choose, from Microsoft and the makers of your programs and PC."
+
+  On the Mac: "this Mac", its macOS version and apps, no shared folders, and "from Apple and the makers of your apps."
+
+Dates people see are month first in both apps ("December 21, 2026"; the release date in About is as
+written below). A message about something that went wrong says what happened and what to do first; the
+computer's own words come last, after "Technical details:".
 
 Look: the QAC look below (Clear). Window about 1100x760, resizable. Motion: short, quiet animations (pages and cards fade in and rise, the score
 ring sweeps, ticks pop, a light celebration only when updates succeed), all off when the system
@@ -110,7 +126,8 @@ dividers #EAECF0; soft panel #F9FAFB; "What to do" box #F7F8FA, radius 10.
 attention #D97706 "!"; problem #B42318 cross; update ready #1D5FB4 down arrow. Pills (background
 / text): good #ECFDF3 / #067647, attention #FEF0C7 / #93370D, problem #FEE4E2 / #9F1F14, ready
 #E6EEF9 / #1D4F91, neutral #EAECF0 / #475467. On the report's glance tiles the status is a word
-on a pill (Good, Needs a look, Problem, Update ready). Icon tiles 40 px, radius 10: grey #F2F4F7 /
+on a pill (Good, Needs a look, To fix, Update ready, Good to know, Not known), and a part of the full
+report counts them ("2 to fix", "3 to look at"). Never "Problem": calm words. Icon tiles 40 px, radius 10: grey #F2F4F7 /
 #344054 (default), blue #E6EEF9 / #1D4F91, amber #FEF0C7 / #93370D. Line icons, 2 px stroke.
 
 **Type.** No sign typeface: page and section headings, the score and numbers are
@@ -124,7 +141,7 @@ Start: radius 12, 52 high). Secondary: white, edge #D0D5DD, ink text.
 
 **The sidebar** (about 248 wide): light grey #F0F2F5 with a 1 px #E4E7EC edge on its right. The
 logo (the app icon itself, 40 px: the same picture as the icon everywhere else) beside "Guard & Guide" (ink,
-semibold) and "Keeps this PC (or Mac) up to date and teaches you to stay safe online"
+semibold) and "Helps keep this PC (or Mac) up to date and teaches you to stay safe online"
 (#667085); the pages (Home, Last report, Updates, History, Settings; then the label "TRAINING", 12
 px semibold #667085, not clickable, and Scam safety, Password strength, Learn
 about AI), their names #344054 and icons #667085; on hover ink at 5%; the open page a white plate
@@ -148,7 +165,7 @@ gets the cursor.
   a little smaller (14 to 12), then goes on two lines broken after the "@", and only then smaller (to 10).
 - Where the card has no room (the rail of icons; on the Mac also a window too short for it), a small
   "?" sign shows instead, with the same words in its tooltip (screen readers read them).
-- Words, exact (the Mac says "this Mac" for "this computer"): "Who to ask for help", "Add someone you trust to help with this computer. Their name and email address then show at the bottom of the sidebar.", "Name", "Email address", "Save", "Remove", "Kept only on this computer. It is never added to the installer or to a saved report.", "Saved. It now shows in the sidebar.", "Removed. The sidebar no longer shows anyone to ask.", "Enter both a name and an email address.", "That does not look like an email address. It should look like name@example.com.", "It could not be saved. Please try again.", "It could not be removed. Please try again."
+- Words, exact (the Mac says "this Mac" for "this computer"): "Who to ask for help", "Add someone you trust to help with this computer. Their name and email address then show at the bottom of the sidebar.", "Name", "Email address", "Save", "Remove", "Kept only on this computer, where everyone who uses it can see it. It is never added to the installer or to a saved report." (its data folder is shared by all accounts; the Mac, where each account has its own: "Kept only on this Mac. It is never added to the installer or to a saved report."), "Saved. It now shows in the sidebar.", "Removed. The sidebar no longer shows anyone to ask.", "Enter both a name and an email address.", "That does not look like an email address. It should look like name@example.com.", "It could not be saved. Please try again.", "It could not be removed. Please try again."
 
 **About.** A small "About" button at the end of Settings' footer line opens a dialog (Mac: a sheet;
 the app menu's "About Guard & Guide" opens the same) with the app's icon and these words, exact,
@@ -157,12 +174,13 @@ version's heading in CHANGELOG.md, written by tools/set-version.js), in English 
 computer's language; with no date it says just "Version X.Y.Z". The last line, "Craft and Logic
 Studio", is on its own, centred: plain text, no email, phone or web address, and never a link.
 The line above it names the licence (the MIT License, in `LICENSE` at the top of the repository).
-- Windows: "Guard & Guide for Windows", "Version X.Y.Z, released D Month YYYY", "Checks this computer, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this computer. They are never sent anywhere.", "Free and open source, under the MIT License.", "Craft and Logic Studio"
-- Mac: "Guard & Guide for Mac", "Version X.Y.Z, released D Month YYYY", "Checks this Mac, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this Mac. They are never sent anywhere.", "Free and open source, under the MIT License.", "Craft and Logic Studio"
+- Windows: "Guard & Guide for Windows", "Version X.Y.Z, released D Month YYYY", "Checks this computer, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this computer. They are never sent anywhere.", "It has no ads and nothing to buy. No one from Guard & Guide will ever call you.", "It works with the protection this computer already has. It is not an antivirus, and it is not made by Microsoft.", "Free to use and share, under the MIT License.", "Craft and Logic Studio"
+- Mac: "Guard & Guide for Mac", "Version X.Y.Z, released D Month YYYY", "Checks this Mac, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this Mac. They are never sent anywhere.", "It has no ads and nothing to buy. No one from Guard & Guide will ever call you.", "It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.", "Free to use and share, under the MIT License.", "Craft and Logic Studio"
 
 **Small screens.** Both apps fit every window from the smallest laptop screen up and can be made as
 narrow as 720 (half a laptop screen). Windows: from 1280 x 720 at 150% scaling. On a short screen the
-whole page is drawn a touch smaller (down to 88%), as before. Then each part fits itself to its room:
+whole page is drawn a touch smaller (down to 88%), as before; with Windows' Text size (its Settings,
+Accessibility) larger, the whole page is drawn larger, as far as the window has the room. Then each part fits itself to its room:
 - The sidebar: in a short window its list is tighter and scrolls if it still does not fit, so "Need
   a hand?" and the version line always show. When the page is less than 960 wide it becomes a rail of
   icons (76 wide), each page's name in a tooltip, and "Need a hand?" its small sign.
@@ -189,6 +207,13 @@ semibold) and "out of 100" (#667085); the grade pill under it ("Grade A - Great"
 the grade, A Great, B Good, C Fair, D or F Needs work). Before and after, and History, show
 the number on a soft grey plate (#F2F4F7, about 54 wide; the older score in grey) with an arrow
 between.
+
+Under the grade, the small text button "How the score works" opens the app's own dialog: that title,
+**Close**, and these words, exact (they say what `engine.js` and `QacEngine.ps1` do; the Mac says "It
+does not come from Apple."):
+- "The score is Guard & Guide's own. It does not come from Microsoft."
+- "Everything that could be checked counts: good counts in full, needs a look counts half, and to fix counts nothing. Security updates, virus protection and a healthy drive count most, and a serious problem with one of them keeps the score low until it is fixed. Optional steps, and things that are only good to know, never count."
+- "A: 90 to 100. B: 80 to 89. C: 65 to 79. D: 50 to 64. F: below 50."
 
 **The app icon: a lighthouse** (2.8.0). A lighthouse does both halves of the name: it guards and
 it guides. It is its own shape, so it borrows nothing from the shields, ticks and rings of security
@@ -240,8 +265,12 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   `logs\update <yyyy-MM-dd HHmmss>.log` (the run in `update.json` names it in `log`; the newest 30
   are kept). It lists every command the run started (and as which account), how each ended (exit
   code, also in hex) and after how long, what each printed, and winget's own log of each winget
-  command (from that account's `DiagOutputDir`). History's update rows open it in Notepad
-  ("Technical log").
+  command (from that account's `DiagOutputDir`). An update run opened in History links to it
+  ("Technical log"): it opens in Notepad.
+- Windows writes and reads every saved time the same way whatever the PC's regional format (a Thai or
+  Persian calendar, "10.30"). A check whose folder is named in another calendar (up to 2.7.0) or for
+  later than now (another time zone) is dated by its file; one saved while the clock was ahead is left
+  out until that day.
 - Mac: `~/Library/Application Support/Guard and Guide/` with the same layout.
 - A saved check keeps the format it has always had (`"schema": "checkup/1"`, `phase`, an empty
   `visit` record), so every past check still loads in History.
@@ -259,7 +288,8 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   AppUserModelID `QAC.ComputerUpdater`, so notifications and the taskbar show the app), Apps &
   features entry with an uninstaller.
 - Mac: `/Applications/Guard & Guide.app` (prebuilt; the scripts it uses are inside
-  `Contents/Resources/`), LaunchAgent `com.qac.macupdater.reminder.plist`.
+  `Contents/Resources/`), LaunchAgent `com.qac.macupdater.reminder.plist` (for the person who
+  installed it; the reminder is off for others on the Mac until they turn it on in Settings).
 - The internal ids keep their first names (`QAC.ComputerUpdater`, `com.qac.macupdater`) so an
   upgrade finds the app it replaces.
 
@@ -267,13 +297,16 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
 
 - Windows: scheduled task `Guard and Guide reminder` at 10:00 every day, every week on the
   chosen weekday, or every month on the chosen day (run if missed), for any signed-in user, not
-  elevated: runs `"...\Guard and Guide.exe" --reminder`. Mac: the LaunchAgent runs the app
-  with `--reminder` (`StartCalendarInterval` Hour 10, with Weekday for weekly or Day for monthly).
+  elevated: runs `"...\Guard and Guide.exe" --reminder`. Mac: the LaunchAgent runs the app's own
+  program, `Contents/MacOS/Guard and Guide --reminder` (`StartCalendarInterval` Hour 10, with
+  Weekday for weekly or Day for monthly; `AssociatedBundleIdentifiers` is the app's id, so macOS
+  lists it under the app's name). When macOS does not take it, Settings says so and shows it as off.
 - `--reminder`: exit silently if the reminder is off in `settings.json`, or the computer was
   checked recently: every day, a check that same day; every week, under 6 days ago; every month,
   under 25 days ago. Otherwise show a small, friendly notice "Time to check your computer" with
   **Check now** and **Not now**. Check now opens the app (on Windows through the exe, which asks
-  for admin; on the Mac it also starts the check). Windows runs a missed reminder when the PC is
+  for admin; on the Mac it also starts the check, in the app that is open or with `--check`). The
+  Mac's notice is a process of its own, with no window or Dock icon. Windows runs a missed reminder when the PC is
   next on; the Mac runs it on waking from sleep, but skips it if the Mac was turned off at that time.
 
 ### Windows host details
@@ -283,7 +316,16 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   if the person says No, it explains plainly that checking and updating need permission and
   offers to try again.
 - Because the window runs elevated: nothing it runs or loads is read from a folder users can
-  write to; links open with `explorer.exe` so the browser is not elevated.
+  write to; links open with `explorer.exe` so the browser is not elevated. PowerShell's modules too:
+  `PSModulePath` is Windows' own folder, then Program Files, in that order (in Windows' usual order
+  PowerShell adds the person's Documents folder again, for every new runspace and child process).
+- The window never waits for the report. A second runspace makes it: first the newest check ("Getting
+  your report ready"), then all of them, for History ("Getting your past checks ready").
+- While updates run the PC does not go to sleep by itself, Windows asks before it shuts down or
+  restarts, and the window refuses to close.
+- With the keyboard or a screen reader: a new page takes the focus with its name (unless the sidebar has
+  it), a question box keeps it until it is closed (Esc is its "No") and gives it back, and what changes by
+  itself is said (a check that starts or ends, a report that is ready, a saved note).
 - No console window ever, taskbar identity `QAC.ComputerUpdater` and the app's icon.
 - The update screens run in the window's own process and WPF thread:
 
@@ -310,7 +352,15 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   `password.js`) must parse as ES2017 (Safari 10.1, the JavaScriptCore of macOS 10.12.6). The
   installer stops on an older Mac with a plain explanation.
 - Runs as the person; admin steps ask through the Mac's own password prompt.
-- `update-mac.sh` and `assess-mac.sh` run without opening their own windows.
+- `update-mac.sh` and `assess-mac.sh` run without opening their own windows. Meanwhile the Mac does
+  not go to sleep by itself, and the sidebar and the menus wait.
+- Works from the keyboard and with VoiceOver: every row, switch, page of the sidebar and button is
+  reached with Tab (with the Mac's keyboard navigation on) and pressed with Space, shows where the
+  keyboard is, and says its name and its value. The arrow and page keys scroll the page. With the
+  Mac's Increase contrast on, edges are drawn darker.
+- An app ignored in an earlier run shows as Ignore. Keep suggests it again: the plan the app writes
+  for `update-mac.sh` then has it with the action `keep`.
+- A check saved while the clock was ahead is left out until that day, as on Windows.
 
 ### What the installers copy
 
@@ -322,7 +372,7 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   (`app/engine.js`, `app/kb.js`, `qac/shared/lessons.json`, `collect/assess-mac.sh`,
   `collect/update-mac.sh`, `collect/mac-update/`) in `Contents/Resources/`.
 - The apps start with: Windows `Guard and Guide.exe [--reminder]`; Mac
-  `open -a "Guard & Guide" [--args --reminder]`.
+  `open -a "Guard & Guide" [--args --check]`, and for the reminder its own program with `--reminder`.
 
 ## Rules
 

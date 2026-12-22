@@ -8,26 +8,32 @@
 $script:QpwDict = $null
 $script:QpwL2 = [Math]::Log10(2)
 $script:QpwSize = @{ lower = 26; upper = 26; digit = 10; symbol = 33; other = 100 }
-$script:QpwRows = @('1234567890-=', '!@#$%^&*()_+', 'qwertyuiop[]\', 'asdfghjkl;''', 'zxcvbnm,./')
+# The keyboard's rows, then its columns, also shifted (!QAZ) and without the number (qazwsx).
+$script:QpwRows = @('1234567890-=', '!@#$%^&*()_+', 'qwertyuiop[]\', 'asdfghjkl;''', 'zxcvbnm,./'
+    '1qaz', '2wsx', '3edc', '4rfv', '5tgb', '6yhn', '7ujm'
+    '!qaz', '@wsx', '#edc', '$rfv', '%tgb', '^yhn', '&ujm'
+    'qaz', 'wsx', 'edc', 'rfv', 'tgb', 'yhn', 'ujm')
 # Guess times are for about a trillion guesses a second (see app/password.js). Levels by guess
 # time: under a second, a day, a year, 100 years, then more.
 $script:QpwRateLog = 12
 $script:QpwLevelAt = @(12, 16.94, 19.5, 21.5)
 $script:QpwLabels = @('Very weak', 'Weak', 'Fair', 'Strong', 'Very strong')
 $script:QpwColors = @('red', 'orange', 'yellow', 'green', 'teal')
-$script:QpwFound = @{ common = 'a very common password'; word = 'a common word or name'; wordlike = 'a word or name'
+$script:QpwFound = @{ common = 'a very common password'; phrase = 'a well-known phrase'; word = 'a common word or name'; wordlike = 'a word or name'
     year = 'a year'; sequence = 'letters or numbers in order'; keyboard = 'keys next to each other on the keyboard'
     repeat = 'the same thing repeated' }
 $script:QpwFoundMany = @{ word = 'common words or names'; wordlike = 'words or names' }
+$script:QpwPatterns = @{ year = $true; sequence = $true; keyboard = $true; repeat = $true }
 $script:QpwMaxScan = 64      # only the first 64 characters are looked at (the boxes take no more)
 $script:QpwMaxWord = 16
-$script:QpwExampleTexts = @('password', 'Fluffy2015', 'P@ssw0rd!', 'sunny-garden-42', 'maple-rocket-whisper-canyon', 'Moon!Kettle7-Grape-Socks')
+$script:QpwExampleTexts = @('password', 'Fluffy2015', 'P@ssw0rd!', 'sunny-garden-42', 'maple-rocket-whisper-canyon-tulip', 'Moon!Kettle7-Grape-Socks')
 
 # Rounded so that this file and app/password.js add up exactly the same numbers.
 function Get-QpwR6([double]$X) { return [Math]::Floor($X * 1e6 + 0.5) / 1e6 }
 function Get-QpwR2([double]$X) { return [Math]::Floor($X * 100 + 0.5) / 100 }
 
-# Loads the word lists once: word -> @{ log; common }, the guesses (log10) to reach it in a list.
+# Loads the word lists once: word -> @{ log; common }, the guesses (log10) to reach it in a list;
+# the well-known phrases; and the plain letter for each accented one, U+00C0 to U+017F (a dot: none).
 function Initialize-QacPassword([string]$Path = '') {
     if ($script:QpwDict) { return }
     if ($Path -eq '') { $Path = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'shared') 'password.json' }
@@ -47,6 +53,8 @@ function Initialize-QacPassword([string]$Path = '') {
             if (-not $d.ContainsKey($w) -or (-not $d[$w].common -and $log -lt $d[$w].log)) { $d[$w] = @{ log = $log; common = $false } }
         }
     }
+    $script:QpwPhrases = [string[]]@($lists.phrases)
+    $script:QpwFold = [string]$lists.fold
     $script:QpwDict = $d
 }
 
@@ -58,36 +66,15 @@ function Get-QpwKind([int]$C) {
     return 'other'
 }
 
-# Extra guesses for capital letters in a word: none, the first or all (x2), or mixed.
-function Get-QpwCaseLog([string]$Piece) {
-    $up = 0; $low = 0
-    foreach ($ch in $Piece.ToCharArray()) { $t = Get-QpwKind ([int]$ch); if ($t -eq 'upper') { $up++ } elseif ($t -eq 'lower') { $low++ } }
-    if ($up -eq 0) { return 0.0 }
-    if ($low -eq 0 -or ($up -eq 1 -and (Get-QpwKind ([int]$Piece[0])) -eq 'upper')) { return $script:QpwL2 }
-    return $script:QpwL2 * (1 + [Math]::Min($up, 5))
-}
-
-function Test-QpwWordLike([string]$W) {
-    if ($W -cnotmatch '\A[a-z]+\z') { return $false }
-    $v = 0; $run = 0
-    foreach ($ch in $W.ToCharArray()) {
-        if ('aeiouy'.IndexOf($ch) -ge 0) { $v++; $run = 0 } else { $run++; if ($run -ge 4) { return $false } }
-    }
-    return ($v -ge 1 -and $v * 4 -ge $W.Length)
-}
-
-function Test-QpwLetter([int]$C) { return ($C -ge 97 -and $C -le 122) }
-function Test-QpwDigit([int]$C) { return ($C -ge 48 -and $C -le 57) }
-
 # Every guessable piece: @{ i; j (end, not included); log; kind }, in the same order as password.js.
-function Get-QpwMatches([string]$Pw, [string]$Lower, [string]$Unleet, [int]$Card) {
+function Get-QpwMatches([string]$Pw, [string]$Lower, [string]$Unleet) {
     # Inlined arithmetic and look-up tables instead of small functions: this runs as you type.
     $out = [System.Collections.ArrayList]::new()
     $n = [Math]::Min($Pw.Length, $script:QpwMaxScan)
     $L2 = $script:QpwL2
     $m = $Lower.Length
     $L = [int[]]::new($m)
-    $isLet = [bool[]]::new($m); $isAln = [bool[]]::new($m); $isUp = [bool[]]::new($m)
+    $isLet = [bool[]]::new($m); $isAln = [bool[]]::new($m); $isUp = [bool[]]::new($m); $isFor = [bool[]]::new($m)
     $uLet = [bool[]]::new($m); $uVow = [bool[]]::new($m)
     $UPc = [int[]]::new($m + 1); $LWc = [int[]]::new($m + 1); $SUBc = [int[]]::new($m + 1)
     for ($k = 0; $k -lt $m; $k++) {
@@ -96,6 +83,8 @@ function Get-QpwMatches([string]$Pw, [string]$Lower, [string]$Unleet, [int]$Card
         $isLet[$k] = ($c -ge 97 -and $c -le 122)
         $isAln[$k] = ($isLet[$k] -or ($c -ge 48 -and $c -le 57))
         $isUp[$k] = ($o -ge 65 -and $o -le 90)
+        # A letter of another alphabet (Greek, Cyrillic, Arabic, Korean...).
+        $isFor[$k] = (($c -ge 0x180 -and $c -lt 0x2000) -or ($c -ge 0x3040 -and $c -lt 0xD800))
         $uLet[$k] = ($u -ge 97 -and $u -le 122)
         $uVow[$k] = ('aeiouy'.IndexOf([char]$u) -ge 0)
         $UPc[$k + 1] = $UPc[$k] + [int]$isUp[$k]
@@ -126,6 +115,15 @@ function Get-QpwMatches([string]$Pw, [string]$Lower, [string]$Unleet, [int]$Card
             }
         }
     }
+    # Well-known phrases, by their letters alone (To be, or not to be).
+    $sb = [System.Text.StringBuilder]::new($n)
+    $at = [int[]]::new($n)
+    for ($k = 0; $k -lt $n; $k++) { if ($isLet[$k]) { $at[$sb.Length] = $k; [void]$sb.Append($Lower[$k]) } }
+    $letters = $sb.ToString()
+    foreach ($p in $script:QpwPhrases) {
+        $k = $letters.IndexOf($p, [StringComparison]::Ordinal)
+        if ($k -ge 0) { [void]$out.Add(@{ i = $at[$k]; j = $at[$k + $p.Length - 1] + 1; log = 5.0; kind = 'phrase' }) }
+    }
     # Years, 1900 to 2039.
     $yearLog = Get-QpwR6 ([Math]::Log10(140))
     for ($i = 0; $i + 4 -le $n; $i++) {
@@ -151,15 +149,15 @@ function Get-QpwMatches([string]$Pw, [string]$Lower, [string]$Unleet, [int]$Card
         $dirF = 1; if ($d -lt 0) { $dirF = 2 }
         for ($j = $i + 3; $j -le $end; $j++) { [void]$out.Add(@{ i = $i; j = $j; log = (Get-QpwR6 ([Math]::Log10($base * ($j - $i) * $dirF))); kind = 'sequence' }) }
     }
-    # Keys next to each other on the keyboard: qwer, asdf, !@#$.
-    for ($i = 0; $i + 4 -le $n; $i++) {
+    # Keys next to each other on the keyboard: qwer, asdf, !@#$, 1qaz.
+    for ($i = 0; $i + 3 -le $n; $i++) {
         foreach ($row in $script:QpwRows) {
             $p = $row.IndexOf([char]$L[$i])
             if ($p -lt 0) { continue }
             foreach ($dir in @(1, -1)) {
                 $len = 1
                 while ($i + $len -lt $n -and $p + $len * $dir -ge 0 -and $p + $len * $dir -lt $row.Length -and $L[$i + $len] -eq [int]$row[$p + $len * $dir]) { $len++ }
-                for ($k = 4; $k -le $len; $k++) { [void]$out.Add(@{ i = $i; j = $i + $k; log = (Get-QpwR6 ([Math]::Log10(40 * $k))); kind = 'keyboard' }) }
+                for ($k = [Math]::Min(4, $row.Length); $k -le $len; $k++) { [void]$out.Add(@{ i = $i; j = $i + $k; log = (Get-QpwR6 ([Math]::Log10(40 * $k))); kind = 'keyboard' }) }
             }
         }
     }
@@ -172,17 +170,21 @@ function Get-QpwMatches([string]$Pw, [string]$Lower, [string]$Unleet, [int]$Card
         $size = $script:QpwSize[(Get-QpwKind $L[$i])]
         for ($j = $i + 3; $j -le $end; $j++) { [void]$out.Add(@{ i = $i; j = $j; log = (Get-QpwR6 ([Math]::Log10($size * ($j - $i)))); kind = 'repeat' }) }
     }
-    # A piece repeated: abab, 123123, a word typed twice. Counted from where the repeating starts;
-    # a piece that is one character over and over is a plain repeat (above).
-    $cardLog = [Math]::Log10($Card)
-    for ($u = 2; $u -le 8; $u++) {
-        for ($i = 0; $i + 2 * $u -le $n; $i++) {
+    # A piece repeated: abab, 123123, a password typed twice. The first copy costs what it is made
+    # of, the ones after it only how many there are; the last may lack the space or symbol between
+    # them (maple-maple). Counted from where the repeating starts; a piece that is itself a repeat
+    # (one character over and over, abab) is not counted again.
+    for ($u = 2; 2 * $u - 1 -le $n; $u++) {
+        for ($i = 0; $i + 2 * $u - 1 -le $n; $i++) {
+            $end = $i + $u
+            while ($end -lt $n -and $L[$end] -eq $L[$end - $u]) { $end++ }
+            $c = $L[$i + $u - 1]
+            $cut = ($u -gt 3 -and ($end - $i) % $u -eq $u - 1 -and $c -ge 32 -and $c -le 126 -and -not $isAln[$i + $u - 1])
+            if ($end -lt $i + 2 * $u -and -not $cut) { continue }
             $unit = $Lower.Substring($i, $u)
-            if ($i -ge $u -and $Lower.Substring($i - $u, $u) -ceq $unit) { continue }
-            if ($unit.Replace([string]$unit[0], '').Length -eq 0) { continue }
-            $reps = 1
-            while ($i + ($reps + 1) * $u -le $n -and $Lower.Substring($i + $reps * $u, $u) -ceq $unit) { $reps++ }
-            for ($r = 2; $r -le $reps; $r++) { [void]$out.Add(@{ i = $i; j = $i + $r * $u; log = (Get-QpwR6 ($u * $cardLog + [Math]::Log10($r))); kind = 'repeat' }) }
+            if (($i -ge $u -and [string]::CompareOrdinal($Lower, $i - $u, $unit, 0, $u) -eq 0) -or ($unit + $unit).IndexOf($unit, 1, [StringComparison]::Ordinal) -lt $u) { continue }
+            for ($j = $i + 2 * $u; $j -le $end; $j += $u) { [void]$out.Add(@{ i = $i + $u; j = $j; log = (Get-QpwR6 ([Math]::Log10(($j - $i) / $u))); kind = 'repeat' }) }
+            if ($cut) { [void]$out.Add(@{ i = $i + $u; j = $end; log = (Get-QpwR6 ([Math]::Log10(($end - $i + 1) / $u))); kind = 'repeat' }) }
         }
     }
     # Something that reads like a word or a name, even if it is not on the lists: letters, and
@@ -207,13 +209,33 @@ function Get-QpwMatches([string]$Pw, [string]$Lower, [string]$Unleet, [int]$Card
             [void]$out.Add(@{ i = $i; j = $j; log = ([Math]::Floor($log * 1e6 + 0.5) / 1e6); kind = 'wordlike' })
         }
     }
+    # A word or a name in another alphabet: no list here has it, so it is priced by its length.
+    for ($i = 0; $i -lt $n; $i++) {
+        $top = [Math]::Min($n, $i + 10)
+        for ($j = $i + 1; $j -le $top -and $isFor[$j - 1]; $j++) {
+            if ($j - $i -ge 3) { [void]$out.Add(@{ i = $i; j = $j; log = (Get-QpwR6 (3.2 + ($j - $i) / 3)); kind = 'wordlike' }) }
+        }
+    }
+    # A short word that is not on the lists (a, to, the), on its own between spaces, hyphens,
+    # underscores or dots: there are few.
+    for ($i = 0; $i -lt $n; $i++) {
+        $j = $i; $v = 0
+        while ($j -lt $n -and $j - $i -lt 4 -and $isLet[$j]) { if ($uVow[$j]) { $v++ }; $j++ }
+        if ($v -eq 0 -or $j - $i -gt 3 -or ($i -eq 0 -and $j -eq $n)) { continue }
+        $sep = $L[$j]; if ($i -gt 0) { $sep = $L[$i - 1] }
+        if (' -_.'.IndexOf([char]$sep) -lt 0 -or ($j -lt $n -and $L[$j] -ne $sep) -or $Lower.IndexOf([char]$sep) -eq $Lower.LastIndexOf([char]$sep)) { continue }
+        if ($dict.ContainsKey($Lower.Substring($i, $j - $i))) { continue }
+        $up = $UPc[$j] - $UPc[$i]
+        if ($up -eq 0) { $cl = 0.0 } elseif (($LWc[$j] - $LWc[$i]) -eq 0 -or ($up -eq 1 -and $isUp[$i])) { $cl = $L2 } else { $cl = $L2 * (1 + [Math]::Min($up, 5)) }
+        $kind = 'word'; if ($j - $i -lt 3) { $kind = 'short' }
+        [void]$out.Add(@{ i = $i; j = $j; log = (Get-QpwR6 ($j - $i + $cl)); kind = $kind })
+    }
     # The same space or symbol again between words (maple-rocket-whisper): once the first is
     # known, the rest are guessed with it.
     $seenSep = @{}
     $sepLog = Get-QpwR6 $L2
     for ($i = 0; $i -lt $n; $i++) {
-        $t = Get-QpwKind ([int]$Pw[$i])
-        if ($t -ne 'symbol' -and $t -ne 'other') { continue }
+        if ($isAln[$i] -or $isFor[$i]) { continue }
         $key = [int]$Pw[$i]
         if ($seenSep.ContainsKey($key)) { [void]$out.Add(@{ i = $i; j = $i + 1; log = $sepLog; kind = 'separator' }) }
         $seenSep[$key] = $true
@@ -267,7 +289,10 @@ function Get-QacPasswordCheck([string]$Text) {
         $t = Get-QpwKind $c
         $kinds[$k] = $t
         $classes[$t] = $true
-        $l = $c; if ($c -ge 65 -and $c -le 90) { $l = $c + 32 }
+        # The small, plain letter: A and a with an accent are both a.
+        $l = $c
+        if ($c -ge 65 -and $c -le 90) { $l = $c + 32 }
+        elseif ($c -ge 0xC0 -and $c -le 0x17F -and $script:QpwFold[$c - 0xC0] -cne [char]'.') { $l = [int]$script:QpwFold[$c - 0xC0] }
         [void]$lo.Append([char]$l)
         if ($unleetMap.ContainsKey($l)) { [void]$ul.Append($unleetMap[$l]) } else { [void]$ul.Append([char]$l) }
     }
@@ -275,7 +300,7 @@ function Get-QacPasswordCheck([string]$Text) {
     $card = 0
     foreach ($t in @('lower', 'upper', 'digit', 'symbol', 'other')) { if ($classes[$t]) { $card += $script:QpwSize[$t] } }
     $bf = Get-QpwR6 ([Math]::Log10($card))
-    $pieces = Get-QpwMatches $pw $lower $unleet $card
+    $pieces = Get-QpwMatches $pw $lower $unleet
     $byEnd = [object[]]::new($n + 1)
     for ($j = 0; $j -le $n; $j++) { $byEnd[$j] = [System.Collections.ArrayList]::new() }
     foreach ($m in $pieces) { [void]$byEnd[$m.j].Add($m) }
@@ -293,19 +318,27 @@ function Get-QacPasswordCheck([string]$Text) {
     $j = $n
     while ($j -gt 0) { $m = $back[$j]; if ($m) { $path.Insert(0, $m); $j = $m.i } else { $j-- } }
     $weak = [bool[]]::new($n)
+    # The common passwords and phrases that, with all their copies, are at least half of it.
+    $known = [System.Collections.ArrayList]::new()
+    foreach ($m in $pieces) {
+        if ($m.kind -ne 'common' -and $m.kind -ne 'phrase') { continue }
+        $copies = $lower.Split([string[]]@($lower.Substring($m.i, $m.j - $m.i)), [StringSplitOptions]::None).Length - 1
+        if ($copies * ($m.j - $m.i) * 2 -ge $n) { [void]$known.Add($m) }
+    }
     # What was found, for people: a common password that is only a small part of it is just a
     # common word, and words that follow each other are named together.
     $log10 = Get-QpwR2 ([Math]::Max(0.0, $best[$n]))
     $level = 0
     while ($level -lt 4 -and $log10 -ge $script:QpwLevelAt[$level]) { $level++ }
     # In a strong password, words are just what it is made of (a passphrase): not flagged.
-    $parts = [System.Collections.ArrayList]::new()
+    $parts = [System.Collections.ArrayList]::new(); $words = 0
     foreach ($m in $path) {
-        if ($m.kind -eq 'separator') { continue }
-        if ($level -ge 3 -and ($m.kind -eq 'word' -or $m.kind -eq 'wordlike' -or ($m.kind -eq 'common' -and ($m.j - $m.i) * 2 -lt $n))) { continue }
-        for ($k = $m.i; $k -lt $m.j; $k++) { $weak[$k] = $true }
+        if ($m.kind -eq 'separator' -or $m.kind -eq 'short') { continue }
         $kind = $m.kind
-        if ($kind -eq 'common' -and ($m.j - $m.i) * 2 -lt $n) { $kind = 'word' }
+        if ($kind -eq 'common' -and -not $known.Contains($m) -and [regex]::IsMatch($lower.Substring($m.i, $m.j - $m.i), '\A[a-z]+\z')) { $kind = 'word' }
+        if ($level -ge 3 -and ($kind -eq 'word' -or $kind -eq 'wordlike')) { continue }
+        for ($k = $m.i; $k -lt $m.j; $k++) { $weak[$k] = $true }
+        if ($kind -eq 'word') { $words++ }
         $last = $null; if ($parts.Count -gt 0) { $last = $parts[$parts.Count - 1] }
         if ($last -and $last.j -eq $m.i -and $last.kind -eq $kind -and $script:QpwFoundMany.ContainsKey($kind)) { $last.j = $m.j; $last.many = $true }
         else { [void]$parts.Add(@{ i = $m.i; j = $m.j; kind = $kind; many = $false }) }
@@ -322,27 +355,43 @@ function Get-QacPasswordCheck([string]$Text) {
     # Plain loops, not pipelines: no command is ever handed anything from the password.
     $kindCount = 0
     foreach ($t in @('lower', 'upper', 'digit', 'symbol', 'other')) { if ($classes[$t]) { $kindCount++ } }
-    $hasCommon = $false; $hasPattern = $false
-    foreach ($f in $found) {
-        if ($f.kind -eq 'common') { $hasCommon = $true }
-        if ($f.kind -eq 'year' -or $f.kind -eq 'sequence' -or $f.kind -eq 'keyboard' -or $f.kind -eq 'repeat') { $hasPattern = $true }
+    # Judged from every piece, not only the cheapest ones: 123456 is a common password and a pattern.
+    $hasKnown = ($known.Count -gt 0); $isListed = $false; $isPhrase = $true
+    foreach ($m in $known) { if ($m.kind -eq 'common') { $isPhrase = $false; if ($m.j - $m.i -eq $n) { $isListed = $true } } }
+    $built = 'It is built on one of the passwords people use most.'; $advice = ' Choose something nobody else would.'
+    if ($isPhrase) { $built = 'It is built on a phrase many people know.'; $advice = ' Choose words that do not belong together.' }
+    $hasPattern = $false
+    foreach ($f in $found) { if ($script:QpwPatterns.ContainsKey($f.kind)) { $hasPattern = $true } }
+    # A pattern inside a common password counts too (hello123), but not a chance one in a word (banana).
+    $commons = [System.Collections.ArrayList]::new()
+    foreach ($m in $known) { if ($m.kind -eq 'common') { [void]$commons.Add($m) } }
+    foreach ($m in $path) { if ($m.kind -eq 'common') { [void]$commons.Add($m) } }
+    foreach ($c in $commons) {
+        if ($hasPattern) { break }
+        foreach ($m in $pieces) {
+            if (-not $script:QpwPatterns.ContainsKey($m.kind) -or $m.i -lt $c.i -or $m.j -gt $c.j) { continue }
+            if (($m.j - $m.i) * 2 -ge $c.j - $c.i -or -not [regex]::IsMatch($lower.Substring($m.i, $m.j - $m.i), '\A[a-z]+\z')) { $hasPattern = $true; break }
+        }
     }
+    $commonDetail = 'It is not on the lists of passwords people use most.'
+    if ($isListed) { $commonDetail = 'It is one of the passwords people use most, so it is guessed first.' } elseif ($hasKnown) { $commonDetail = $built }
     $lenDetail = "$n characters. A good length."
     if ($n -lt 12) { $w = ' characters'; if ($n -eq 1) { $w = ' character' }; $lenDetail = "$n" + $w + '. Add ' + (12 - $n) + ' more.' }
     $checks = @(
         [ordered]@{ id = 'length'; ok = ($n -ge 12); title = '12 characters or more'; detail = $lenDetail }
-        [ordered]@{ id = 'common'; ok = (-not $hasCommon); title = 'Not a common password'
-            detail = $(if ($hasCommon) { 'It is one of the passwords people use most, so it is guessed first.' } else { 'It is not on the lists of passwords people use most.' }) }
+        [ordered]@{ id = 'common'; ok = (-not $hasKnown); title = 'Not a common password'; detail = $commonDetail }
         [ordered]@{ id = 'pattern'; ok = (-not $hasPattern); title = 'No easy patterns'
             detail = $(if ($hasPattern) { 'Patterns like 1234, qwerty, aaa or a year are guessed early.' } else { 'No 1234, qwerty, repeated letters or years.' }) }
         # A long passphrase needs no mix: its length already makes it hard to guess.
         [ordered]@{ id = 'mix'; ok = ($kindCount -ge 3 -or $n -ge 16); title = 'A mix of characters, or extra length'
             detail = $(if ($kindCount -ge 3) { 'A good mix.' } elseif ($n -ge 16) { 'Long enough that a mix is not needed.' } else { 'Capitals, numbers or symbols help a little. Length helps more.' }) }
     )
-    if ($hasCommon) { $tip = 'This is one of the most used passwords. Choose something nobody else would.' }
+    if ($isListed) { $tip = 'This is one of the most used passwords. Choose something nobody else would.' }
+    elseif ($hasKnown -and $level -lt 3) { $tip = $built + $advice }
     elseif ($n -lt 8) { $tip = 'Make it longer. Aim for 12 characters or more.' }
     elseif ($hasPattern -and $level -lt 3) { $tip = 'Avoid patterns like 1234, qwerty, aaa or a year. They are guessed first.' }
     elseif ($n -lt 12) { $tip = 'Make it longer: add another word.' }
+    elseif ($level -lt 3 -and $words -gt 1) { $tip = 'These are very common words. Add one or two less common ones.' }
     elseif ($level -lt 3) { $tip = 'Add another word, or put a number or symbol somewhere unexpected.' }
     elseif ($level -eq 3) { $tip = 'Strong. One more word would make it very strong.' }
     else { $tip = 'Very strong. Use it for one account only, let a password manager remember it, and turn on 2-step verification.' }
@@ -363,7 +412,7 @@ function Get-QacPasswordPage {
         page = [ordered]@{
             title = 'How strong is your password?'
             intro = 'Type a password to see how long criminals with powerful computers could take to guess it, and what would make it stronger.'
-            privacy = 'Nothing you type here is saved or sent anywhere, and it is cleared when you leave this page. If you prefer, try a password similar to yours instead of the real one.'
+            privacy = 'This app does not save or send what you type, and it is cleared when you leave this page. On a work or school computer, try a password like yours, not the real one.'
             placeholder = 'Type a password'; show = 'Show'; hide = 'Hide'
             meterTitle = 'Strength'; crackTitle = 'Time to guess'; checksTitle = 'Checklist'
             foundTitle = 'What makes it easier to guess'; lessonsTitle = 'Good password habits'; examplesTitle = 'Examples'
@@ -371,7 +420,7 @@ function Get-QacPasswordPage {
         }
         lessons = @(
             [ordered]@{ id = 'long'; title = 'Length matters most'; text = 'Each extra character multiplies the guesses needed. Aim for at least 12. Swapping o for 0 adds very little.' }
-            [ordered]@{ id = 'phrase'; title = 'Use a passphrase'; text = 'Four or more unrelated words, such as maple-rocket-whisper-canyon (not that one), are long, easy to remember and hard to guess.' }
+            [ordered]@{ id = 'phrase'; title = 'Use a passphrase'; text = 'Five or more unrelated words, such as maple-rocket-whisper-canyon-tulip (not that one), are long, easy to remember and hard to guess. Do not use a saying, a quote or a song.' }
             [ordered]@{ id = 'unique'; title = 'A different password for each account'; text = 'Many passwords are stolen, not guessed: leaked by a website or typed into a fake sign-in page, then tried on other sites. A different password for each account keeps the damage to one.' }
             [ordered]@{ id = 'manager'; title = 'Use a password manager'; text = 'The one built into your phone or web browser can create and remember a strong password for every account.' }
             [ordered]@{ id = 'secret'; title = 'Never share it'; text = 'Banks and other companies never ask for your password by email, text or phone. Anyone who does is trying to steal it.' }
@@ -393,7 +442,7 @@ function Get-QacPasswordPage {
             [ordered]@{ text = 'Fluffy2015'; note = 'A pet''s name and a year: easy to find out.' }
             [ordered]@{ text = 'P@ssw0rd!'; note = 'Swapping letters for symbols barely helps.' }
             [ordered]@{ text = 'sunny-garden-42'; note = 'Words and a number: better, but short.' }
-            [ordered]@{ text = 'maple-rocket-whisper-canyon'; note = 'Four random words: long and easy to remember.' }
+            [ordered]@{ text = 'maple-rocket-whisper-canyon-tulip'; note = 'Five random words: long and easy to remember.' }
             [ordered]@{ text = 'Moon!Kettle7-Grape-Socks'; note = 'Random words with a twist: very strong.' }
         )
     }

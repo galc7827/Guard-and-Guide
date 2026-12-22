@@ -4,11 +4,24 @@
 # that the screens read, or to the console when there is no window.
 
 $VendorTool = @{ Dell = 'Dell Command | Update'; HP = 'HP Image Assistant'; Lenovo = 'Lenovo Client Update' }
+# Whether the PC maker's own update program is on this PC (Lenovo's is downloaded, not installed).
+function Test-MakerTool([string]$Vendor) {
+    $exe = @{ Dell = 'Dell\CommandUpdate\dcu-cli.exe'; HP = 'HP\HP Image Assistant\HPImageAssistant.exe' }[$Vendor]
+    if (-not $exe) { return $true }
+    foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ($root -and [IO.File]::Exists([IO.Path]::Combine($root, $exe))) { return $true }
+    }
+    return $false
+}
 
 function Initialize-Upd([hashtable]$Settings) {
     $global:QacCoreUpd = $Settings
     if (-not $global:QacCoreUpd.Utf8) { $global:QacCoreUpd.Utf8 = New-Object System.Text.UTF8Encoding($false) }
 }
+
+# A date or time as files have it: the same on every PC, whatever its own calendar and time format.
+function Format-Stamp([datetime]$When, [string]$Format) { return $When.ToString($Format, [Globalization.CultureInfo]::InvariantCulture) }
+function Get-IsoNow { return (Format-Stamp ([DateTime]::UtcNow) 'yyyy-MM-ddTHH:mm:ssZ') }
 
 function Say([string]$Text, [string]$Color = 'Gray') {
     if (-not $global:QacCoreUpd.Quiet -and -not $global:QacCoreUpd.Windowed) { Write-Host $Text -ForegroundColor $Color }
@@ -33,7 +46,7 @@ function Start-UpdLog($Tasks) {
         $dir = [IO.Path]::Combine($U.DataDir, 'logs')
         [void][IO.Directory]::CreateDirectory($dir)
         $now = Get-Date
-        $name = 'update ' + $now.ToString('yyyy-MM-dd HHmmss') + '.log'
+        $name = 'update ' + (Format-Stamp $now 'yyyy-MM-dd HHmmss') + '.log'
         $file = [IO.Path]::Combine($dir, $name)
         $me = [Security.Principal.WindowsIdentity]::GetCurrent()
         $admin = (New-Object Security.Principal.WindowsPrincipal($me)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -46,7 +59,7 @@ function Start-UpdLog($Tasks) {
         } catch {}
         $head = @(
             'Guard & Guide: technical log of one update run',
-            ('Started  ' + $now.ToString('yyyy-MM-dd HH:mm:ss zzz')),
+            ('Started  ' + (Format-Stamp $now 'yyyy-MM-dd HH:mm:ss zzz')),
             ('Computer ' + $env:COMPUTERNAME + ', ' + $win),
             ('Account  ' + $me.Name + $(if ($admin) { ' (administrator)' } else { ' (not administrator)' })),
             ('winget   ' + $(if ($U.Winget) { $U.Winget } else { 'not found' })))
@@ -68,7 +81,7 @@ function Write-UpdLog([string]$Text) {
     if (-not $U.LogFile) { return }
     try {
         $line = ''
-        if ($Text) { $line = (Get-Date).ToString('HH:mm:ss') + '  ' + ($Text -replace '[\r\n]+', ' ') }
+        if ($Text) { $line = (Format-Stamp (Get-Date) 'HH:mm:ss') + '  ' + ($Text -replace '[\r\n]+', ' ') }
         [IO.File]::AppendAllText($U.LogFile, $line + "`r`n", $U.Utf8)
     } catch {}
 }
@@ -181,6 +194,8 @@ $FirmwareHoldPattern = '(?i)Firmware update status is uncertain'
 $FirmwareHoldWords = 'A firmware update may still be finishing. Leave this PC on and plugged in for at least an hour before you restart it or turn it off.'
 # A step that found nothing to do (the same rule as the app's engine, updNoop).
 $NoopPattern = '(?i)^bypassed\b|already (up to date|there|on the newest)|no (office )?change was needed|found no updates|nothing to (do|install|download)|had started no update'
+# Left alone without a look, so nothing says it is up to date.
+$LeftAlonePattern = '(?i)managed by your work or school|does not cover this model'
 
 # The scripts' words, for the people who use Guard & Guide: no error codes, package ids or
 # specialist wording ("verify before handoff", "SoftPaqs"), and a next step they can take.
@@ -268,29 +283,49 @@ $StoppedWords = 'It stopped before it finished. Restart the PC, then run the upd
 # Windows' and winget's "no connection" error codes.
 $NetCodes = '(?i)0x8024402C|0x80072EE7|0x80072EFD|0x80072EFE|0x80072EE2|0x80072F8F|0x80240438|0x8024401[067C]|0x80244022|-2147012889|-2147012867|-2147012894|-2147012866|-2147012721|-1978334969'
 
-# Starts a check of the internet (Windows' own test page), without waiting for it.
+# Starts a check of the internet, without waiting for it: Windows' own test page and, where that
+# is blocked (some ad blockers do), Microsoft's website. It runs in the background: looking up an
+# address can hold its thread for many seconds when the internet is down.
 function Start-NetCheck {
-    $url = 'http://www.msftconnecttest.com/connecttest.txt'
-    if ($env:QAC_NET_URL) { $url = $env:QAC_NET_URL }
-    $c = @{ task = $null; client = $null; until = (Get-Date).AddSeconds(5) }
-    try {
-        $c.client = New-Object Net.WebClient
-        $c.client.CachePolicy = New-Object Net.Cache.RequestCachePolicy([Net.Cache.RequestCacheLevel]::NoCacheNoStore)
-        $c.task = $c.client.DownloadStringTaskAsync([Uri]$url)
-    } catch {}
+    $urls = @('http://www.msftconnecttest.com/connecttest.txt', 'https://www.microsoft.com/')
+    if ($env:QAC_NET_URL) { $urls = $env:QAC_NET_URL.Split('|') }
+    $c = @{ ps = [powershell]::Create(); run = $null; until = (Get-Date).AddSeconds(8) }
+    [void]$c.ps.AddScript({
+        param($Urls)
+        $tls = [Net.ServicePointManager]::SecurityProtocol
+        if ([int]$tls -ne 0) { [Net.ServicePointManager]::SecurityProtocol = $tls -bor [Net.SecurityProtocolType]::Tls12 }
+        foreach ($url in $Urls) {
+            # A public network's sign-in page can answer for any address, but not over https.
+            $secure = $url -like 'https:*'
+            try {
+                $q = [Net.WebRequest]::Create($url)
+                $q.CachePolicy = New-Object Net.Cache.RequestCachePolicy([Net.Cache.RequestCacheLevel]::NoCacheNoStore)
+                $q.Timeout = 3000
+                if ($secure) { $q.Method = 'HEAD' }
+                $a = $q.GetResponse()
+                try { $text = (New-Object IO.StreamReader($a.GetResponseStream())).ReadToEnd() } finally { $a.Close() }
+                if ($secure -or $text -match 'Microsoft Connect Test') { return $true }
+            } catch {
+                # A refusal is an answer too (407 is the network's own).
+                $no = $_.Exception.InnerException.Response
+                if ($secure -and $no -and [int]$no.StatusCode -ne 407) { return $true }
+            }
+        }
+        return $false
+    }).AddArgument($urls)
+    try { $c.run = $c.ps.BeginInvoke() } catch {}
     return $c
 }
 
 # $null while the check is still running; then whether this PC is online.
 function Get-NetCheck($Check) {
-    if (-not $Check.task) { return $false }
-    if (-not $Check.task.IsCompleted) {
+    if (-not $Check.run) { return $false }
+    if (-not $Check.run.IsCompleted) {
         if ((Get-Date) -lt $Check.until) { return $null }
-        try { $Check.client.CancelAsync() } catch {}
+        try { [void]$Check.ps.BeginStop($null, $null) } catch {}
         return $false
     }
-    if ($Check.task.IsFaulted -or $Check.task.IsCanceled) { return $false }
-    return ("$($Check.task.Result)" -match 'Microsoft Connect Test')
+    try { return [bool]@($Check.ps.EndInvoke($Check.run))[-1] } catch { return $false } finally { $Check.ps.Dispose() }
 }
 
 function Test-Internet {
@@ -369,7 +404,7 @@ function Read-WingetTable([string]$Text) {
     $list = New-Object System.Collections.ArrayList
     $cut = [string][char]0x2026
     $idRe = '^[A-Za-z0-9][A-Za-z0-9_.+\-]*(\.[A-Za-z0-9_.+\-]+|' + $cut + ')$'
-    $verRe = '^[A-Za-z0-9_.+\-]*\d[A-Za-z0-9_.+\-]*' + $cut + '?$'
+    $verRe = '^[A-Za-z0-9_.+\-]*\d[A-Za-z0-9_.+\-]*( \(\d+\)?)?' + $cut + '?$'
     $inTable = $false
     foreach ($raw in ($Text -split "`n")) {
         $line = $raw.TrimEnd("`r")
@@ -378,7 +413,8 @@ function Read-WingetTable([string]$Text) {
         if ($line -match '^-{10,}\s*$') { $inTable = $true; continue }
         if (-not $inTable) { continue }
         if ($line.Trim() -eq '') { $inTable = $false; continue }
-        $t = @($line.Trim() -split '\s+')
+        # A version with its build number, "6.0.4 (38135)", is one column.
+        $t = @(($line.Trim() -replace ('\s+(\(\d+(?:\)|' + $cut + '))(?=\s|$)'), ([string][char]1 + '$1')) -split '\s+' | ForEach-Object { $_.Replace([char]1, ' ') })
         if ($t.Count -lt 4) { continue }
         $i = $t.Count - 1
         $avail = $t[$i]; $i--
@@ -394,6 +430,13 @@ function Read-WingetTable([string]$Text) {
         if ($list.Count -ge 200) { break }
     }
     return ,$list
+}
+
+# How many installed programs winget could not tell the version of. It leaves them out of its
+# table and names its own switch for them in that line, whatever the language.
+function Get-UnknownCount([string]$Text) {
+    if ($Text -match '(\d+)[^\r\n]*--include-unknown') { return [int]$Matches[1] }
+    return 0
 }
 
 # Full winget ids of the installed programs winget knows ("winget export" never cuts them short).
@@ -417,8 +460,9 @@ function Get-WingetFullIds {
 function Get-WingetUpdates {
     $U = $global:QacCoreUpd
     if ($U.AppUpdatesFile) {
-        $rows = Read-WingetTable ([IO.File]::ReadAllText($U.AppUpdatesFile))
-        return @{ ok = $true; list = @($rows) }
+        $text = [IO.File]::ReadAllText($U.AppUpdatesFile)
+        $rows = Read-WingetTable $text
+        return @{ ok = $true; list = @($rows); unknown = (Get-UnknownCount $text) }
     }
     if (-not $U.Winget) { return @{ ok = $false; list = @() } }
     Say '  Asking winget which programs have newer versions...'
@@ -454,7 +498,7 @@ function Get-WingetUpdates {
     # One whose id could not be told is still listed (the report names its update too), without an
     # id: it is not updated by winget here.
     $list = @($rows)
-    return @{ ok = (-not $failed -or $list.Count -gt 0); list = $list }
+    return @{ ok = (-not $failed -or $list.Count -gt 0); list = $list; unknown = (Get-UnknownCount $r.out) }
 }
 
 # A winget id in the form that is accepted, or $null.
@@ -472,12 +516,15 @@ $WG_NO_CHANGE = @{
     '-1978334963' = 'Another version is already installed'                  # 0x8A15010D
     '-1978335153' = 'The version winget offers is not newer'                # 0x8A15004F
     '-1978334962' = 'A newer version is already installed'                  # 0x8A15010E
+    '-1978335090' = 'The newer version is another kind of installer'        # 0x8A15008E
 }
+# The same answers while a newer version is out: winget has none it can install here.
+$NoUpdateHere = 'It cannot be updated from here. Update it from inside the program, or from its maker''s website.'
 $WG_RETRY = @(-1978335226, -1978335224, -1978335173, -1978335168, -1978335163, -1978335157, -1978335125, -1978335123,
     -1978335098, -1978334975, -1978334974, -1978334973, -1978334972, -1978334969, -1978334959, 1618)
 $WG_MESSAGES = @{
     '-1978335230' = 'winget did not accept the command. Update App Installer from the Microsoft Store, then try again.'
-    '-1978335226' = 'Its installer could not start (it may have been blocked, or was still being scanned).'
+    '-1978335226' = 'Its installer reported an error. Restart the PC and try again, or update it from its maker''s website.'
     '-1978335224' = 'The download failed. Check the internet connection, then try again.'
     '-1978335216' = 'winget has no installer for this version of Windows, this kind of install or this language.'
     '-1978335215' = 'The download did not match the file winget expected, so it was not run.'
@@ -624,6 +671,8 @@ function Get-InstalledPrograms {
             $name = Format-CleanText $p.DisplayName
             if ($name -eq '') { continue }
             if ($p.SystemComponent -eq 1 -or $p.ParentKeyName) { continue }
+            # This app itself: its uninstaller does not run while it is open.
+            if ($key.PSChildName -eq 'QACComputerUpdater') { continue }
             if ("$($p.ReleaseType)" -match 'Update|Hotfix') { continue }
             $k = ($name + '|' + $root.sid).ToLower()
             if ($seen.ContainsKey($k)) { continue }
@@ -709,10 +758,10 @@ function Get-ProgramReview($Apps) {
         if (-not $out.ContainsKey($k)) { $out[$k] = @{ kind = $kind; verdict = $verdict; why = $why } }
     }
     foreach ($d in $rules.pups) {
-        foreach ($a in $Apps) { if ($a.name -match $d.re) { & $push $a 'pup' 'remove' 'Slows the computer down, shows ads or pushes paid upgrades.'; break } }
+        foreach ($a in $Apps) { if ($a.name -match $d.re) { & $push $a 'pup' 'remove' 'Many people do not want this kind of program: it may show ads, change browser settings or push paid upgrades. Keep it if you use it.'; break } }
     }
     foreach ($d in $rules.remoteTools) {
-        foreach ($a in $Apps) { if ($a.name -match $d.re) { & $push $a 'remote' 'ask' 'Lets someone control the computer from far away. Scammers use these.'; break } }
+        foreach ($a in $Apps) { if ($a.name -match $d.re) { & $push $a 'remote' 'ask' 'Helpers and IT companies use programs like this, and so do scammers. If you do not know who put it there, uninstall it.'; break } }
     }
     foreach ($d in $rules.oldSoftware) {
         if ($d.platform -and $d.platform -ne 'windows') { continue }
@@ -784,10 +833,26 @@ function Get-Windows11Source {
     return $null
 }
 
-if (-not ('QacCore.Cpu' -as [type])) {
+if (-not ('QacCore.Native' -as [type])) {
     try {
-        Add-Type -Namespace QacCore -Name Cpu -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);'
+        Add-Type -Namespace QacCore -Name Native -MemberDefinition ('[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);' +
+            '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);')
     } catch {}
+}
+
+# While the updates run, the PC does not go to sleep by itself (the screen may turn off).
+function Set-StayAwake([bool]$On) {
+    try { [void][QacCore.Native]::SetThreadExecutionState($(if ($On) { 0x80000001L } else { 0x80000000L })) } catch {}
+}
+
+# A time limit counts only the time the PC is awake: what passes between two looks counts for at
+# most 10 seconds, so a PC that slept does not cut off an installer when it wakes.
+function New-AwakeClock { return @{ at = (Get-Date); ran = 0.0 } }
+function Get-AwakeSeconds($Clock) {
+    $now = Get-Date
+    $Clock.ran += [Math]::Max(0.0, [Math]::Min(10.0, ($now - $Clock.at).TotalSeconds))
+    $Clock.at = $now
+    return $Clock.ran
 }
 
 # The app's own Windows 11 rules (engine.js, cpuWin11 and win11Eligibility).
@@ -884,6 +949,13 @@ function Get-Windows10Words([string]$Support) {
     return 'Windows 11 is the newer Windows.'
 }
 
+# Windows 11 24H2 and later need SSE4.2 and POPCNT; every processor with AVX has both. Windows 10
+# before version 2004 cannot say.
+function Test-Sse42([int]$Build) {
+    if ($Build -lt 19041) { return $true }
+    try { return ([QacCore.Native]::IsProcessorFeaturePresent(38) -or [QacCore.Native]::IsProcessorFeaturePresent(39) -or [QacCore.Native]::IsProcessorFeaturePresent(40)) } catch { return $true }
+}
+
 function Get-Facts {
     $f = @{}
     $os = [Environment]::OSVersion.Version
@@ -901,9 +973,7 @@ function Get-Facts {
         $dv = "$((Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).DisplayVersion)"
         $f.osName = (Format-CleanText ($cap + ' ' + $dv))
     } catch {}
-    # Windows 11 24H2 and later need SSE4.2 and POPCNT; every processor with AVX has both.
-    $f.sse42 = $true
-    try { $f.sse42 = [QacCore.Cpu]::IsProcessorFeaturePresent(38) -or [QacCore.Cpu]::IsProcessorFeaturePresent(39) -or [QacCore.Cpu]::IsProcessorFeaturePresent(40) } catch {}
+    $f.sse42 = Test-Sse42 $f.build
     $f.freeGB = $null
     try { $f.freeGB = [Math]::Round((New-Object IO.DriveInfo($env:SystemDrive)).AvailableFreeSpace / 1GB, 1) } catch {}
     $f.office = $false
@@ -936,6 +1006,7 @@ function Get-Facts {
             if (-not $show -or $model -match ('^(?i)' + [regex]::Escape($show))) { $f.model = Format-CleanText $model } else { $f.model = Format-CleanText ($show + ' ' + $model) }
         }
     } catch {}
+    $f.vendorReady = Test-MakerTool $f.vendor
     $f.win11 = Get-Windows11Source
     $f.win11Block = $null
     if ($f.windows10) {
@@ -978,8 +1049,8 @@ function Test-OfficeRetired($Rows) {
 
 # ---------------------------------------------------------------- the plan --
 
-# Programs ignored in an earlier run (the runs in update.json in the data folder, oldest first;
-# choosing update or remove later ends it). By name and winget id.
+# Programs the person chose to leave alone (in update.json in the data folder, oldest first).
+# "Suggest it again", or choosing update or remove later, ends it. By name and winget id.
 function Get-IgnoredPrograms {
     $U = $global:QacCoreUpd
     $out = @{}
@@ -988,13 +1059,13 @@ function Get-IgnoredPrograms {
     if (-not [IO.File]::Exists($file)) { return $out }
     try { $doc = [IO.File]::ReadAllText($file, $U.Utf8) | ConvertFrom-Json } catch { return $out }
     foreach ($run in @($doc.runs)) {
-        if (-not $run -or $run.dryRun -eq $true) { continue }
+        if (-not $run -or ($run.dryRun -eq $true -and $run.id -ne 'choices')) { continue }
         foreach ($p in @($run.programs)) {
             if (-not $p) { continue }
             foreach ($k in @("$($p.name)".ToLower(), "$($p.id)".ToLower())) {
                 if (-not $k) { continue }
                 if ($p.action -eq 'ignore') { $out[$k] = $true }
-                elseif (($p.action -eq 'update' -or $p.action -eq 'remove') -and $p.result -ne 'skipped') { $out.Remove($k) }
+                elseif (@('update', 'remove', 'keep') -contains $p.action -and $p.result -ne 'skipped') { $out.Remove($k) }
             }
         }
     }
@@ -1034,10 +1105,22 @@ function Get-Choices($Apps, $Updates, $Review) {
             if (-not $who) { $who = 'another account' }
             $r.lock = 'Installed for ' + $who + ' only: sign in as ' + $who + ' to change it.'
         }
+        # winget only looked at the programs of the whole PC and of the account it ran as.
+        $r.unchecked = [bool]($a.sid -and $U.MySid -and $a.sid -ne $U.MySid)
         # Never set to Remove for the person, whatever the rules say: the reason shows, and only they
         # choose Remove.
         [void]$rows.Add($r)
-        if (-not $byName.ContainsKey($k)) { $byName[$k] = $r }
+        $byName[$k] = @($byName[$k] | Where-Object { $_ }) + $r
+    }
+    # Of several programs that fit a row of winget's: those of the whole PC or of the account it ran
+    # as (it knows no others), and of these the ones with the version it names.
+    $nearest = {
+        param($Cands, [string]$Version)
+        $own = @($Cands | Where-Object { -not $_.sid -or $_.sid -eq $U.MySid })
+        if ($own.Count -gt 0) { $Cands = $own }
+        $same = @($Cands | Where-Object { $_.version -and $_.version -eq $Version })
+        if ($same.Count -gt 0) { $Cands = $same }
+        return $Cands
     }
     foreach ($w in $Updates) {
         # winget cuts long names short with an ellipsis ("Microsoft Office Professional Plus 2016 - e..."):
@@ -1045,11 +1128,10 @@ function Get-Choices($Apps, $Updates, $Review) {
         $cutName = $w.name.EndsWith([string][char]0x2026) -or $w.name.EndsWith('...')
         $n = $w.name.ToLower().TrimEnd([char]0x2026).TrimEnd('.').TrimEnd()
         $r = $null
-        if ($byName.ContainsKey($n)) { $r = $byName[$n] }
+        if ($byName.ContainsKey($n)) { $r = @(& $nearest $byName[$n] $w.version)[0] }
         if (-not $r -and $cutName -and $n.Length -ge 3) {
             # (Another account's program counts too: it is then left alone, never listed twice.)
-            $cands = @($rows | Where-Object { $_.name.Length -gt $n.Length -and $_.name.ToLower().StartsWith($n) })
-            if ($cands.Count -gt 1) { $cands = @($cands | Where-Object { $_.version -and $_.version -eq $w.version }) }
+            $cands = @(& $nearest @($rows | Where-Object { $_.name.Length -gt $n.Length -and $_.name.ToLower().StartsWith($n) }) $w.version)
             if ($cands.Count -eq 1) { $r = $cands[0] }
         }
         if (-not $r) {
@@ -1058,7 +1140,7 @@ function Get-Choices($Apps, $Updates, $Review) {
             # with that version: its winget id is also used to remove it, so it must never be
             # another program ("Microsoft Teams" is not "Microsoft Teams Meeting Add-in").
             $cands = @($rows | Where-Object { $_.canAct -ne $false -and $_.name.Length -gt $n.Length -and $_.name.ToLower().StartsWith($n) -and $_.name.Substring($n.Length, 1) -notmatch '[A-Za-z0-9]' })
-            $same = @($cands | Where-Object { $_.version -and $_.version -eq $w.version })
+            $same = @(& $nearest @($cands | Where-Object { $_.version -and $_.version -eq $w.version }) $w.version)
             if ($same.Count -eq 1) { $r = $same[0] }
         }
         if (-not $r) {
@@ -1119,9 +1201,6 @@ function Get-RunAs($P) {
     return $r
 }
 
-# Runs a program as a signed-in account without administrator rights (a one-off scheduled
-# task, removed afterwards). It shows on that account's desktop, so an uninstaller that asks
-# questions can be answered. Returns its exit code, or $null if it could not run.
 # Removes the one-off tasks a stopped earlier run may have left (Invoke-AsUser removes its own).
 function Remove-StaleTasks {
     try {
@@ -1176,12 +1255,32 @@ function Get-HiddenCommand([string]$Exe, [string]$Arguments, [string]$Sid = '') 
     return @{ exe = [IO.Path]::Combine($env:SystemRoot, 'System32\wscript.exe'); args = ('//B //Nologo "' + $vbs + '"'); dir = $dir }
 }
 
-function Invoke-AsUser([string]$Exe, [string]$Arguments, [int]$TimeoutSec, [string]$Sid, $Task = $null) {
+# The program a hidden start (Get-HiddenCommand) is running: its process id, or 0.
+function Get-HiddenProgram([string]$Dir) {
+    try {
+        $all = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine -ErrorAction Stop)
+        $start = @($all | Where-Object { $_.Name -eq 'wscript.exe' -and "$($_.CommandLine)".Contains($Dir) })
+        if ($start.Count -gt 0) { return [int]@($all | Where-Object { $_.ParentProcessId -eq $start[0].ProcessId })[0].ProcessId }
+    } catch {}
+    return 0
+}
+
+# Whether winget has started an installer: a program of its own, other than a console's helper.
+function Test-InstallerStarted([int]$Id) {
+    return (@(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + $Id) -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'conhost.exe' }).Count -gt 0)
+}
+
+# Runs a program as a signed-in account without administrator rights (a one-off scheduled
+# task, removed afterwards). It shows on that account's desktop, so an uninstaller that asks
+# questions can be answered, and one that is open there is left open when it is skipped. Windows
+# would end only the hidden start with its task, so winget and what it started are stopped here, by
+# the rules of Invoke-Watched ($Whole too). Returns the same: @{ code; timedOut; skipped }.
+function Invoke-AsUser([string]$Exe, [string]$Arguments, [int]$TimeoutSec, [string]$Sid, $Task = $null, [bool]$Whole = $false) {
+    $r = @{ code = $null; timedOut = $false; skipped = $false }
     $name = 'Guard and Guide ' + [guid]::NewGuid().ToString('N')
     $hidden = $null
     $t0 = Get-Date
-    $code = $null
-    $how = 'No result within its time limit'
+    $how = ''
     $runExe = $Exe; $runArgs = $Arguments
     try {
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -1190,31 +1289,50 @@ function Invoke-AsUser([string]$Exe, [string]$Arguments, [int]$TimeoutSec, [stri
         if (Test-ConsoleExe $Exe) { $hidden = Get-HiddenCommand $Exe $Arguments $Sid; $Exe = $hidden.exe; $Arguments = $hidden.args }
         if ($Arguments) { $action = New-ScheduledTaskAction -Execute $Exe -Argument $Arguments } else { $action = New-ScheduledTaskAction -Execute $Exe }
         $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds $TimeoutSec)
-        [void](Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Settings $settings -ErrorAction Stop)
+        # No time limit of Windows' own: it would count the time the PC sleeps.
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+        [void](Register-ScheduledTask -TaskName $name -Description 'One update, started by Guard & Guide. It is removed when the update is done.' -Action $action -Principal $principal -Settings $settings -ErrorAction Stop)
         $t0 = Get-Date
         Start-ScheduledTask -TaskName $name -ErrorAction Stop
-        $deadline = $t0.AddSeconds($TimeoutSec + 60)
-        while ((Get-Date) -lt $deadline) {
+        $clock = New-AwakeClock
+        $skippedAt = $null
+        $misses = 0
+        while ($true) {
             Start-Sleep -Seconds 2
-            if ($Task -and $Task.skip) { Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue; $how = 'Stopped: skipped from the window'; return $null }
             $info = Get-ScheduledTaskInfo -TaskName $name -ErrorAction Stop
             $state = (Get-ScheduledTask -TaskName $name -ErrorAction Stop).State
             # 267009: still running; 267011: not run yet.
             if ("$state" -ne 'Running' -and $info.LastRunTime -ge $t0.AddSeconds(-5) -and $info.LastTaskResult -ne 267009 -and $info.LastTaskResult -ne 267011) {
-                $code = ConvertTo-Signed $info.LastTaskResult
-                $how = ''
-                return $code
+                $r.code = ConvertTo-Signed $info.LastTaskResult
+                return $r
+            }
+            $ran = Get-AwakeSeconds $clock
+            $skip = $Task -and $Task.skip
+            if (-not $skip -and $ran -lt $TimeoutSec) { continue }
+            $program = 0
+            if ($hidden) {
+                $program = Get-HiddenProgram $hidden.dir
+                # Not there: it is about to start, or has just ended, which the next look tells.
+                if (-not $program -and ($misses++) -lt 3) { continue }
+            }
+            if ($skip) {
+                if ($null -eq $skippedAt) { $skippedAt = $ran }
+                $atWork = $Whole -or ($program -and (Test-InstallerStarted $program))
+                if (-not $atWork -or $ran -ge $skippedAt + $FinishSec) { $r.skipped = $true; $how = 'Stopped: skipped from the window' }
+            }
+            if (-not $r.skipped -and $ran -ge $TimeoutSec) { $r.timedOut = $true; $how = 'Stopped: it ran past its time limit (' + $TimeoutSec + ' s)' }
+            if ($r.skipped -or $r.timedOut) {
+                if ($program) { Stop-ProcessTree $program } elseif ($hidden) { Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue }
+                return $r
             }
         }
-        return $null
     } catch {
         $how = 'Could not run it: ' + $_.Exception.Message
-        return $null
+        return $r
     } finally {
         try { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue } catch {}
         if ($hidden) { try { [IO.Directory]::Delete($hidden.dir, $true) } catch {} }
-        Write-UpdLogEnd $code $t0 $how
+        Write-UpdLogEnd $r.code $t0 $how
     }
 }
 
@@ -1246,8 +1364,11 @@ function Read-WingetNews($Task, [string]$Text) {
 }
 
 # Like Invoke-Quiet (no window), but passing on news as it comes, and stopping the program with
-# everything it started when the task is skipped. Returns @{ code; timedOut; skipped }.
-function Invoke-Watched($Task, [string]$Exe, [string]$Arguments, [int]$TimeoutSec) {
+# everything it started when the task is skipped. An installer that is already at work ($Whole: the
+# program itself is one) is not cut off, which could leave a broken program: it gets up to
+# $FinishSec to finish. Returns @{ code; timedOut; skipped }.
+$FinishSec = 600
+function Invoke-Watched($Task, [string]$Exe, [string]$Arguments, [int]$TimeoutSec, [bool]$Whole = $false) {
     $r = @{ code = $null; timedOut = $false; skipped = $false }
     $p = $null
     $t0 = Get-Date
@@ -1271,21 +1392,29 @@ function Invoke-Watched($Task, [string]$Exe, [string]$Arguments, [int]$TimeoutSe
         $buf = New-Object char[] 4096
         $read = $p.StandardOutput.ReadAsync($buf, 0, $buf.Length)
         $tail = ''
-        $deadline = (Get-Date).AddSeconds($TimeoutSec)
+        $clock = New-AwakeClock
+        $skippedAt = $null
         $endedAt = $null
         $lastLook = Get-Date
         $open = $true
         while ($true) {
-            if ($Task.skip) { Stop-ProcessTree $p.Id; $r.skipped = $true; return $r }
-            if ((Get-Date) -ge $deadline -and -not $p.HasExited) { Stop-ProcessTree $p.Id; $r.timedOut = $true; return $r }
+            $ran = Get-AwakeSeconds $clock
+            if (-not $p.HasExited) {
+                if ($Task.skip -and $null -eq $skippedAt) {
+                    $skippedAt = $ran
+                    $r.skipped = (-not $Whole -and $Task.stage -ne 'Install' -and -not (Test-InstallerStarted $p.Id) -and -not $p.HasExited)
+                }
+                if ($null -ne $skippedAt -and $ran -ge $skippedAt + $FinishSec) { $r.skipped = $true }
+                $r.timedOut = (-not $r.skipped -and $ran -ge $TimeoutSec)
+                if ($r.skipped -or $r.timedOut) { Stop-ProcessTree $p.Id; return $r }
+            }
             if ($p.HasExited) {
                 if ($null -eq $endedAt) { $endedAt = Get-Date }
                 if (-not $open -or ((Get-Date) - $endedAt).TotalSeconds -ge 10) { break }
             } elseif (($Task.stage -eq 'Download' -or $Task.stage -eq 'Prepare') -and ((Get-Date) - $lastLook).TotalSeconds -ge 3) {
                 # winget may say nothing (or speak another language): an installer it started shows it.
                 $lastLook = Get-Date
-                $kids = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + $p.Id) -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'conhost.exe' })
-                if ($kids.Count -gt 0) { $Task.stage = 'Install'; $Task.percent = $null; $Task.newsAt = Get-Date }
+                if (Test-InstallerStarted $p.Id) { $Task.stage = 'Install'; $Task.percent = $null; $Task.newsAt = Get-Date }
             }
             if (-not $open) { Start-Sleep -Milliseconds 200; continue }
             if (-not $read.Wait(200)) { continue }
@@ -1320,12 +1449,9 @@ function Invoke-Winget($Task, [string]$Arguments, $RunAs, [int]$TimeoutSec) {
     $t0 = Get-Date
     if ($RunAs.asUser) {
         $Task.stage = ''
-        $code = Invoke-AsUser (Get-UserWinget $RunAs.sid) $Arguments $TimeoutSec $RunAs.sid $Task
-        Add-WingetLogs $t0 $RunAs.sid
-        return @{ code = $code; timedOut = $false; skipped = [bool]($Task.skip -and $null -eq $code) }
-    }
-    $r = Invoke-Watched $Task $U.Winget $Arguments $TimeoutSec
-    Add-WingetLogs $t0
+        $r = Invoke-AsUser (Get-UserWinget $RunAs.sid) $Arguments $TimeoutSec $RunAs.sid $Task
+    } else { $r = Invoke-Watched $Task $U.Winget $Arguments $TimeoutSec }
+    Add-WingetLogs $t0 $RunAs.sid
     return @{ code = (ConvertTo-Signed $r.code); timedOut = $r.timedOut; skipped = $r.skipped }
 }
 
@@ -1468,7 +1594,10 @@ function Get-ProgramFolder($E) {
 
 # The program's own processes among those given: in its folder and on someone's desktop, not a
 # service, and not one of the helpers that keep running after it is closed.
-$HelperNames = '(?i)(service|svc|helper|agent|updat|crash|handler|notif|broker|daemon|subprocess|background|watchdog|telemetry|setup|install)'
+$HelperNames = '(?i)(service|svc|helper|agent|updat|crash|handler|notif|broker|daemon|subprocess|background|watchdog|telemetry|setup|install|webview)'
+# Browsers that update beside the running copy, which goes on until it is opened again: they can
+# stay open for an update.
+$UpdatesWhileOpen = '(?i)^(chrome|msedge|brave)\.exe$'
 function Select-AppProcesses($Processes, [string]$Folder, $ServiceIds) {
     $prefix = $Folder.TrimEnd('\') + '\'
     return @($Processes | Where-Object {
@@ -1488,40 +1617,64 @@ function Get-AppProcesses([string]$Folder) {
     } catch { return @() }
 }
 
+# Those of this session: another account's open programs are never closed from here.
+function Get-OwnAppProcesses([string]$Folder) {
+    $here = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    return @(Get-AppProcesses $Folder | Where-Object { $_.SessionId -eq $here })
+}
+
 # Asks the program's windows to close, then stops what is left of it. Services are not touched.
 function Close-AppProcesses([string]$Folder) {
     $asked = $false
-    foreach ($x in @(Get-AppProcesses $Folder)) {
+    foreach ($x in @(Get-OwnAppProcesses $Folder)) {
         try { if ((Get-Process -Id $x.ProcessId -ErrorAction Stop).CloseMainWindow()) { $asked = $true } } catch {}
     }
     if ($asked) {
-        for ($i = 0; $i -lt 10 -and @(Get-AppProcesses $Folder).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+        for ($i = 0; $i -lt 10 -and @(Get-OwnAppProcesses $Folder).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
     }
-    foreach ($x in @(Get-AppProcesses $Folder)) { try { Stop-Process -Id $x.ProcessId -Force -ErrorAction Stop } catch {} }
+    foreach ($x in @(Get-OwnAppProcesses $Folder)) { try { Stop-Process -Id $x.ProcessId -Force -ErrorAction Stop } catch {} }
 }
 
-# An open program is closed only when you say so ("Close it for me"): the step waits up to two
-# minutes for it to be closed, then tries anyway.
+# Whose program is running: the account's name.
+function Get-ProcessUser([int]$Id) {
+    try {
+        $o = Invoke-CimMethod -InputObject (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $Id) -ErrorAction Stop) -MethodName GetOwner -ErrorAction Stop
+        if ($o.User) { return "$($o.User)" }
+    } catch {}
+    return 'someone else'
+}
+
+# An open program is left alone, since its silent installer would close it, unsaved work and all.
+# The step waits up to two minutes for it to be closed, by hand or with "Close it for me" (not
+# again on the second try). Returns '' when it is closed, else that it is open, and for whom when
+# that is another account in its own session.
 function Wait-ProgramClosed($Task, $E, [string]$Name = '') {
+    $Task.closeRequest = $false
     $folder = Get-ProgramFolder $E
-    if (-not $folder) { return }
+    if (-not $folder) { return '' }
     if (-not $Name) { $Name = 'The program' }
-    $deadline = (Get-Date).AddSeconds(120)
+    $here = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    $clock = New-AwakeClock
     try {
         while (-not $Task.skip) {
-            if (@(Get-AppProcesses $folder).Count -eq 0) { return }
+            $open = @(Get-AppProcesses $folder)
+            if ($Task.item.action -eq 'update') { $open = @($open | Where-Object { $_.Name -notmatch $UpdatesWhileOpen }) }
+            if ($open.Count -eq 0) { return '' }
+            $others = @($open | Where-Object { $_.SessionId -ne $here })
+            if ($others.Count -gt 0) { return ('It is open for ' + (Get-ProcessUser $others[0].ProcessId)) }
             if ($Task.closeRequest) {
                 $Task.closeRequest = $false
                 $Task.canClose = $false
                 Set-TaskProgress $Task ('Closing ' + $Name + '...') $null
                 Close-AppProcesses $folder
-                if (@(Get-AppProcesses $folder).Count -eq 0) { return }
+                continue
             }
-            if ((Get-Date) -ge $deadline) { Set-TaskProgress $Task 'It is still open; trying anyway...' $null; return }
+            if ($Task.retried -or (Get-AwakeSeconds $clock) -ge 120) { return 'It is open' }
             $Task.canClose = $true
             Set-TaskProgress $Task ($Name + ' is running (it may be hidden in the tray: the small icons at the bottom right, next to the clock). Right-click its icon there and choose Quit, or press Close it for me.') $null
             Start-Sleep -Seconds 2
         }
+        return ''
     } finally { $Task.canClose = $false; $Task.closeRequest = $false }
 }
 
@@ -1612,6 +1765,22 @@ function Request-Retry($Task, $Rec, $Code, [string]$Message) {
     return $true
 }
 
+# Not done, with something to do about it.
+function Set-NeedsLook($Task, $Rec, [string]$Message) {
+    $Rec.result = 'failed'
+    $Rec.message = Format-CleanText $Message
+    Set-Task $Task 'attention' $Rec.message
+}
+
+# A program that is open is not changed ($Open: from Wait-ProgramClosed): it is tried once more after
+# the others, then left as it is.
+function Set-LeftOpen($Task, $Rec, [string]$Open, [string]$Done) {
+    if (Request-Retry $Task $Rec $null ($Open + '.')) { return }
+    $next = 'Quit it (it may be hidden next to the clock), then try again.'
+    if ($Open -ne 'It is open') { $next = 'Ask them to close it, then try again.' }
+    Set-NeedsLook $Task $Rec ($Open + ', so it was not ' + $Done + '. ' + $next)
+}
+
 function Invoke-ProgramAction($Task) {
     $U = $global:QacCoreUpd
     $P = $Task.item
@@ -1655,13 +1824,10 @@ function Invoke-ProgramUpdate($Task, $P, $Rec) {
     if (-not $U.Winget) { Complete-Program $Task $Rec 'failed' 'winget is not working on this PC, so it cannot be updated here.'; return }
     $entry = Read-UninstallEntry $P
     $before = $null
-    $folder = $null
-    $wasOpen = $false
     if ($entry -and $P.key) {
         $before = $entry.DisplayVersion
-        $folder = Get-ProgramFolder $entry
-        $wasOpen = @(Get-AppProcesses $folder).Count -gt 0
-        Wait-ProgramClosed $Task $entry $P.name
+        $open = Wait-ProgramClosed $Task $entry $P.name
+        if ($open) { Set-LeftOpen $Task $Rec $open 'updated'; return }
     }
     Wait-InstallerIdle $Task 300
     if ($Task.skip) { Set-Skipped $Task; return }
@@ -1674,7 +1840,14 @@ function Invoke-ProgramUpdate($Task, $P, $Rec) {
     $m = Get-ExitMeaning $r.code
     if (($m.kind -eq 'retry' -or $m.kind -eq 'fail') -and -not (Test-Internet)) { $m = @{ kind = 'retry'; message = $NetLostWords } }
     switch ($m.kind) {
-        'nochange' { Complete-Program $Task $Rec 'not-needed' $m.message; return }
+        'nochange' {
+            $now = Read-UninstallEntry $P
+            $have = "$($P.version)"
+            if ($now -and $now.DisplayVersion) { $have = $now.DisplayVersion }
+            if ($P.available -and $have -and (Compare-Version $have $P.available) -lt 0) { Set-NeedsLook $Task $Rec $NoUpdateHere; return }
+            Complete-Program $Task $Rec 'not-needed' $m.message
+            return
+        }
         'retry' { if (Request-Retry $Task $Rec $r.code $m.message) { return }; Complete-Program $Task $Rec 'failed' $m.message; return }
         'fail' {
             if ($r.code -eq -1978334966 -or $r.code -eq -1978334965) { $U.Run.restartNeeded = $true }
@@ -1689,14 +1862,7 @@ function Invoke-ProgramUpdate($Task, $P, $Rec) {
         Set-TaskProgress $Task 'Checking the new version...' $null
         $changed = Wait-NewVersion $Task $P $before
     }
-    # An app the installer started is not left running behind your back.
-    if ($folder -and -not $wasOpen) { Close-AppProcesses $folder }
-    if (-not $changed -and $m.kind -ne 'restart') {
-        $Rec.result = 'failed'
-        $Rec.message = Format-CleanText (Get-UnchangedAdvice $P.name)
-        Set-Task $Task 'attention' $Rec.message
-        return
-    }
+    if (-not $changed -and $m.kind -ne 'restart') { Set-NeedsLook $Task $Rec (Get-UnchangedAdvice $P.name); return }
     $msg = 'Updated'
     if ($P.available) { $msg = 'Updated to ' + $P.available }
     if ($m.kind -eq 'restart') { $U.Run.restartNeeded = $true; $msg += ' (needs a restart)' }
@@ -1704,7 +1870,7 @@ function Invoke-ProgramUpdate($Task, $P, $Rec) {
 }
 
 # Waits for the installed version to change: some installers go on after they return, and some
-# add a new entry beside the old one.
+# add a new entry beside the old one. Skipped: its installer ended well, so it is taken as updated.
 function Wait-NewVersion($Task, $P, [string]$Before) {
     $U = $global:QacCoreUpd
     $sec = 90
@@ -1717,7 +1883,8 @@ function Wait-NewVersion($Task, $P, [string]$Before) {
             $other = @(Get-InstalledPrograms | Where-Object { $_.name -eq $P.name -and $_.version -and (Compare-Version $_.version $P.available) -ge 0 })
             if ($other.Count -gt 0) { return $true }
         }
-        if ($Task.skip -or (Get-Date) -ge $deadline) { return $false }
+        if ($Task.skip) { return $true }
+        if ((Get-Date) -ge $deadline) { return $false }
         Start-Sleep -Seconds 3
     }
 }
@@ -1728,6 +1895,32 @@ function Get-UnchangedAdvice([string]$Name) {
         return ($Name + ' updates itself: open it and let it finish updating.')
     }
     return ('Its installer ran, but the version did not change. Open ' + $Name + ' and let it finish updating, or update it from inside the program.')
+}
+
+# Whether anyone but an administrator could change a file or put another in its place: by their
+# rights on it, on its folder, and to rename or delete what is in the folders above.
+function Test-OpenToOthers([string]$File) {
+    # SYSTEM, Administrators and Windows' own installer.
+    $trusted = '^S-1-5-(18|32-544|80-956008885-3418522649-1831038044-1853292631-2271478464)$'
+    $can = [Security.AccessControl.FileSystemRights]
+    $sid = [Security.Principal.SecurityIdentifier]
+    # (The first number is Windows' general "all" and "write" rights.)
+    $swap = 0x50000000 -bor [int]($can::Delete -bor $can::DeleteSubdirectoriesAndFiles -bor $can::ChangePermissions -bor $can::TakeOwnership)
+    try {
+        $path = [IO.Path]::GetFullPath($File)
+        for ($level = 0; $path; $level++) {
+            if ($level -eq 0) { $acl = [IO.File]::GetAccessControl($path) } else { $acl = [IO.Directory]::GetAccessControl($path) }
+            if ($acl.GetOwner($sid).Value -notmatch $trusted) { return $true }
+            $need = $swap
+            if ($level -lt 2) { $need = $swap -bor [int]$can::WriteData }
+            foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
+                if ($rule.AccessControlType -ne 'Allow' -or ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }
+                if ($rule.IdentityReference.Value -notmatch $trusted -and ([int]$rule.FileSystemRights -band $need)) { return $true }
+            }
+            $path = [IO.Path]::GetDirectoryName($path)
+        }
+        return $false
+    } catch { return $true }
 }
 
 function Invoke-ProgramRemoval($Task, $P, $Rec) {
@@ -1751,7 +1944,16 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
         return
     }
     if (-not $P.key) { Complete-Program $Task $Rec 'failed' 'It is not in the list of installed programs.'; return }
-    Wait-ProgramClosed $Task $entry $P.name
+    # Its own uninstaller, and files its command names, would run as administrator (winget runs it too).
+    if (-not $runAs.asUser -and @('quiet', 'inno', 'nsis', 'chromium', 'open') -contains $rm.kind) {
+        $files = @($rm.exe) + @([regex]::Matches("$($rm.args)", '(?i)"([a-z]:\\[^"]+)"|(?<![^\s=,])([a-z]:\\[^\s",]+)') | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value })
+        if (@($files | Where-Object { [IO.File]::Exists($_) -and (Test-OpenToOthers $_) }).Count -gt 0) {
+            Complete-Program $Task $Rec 'failed' 'Its uninstaller is in a folder anyone on this PC can change, so this app does not run it. Remove it in Settings > Apps.'
+            return
+        }
+    }
+    $open = Wait-ProgramClosed $Task $entry $P.name
+    if ($open) { Set-LeftOpen $Task $Rec $open 'removed'; return }
     Wait-InstallerIdle $Task 300
     if ($Task.skip) { Set-Skipped $Task; return }
     $restart = $false
@@ -1765,7 +1967,7 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
         if ($m.kind -eq 'ok' -or $m.kind -eq 'restart') {
             # winget's uninstaller may hand over to a copy of itself: wait for the entry to go,
             # and never start a second uninstaller while one may still be running.
-            $gone = Wait-EntryGone $P 180 $Task
+            $gone = Wait-EntryGone $P 180
             if ($Task.skip -and -not $gone) { Set-Skipped $Task; return }
             if ($gone) {
                 $msg = 'Removed'
@@ -1791,8 +1993,7 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
     if ($rm.kind -eq 'open') { Set-TaskProgress $Task 'Its uninstaller is open on screen. Finish it there.' $null }
     else { Set-TaskProgress $Task 'Running its uninstaller...' $null }
     $code = $null
-    if ($runAs.asUser) { $code = Invoke-AsUser $rm.exe $rm.args 1800 $runAs.sid $Task }
-    elseif ($rm.kind -eq 'open' -and -not (Test-ConsoleExe $rm.exe)) {
+    if ($rm.kind -eq 'open' -and -not $runAs.asUser -and -not (Test-ConsoleExe $rm.exe)) {
         $t0 = Get-Date
         Write-UpdLogRun $rm.exe $rm.args 'opened on screen'
         try {
@@ -1802,15 +2003,18 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
             $psi.UseShellExecute = $true
             $proc = [System.Diagnostics.Process]::Start($psi)
             if ($proc) {
+                # Skipped: its window stays open, to be finished or closed there.
                 $until = (Get-Date).AddMinutes(30)
                 while (-not $proc.WaitForExit(500) -and -not $Task.skip -and (Get-Date) -lt $until) {}
-                if ($proc.HasExited) { $code = $proc.ExitCode } else { $code = 0; if ($Task.skip) { Stop-ProcessTree $proc.Id } }
+                if ($proc.HasExited) { $code = $proc.ExitCode } else { $code = 0 }
                 $proc.Dispose()
             }
             Write-UpdLogEnd $code $t0
         } catch { $code = $null; Write-UpdLogEnd $null $t0 ('Could not run it: ' + $_.Exception.Message) }
     } else {
-        $q = Invoke-Watched $Task $rm.exe $rm.args 1800
+        # Not on a screen: it is not cut off when it is skipped.
+        $unseen = ($rm.kind -ne 'open' -or (Test-ConsoleExe $rm.exe))
+        if ($runAs.asUser) { $q = Invoke-AsUser $rm.exe $rm.args 1800 $runAs.sid $Task $unseen } else { $q = Invoke-Watched $Task $rm.exe $rm.args 1800 $true }
         if ($q.skipped) { Set-Skipped $Task; return }
         if (-not $q.timedOut) { $code = ConvertTo-Signed $q.code } else { $code = 0 }
     }
@@ -1823,7 +2027,7 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
     }
     $wait = 180
     if ($rm.kind -eq 'open') { $wait = 600; Set-TaskProgress $Task 'Waiting for its uninstaller to finish. If you closed or cancelled it, choose Skip this one in the ... menu.' $null }
-    $gone = Wait-EntryGone $P $wait $Task
+    $gone = Wait-EntryGone $P $wait $(if ($rm.kind -eq 'open') { $Task })
     if ($Task.skip -and -not $gone) { Set-Skipped $Task; return }
     if ($gone) {
         $msg = 'Removed'
@@ -1846,7 +2050,9 @@ function Get-PlanTasks($Plan, $Facts) {
     # A program needs a name; an update also needs winget's id for it (or is reported missing).
     $progs = @($Plan.programs | Where-Object { $_ -and "$($_.name)".Trim() -ne '' })
     foreach ($p in @($progs | Where-Object { $_.action -eq 'remove' })) { & $add 'program' ('Remove ' + $p.name) $p }
-    foreach ($p in @($progs | Where-Object { $_.action -eq 'update' -and ("$($_.id)".Trim() -ne '' -or $_.missing) })) { & $add 'program' ('Update ' + $p.name) $p }
+    # winget's own update (App Installer) comes last: the others need winget.
+    $ups = @($progs | Where-Object { $_.action -eq 'update' -and ("$($_.id)".Trim() -ne '' -or $_.missing) })
+    foreach ($p in @($ups | Where-Object { $_.id -ne 'Microsoft.AppInstaller' }) + @($ups | Where-Object { $_.id -eq 'Microsoft.AppInstaller' })) { & $add 'program' ('Update ' + $p.name) $p }
     if ($Plan.office -and $Facts.office) { & $add 'office' 'Update Microsoft Office' $null }
     if ($Plan.windowsUpdates) { & $add 'windows' $(if ($Plan.includeDrivers) { 'Install Windows updates and drivers' } else { 'Install Windows updates' }) $null }
     if ($Plan.vendor -and $Facts.vendor) { & $add 'drivers' ('Update drivers and firmware (' + $VendorTool[$Facts.vendor] + ')') $null }
@@ -1949,6 +2155,8 @@ function New-VerifiedRestorePoint([string]$Description) {
         return @{ ok = $true; message = 'Made a restore point' }
     }
     if (-not $why) { $why = 'Windows did not make it' }
+    # Short enough that the advice after it is not cut off.
+    if ($why.Length -gt 120) { $why = $why.Substring(0, 117).TrimEnd() + '...' }
     return @{ ok = $false; message = 'Could not make a restore point (' + $why.TrimEnd('.') + ')'; help = 'Check that System Protection is on for drive ' + $env:SystemDrive + ' (search Start for "Create a restore point"), then try again.' }
 }
 
@@ -2003,6 +2211,7 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
     $other = New-Object System.Text.StringBuilder
     $errRead = $null
     $how = ''
+    $flashing = $false
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
@@ -2021,11 +2230,14 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
         # has ended (a program it started may hold the output open).
         $read = $p.StandardOutput.ReadLineAsync()
         $endedAt = $null
-        $deadline = (Get-Date).AddSeconds($LimitSec)
+        $clock = New-AwakeClock
         $timedOut = $false
+        $flashing = $false
         while ($true) {
-            if ((Get-Date) -gt $deadline -and -not $p.HasExited) {
-                Stop-ProcessTree $p.Id
+            if ((Get-AwakeSeconds $clock) -gt $LimitSec -and -not $p.HasExited) {
+                # A BIOS or firmware update is never cut off: it goes on by itself.
+                $flashing = ($Key -eq 'drivers' -and $last -and "$($last.message)" -match '(?i)BIOS|firmware')
+                if (-not $flashing) { Stop-ProcessTree $p.Id }
                 $timedOut = $true
                 break
             }
@@ -2054,7 +2266,8 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
         }
         [void]$p.WaitForExit(10000)
         if ($global:QacCoreUpd.LogFile) {
-            if ($timedOut) { $how = 'Stopped: it ran past its time limit (' + $LimitSec + ' s)' } elseif (-not $p.HasExited) { $how = 'Still running when its output ended' }
+            if ($flashing) { $how = 'Left running: it ran past its time limit (' + $LimitSec + ' s) with firmware work going on' }
+            elseif ($timedOut) { $how = 'Stopped: it ran past its time limit (' + $LimitSec + ' s)' } elseif (-not $p.HasExited) { $how = 'Still running when its output ended' }
             $code = $null
             if ($p.HasExited) { $code = $p.ExitCode }
             $out = $other.ToString()
@@ -2067,10 +2280,7 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
             $limit = ('{0} seconds' -f $LimitSec)
             if ($LimitSec % 3600 -eq 0) { $limit = ('{0} hours' -f ($LimitSec / 3600)) }
             $step.message = ('It did not finish within {0} and was stopped. Run the update step again, or update by hand.' -f $limit)
-            # Stopped while BIOS or firmware work may have been going on: never "restart the PC".
-            if ($Key -eq 'drivers' -and $last -and "$($last.message)" -match '(?i)BIOS|firmware') {
-                $step.message = 'Firmware update status is uncertain. Do not restart or turn off this PC. The update tool was stopped part-way.'
-            }
+            if ($flashing) { $step.message = 'Firmware update status is uncertain. Do not restart or turn off this PC. The update tool is still working.' }
         } elseif ($last -and "$($last.state)" -notin @('done', 'bypassed', 'attention', 'ready')) {
             # Its last line was progress ("Downloading 2 of 5..."): it stopped part-way, and that
             # line is not what happened.
@@ -2090,6 +2300,7 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
             $step.state = $state
             $step.message = Format-CleanText $last.message
             $Task.noop = ("$($last.state)" -eq 'bypassed' -or ($state -eq 'done' -and $step.message -match $NoopPattern))
+            $Task.leftAlone = ($step.message -match $LeftAlonePattern)
         } else {
             $step.message = ('It ended without saying whether it worked (exit code {0}). Run the update step again, or update by hand.' -f $p.ExitCode)
         }
@@ -2097,7 +2308,8 @@ function Invoke-QacCoreScript($Task, [string]$Key, [string]$File, [string]$Argum
         $step.message = 'Could not run: ' + $_.Exception.Message
         Write-UpdLogEnd $null $t0 $step.message
     } finally {
-        if ($p) { try { $p.Dispose() } catch {} }
+        # One left running keeps its output open, so writing to it does not fail.
+        if ($flashing) { $U.LeftRunning = $p } elseif ($p) { try { $p.Dispose() } catch {} }
     }
     # A firmware update that may still be running: nothing offers to restart the PC.
     if ($step.message -match $FirmwareHoldPattern) { $U.PowerHold = $true }
@@ -2170,45 +2382,83 @@ function Start-Windows11Setup($Task, $Source, [bool]$SkipCheck) {
     }
 }
 
-# Restarts the PC as the Start menu does: a program with unsaved work can stop it and ask.
+# Restarts the PC as the Start menu does: a program with unsaved work can stop it and ask. Returns
+# '', or why Windows did not.
 function Restart-QacCorePC {
     Say '  Restarting... (a program with unsaved work may ask first)'
-    [void](Invoke-Quiet ([IO.Path]::Combine($env:SystemRoot, 'System32\shutdown.exe')) '/r /t 0' 30)
+    $r = Invoke-Quiet ([IO.Path]::Combine($env:SystemRoot, 'System32\shutdown.exe')) '/r /t 0' 30
+    if ($r.code -eq 0) { return '' }
+    if ($r.code -ne 1191) { return 'Windows did not restart. Restart it from the Start menu.' }
+    # 1191: another account is signed in too, and may have work open.
+    $here = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    $who = @()
+    try { $who = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='explorer.exe'" -ErrorAction Stop | Where-Object { $_.SessionId -ne $here } | ForEach-Object { Get-ProcessUser $_.ProcessId } | Select-Object -Unique) } catch {}
+    $names = 'Someone else is'
+    if ($who.Count -eq 1) { $names = $who[0] + ' is' } elseif ($who.Count -gt 1) { $names = ($who -join ' and ') + ' are' }
+    return ($names + ' also signed in to this PC. Ask them to save their work and sign out, then press Restart now again. Or restart from the Start menu.')
 }
-function Save-Run {
+# Whether runs are kept. SaveDryRun is for tests only: a dry run is saved (marked dryRun) so the
+# file can be checked.
+function Test-SavesRuns {
     $U = $global:QacCoreUpd
-    # SaveDryRun is for tests only: a dry run is saved (marked dryRun) so the file can be checked.
-    if (($U.DryRun -and -not $U.SaveDryRun) -or -not $U.DataDir -or -not [IO.Directory]::Exists($U.DataDir)) { return }
+    return ((-not $U.DryRun -or $U.SaveDryRun) -and $U.DataDir -and [IO.Directory]::Exists($U.DataDir))
+}
+# The runs in update.json. A damaged file is kept beside it under another name, never overwritten.
+function Read-SavedRuns {
+    $U = $global:QacCoreUpd
     $file = [IO.Path]::Combine($U.DataDir, 'update.json')
-    $runs = @()
-    if ([IO.File]::Exists($file)) {
-        $text = $null
-        # Antivirus may hold the file for a moment.
-        for ($i = 0; $i -lt 3 -and $null -eq $text; $i++) {
-            try { $text = [IO.File]::ReadAllText($file, $U.Utf8) } catch { Start-Sleep -Seconds 1 }
-        }
-        if ($null -eq $text) { throw 'update.json could not be read, so it was left as it is.' }
-        $old = $null
-        try { $old = $text | ConvertFrom-Json } catch {}
-        if ($old -and $null -ne $old.runs) {
-            # This run's entry (saved after an earlier task) is replaced; earlier runs are kept.
-            $runs = @(@($old.runs) | Where-Object { $_ -and -not ($_.id -and $_.id -eq $U.Run.id) })
-        } else {
-            # Damaged: kept beside it under another name, never overwritten.
-            [IO.File]::Move($file, [IO.Path]::Combine($U.DataDir, ('update (unreadable {0}).json' -f (Get-Date -Format 'yyyy-MM-dd HHmmss'))))
-        }
+    if (-not [IO.File]::Exists($file)) { return @() }
+    $text = $null
+    # Antivirus may hold the file for a moment.
+    for ($i = 0; $i -lt 3 -and $null -eq $text; $i++) {
+        try { $text = [IO.File]::ReadAllText($file, $U.Utf8) } catch { Start-Sleep -Seconds 1 }
     }
-    $runs += $U.Run
-    $json = ConvertTo-Json -InputObject @{ version = 1; runs = $runs } -Depth 8
+    if ($null -eq $text) { throw 'update.json could not be read, so it was left as it is.' }
+    $old = $null
+    try { $old = $text | ConvertFrom-Json } catch {}
+    if ($old -and $null -ne $old.runs) { return @(@($old.runs) | Where-Object { $_ }) }
+    [IO.File]::Move($file, [IO.Path]::Combine($U.DataDir, ('update (unreadable {0}).json' -f (Format-Stamp (Get-Date) 'yyyy-MM-dd HHmmss'))))
+    return @()
+}
+function Write-SavedRuns($Runs) {
+    $U = $global:QacCoreUpd
+    $file = [IO.Path]::Combine($U.DataDir, 'update.json')
+    $json = ConvertTo-Json -InputObject @{ version = 1; runs = @($Runs) } -Depth 8
     $tmp = $file + '.tmp'
     [IO.File]::WriteAllText($tmp, $json, $U.Utf8)
     if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
     [IO.File]::Move($tmp, $file)
 }
+function Save-Run {
+    $U = $global:QacCoreUpd
+    if (-not (Test-SavesRuns)) { return }
+    # This run's entry (saved after an earlier task) is replaced; earlier runs are kept.
+    $runs = @(Read-SavedRuns | Where-Object { -not ($_.id -and $_.id -eq $U.Run.id) })
+    if (-not $U.DryRun) {
+        # Choices made before there was any run (see Save-Choice) belong to this first one.
+        foreach ($c in @($runs | Where-Object { $_.id -eq 'choices' })) { $U.Run.programs = @($c.programs) + $U.Run.programs }
+        $runs = @($runs | Where-Object { $_.id -ne 'choices' })
+    }
+    Write-SavedRuns ($runs + $U.Run)
+}
+# Keeps a choice at once, whether or not Start is pressed: 'ignore' (not suggested again) or 'keep'
+# (suggested again). It is added to the last run in update.json; before the first run, to an entry
+# of its own (marked dryRun, so it is not taken for a run).
+function Save-Choice($P, [string]$Action) {
+    if (-not (Test-SavesRuns)) { return }
+    try {
+        $runs = @(Read-SavedRuns)
+        $last = @($runs | Where-Object { $_.dryRun -ne $true -or $_.id -eq 'choices' })[-1]
+        if (-not $last) { $last = [pscustomobject]@{ id = 'choices'; dryRun = $true }; $runs += $last }
+        $programs = @($last.programs | Where-Object { $_ }) + @{ name = $P.name; id = $P.id; action = $Action; version = $P.version; available = $P.available; result = 'done'; code = $null; message = '' }
+        Add-Member -InputObject $last -MemberType NoteProperty -Name 'programs' -Value $programs -Force
+        Write-SavedRuns $runs
+    } catch { Say ('  Could not save the choice: ' + $_.Exception.Message) 'Yellow' }
+}
 # Saves the run so far, so a stop or power cut part-way still leaves a record of what was done.
 function Save-Progress {
     $U = $global:QacCoreUpd
-    $U.Run.finishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $U.Run.finishedAt = Get-IsoNow
     try { Save-Run } catch {
         if (-not $U.SaveWarned) { $U.SaveWarned = $true; Say ('  Could not save update.json: ' + $_.Exception.Message) 'Yellow' }
     }
@@ -2233,6 +2483,8 @@ function Invoke-PlanTask($T, $Facts) {
     $T.startedAt = Get-Date
     $T.newsAt = $T.startedAt
     $T.state = 'running'
+    # winget's folder changes when App Installer is updated.
+    if ("$($U.Winget)" -match '\\' -and -not [IO.File]::Exists($U.Winget)) { $U.Winget = Find-Winget }
     try {
         switch ($T.kind) {
             'restore' { New-QacCoreRestorePoint $T }
@@ -2247,7 +2499,7 @@ function Invoke-PlanTask($T, $Facts) {
             }
             'office' { Invoke-QacCoreScript $T 'office' 'office_update.ps1' '' }
             'windows' {
-                $wa = '-Mode Install -BypassWsus'
+                $wa = '-Mode Install'
                 if ($T.title -match 'drivers') { $wa += ' -IncludeDrivers' }
                 Invoke-QacCoreScript $T 'windows-updates' 'windows_update.ps1' $wa
             }
@@ -2256,8 +2508,15 @@ function Invoke-PlanTask($T, $Facts) {
                 Invoke-QacCoreScript $T 'drivers' 'vendor_driver_update.ps1' ''
             }
             'win11' {
-                $U.Run.finishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-                Start-Windows11Setup $T $Facts.win11 ($Facts.win11Verdict -ne 'yes')
+                if ($U.PowerHold) {
+                    # Its setup restarts the PC.
+                    $hold = 'Not started: a firmware update may still be finishing. Leave this PC on for at least an hour, restart it, then start the upgrade again.'
+                    $U.Run.steps += @{ key = 'win11'; state = 'attention'; message = $hold }
+                    Set-Task $T 'attention' $hold
+                } else {
+                    $U.Run.finishedAt = Get-IsoNow
+                    Start-Windows11Setup $T $Facts.win11 ($Facts.win11Verdict -ne 'yes')
+                }
             }
         }
     } catch {
@@ -2268,6 +2527,8 @@ function Invoke-PlanTask($T, $Facts) {
         Set-Task $T 'failed' $msg
     }
     if ($T.state -eq 'running') { Set-Task $T 'done' $T.detail }
+    # "Ignore" was chosen too late to stop it: it is still not suggested again.
+    if ($T.skip -eq 'ignore' -and $T.rec -and $T.rec.action -ne 'ignore' -and -not $T.retry) { Add-IgnoreRecord $T.item }
     Write-UpdLogResult $T
     if ($T.kind -eq 'restore') { $U.Run.steps += @{ key = 'restore-point'; state = $T.state; message = $T.detail } }
 }
@@ -2283,20 +2544,22 @@ function Invoke-Retries($List, $Facts) {
     $List.Clear()
 }
 
+function Add-IgnoreRecord($P) {
+    $global:QacCoreUpd.Run.programs += @{ name = $P.name; id = $P.id; action = 'ignore'; version = $P.version; available = $P.available; result = 'done'; code = $null; message = 'Ignored: not suggested again' }
+}
+
 function Invoke-Plan($Tasks, $Facts, $Sync) {
     $U = $global:QacCoreUpd
-    $U.Run = @{ id = [guid]::NewGuid().ToString('N'); startedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = ''; computer = $env:COMPUTERNAME; steps = @(); programs = @(); restartNeeded = $false; dryRun = [bool]$U.DryRun }
+    $U.Run = @{ id = [guid]::NewGuid().ToString('N'); startedAt = (Get-IsoNow); finishedAt = ''; computer = $env:COMPUTERNAME; steps = @(); programs = @(); restartNeeded = $false; dryRun = [bool]$U.DryRun }
     $U.Refreshed = $false
     $U.RestoreOk = $false
     $U.PowerHold = $false
     if ($null -eq $U.SignedIn) { $U.SignedIn = Get-SignedInSids }
     Start-UpdLog $Tasks
-    if (-not $U.DryRun) { Remove-StaleTasks }
+    if (-not $U.DryRun) { Set-StayAwake $true; Remove-StaleTasks }
     try {
         # Programs left alone from now on (chosen on the first screen).
-        foreach ($x in @($U.Ignores)) {
-            if ($x) { $U.Run.programs += @{ name = $x.name; id = $x.id; action = 'ignore'; version = $x.version; available = $x.available; result = 'done'; code = $null; message = 'Ignored: not suggested again' } }
-        }
+        foreach ($x in @($U.Ignores)) { if ($x) { Add-IgnoreRecord $x } }
         $retry = New-Object System.Collections.ArrayList
         foreach ($t in $Tasks) {
             if ($t.kind -ne 'program' -and $retry.Count -gt 0) { Invoke-Retries $retry $Facts; Save-Progress }
@@ -2307,6 +2570,7 @@ function Invoke-Plan($Tasks, $Facts, $Sync) {
         if ($retry.Count -gt 0) { Invoke-Retries $retry $Facts }
         Save-Progress
     } finally {
+        Set-StayAwake $false
         Write-UpdLog ''
         Write-UpdLog ('Finished. Restart needed: ' + $(if ($U.Run.restartNeeded) { 'yes' } else { 'no' }))
         $U.LogFile = $null

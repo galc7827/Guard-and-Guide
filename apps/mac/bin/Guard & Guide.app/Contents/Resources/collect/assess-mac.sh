@@ -18,7 +18,7 @@
 # Works on macOS 10.12 and later: bash 3.2 and built-in tools only. No administrator
 # password needed.
 
-QAC_CORE_VERSION="2.7.0"
+QAC_CORE_VERSION="2.8.0"
 
 QUICK=0
 SCAN_FILE=""
@@ -49,10 +49,22 @@ NET_URL="${QAC_NET_URL:-http://captive.apple.com/hotspot-detect.html}"
 
 # ----------------------------------------------------------------- helpers --
 
-# Whether the internet can be reached (5 seconds at most). Without curl, say yes.
+# Whether the internet can be reached (5 seconds at most). Without curl, say yes. Where it can only be reached
+# through the web proxy of the network settings, curl and Homebrew are told of it: they do not look there.
+net_page() { curl -fsS --max-time 5 "$NET_URL" 2>/dev/null < /dev/null | grep -q Success; }
+web_proxy() {
+  scutil --proxy 2>/dev/null | awk -v k="$1" '$1 == (k "Enable") { on = $3 } $1 == (k "Proxy") { h = $3 } $1 == (k "Port") { p = $3 }
+    END { if (on == 1 && h ~ /^[A-Za-z0-9._-]+$/ && p ~ /^[0-9]*$/) print "http://" h (p == "" ? "" : ":" p) }'
+}
 net_ok() {
+  local p s
   command -v curl >/dev/null 2>&1 || return 0
-  curl -fsS --max-time 5 "$NET_URL" 2>/dev/null < /dev/null | grep -q Success
+  net_page && return 0
+  p=$(web_proxy HTTP); s=$(web_proxy HTTPS)
+  [ -n "$p$s" ] || return 1
+  [ -z "$p" ] || export http_proxy="$p"
+  [ -z "$s" ] || export https_proxy="$s"
+  net_page
 }
 
 BS='\'
@@ -370,7 +382,11 @@ MEMBYTES=$(sysctl -n hw.memsize 2>/dev/null)
 RAMGB=""
 case "$MEMBYTES" in ''|*[!0-9]*) ;; *) RAMGB=$((MEMBYTES / 1073741824)) ;; esac
 FIRMWARE=$(pkey "$HW" boot_rom_version)
-MARKETING=$(defaults read com.apple.SystemProfiler "CPU Names" 2>/dev/null | awk -F' = ' 'NF > 1 { v = $2; sub(/;$/, "", v); gsub(/"/, "", v); print v; exit }')
+# This Mac's own name in these settings, by the last characters of its serial number: the names of the
+# Macs a person had before come along to a new one (Migration Assistant).
+MARKETING=$(defaults read com.apple.SystemProfiler "CPU Names" 2>/dev/null | awk -F' = ' -v s="${SERIAL:8}" '
+  { k = $1; gsub(/[ \t"]/, "", k) }
+  s != "" && index(k, s "-") == 1 { v = $2; sub(/;$/, "", v); gsub(/"/, "", v); print v; exit }')
 # Apple silicon Macs keep the full name, e.g. "Mac mini (2024)", in the device tree.
 [ -n "$MARKETING" ] || MARKETING=$(ioreg -rc IOPlatformDevice -k product-name 2>/dev/null | sed -n 's/.*"product-name" = <"\([^"]*\)">.*/\1/p' | head -n 1)
 case "$MODEL_ID" in MacBook*) CHASSIS=laptop ;; *) CHASSIS=desktop ;; esac
@@ -382,7 +398,7 @@ js manufacturer "Apple"
 js model "$(pkey "$HW" machine_name)"
 js marketingName "$MARKETING"
 js modelId "$MODEL_ID"
-js serial "$(pkey "$HW" serial_number)"
+js serial "$SERIAL"
 js cpu "$CPU"
 jn cpuCores "$(sysctl -n hw.physicalcpu 2>/dev/null)"
 js arch "$ARCH"
@@ -442,15 +458,20 @@ jc
 section "Storage"
 DI=$(diskutil info -plist / 2>/dev/null)
 PARENT=$(pkey "$DI" ParentWholeDisk)
-PSTORE=$(pkey "$DI" APFSPhysicalStore)
 PHYS="$PARENT"
-[ -n "$PSTORE" ] && PHYS=$(printf '%s' "$PSTORE" | sed 's/s[0-9]*$//')
+CS_DISKS=""
+# APFS names the real disks the startup disk is on: one, or the two of a Fusion Drive.
+PSTORE=$(printf '%s\n' "$DI" | awk '
+  /<key>APFSPhysicalStore<\/key>/ { f = 1 }
+  f && match($0, /<string>disk[0-9]+/) { d = substr($0, RSTART + 8, RLENGTH - 8); f = 0; if (!s[d]++) print d }')
+if [ -n "$PSTORE" ]; then
+  PHYS=${PSTORE%%"$NL"*}
+  [ "$PHYS" = "$PSTORE" ] || CS_DISKS="$PSTORE"
 # Core Storage (FileVault on Mac OS X 10.12 and earlier, Fusion Drives, some 10.13 hard disks):
 # the startup disk is a virtual one with no health status. The real disks are the ones it is
 # built on, which "diskutil list" names ("Logical Volume on disk0s2, disk1s2") and "diskutil info"
 # lists under "PV UUID".
-CS_DISKS=""
-if [ -z "$PSTORE" ] && [ -n "$PARENT" ]; then
+elif [ -n "$PARENT" ]; then
   CS_DISKS=$(diskutil list "$PARENT" 2>/dev/null | sed -n 's/^.*Logical Volume on \(disk[0-9].*\)$/\1/p' | head -n 1 | tr ',' '\n')
   [ -n "$CS_DISKS" ] || CS_DISKS=$(diskutil info "$PARENT" 2>/dev/null | awk '
       /PV UUID/ { f = 1 }
@@ -1011,12 +1032,12 @@ elif [ -n "$TMPD" ] && [ -d "$TMPD" ]; then
   [ "$AU_BREW" = "done" ] && [ -s "$TMPD/brew-outdated.json" ] && BREW_JSON="$TMPD/brew-outdated.json"
   [ "$AU_INDEX" = "ok" ] && [ -s "$TMPD/cask-index.json" ] && IDX_JSON="$TMPD/cask-index.json"
 fi
-AU_OK=""; AU_B=0; AU_I=0
+AU_OK=""; AU_B=0; AU_I=0; AU_N=0
 AU_TXT="$TMPD/app-updates.txt"
 if [ "$BREW_JSON$IDX_JSON" != "--" ] && js_ok; then
   printf '[%s]\n' "$APPS_UPD" > "$TMPD/apps.json"
-  run_js helper -o "$AU_TXT" appupdates "$TMPD/apps.json" "$IDX_JSON" "$OS_VER" "$BREW_JSON" > /dev/null 2>&1 < /dev/null
-  [ -f "$AU_TXT" ] && IFS="$US" read -r AU_OK AU_B AU_I < "$AU_TXT"
+  run_js helper -o "$AU_TXT" appupdates "$TMPD/apps.json" "$IDX_JSON" "$OS_VER" "$BREW_JSON" "$ARCH" "$SCRIPT_DIR/rules.json" > /dev/null 2>&1 < /dev/null
+  [ -f "$AU_TXT" ] && IFS="$US" read -r AU_OK AU_B AU_I AU_N < "$AU_TXT"
 fi
 [ "$AU_OK" = "OK" ] || { AU_B=0; AU_I=0; }
 # Which answered: Homebrew (it names what it installed), else the public list alone.
@@ -1036,6 +1057,8 @@ else
     done) [ "$AU_B" = "1" ] || AU_DETAIL="Homebrew could not check" ;;
   esac
   [ "$AU_I" = "1" ] || [ "$INDEX_FILE" = "none" ] || AU_DETAIL="${AU_DETAIL:+$AU_DETAIL; }Homebrew's public app list could not be downloaded, so only Homebrew's programs were checked"
+  # An app that two entries of the list fit, or (macOS 10.15 and older) one whose newest version may not run here.
+  [ "${AU_N:-0}" = "0" ] || AU_DETAIL="${AU_DETAIL:+$AU_DETAIL; }some programs could not be compared with their newest version"
 fi
 jo appUpdates
 js tool "$AU_TOOL"
@@ -1108,10 +1131,13 @@ if [ -f "$HOSTS_FILE" ]; then
         if ((ip == "127.0.0.1" || ip == "::1" || ip == "255.255.255.255" || ip == "fe80::1%lo0") &&
             (h == "localhost" || h == "localhost.localdomain" || h == "broadcasthost" || h == "ip6-localhost" || h == "ip6-loopback" || h == "local")) continue
         n++
-        if (n <= 50) print ip t $i
+        # Lines that send a website somewhere else are kept first (up to 50 lines in all): a long list of blocked
+        # websites (127.x, 0.0.0.0) or of devices at home must not hide one (as Assess-Windows.ps1).
+        if (tolower(ip) !~ /^(127\.|0\.0\.0\.0$|::1?$|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.|fe80:|f[cd][0-9a-f][0-9a-f]:)/) { if (++a <= 50) print ip t $i }
+        else if (m < 50) near[++m] = ip t $i
       }
     }
-    END { print "#total" t n + 0 }' "$HOSTS_FILE" 2>/dev/null)
+    END { for (i = 1; i <= m && a + i <= 50; i++) print near[i]; print "#total" t n + 0 }' "$HOSTS_FILE" 2>/dev/null)
   HOSTS_TOTAL=$(printf '%s\n' "$HOSTS_LINES" | awk -F'\t' '$1 == "#total" { print $2 }')
   jn total "$HOSTS_TOTAL"
   ja entries
@@ -1134,16 +1160,24 @@ $1
 EOF
 }
 ACT_IF=$(route -n get default 2>/dev/null | awk '/interface:/ { print $2; exit }')
-ACT_NAME=""
-if [ -n "$ACT_IF" ]; then
-  ACT_PORT=$(networksetup -listallhardwareports 2>/dev/null | awk -v d="$ACT_IF" '/^Hardware Port:/ { p = substr($0, 16) } $1 == "Device:" && $2 == d { print p; exit }')
-  case "$ACT_PORT" in
-    *Wi-Fi*|*AirPort*|*WiFi*) ACT_NAME="Wi-Fi" ;;
-    *Ethernet*) ACT_NAME="Ethernet" ;;
-    '') ACT_NAME="$ACT_IF" ;;
-    *) ACT_NAME="$ACT_PORT" ;;
-  esac
-fi
+ACT_NAME="$ACT_IF"
+PORTS=$(networksetup -listallhardwareports 2>/dev/null | awk '/^Hardware Port:/ { p = substr($0, 16) } $1 == "Device:" { print $2 " " p }')
+# With a VPN this is the VPN's own (utun4): the connection under it is the Wi-Fi, or else another port, that
+# has an address.
+case "$ACT_IF" in
+  utun*|ipsec*|ppp*)
+    ACT_NAME="a VPN"
+    for d in $(printf '%s\n' "$PORTS" | awk '/Wi-Fi|AirPort|WiFi/ { print $1 }') $(printf '%s\n' "$PORTS" | awk '{ print $1 }'); do
+      if [ -n "$(ipconfig getifaddr "$d" 2>/dev/null)" ]; then ACT_IF="$d"; break; fi
+    done ;;
+esac
+ACT_PORT=$(printf '%s\n' "$PORTS" | awk -v d="$ACT_IF" '$1 == d { print substr($0, length($1) + 2); exit }')
+case "$ACT_PORT" in
+  '') ;;
+  *Wi-Fi*|*AirPort*|*WiFi*) ACT_NAME="Wi-Fi" ;;
+  *Ethernet*) ACT_NAME="Ethernet" ;;
+  *) ACT_NAME="$ACT_PORT" ;;
+esac
 js active "$ACT_NAME"
 WIFI_REC=""
 if [ "$ACT_NAME" = "Wi-Fi" ]; then
@@ -1230,9 +1264,10 @@ TM_LB=$(tmutil latestbackup 2>&1)
 tm_denied "$TM_LB"
 TM_LATEST=$(printf '%s\n' "$TM_LB" | sed -n 's/.*\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)-\([0-9]\{2\}\)\([0-9]\{2\}\)\([0-9]\{2\}\).*/\1T\2:\3:\4/p' | tail -n 1)
 if [ -z "$TM_LATEST" ]; then
+  # (Each backup disk has a list of its own: the newest date of all of them.)
   TM_LATEST=$(defaults read /Library/Preferences/com.apple.TimeMachine Destinations 2>/dev/null \
-    | awk '/SnapshotDates/ { f = 1; next } f && /\)/ { f = 0 } f' | tail -n 1 \
-    | sed -n 's/.*"\([0-9-]*\) \([0-9:]*\) +0000".*/\1T\2Z/p')
+    | awk '/SnapshotDates/ { f = 1; next } f && /\)/ { f = 0 } f' \
+    | sed -n 's/.*"\([0-9-]*\) \([0-9:]*\) +0000".*/\1T\2Z/p' | sort | tail -n 1)
 fi
 # The settings file is there but cannot be opened: blocked by macOS privacy protection.
 TM_PLIST="$R/Library/Preferences/com.apple.TimeMachine.plist"

@@ -6,7 +6,7 @@
 	<dict>
 		<key>Resources/AppIcon.icns</key>
 		<data>
-		wduEtN/W4h24QpJiMjk3/cj3+Mk=
+		K+df6GT5RjT+l11VjHsAVwKzEwE=
 		</data>
 		<key>Resources/app/engine.js</key>
 		<data>
@@ -18,19 +18,19 @@
 		</data>
 		<key>Resources/app/password.js</key>
 		<data>
-		PiqeVoYSWSB1HIM6oEk1e1RiBOE=
+		nkwiS14arfwRuPcdtu+XIONlsDw=
 		</data>
 		<key>Resources/collect/assess-mac.sh</key>
 		<data>
-		t7QKNQgUzzJc3gdVfii1fIlkE0w=
+		Xy+57bilk6Yrr6uYw9DB6OA3fdA=
 		</data>
 		<key>Resources/collect/mac-update/extensions.js</key>
 		<data>
-		4Q2e00c8IJxayCS18sW4N8jqoKI=
+		e57pEXp8S/37kiZMdwd4+h4is9M=
 		</data>
 		<key>Resources/collect/mac-update/helper.js</key>
 		<data>
-		wZ47yOVSdAfdaPhAiJgu2/wcc+Q=
+		8ZrIL+bHNRdQZXgcWIyff0R6ksE=
 		</data>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
 		<data>
@@ -54,11 +54,11 @@
 		</data>
 		<key>Resources/qac/mac/reminder.sh</key>
 		<data>
-		nbF9yHkAf4N77Wpe8g8r7OrgUNc=
+		uKBfk9kWn16TrPHnOYV84t4FB+o=
 		</data>
 		<key>Resources/qac/shared/lessons.json</key>
 		<data>
-		aiyMTOe4ZdTb6K+gLT9pn2cnO3g=
+		hzXSuc+Itzb5gNrLkVFN3nbpLmM=
 		</data>
 	</dict>
 	<key>files2</key>
@@ -67,7 +67,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			TYB+d4YM++i4Byo5hywfDLIolW8TSizl4oJBLSaNIPg=
+			2DxlKYSu2umMiYqwKPTGYXqretk3U5u0kEqZcvhjBBY=
 			</data>
 		</dict>
 		<key>Resources/app/engine.js</key>
@@ -88,28 +88,28 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			nRf7AO6JE/2T5Xrt7D+O/c2NpV2LSY+nPXZw/+Bigz0=
+			vyO/kLy4bR6dxdIwwwmi1MGLDJ2jStScYbo/mjaP1Ck=
 			</data>
 		</dict>
 		<key>Resources/collect/assess-mac.sh</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			1PjSGoqmXbTRZl2iWOkg5mHdW+p4EP59HLha6yciU/M=
+			LtUkNi+kyZUqbJOrm6mZ+sShmExyPRFoUNy8JBQlhqc=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/extensions.js</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			zUATyQOSBJerJqu0LMoOcsjMH8TN8jgkUmx8Uxqb0pU=
+			hkkBd+3zg1lpBP0p7c00GuBKejWwOXYSbvts17qka+8=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/helper.js</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Bwiry5WiJHohWiBqF+chRi1vX3pGQWnxkv4hCXXxRI0=
+			ApheLqlL1weFTm7p2OEEd2NzeE+VFByVp2SqIwPruX8=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
@@ -151,14 +151,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			tqoob/c1dnFSZFa9AwjQucEU9JYq9xlF/QJMY6w9Seo=
+			3cQI8F4utwzL4/pGn1S8B39UslFap4MenXIgWwjugVU=
 			</data>
 		</dict>
 		<key>Resources/qac/shared/lessons.json</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			hH1ma65mlEbVqSYDKj/a9RXJf8yGszbWcEJn4N3RmFM=
+			KA0G96Lfa7ICNktrULEldpJoBof1ECinamv8wYozSMs=
 			</data>
 		</dict>
 	</dict>

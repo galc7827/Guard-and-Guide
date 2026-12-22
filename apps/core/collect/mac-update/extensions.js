@@ -189,7 +189,8 @@ function doChromium(browser, dir, out, state) {
           if (h && !seen['$' + h]) { seen['$' + h] = true; notif.push(h); }
         }
       }
-      td = getPath(prefs, ['default_search_provider_data', 'template_url_data']);
+      // On most Macs the browser keeps it in Secure Preferences, where other programs cannot change it unseen.
+      td = getPath(sprefs, ['default_search_provider_data', 'template_url_data']) || getPath(prefs, ['default_search_provider_data', 'template_url_data']);
       sn = get(td, 'short_name');
       su = get(td, 'url');
       out.push(['P', browser, p, typeof sn === 'string' ? clean(sn) : '', typeof su === 'string' ? urlHost(su) : '', notif.join(',')].join(US));

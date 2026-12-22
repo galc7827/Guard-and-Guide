@@ -27,7 +27,7 @@ NAME="Guard & Guide"
 XNAME="Guard &amp; Guide"
 EXE="Guard and Guide"
 APP="$DEST/$NAME.app"
-VERSION="2.7.0"
+VERSION="2.8.0"
 
 mkdir -p "$DEST"
 rm -rf "$APP"
@@ -94,6 +94,8 @@ $ICONKEY
   <string>$XNAME asks programs to quit before it updates them, and asks Finder to move programs you remove to the Trash.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright (c) 2026 Craft and Logic Studio</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>

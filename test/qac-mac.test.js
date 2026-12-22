@@ -79,7 +79,7 @@ test('apps/mac: the app is native (no web view), draws the shared report model a
   for (const v of ['QAC_DATA_DIR', 'QAC_AGENTS_DIR', 'QAC_TEST_SAVE_TO', 'QAC_QUICK', 'QAC_UPDATE_DRY_RUN']) assert.ok(all.includes(v), v);
   // The reminder: only with --reminder, only when it is on, and only when the computer was not
   // checked recently (that day, under 6 days or under 25 days, by how often it is set).
-  assert.match(all, /@"--reminder"/);
+  assert.match(all, /if \(argc >= 2 && strcmp\(argv\[1\], "--reminder"\) == 0\) return \[d remind\];/);
   assert.match(all, /uninstall-qac-mac\.sh/, "Settings runs the installer's uninstaller");
   assert.match(all, /historydetail/, "History opens one check or update");
   assert.match(all, /if \(!\[st\[@"reminder"\] boolValue\] \|\| QRecentCheck\(st\[@"reminderEvery"\], \[self lastCheckDate\], \[NSDate date\]\)\)/);
@@ -218,7 +218,7 @@ test('apps/mac: the Passwords page keeps what is typed to itself (shared/PASSWOR
   assert.match(main, /\[s hasPrefix:@"pw"\] \? @"> pw \(not logged\)"/);
   // The box takes at most 64 characters: a huge paste is cut there before it is checked.
   assert.match(code, /#define PW_MAX 64\b/);
-  assert.match(code, /- \(void\)pwChanged \{\s*\[self pwCap\];\s*\[self pwRender:YES\];/);
+  assert.match(code, /- \(void\)pwChanged \{\s*\[self pwCap\];\s*if \(gByExample && gAdded && [^\n]*\) \[self pwSetShown:NO\];\s*else \[self pwRender:YES\];/);
   assert.match(code, /- \(void\)pwCap \{[\s\S]{0,200}if \(t\.length <= PW_MAX\) return;[\s\S]{0,300}substringToIndex:keep/);
   // No right-click menu, Look Up, speech, prediction or Writing Tools for the shown box.
   for (const k of ['- (NSMenu *)menuForEvent:(NSEvent *)e { return nil; }', '- (void)quickLookWithEvent:(NSEvent *)e {}', '- (void)startSpeaking:(id)s { NSBeep(); }', '@"setInlinePredictionType:"', '@"setWritingToolsBehavior:"', 'NoAssist(t);']) assert.ok(code.includes(k), k);
@@ -294,7 +294,12 @@ test('reminder.sh: writes the LaunchAgent (10:00 daily, weekly or on day 1 to 28
     assert.equal(on.status, 0, on.stderr);
     const text = read(plist);
     assert.match(text, /<key>Label<\/key>\s*<string>com\.qac\.macupdater\.reminder<\/string>/);
-    assert.match(text, /<string>\/usr\/bin\/open<\/string>\s*<string>-a<\/string>\s*<string>\/Applications\/Guard &amp; Guide\.app<\/string>\s*<string>--args<\/string>\s*<string>--reminder<\/string>/);
+    // It runs the app's own program: "open" only brings an app that is open to the front, with no notice. It names the
+    // app it belongs to, so that macOS lists it (Login Items) as Guard & Guide.
+    const build = read(path.join(MAC, 'build-app.sh'));
+    assert.ok(build.includes('EXE="Guard and Guide"') && build.includes('<string>com.qac.macupdater</string>'), 'the program and the id that build-app.sh gives the app');
+    assert.match(text, /<key>AssociatedBundleIdentifiers<\/key>\s*<string>com\.qac\.macupdater<\/string>/);
+    assert.match(text, /<key>ProgramArguments<\/key>\s*<array>\s*<string>\/Applications\/Guard &amp; Guide\.app\/Contents\/MacOS\/Guard and Guide<\/string>\s*<string>--reminder<\/string>\s*<\/array>/);
     assert.match(text, /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Day<\/key>\s*<integer>15<\/integer>\s*<key>Hour<\/key>\s*<integer>10<\/integer>/);
     assert.match(text, /<key>RunAtLoad<\/key>\s*<false\/>/);
     assert.equal(bash(sh, ['status'], env).stdout.trim(), 'on 15');
@@ -322,6 +327,33 @@ test('reminder.sh: writes the LaunchAgent (10:00 daily, weekly or on day 1 to 28
     assert.equal(fs.existsSync(plist), false);
     assert.equal(bash(sh, ['status'], env).stdout.trim(), 'off');
     assert.equal(bash(sh, ['on'], env).status, 2, 'it needs the app');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('reminder.sh: says so when macOS does not take the reminder (launchctl stood in for, never the real one)', { skip }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-rem2-'));
+  try {
+    const log = path.join(dir, 'log.txt'), agents = path.join(dir, 'Library', 'LaunchAgents');
+    fs.mkdirSync(agents, { recursive: true });
+    // A shell function stands in for launchctl: found before any program, so the real one is never asked.
+    const stub = `launchctl() { echo "$1" >> "$CK_LOG"; case "$1" in print) [ -f "$HOME/loaded" ] ;; bootstrap|load) [ -z "$CK_REFUSE" ] && : > "$HOME/loaded" ;; bootout|unload) [ -f "$HOME/loaded" ] && rm -f "$HOME/loaded" ;; esac; }; export -f launchctl; bash "$0" "$@"`;
+    const run = (args, extra) => {
+      fs.rmSync(log, { force: true });
+      const env = Object.assign({}, process.env, { HOME: posix(dir), CK_LOG: posix(log), CK_REFUSE: '' }, extra);
+      delete env.QAC_AGENTS_DIR;
+      const r = spawnSync(bashPath, ['-c', stub, posix(path.join(MAC, 'reminder.sh')), ...args], { encoding: 'utf8', timeout: 60000, env });
+      return [r.status, lines(log)];
+    };
+    const file = path.join(agents, 'com.qac.macupdater.reminder.plist');
+    let [code, asked] = run(['on', '/Applications/Guard & Guide.app', '1']);
+    assert.deepEqual([code, asked.includes('bootstrap'), asked[asked.length - 1]], [0, true, 'print'], 'taken: loaded, and looked for afterwards');
+    [code] = run(['on', '/Applications/Guard & Guide.app', '1'], { CK_REFUSE: '1' });
+    assert.equal(code, 1, 'refused (the old one is gone): the app is told');
+    assert.ok(fs.existsSync(file), 'the file stays, so that it can be allowed in Login Items');
+    [code] = run(['off']);
+    assert.deepEqual([code, fs.existsSync(file)], [0, false]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -731,6 +763,19 @@ test('build-app.sh: on a Mac it makes a universal native app for macOS 10.12 or 
       assert.ok(fs.existsSync(path.join(res, f)), f);
     }
     assert.equal(spawnSync('/usr/bin/codesign', ['--verify', '--deep', app]).status, 0, 'the seal is good');
+    // The reminder, as the LaunchAgent starts it (--check-only: nothing shows; 10 when the notice would).
+    const data = path.join(dir, 'data'), agents = path.join(dir, 'agents');
+    const remind = () => spawnSync(exe, ['--reminder', '--check-only'], { timeout: 20000, env: Object.assign({}, process.env, { QAC_DATA_DIR: data, QAC_AGENTS_DIR: agents }) }).status;
+    assert.equal(remind(), 0, 'off for a person who did not turn it on');
+    write(path.join(agents, 'com.qac.macupdater.reminder.plist'), '<plist/>');
+    assert.equal(remind(), 10, 'on, and never checked');
+    const t = new Date(), p2 = (n) => String(n).padStart(2, '0');
+    const check = path.join(data, 'checks', t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate()) + ' ' + p2(t.getHours()) + p2(t.getMinutes()) + p2(t.getSeconds()));
+    write(path.join(check, 'scan.json'), '{}');
+    assert.equal(remind(), 0, 'not right after a check');
+    fs.rmSync(check, { recursive: true });
+    write(path.join(data, 'settings.json'), '{"reminder":false}');
+    assert.equal(remind(), 0, 'off');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -779,7 +824,7 @@ const AI_URLS = [
 // Top to bottom, each one Objective-C string as the source writes it (c-cedilla as \u00e7).
 const AI_WORDS = [
   'Learn about AI',
-  'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
+  'A free online course, paid for by the Government of Canada, explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
   'FREE COURSE',
   'AI for All: Essentials for Canadians',
   'Free', 'Online',
@@ -795,6 +840,7 @@ const AI_WORDS = [
   'The Future of AI in Canada', 'How Canadians can help shape what comes next.',
   'Is it really from the Government of Canada?',
   'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.',
+  'Guard & Guide is not part of the Government of Canada or of Amii. This page only points you to their course.',
   'See the Government of Canada page',
   'Opens ised-isde.canada.ca in your web browser.',
   'Good to know:',
@@ -1079,16 +1125,22 @@ test('apps/mac: the words match the Windows app: section counts, an app\'s advic
   // The full report's rows: the Windows app's counts ("All good" only when every check passed).
   const row = between(pages, '// Its counts, in the Windows app\'s words', 'QMakeLineIcon(r, open');
   assert.match(row, /if \(items\.count && nPass == \(NSInteger\)items\.count\) \[pills addObject:@\[@"All good", @"good"\]\];/);
-  assert.match(row, /if \(nFail\) \[pills addObject:@\[nFail == 1 \? @"1 problem" : \[NSString stringWithFormat:@"%ld problems", \(long\)nFail\], @"problem"\]\];/);
+  assert.match(row, /if \(nFail\) \[pills addObject:@\[\[NSString stringWithFormat:@"%ld to fix", \(long\)nFail\], @"problem"\]\];/);
   for (const [w, k] of [['good', 'good'], ['to look at', 'attention'], ['to note', 'neutral'], ['not known', 'neutral']]) {
     assert.ok(row.includes('@"%ld ' + w + '"') && row.includes(', @"' + k + '"]'), w);
     assert.ok(win.includes(') ' + w + '"), \'' + k + '\''), 'Windows: ' + w);
   }
   assert.ok(win.includes("[void]$pills.Add(@('All good', 'good'))"));
   assert.ok(!pages.includes('@"Not all checked"'), 'not a word of its own');
-  // A flagged app: the verdict's advice, then why, as Windows (Get-QacProgramWhy).
-  assert.match(pages, /@\{@"remove": @"Consider removing it", @"ask": @"Check that you want it", @"update": @"Update it"\}\[QStr\(p\[@"verdict"\]\)\]/);
-  assert.ok(win.includes("$say = @{ remove = 'Consider removing it'; ask = 'Check that you want it'; update = 'Update it' }"));
+  // A flagged app: the verdict's advice, then why, as Windows (Get-QacProgramWhy), on the page and in the saved report.
+  const model = read(path.join(SRC, 'QacModel.m'));
+  assert.match(between(model, 'NSString *QAppWhy(', '\n}\n'), /@\{@"remove": @"Consider removing it\.", @"ask": @"Check that you want it\.", @"update": @"Update it\."\}\[QStr\(p\[@"verdict"\]\)\]/);
+  for (const w of ["remove = 'Consider removing it", "ask = 'Check that you want it", "update = 'Update it"]) assert.ok(win.includes(w), 'Windows: ' + w);
+  assert.ok(pages.includes('QAppName(p)') && pages.includes('QAppWhy(p)') && model.includes('QHTML(QAppName(p)), QHTML(QAppWhy(p))'));
+  // Something unwanted: calm words, amber as on Windows, never red.
+  assert.ok(pages.includes('if ([k isEqualToString:@"pup"]) return @"You may not want this";'));
+  assert.ok(upd.includes('if ([k isEqualToString:@"pup"]) return @[@"You may not want this", @"attention"];'));
+  assert.ok(!between(upd, 'static NSArray *Badge(', '\n}\n').includes('@"problem"'));
   // What changed: each fix by name ("Fixed: Firewall"), as Windows; never "3 things fixed".
   assert.match(pages, /for \(id fx in fixed\) if \(QStr\(fx\)\.length\) \[items addObject:@\[@"pass", \[@"Fixed: " stringByAppendingString:QStr\(fx\)\]\]\];/);
   assert.ok(!pages.includes('things fixed'));
@@ -1297,7 +1349,7 @@ test('apps/mac: --run-js gives the same answers as node, writes files, and refus
 test('apps/mac: the changes card names every cause of a score change, and every tile names a second problem', () => {
   const pages = read(path.join(SRC, 'QacPages.m'));
   const ba = between(pages, '// ---- before and after', '// ---- what needs your attention');
-  for (const [key, dot, words] of [['better', 'pass', 'Better: '], ['nowCounted', 'pass', 'Now in the score: '], ['worse', 'fail', 'Worse: '],
+  for (const [key, dot, words] of [['better', 'pass', 'Better: '], ['nowCounted', 'pass', 'Now in the score: '], ['worse', 'warn', 'Worse: '],
     ['leftAlone', 'info', 'Left as they are, by choice: '], ['notCounted', 'info', 'Not in the score this time: ']]) {
     assert.ok(ba.includes('for (id x in list(@"' + key + '")) if (QStr(x).length) [items addObject:@[@"' + dot + '", [@"' + words + '" stringByAppendingString:QStr(x)]]];'), key);
   }
@@ -1360,7 +1412,8 @@ test('apps/mac: "Need a hand?": the card over the version, or a small sign where
   assert.match(c, /Box\(c, name, @"Name", 60, [\s\S]*Box\(c, email, @"Email address", 300, /);
   assert.match(c, /if \(self\.contactInfo\) QBtn\(c, @"Remove", 1, self, @selector\(contactRemove:\)/, 'Remove only when someone is set');
   assert.match(between(c, '- (void)contactChanged {', '\n}\n'), /self\.contactInfo = \[self readContact\];[\s\S]*\[self placeContact\];/);
-  assert.match(c, /NSAccessibilityAnnouncementRequestedNotification/, 'VoiceOver says the note');
+  assert.match(between(c, '- (void)contactSay:', '\n}\n'), /\[self announce:t\];/, 'VoiceOver says the note');
+  assert.match(between(main, '- (void)announce:', '\n}\n'), /NSAccessibilityAnnouncementRequestedNotification/);
   assert.match(h, /@interface QApp \(Contact\)/);
   // test control: through the page's own boxes and buttons
   assert.match(main, /if \(\[self contactTest:s\]\) continue;/);
@@ -1379,28 +1432,34 @@ test('apps/mac: About: a small button at the end of the Settings footer and the 
   assert.match(h, /#define QAC_VERSION @"\d+\.\d+\.\d+"\n\/\/ [^\n]*\n#define QAC_RELEASE_DATE @"\d{4}-\d{2}-\d{2}"\n/);
   // Settings: the footer line, then a small teal word-only "About" at its end
   const foot = between(pages, '  // a small "About" at the end of the footer line', '[self endColumn:');
-  assert.match(foot, /NSButton \*ab = \[NSButton buttonWithTitle:@"About" target:self action:@selector\(aboutPressed:\)\];\s*ab\.bordered = NO;/);
-  assert.match(foot, /initWithString:@"About" attributes:@\{NSFontAttributeName: QF\(13, YES\), NSForegroundColorAttributeName: QC\(kQGreen\)\}\]/);
-  assert.match(foot, /ab\.frame = NSMakeRect\(QW - ab\.frame\.size\.width, y - 1,/, 'at the end of the line');
+  assert.match(foot, /NSButton \*ab = WordButton\(col, @"About", self, @selector\(aboutPressed:\), y - 1\);/);
+  assert.match(foot, /\[ab setFrameOrigin:NSMakePoint\(QW - ab\.frame\.size\.width, y - 1\)\];/, 'at the end of the line');
+  const words = between(pages, 'static NSButton *WordButton(', '\n}\n');
+  assert.match(words, /b\.bordered = NO;[\s\S]*initWithString:title attributes:@\{NSFontAttributeName: QF\(13, YES\), NSForegroundColorAttributeName: QC\(kQGreen\)\}\]/);
   assert.match(foot, /QLine\(col, @"Made to help keep your Mac safe and up to date", QF\(13, NO\), QC\(kQText4\), QW - 404 - ab\.frame\.size\.width - 12, y, 400, NSTextAlignmentRight\);/, 'the footer words end before it');
   // the app menu: "About Guard & Guide" first, the same sheet (never the standard panel)
   assert.match(main, /static NSString \*const kName = @"Guard & Guide";/);
-  assert.match(main, /\[appMenu addItemWithTitle:\[@"About " stringByAppendingString:kName\] action:@selector\(aboutPressed:\) keyEquivalent:@""\]\.target = self;\s*\[appMenu addItem:\[NSMenuItem separatorItem\]\];\s*\[appMenu addItemWithTitle:\[@"Hide "/);
+  assert.match(main, /\[appMenu addItemWithTitle:\[@"About " stringByAppendingString:kName\] action:@selector\(aboutPressed:\) keyEquivalent:@""\]\.target = self;\s*\[appMenu addItem:\[NSMenuItem separatorItem\]\];\s*self\.settingsItem = /);
   assert.ok(!main.includes('orderFrontStandardAboutPanel'), 'never the standard About panel');
   // the sheet: its own small one (an alert's words are not centred before macOS 11), every line
   // centred, the icon on top, Close (Return or Escape)
   const about = between(main, '- (void)aboutPressed:(id)s {', '\n}\n');
   assert.match(about, /if \(!self\.win \|\| self\.win\.attachedSheet\) return;/, 'never over another question');
   assert.match(about, /NSString \*line = QAboutVersion\(QAC_RELEASE_DATE\);/);
-  assert.ok(about.includes('NSArray *texts = @[[kName stringByAppendingString:@" for Mac"], line, @"Checks this Mac, helps keep it up to date, and teaches how to stay safe online.",\n                     @"Your checks stay on this Mac. They are never sent anywhere.", @"Free and open source, under the MIT License.",\n                     @"Craft and Logic Studio"];'), 'its words, exactly, in this order');
+  assert.deepEqual([...between(about, 'NSArray *texts = @[', '];').matchAll(/(line|@"([^"]*)")(?=,|\s*$|\])/g)].map((m) => m[2] || m[1]), [' for Mac', 'line',
+    'Checks this Mac, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this Mac. They are never sent anywhere.',
+    'It has no ads and nothing to buy. No one from Guard & Guide will ever call you.',
+    'It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.',
+    'Free to use and share, under the MIT License.', 'Craft and Logic Studio'], 'its words, exactly, in this order');
   assert.match(about, /NSImageView \*icon = \[NSImageView imageViewWithImage:\[NSApp applicationIconImage\]\];/);
-  for (let k = 0; k < 6; k++) assert.match(about, new RegExp('NSTextField \\*t' + k + ' = AboutLine\\(v, texts\\[' + k + '\\],'), 'line ' + k + ' is a centred line');
-  assert.match(about, /NSTextField \*t4 = AboutLine\(v, texts\[4\], QF\(13, NO\), QC\(kQText3\), NSMaxY\(t3\.frame\) \+ 10, iw\);/, 'the licence: a secondary line under the others');
-  assert.match(about, /NSTextField \*t5 = AboutLine\(v, texts\[5\], QF\(13, NO\), QC\(kQText4\), NSMaxY\(t4\.frame\) \+ 20, iw\);/, 'the credit: a line of its own, a little apart');
-  assert.match(about, /self\.aboutCredit = t5;/);
-  assert.match(about, /QButton \*b = QBtn\(v, @"Close", 0, self, @selector\(aboutClose:\), 0, NSMaxY\(t5\.frame\) \+ 22\);\s*\[b setFrameOrigin:NSMakePoint\(floor\(\(w - b\.frame\.size\.width\) \/ 2\), b\.frame\.origin\.y\)\];\s*b\.keyEquivalent = @"\\r";/);
+  for (let k = 0; k < 8; k++) assert.match(about, new RegExp('NSTextField \\*t' + k + ' = AboutLine\\(v, texts\\[' + k + '\\],'), 'line ' + k + ' is a centred line');
+  assert.match(about, /NSTextField \*t6 = AboutLine\(v, texts\[6\], QF\(13, NO\), QC\(kQText3\), NSMaxY\(t5\.frame\) \+ 10, iw\);/, 'the licence: a secondary line under the others');
+  assert.match(about, /NSTextField \*t7 = AboutLine\(v, texts\[7\], QF\(13, NO\), QC\(kQText4\), NSMaxY\(t6\.frame\) \+ 20, iw\);/, 'the credit: a line of its own, a little apart');
+  assert.match(about, /self\.aboutCredit = t7;/);
+  assert.match(about, /QButton \*b = QBtn\(v, @"Close", 0, self, @selector\(aboutClose:\), 0, NSMaxY\(t7\.frame\) \+ 22\);\s*\[b setFrameOrigin:NSMakePoint\(floor\(\(w - b\.frame\.size\.width\) \/ 2\), b\.frame\.origin\.y\)\];\s*b\.keyEquivalent = @"\\r";/);
   assert.equal((about.match(/QBtn\(/g) || []).length, 1, 'one button');
-  assert.match(about, /\[self\.win beginSheet:p completionHandler:/, 'a sheet on the window');
+  assert.match(about, /\[self openSheet:v name:/);
+  assert.match(between(main, '- (void)openSheet:', '\n}\n'), /\[self\.win beginSheet:p completionHandler:/, 'a sheet on the window');
   const line = between(main, 'static NSTextField *AboutLine(', '\n}\n');
   assert.match(line, /ps\.alignment = NSTextAlignmentCenter;/);
   assert.match(line, /t\.selectable = NO;/);
@@ -1483,4 +1542,274 @@ test('apps/mac: work in progress follows itself (Updates, its search, the check)
   // test control: "scroll Y" is the person scrolling; state shows what is followed
   assert.match(main, /\[s hasPrefix:@"scroll "\]\) \{ \[self followUserScrolled\];/);
   assert.match(main, /follow=%@ paused=%d live=%d idle=%\.0f y=%\.0f view=%\.0f-%\.0f row=%@/);
+});
+
+// ------------------------------------------------------------------ words, the reminder, the keyboard
+test('apps/mac: the exact words of the sidebar, Privacy, How the score works, Homebrew and the Trash; the copyright line', () => {
+  const main = read(path.join(SRC, 'QacMain.m')), pages = read(path.join(SRC, 'QacPages.m')), upd = read(path.join(SRC, 'QacUpdates.m'));
+  for (const [src, w] of [
+    [main, 'Helps keep this Mac up to date and teaches you to stay safe online'],
+    [pages, 'Your checks stay on this Mac and are never sent anywhere, not even to the makers of this app.'],
+    [pages, 'What a check notes: this Mac\'s name, model and serial number; its macOS version, drives, battery and security settings; its accounts and when they were last used; its apps; its Wi-Fi and network settings; its backup; and, from its web browsers, only their add-ons, search engine and the websites allowed to send notifications.'],
+    [pages, 'It never reads your documents, photos, email, saved passwords, browsing history or cookies. It uses the internet only to look for the updates and to get the ones you choose, from Apple and the makers of your apps.'],
+    [main, 'The score is Guard & Guide\'s own. It does not come from Apple.'],
+    [main, 'A: 90 to 100. B: 80 to 89. C: 65 to 79. D: 50 to 64. F: below 50.'],
+    [upd, 'Homebrew is a free program that installs and updates apps. It is made by volunteers, not by Apple or by Guard & Guide. This downloads its newest version (about 150 MB) and installs it. macOS asks for the Mac\'s password.'],
+    [upd, 'Removed apps go to the Trash, except apps that Homebrew installed: those are deleted.']
+  ]) assert.ok(src.includes('@"' + w + '"') || src.includes(w + '"'), w);
+  // How the score works: from the report and from the Help menu; its grades are the engine's
+  assert.ok(pages.includes('@"How the score works", self, @selector(scorePressed:)') && main.includes('addItemWithTitle:@"How the score works" action:@selector(scorePressed:)'));
+  assert.ok(read(path.join(ROOT, 'apps', 'core', 'app', 'engine.js')).includes("pct >= 90 ? 'A' : pct >= 80 ? 'B' : pct >= 65 ? 'C' : pct >= 50 ? 'D' : 'F'"), 'when the grades change, the words must too');
+  assert.match(read(path.join(MAC, 'build-app.sh')), /<key>NSHumanReadableCopyright<\/key>\n  <string>Copyright \(c\) 2026 Craft and Logic Studio<\/string>/);
+});
+
+test('apps/mac: the reminder is a short program of its own: its notice shows over the app that is open, and Check now goes to this copy of it', () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const remind = between(main, '- (int)remind {', '\n}\n'), open = between(main, '- (void)openToCheck {', '\n}\n');
+  assert.ok(remind.indexOf('return 0;') < remind.indexOf('[NSApplication sharedApplication]'), 'nothing starts when there is nothing to say');
+  assert.match(remind, /if \(!\[st\[@"reminder"\] boolValue\] \|\| QRecentCheck\(/);
+  assert.match(open, /bundleURL\.path\.stringByResolvingSymlinksInPath isEqualToString:b\.bundlePath\.stringByResolvingSymlinksInPath/);
+  assert.match(open, /postNotificationName:kCheckNow object:b\.bundlePath\.stringByResolvingSymlinksInPath/);
+  assert.match(main, /selector:@selector\(checkNow:\) name:kCheckNow object:\[NSBundle mainBundle\]\.bundlePath\.stringByResolvingSymlinksInPath\]/, 'another copy of the app is not told');
+  assert.match(between(main, '- (void)checkNow:', '\n}\n'), /if \(!self\.win\.attachedSheet\) \[self startCheck:NO thenUpdates:NO\];/, 'a question on the window is answered first');
+  // Settings says when macOS did not take it, and the switch shows what is true
+  assert.match(read(path.join(SRC, 'QacPages.m')), /self\.saveFailed/);
+});
+
+test('apps/mac: the keyboard and VoiceOver reach what a click does; the Mac stays awake while it works', () => {
+  const ui = read(path.join(SRC, 'QacUI.m')), main = read(path.join(SRC, 'QacMain.m'));
+  for (const c of ['QRow', 'QButton', 'QNav', 'QSwitch']) {
+    const body = between(ui, '@implementation ' + c, '\n@end');
+    assert.match(body, /acceptsFirstResponder \{ return self\.(action|isEnabled) && !ByMouse\(\); \}/, c + ': reached with Tab, and a click takes the keyboard from nothing');
+    assert.match(body, /KeyRing\(|drawFocusRingMask/, c + ': shows where the keyboard is');
+  }
+  for (const c of ['QRow', 'QButton', 'QNav']) assert.match(between(ui, '@implementation ' + c, '\n@end'), /- \(void\)keyDown:\(NSEvent \*\)e \{\s*if \([^\n]*!PressKey\(e\)\) \[super keyDown:e\];\s*else if \(!e\.isARepeat\)/, c + ': Space and Return press it once');
+  assert.match(between(main, '- (void)keepAwake {', '\n}\n'), /self\.checkRunning \|\| \(self\.updWorking && !self\.updEnded\)[\s\S]*beginActivityWithOptions:NSActivityUserInitiated[\s\S]*endActivity:_awake/);
+});
+
+test('apps/mac: a failed check is tried again from its own page; the update step tells when it ended', () => {
+  const main = read(path.join(SRC, 'QacMain.m')), pages = read(path.join(SRC, 'QacPages.m')), upd = read(path.join(SRC, 'QacUpdates.m'));
+  assert.match(pages, /if \(failed\) \[self setBarText:@"Nothing on your Mac was changed\." main:@"Try again" mainOn:YES second:/);
+  assert.match(main, /isEqualToString:@"checking"\] && self\.checkFailed\) \{/);
+  assert.ok(upd.includes('[@"Finished " stringByAppendingString:Str(end[@"at"])]'), 'the time it ended, not the time it is now');
+  // offline, then online: only while the choices are there does the page wait to start them
+  assert.match(upd, /self\.updStarting = self\.D != nil;/);
+});
+
+// ------------------------------------------------------------------ the app's own code, asked on a Mac
+// Its sources are built once with a small program that answers questions (JSON in, JSON out); nothing is shown.
+const macOnly = process.platform !== 'darwin' && 'needs a Mac (clang)';
+const PROBE = `#undef main
+#import "Qac.h"
+@interface Presses : NSObject
+@property NSInteger n;
+@end
+@implementation Presses
+- (void)press:(id)s { self.n++; }
+@end
+@interface QApp (Probe)
+- (void)takeOldData;
+- (NSDictionary *)buildPlan;
+- (NSAlert *)confirmAlert;
+@end
+// The words of a page, and those that do not fit in their place.
+static void Words(NSView *v, NSMutableArray *all, NSMutableArray *cut) {
+  for (NSView *x in v.subviews) {
+    if (x.hidden) continue;
+    if ([v isKindOfClass:[QCard class]] && (NSMaxY(x.frame) > v.bounds.size.height + 1 || NSMaxX(x.frame) > v.bounds.size.width + 1)) [cut addObject:[NSString stringWithFormat:@"outside its card: %@ %@", x.class, NSStringFromRect(x.frame)]];
+    NSTextField *t = [x isKindOfClass:[NSTextField class]] && !((NSTextField *)x).editable ? (NSTextField *)x : nil;
+    if (t) {
+      NSSize z = [t.cell cellSizeForBounds:NSMakeRect(0, 0, t.cell.wraps ? t.frame.size.width : 100000, 100000)];
+      if (z.width > t.frame.size.width + 1 || z.height > t.frame.size.height + 1) [cut addObject:t.stringValue];
+      [all addObject:t.stringValue];
+    } else if ([x isKindOfClass:[NSButton class]]) [all addObject:[NSString stringWithFormat:@"[%@]", ((NSButton *)x).title]];
+    Words(x, all, cut);
+  }
+}
+int main(int argc, const char *argv[]) {
+  @autoreleasepool {
+    NSDictionary *in = [NSJSONSerialization JSONObjectWithData:[[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile] options:NSJSONReadingMutableContainers error:nil];
+    NSMutableDictionary *out = [@{@"calendar": [NSCalendar currentCalendar].calendarIdentifier} mutableCopy];
+    NSArray *(^each)(NSString *, id (^)(id)) = ^(NSString *k, id (^f)(id)) { NSMutableArray *a = [NSMutableArray array]; for (id x in in[k]) [a addObject:f(x)]; return a; };
+    out[@"dates"] = each(@"dates", ^id (NSString *d) { return @[QNiceDate(d), QAgo(d), QLastChecked(d), QDayMonth(d), QWhen(d), QShortDay(d)]; });
+    out[@"next"] = @[QNextReminder(@"month", 5, 1, nil), QNextReminder(@"day", 5, 1, nil)];
+    out[@"items"] = each(@"items", ^id (NSDictionary *i) { return QItemTexts(i); });
+    out[@"apps"] = each(@"apps", ^id (NSDictionary *p) { return @[QAppName(p), QAppWhy(p)]; });
+    QApp *a = [[QApp alloc] init];
+    a.resDir = in[@"res"];
+    a.dataDir = in[@"data"];
+    if (in[@"old"]) [a takeOldData];
+    out[@"settings"] = [a settingsDict];
+    if (in[@"model"]) { [a loadModel]; out[@"model"] = a.model; out[@"past"] = [a modelWithChecksUpTo:in[@"model"]]; out[@"html"] = [a reportHTML]; }
+    if (in[@"choices"]) {
+      a.D = in[@"choices"]; a.programs = a.D[@"programs"]; a.sysOn = in[@"sysOn"];
+      out[@"plan"] = [a buildPlan]; out[@"confirm"] = [a confirmAlert].informativeText;
+      NSDictionary *s = [a selection]; out[@"chosen"] = @{@"ignore": [s[@"ignores"] valueForKey:@"name"], @"back": [s[@"back"] valueForKey:@"name"]};
+    }
+    // each page asked for, W wide: the report (of the model given, or the checks'), history, settings or the updates
+    if (in[@"pages"]) { [NSApplication sharedApplication]; a.b1 = [[QButton alloc] init]; a.b2 = [[QButton alloc] init]; }
+    out[@"pages"] = each(@"pages", ^id (NSDictionary *p) {
+      QW = [p[@"width"] doubleValue];
+      a.col = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, QW, 100)];
+      a.curPage = p[@"page"]; a.filter = p[@"filter"] ?: @"suggested"; a.query = @""; a.rowSegs = [NSMutableDictionary dictionary];
+      a.openRows = [NSMutableSet setWithArray:p[@"open"] ?: @[]];
+      if (p[@"model"]) a.model = p[@"model"]; else if (!p[@"choices"]) [a loadModel];
+      if (p[@"choices"]) { a.D = p[@"choices"]; a.programs = a.D[@"programs"]; a.sysOn = [NSMutableDictionary dictionary]; a.updScreen = @"choose"; }
+      if ([a.curPage isEqualToString:@"overview"]) [a buildOverview]; else if ([a.curPage isEqualToString:@"history"]) [a buildHistory]; else if ([a.curPage isEqualToString:@"settings"]) [a buildSettings]; else if ([a.curPage isEqualToString:@"home"]) [a buildHome]; else [a buildUpdates];
+      NSMutableArray *all = [NSMutableArray array], *cut = [NSMutableArray array];
+      Words(a.col, all, cut);
+      return @{@"words": all, @"cut": cut};
+    });
+    if (in[@"controls"]) {
+      [NSApplication sharedApplication];
+      Presses *p = [[Presses alloc] init];
+      QFlip *v = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, 600, 300)];
+      QSwitch *sw = [[QSwitch alloc] initWithFrame:NSMakeRect(0, 0, 52, 30)];
+      sw.title = @"Remind me"; sw.target = p; sw.action = @selector(press:);
+      NSMutableArray *s = [@[[sw.cell accessibilityRole], [sw.cell accessibilityLabel] ?: [sw.cell accessibilityTitle] ?: @"", [sw.cell accessibilityValue]] mutableCopy];
+      [sw.cell accessibilityPerformPress];
+      [s addObjectsFromArray:@[[sw.cell accessibilityValue], @(sw.on), @(p.n)]];
+      out[@"switch"] = s;
+      QRow *row = QMakeRow(v, 0, 64, NO, p, @selector(press:), 1), *still = QMakeRow(v, 64, 64, YES, nil, NULL, 2);
+      QMakePill(row, @"1 to fix", @"problem", 400, 20, 13);
+      QLine(row, @"Drives and space", QF(14, NO), QC(0), 78, 35, 200, NSTextAlignmentLeft);
+      QLine(row, @"Storage", QF(16, YES), QC(0), 78, 13, 200, NSTextAlignmentLeft);
+      row.state = @"closed";
+      BOOL done = [row accessibilityPerformPress];
+      out[@"row"] = @[row.accessibilityRole, row.accessibilityLabel, @(done), @(p.n), @(row.acceptsFirstResponder), @(still.isAccessibilityElement), @(still.acceptsFirstResponder)];
+      QNav *nav = [[QNav alloc] initWithFrame:NSMakeRect(0, 0, 200, 44)];
+      nav.title = @"History"; nav.selected = YES;
+      out[@"nav"] = @[[nav.cell accessibilityRole], [nav.cell accessibilityValue]];
+      out[@"score"] = QMakeSign(v, 0, 62, @"", @"out of 100", 60, 0, 0, 120).accessibilityLabel;
+    }
+    [[NSFileHandle fileHandleWithStandardOutput] writeData:[NSJSONSerialization dataWithJSONObject:out options:0 error:nil]];
+  }
+  return 0;
+}
+`;
+test('apps/mac: what the app\'s own code answers: dates, words, the reminder\'s default, old data, the plan, controls (compiled and asked on a Mac)', { skip: macOnly, timeout: 300000 }, () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qac-probe-')));
+  try {
+    write(path.join(dir, 'probe.m'), PROBE);
+    const exe = path.join(dir, 'probe');
+    const c = spawnSync('/usr/bin/clang', ['-fobjc-arc', '-Wall', '-Werror', '-Wno-deprecated-declarations', '-mmacosx-version-min=10.12', '-Dmain=qac_main', '-I', SRC,
+      ...SOURCES.filter((f) => f.endsWith('.m')).map((f) => path.join(SRC, f)), path.join(dir, 'probe.m'), '-framework', 'Cocoa', '-framework', 'JavaScriptCore', '-framework', 'QuartzCore', '-o', exe], { encoding: 'utf8' });
+    assert.equal(c.status, 0, c.stderr);
+    const res = path.join(dir, 'res'), agents = path.join(dir, 'agents'), data = path.join(dir, 'Support', 'Guard and Guide');
+    for (const [from, to] of [['apps/core/app/engine.js', 'app/engine.js'], ['apps/core/app/kb.js', 'app/kb.js'], ['apps/mac/reminder.sh', 'qac/mac/reminder.sh']]) {
+      fs.mkdirSync(path.dirname(path.join(res, to)), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, from), path.join(res, to));
+    }
+    const ask = (q, args, env) => {
+      const r = spawnSync(exe, args || [], { input: JSON.stringify(Object.assign({ res, data }, q)), encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, { QAC_AGENTS_DIR: agents }, env), maxBuffer: 1 << 26 });
+      assert.equal(r.status, 0, r.stderr);
+      return JSON.parse(r.stdout);
+    };
+
+    // ---- dates: month first, in English, with the day's own year, on a Mac set to another language and calendar
+    const now = new Date(), back = (days, h) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, h, 5);
+    const days = [new Date(now.getTime() - 1000), back(1, 9), back(12, 15), back(100, 15), back(400, 10)];
+    const day = (d, o) => d.toLocaleDateString('en-US', Object.assign({ month: 'long', day: 'numeric' }, o)), y = { year: 'numeric' };
+    const time = (d) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\u202f/g, ' ');
+    const want = days.map((d, i) => {
+      const own = d.getFullYear() === now.getFullYear(), ago = ['today', 'yesterday', '12 days ago'][i];
+      return [day(d, y) + ' at ' + time(d), ago || day(d, y), i === 0 ? 'Last checked today, at ' + time(d) : ago ? 'Last checked ' + ago + ', on ' + day(d, y) : 'Last checked on ' + day(d, y),
+        own ? day(d) : day(d, y), (['Today', 'Yesterday'][i] || day(d, y)) + ', ' + time(d), i === 0 ? 'Today' : own ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })];
+    });
+    const thai = ask({ dates: days.map((d) => d.toISOString().replace(/\.\d+/, '')) }, ['-AppleLocale', 'th_TH@calendar=buddhist', '-AppleLanguages', '(th)']);
+    assert.equal(thai.calendar, 'buddhist', 'the test is about another calendar');
+    assert.deepEqual(thai.dates, want);
+    const fifth = new Date(now.getFullYear(), now.getMonth() + (now.getDate() > 5 || (now.getDate() === 5 && now.getHours() >= 10) ? 1 : 0), 5);
+    assert.equal(thai.next[0], day(fifth, y), 'the next reminder on day 5');
+
+    // ---- the report's words: nothing said twice, whole sentences
+    const words = ask({
+      items: [{ title: 'Firewall is off', detail: 'Off', explain: 'Keeps strangers out.' }, { title: 'Battery', detail: 'Replace the battery soon.', explain: 'Replace the battery soon' },
+        { title: 'Backups', detail: 'Never backed up', explain: 'Keeps a copy of your files.' }, { title: 'Storage', detail: '', explain: 'Space.' }],
+      apps: [{ name: 'MacKeeper', version: '6.1.2', verdict: 'remove', why: 'shows alarming messages' }, { name: 'WinZip 9', version: '9.0', verdict: 'ask', why: 'Old. Is it used?' }, { name: 'Paint 3', version: '30.1', verdict: 'update', why: '' }]
+    });
+    assert.deepEqual(words.items, [['', 'Keeps strangers out.'], ['Replace the battery soon.', ''], ['Never backed up', 'Keeps a copy of your files.'], ['', 'Space.']]);
+    assert.deepEqual(words.apps, [['MacKeeper 6.1.2', 'Consider removing it. Shows alarming messages.'], ['WinZip 9', 'Check that you want it. Old. Is it used?'], ['Paint 3 30.1', 'Update it.']]);
+
+    // ---- the reminder: on only where this person has its LaunchAgent, or chose it
+    const on = () => ask({}).settings.reminder;
+    assert.ok(!on(), 'another person on the Mac: off until they turn it on');
+    write(path.join(agents, 'com.qac.macupdater.reminder.plist'), '<plist/>');
+    assert.ok(on(), 'the person who installed it: on');
+    write(path.join(data, 'settings.json'), '{"reminder":false}');
+    assert.ok(!on(), 'what they chose wins');
+    fs.rmSync(path.dirname(data), { recursive: true, force: true });
+
+    // ---- the checks of the app's older names: taken over once, with the reminder; its old uninstaller goes
+    const old = path.join(dir, 'Support', 'QAC Mac Guardian');
+    write(path.join(old, 'settings.json'), '{"reminder":true,"reminderEvery":"week","reminderDay":1,"reminderWeekday":3}');
+    write(path.join(old, 'uninstall-qac-mac.sh'), 'old');
+    write(path.join(old, 'checks', '2026-12-18 160900', 'scan.json'), read(path.join(ROOT, 'test', 'fixtures', 'samples', 'mac-2011-post.json')));
+    assert.equal(ask({ old: 1 }).settings.reminderEvery, 'week');
+    assert.deepEqual([fs.existsSync(old), fs.readdirSync(data).sort()], [false, ['checks', 'settings.json']]);
+    assert.match(read(path.join(agents, 'com.qac.macupdater.reminder.plist')), /<key>Weekday<\/key>\s*<integer>3<\/integer>/, 'the reminder now runs this app, on the same day');
+    fs.mkdirSync(old);
+    ask({ old: 1 });
+    assert.ok(fs.existsSync(old) && fs.existsSync(path.join(data, 'checks')), 'never over data that is there');
+
+    // ---- the report: the same without the apps' pictures, and a past check's report from it and the check before it
+    const Engine = require('../apps/core/app/engine.js');
+    const sample = (f) => JSON.parse(read(path.join(ROOT, 'test', 'fixtures', 'samples', f)));
+    const png = 'data:image/png;base64,' + 'iVBORw0KGgo+/'.repeat(50) + '==';
+    const scans = [['2026-12-01 090000', 'mac-2011-pre.json'], ['2026-12-05 101500', 'mac-2011-pre.json'], ['2026-12-18 160900', 'mac-2011-post.json'], ['2026-12-19 100000', 'mac-2011-post.json']].map(([n, f]) => {
+      const s = sample(f);
+      s.device.image = png; s.software.apps.forEach((a) => { a.icon = png; });
+      write(path.join(data, 'checks', n, 'scan.json'), JSON.stringify(s, null, 1));
+      return { at: new Date(n.replace(/(\d\d)(\d\d)(\d\d)$/, '$1:$2:$3').replace(' ', 'T')).toISOString().replace('.000', ''), scan: s };
+    });
+    write(path.join(data, 'checks', '2098-01-02 030405', 'scan.json'), JSON.stringify(scans[0].scan));   // (saved while the clock was ahead: it waits, and never hides a new check)
+    write(path.join(data, 'update.json'), read(path.join(ROOT, 'test', 'fixtures', 'samples', 'mac-2011-update.json')));
+    const runs = sample('mac-2011-update.json');
+    const m = ask({ model: scans[2].at });
+    const plain = (x) => JSON.parse(JSON.stringify(x));
+    assert.deepEqual(m.model, plain(Engine.reportModel(scans, runs, {})), 'the report of all the checks');
+    const past = plain(Engine.reportModel(scans.slice(0, 3), runs, {}));
+    delete past.history; delete m.past.history;
+    assert.deepEqual(m.past, past, 'the report as it was on the third check');
+    // the saved file: a word beside each mark, the app's version and what the score is
+    for (const w of ['Needs a look</span>', 'To fix</span>', 'Good</span>', '<h2>Apps to look at</h2>', '<b>What to do:</b>', '<b>If you want to:</b>', 'name="viewport"', 'This report was not sent to anyone. The score is Guard &amp; Guide\'s own.']) assert.ok(m.html.includes(w), w);
+    assert.ok(!m.html.includes('base64') && !/Programs to look at|Problem/.test(m.html));
+
+    // ---- the pages: every word fits, from the narrowest column to the widest
+    const long = 'It shows alarming messages about this computer to sell itself, and it is hard to remove by hand.';
+    const row = (key, more) => Object.assign({ key, name: key, version: '1', available: '', path: '/Applications/' + key + '.app', canRemove: true, action: 'keep', suggested: true, why: long, extras: [] }, more);
+    const updates = { label: "Pat's laptop", os: 'macOS 15.3', macos: { where: 'settings' }, appStore: { apps: 3, separate: true }, brew: { canInstall: true }, index: { checked: false, why: 'failed' },
+      programs: [row('MacKeeper', { kind: 'pup', verdict: 'remove' }), row('CCleaner for Mac Professional Edition', { kind: 'flag', verdict: 'remove' }), row('TeamViewer', { kind: 'remote', verdict: 'ask', ignored: true, action: 'ignore' })] };
+    const good = Object.assign({}, m.model, { attention: [], score: 100 });
+    const pages = ask({ pages: [560, 610, 660, 730, 820].flatMap((width) => ['home', 'overview', 'history', 'settings'].map((page) => ({ width, page, open: ['0', '1', '2', '3', '4', '5', '6', '7'] }))
+      .concat([{ width, page: 'updates', filter: 'all', choices: updates }, { width, page: 'overview', model: good }, { width, page: 'updates', filter: 'updates', choices: updates }])) }).pages;
+    for (const q of pages) assert.deepEqual(q.cut, [], q.words[0]);
+    const on820 = pages.slice(-7).map((q) => q.words.join('\n'));
+    assert.match(on820[1], /\[Update now\]\n\[Check again\]\n[\s\S]*\[How the score works\][\s\S]*^To fix$/m);
+    for (const w of ['You may not want this', long, 'Homebrew is a free program that installs and updates apps. It is made by volunteers, not by Apple or by Guard & Guide.']) assert.ok(on820[4].includes(w), w);
+    assert.ok(on820[5].includes('Nothing needs your attention\nEverything we checked looks fine.'));
+    assert.ok(on820[6].includes('Updates not checked\nNewer versions could not be looked up just now'), 'never "up to date" when nothing could be looked up');
+    assert.ok(!/\bProblems?\b/.test(on820.join('\n')), 'the word is not used for a mark');
+
+    // ---- the plan the update step gets
+    const app = (name, action, more) => Object.assign({ key: name, name, version: '1', path: '/Applications/' + name + '.app', bundleId: 'com.example.' + name.toLowerCase(), canRemove: true, action, extras: [] }, more);
+    const choices = { appStore: { apps: 2, separate: true }, brew: {}, macos: { where: 'settings' }, programs: [app('Alpha', 'remove', { caskId: 'alpha' }), app('Beta', 'ignore', { ignored: true }), app('Gamma', 'keep', { ignored: true }), app('Delta', 'ignore')] };
+    const p = ask({ choices, sysOn: { store: true, macos: false } });
+    assert.strictEqual(p.plan.appStore, true, 'true, not 1: the update step takes only true for yes');
+    write(path.join(dir, 'c.json'), JSON.stringify(choices)); write(path.join(dir, 'p.json'), JSON.stringify(p.plan));
+    const tasks = spawnSync(process.execPath, [path.join(ROOT, 'apps', 'core', 'collect', 'mac-update', 'helper.js'), 'tasks', path.join(dir, 'c.json'), path.join(dir, 'p.json')], { encoding: 'utf8' }).stdout;
+    assert.match(tasks, /^S\x1fapp-store$/m, 'the App Store step is in the plan');
+    assert.deepEqual(p.plan.programs.map((x) => x.name + ' ' + x.action), ['Alpha remove', 'Beta ignore', 'Gamma keep', 'Delta ignore'], 'one ignored before and now kept is said, so that it ends');
+    assert.deepEqual(p.chosen, { ignore: ['Delta'], back: ['Gamma'] }, 'one ignored before is not a new choice');
+    assert.ok(p.confirm.includes('Remove 1 program: Alpha. Removed apps go to the Trash, except apps that Homebrew installed: those are deleted.') && p.confirm.includes('Suggest again: Gamma.') && !p.confirm.includes('Beta'), p.confirm);
+
+    // ---- the controls, as VoiceOver finds and presses them
+    const k = ask({ controls: 1 });
+    assert.deepEqual(k.switch, ['AXCheckBox', 'Remind me', 0, 1, true, 1], 'a switch: its name, off, then on, and its page is told');
+    assert.deepEqual(k.row, ['AXButton', 'Storage, Drives and space, 1 to fix, closed', true, 2, true, false, false], 'a row that opens something is a button with its words; another is not');
+    assert.deepEqual(k.nav, ['AXRadioButton', 1]);
+    assert.equal(k.score, 'Score 62 out of 100');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

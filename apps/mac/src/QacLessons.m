@@ -14,6 +14,11 @@
 #define kLsPicW 360.0     // the picture's room
 #define kLsPad 28.0       // inside a card
 
+static BOOL gNotSaved;           // the lesson just finished could not be saved
+// Every view is made again at each step, so the builders say where to go on: the button that gets
+// the keyboard, and what VoiceOver reads (the new title, or what the answer means).
+static __weak NSView *gKeys, *gSay;
+
 // ------------------------------------------------------------------ small readers of the file
 static NSString *S(id v) { return [v isKindOfClass:[NSString class]] ? v : @""; }
 static NSArray *A(id v) { return [v isKindOfClass:[NSArray class]] ? v : @[]; }
@@ -240,6 +245,7 @@ static NSString *IconName(NSString *n) {
   if ([c isEqualToString:@" "] || [c isEqualToString:@"\r"] || [c isEqualToString:@"\x03"]) [NSApp sendAction:_action to:_target from:self];
   else [super keyDown:e];
 }
+- (BOOL)accessibilityPerformPress { return [NSApp sendAction:_action to:_target from:self]; }
 - (void)resetCursorRects { [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]]; }
 - (void)drawRect:(NSRect)r {
   BOOL hot = _hov || _keys;
@@ -450,7 +456,7 @@ static void DrawPerson(NSRect t, NSColor *c, NSColor *bg) {
       DrawPerson(tile, QC(0x667085), QC(0x1D2939));
       NSString *name = _names.count ? S(_names[i]) : @"";
       NSFont *nf = QF(n > 2 ? 11 : 12, YES);
-      CGFloat nw = tile.size.width - 16, nh = MIN(TextH(name, nf, nw - 12), 34);
+      CGFloat nw = tile.size.width - 16, nh = MIN(TextH(name, nf, nw - 12), 48);
       NSRect chip = NSMakeRect(tile.origin.x + 8, NSMaxY(tile) - 8 - nh - 8, MIN(nw, TextW(name, nf, nw - 12) + 12), nh + 8);
       [[NSColor colorWithWhite:0 alpha:0.55] setFill];
       [RR(chip, 6) fill];
@@ -576,16 +582,17 @@ static NSString *Initials(NSString *t) {
 }
 @end
 
-// A whole picture, from the file's "scene": its frame, the things in it one under the other, and
-// (when asked) the numbered markers by the things that have a flag.
+// A whole picture, from the file's "scene": a band over it that says it is an example (LABEL), its
+// frame, the things in it one under the other, and (when asked) the numbered markers by the things
+// that have a flag.
 @interface QScene : NSView
 @property (strong) NSMutableDictionary *markers;   // flag number -> QMarker
-- (instancetype)initWithScene:(NSDictionary *)sc markers:(BOOL)withMarkers animate:(BOOL)anim;
+- (instancetype)initWithScene:(NSDictionary *)sc label:(NSString *)label markers:(BOOL)withMarkers animate:(BOOL)anim;
 @end
 
 @implementation QScene
 - (BOOL)isFlipped { return YES; }
-- (instancetype)initWithScene:(NSDictionary *)sc markers:(BOOL)withMarkers animate:(BOOL)anim {
+- (instancetype)initWithScene:(NSDictionary *)sc label:(NSString *)label markers:(BOOL)withMarkers animate:(BOOL)anim {
   self = [super initWithFrame:NSZeroRect];
   _markers = [NSMutableDictionary dictionary];
   NSString *fr = S(sc[@"frame"]);
@@ -611,11 +618,15 @@ static NSString *Initials(NSString *t) {
     [blocks addObject:[@{@"kind": kind, @"text": S(d[@"text"]), @"flag": @(flag)} mutableCopy]];
   }
   BOOL marks = withMarkers && anyFlag;
-  CGFloat top = 8;                       // the picture's top, inside this view
-  CGFloat fx, fw, bx, bw, y0;            // the frame's left and width, where its things go
-  if (fk == 2) { fx = 8; fw = 336; bx = fx + 16; bw = 304; y0 = top + 38 + ([S(sc[@"address"]) length] ? 44 : 0) + 16; }
-  else if (fk == 1) { fx = 30; fw = 300; bx = fx + 10 + (marks ? 40 : 20); bw = marks ? 196 : 240; y0 = top + 10 + 212; }
-  else { fx = 30; fw = 300; bx = fx + 10 + 14; bw = marks ? 222 : 252; y0 = top + 10 + 88 + 16; }
+  CGFloat fx = fk == 2 ? 8 : 30, fw = fk == 2 ? 336 : 300, bx, bw, y0;   // the frame's left and width, where its things go
+  QCard *band = QMakeCard(self, 8, fw, 0xFEF0C7, 0xFFFFFFFF);
+  band.radius = 8;
+  NSTextField *bt = QLine(band, label, QF(14, YES), QC(0x93370D), 12, 7, fw - 24, NSTextAlignmentCenter);
+  band.frame = NSMakeRect(fx, 8, fw, NSMaxY(bt.frame) + 8);
+  CGFloat top = NSMaxY(band.frame) + 12;   // the frame's top, inside this view
+  if (fk == 2) { bx = fx + 16; bw = 304; y0 = top + 38 + ([S(sc[@"address"]) length] ? 44 : 0) + 16; }
+  else if (fk == 1) { bx = fx + 10 + (marks ? 40 : 20); bw = marks ? 196 : 240; y0 = top + 10 + 212; }
+  else { bx = fx + 10 + 14; bw = marks ? 222 : 252; y0 = top + 10 + 88 + 16; }
   CGFloat y = y0;
   NSMutableArray *ys = [NSMutableArray array];
   NSString *prev = nil;
@@ -669,7 +680,7 @@ static NSString *Initials(NSString *t) {
       v = sb;
     }
     [self addSubview:v];
-    [plain addObject:S(b[@"text"]).length ? S(b[@"text"]) : @""];
+    [plain addObject:S(b[@"text"]).length ? S(b[@"text"]) : [A(b[@"names"]) componentsJoinedByString:@", "]];
     if (anim) QEnter(v, 0.1 + 0.04 * i);
     NSInteger flag = [b[@"flag"] integerValue];
     if (withMarkers && flag > 0) {
@@ -681,12 +692,15 @@ static NSString *Initials(NSString *t) {
       _markers[@(flag)] = m;
     }
   }
-  // what a screen reader says: the words of the picture, plainly
+  // what a screen reader says: that it is an example, then the words of the picture, plainly
   NSMutableArray *words = [NSMutableArray array];
   for (NSString *w in plain) if (w.length) [words addObject:[w stringByReplacingOccurrencesOfString:@"|" withString:@". "]];
-  if (S(sc[@"title"]).length) [words insertObject:S(sc[@"title"]) atIndex:0];
+  for (NSString *k in @[@"address", @"subtitle", @"title"]) if (S(sc[k]).length) [words insertObject:S(sc[k]) atIndex:0];
+  NSString *what = [label.lowercaseString stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]];
   [self setAccessibilityElement:YES];
-  [self setAccessibilityLabel:[@"Picture: " stringByAppendingString:[words componentsJoinedByString:@" "]]];
+  [self setAccessibilityRole:NSAccessibilityImageRole];
+  [self setAccessibilityLabel:[NSString stringWithFormat:@"Picture, %@: %@", [what stringByReplacingOccurrencesOfString:@". " withString:@", "], [words componentsJoinedByString:@" "]]];
+  [self setAccessibilityChildren:@[]];
   return self;
 }
 @end
@@ -781,6 +795,19 @@ static NSString *Initials(NSString *t) {
   self.lsFlagsShown = 0;
 }
 
+// The page is drawn again after a press on it: the keyboard and VoiceOver go on from there. A new step
+// stays at its top, also when the button that has the keyboard is further down.
+- (void)lsRedraw {
+  NSResponder *r = self.win.firstResponder;
+  BOOL keys = [r isKindOfClass:[NSView class]] && [(NSView *)r isDescendantOf:self.col];
+  [self rebuild];
+  NSPoint at = self.scroll.contentView.bounds.origin;
+  if (keys) [self.win makeFirstResponder:gKeys];
+  [self.scroll.contentView scrollToPoint:at];
+  [self.scroll reflectScrolledClipView:self.scroll.contentView];
+  if (gSay) NSAccessibilityPostNotificationWithUserInfo(self.win, NSAccessibilityLayoutChangedNotification, @{NSAccessibilityUIElementsKey: @[NSAccessibilityUnignoredDescendant(gSay)]});
+}
+
 - (void)lsOpen:(NSInteger)li step:(NSInteger)s {
   NSArray *ls = [self lsLessons];
   if (li < 0 || li >= (NSInteger)ls.count) return;
@@ -789,18 +816,19 @@ static NSString *Initials(NSString *t) {
   self.lsStep = MAX(0, MIN(s, (NSInteger)[ls[li][@"steps"] count] - 1));
   self.lsPicked = -1;
   self.lsFlagsShown = 0;
-  [self rebuild];
+  [self lsRedraw];
 }
 
 - (void)lsFinish {
   NSDictionary *l = [self lsLesson];
   if (!l) return;
-  if (![[self lsDone] containsObject:l[@"id"]]) { [[self lsDone] addObject:l[@"id"]]; [self lsSave]; }
+  if (![[self lsDone] containsObject:l[@"id"]]) [[self lsDone] addObject:l[@"id"]];
+  gNotSaved = ![self lsSave];
   self.lsMode = @"done";
   self.lsStep = (NSInteger)[l[@"steps"] count];   // (past the last step: all of them are done)
   self.lsPicked = -1;
   self.lsFlagsShown = 0;
-  [self rebuild];
+  [self lsRedraw];
 }
 
 - (void)lsNext {
@@ -811,14 +839,14 @@ static NSString *Initials(NSString *t) {
   else [self lsOpen:[self lsIndexOf:self.lsId] step:self.lsStep + 1];
 }
 - (void)lsBack {
-  if (self.lsStep <= 0) { [self lessonsOpenHome]; [self rebuild]; }
+  if (self.lsStep <= 0) { [self lessonsOpenHome]; [self lsRedraw]; }
   else [self lsOpen:[self lsIndexOf:self.lsId] step:self.lsStep - 1];
 }
 - (void)lsPick:(NSInteger)n {
   NSDictionary *st = [self lsStepDict];
   if (!st || ![S(st[@"kind"]) isEqualToString:@"quiz"] || self.lsPicked >= 0 || n < 0 || n >= (NSInteger)A(st[@"choices"]).count) return;
   self.lsPicked = n;
-  [self rebuild];
+  [self lsRedraw];
   // the answer's result, and the buttons under it, are brought into view
   CGFloat clipH = self.scroll.contentView.bounds.size.height, at = self.scroll.contentView.bounds.origin.y;
   CGFloat need = kQTop + self.lsRevealY + 24;
@@ -830,7 +858,7 @@ static NSString *Initials(NSString *t) {
 }
 
 // ---- the buttons
-- (void)lsHomePressed:(id)s { [self lessonsOpenHome]; [self rebuild]; }
+- (void)lsHomePressed:(id)s { [self lessonsOpenHome]; [self lsRedraw]; }
 - (void)lsOpenPressed:(id)s { [self lsOpen:[(QLessonCard *)s rowTag] step:0]; }
 - (void)lsStartPressed:(QButton *)b { [self lsOpen:b.tag step:0]; }
 - (void)lsNextPressed:(id)s { [self lsNext]; }
@@ -873,6 +901,7 @@ static NSString *Initials(NSString *t) {
   NSInteger n = (NSInteger)ls.count, nd = (NSInteger)done.count;
   CGFloat pad = kLsPad, iw = QW - 2 * pad;
   CGFloat y = [self heading:S(book[@"title"]) sub:S(book[@"intro"]) y:0] + 24;
+  gSay = col.subviews.firstObject;
   // ---- how far along: a segment for each lesson, and the one button that goes on
   QCard *pc = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
   NSMutableArray *on = [NSMutableArray array];
@@ -887,6 +916,7 @@ static NSString *Initials(NSString *t) {
   NSString *bt = nd == 0 ? @"Start the first lesson" : nd == n ? @"Go over a lesson again" : [@"Continue: " stringByAppendingString:S(ls[go][@"title"])];
   QLsButton *pb = [self lsButton:bt style:0 tag:go action:@selector(lsStartPressed:) in:pc x:pad y:NSMaxY(pl.frame) + 18];
   if (pb.frame.size.width > iw) pb.frame = NSMakeRect(pad, pb.frame.origin.y, iw, kQBtnH);
+  gKeys = pb;
   pc.frame = NSMakeRect(0, y, QW, NSMaxY(pb.frame) + 26);
   y = NSMaxY(pc.frame) + 16;
   // ---- the lessons, two to a row
@@ -973,6 +1003,7 @@ static NSString *Initials(NSString *t) {
   NSString *head = quiz ? S(st[@"question"]) : S(st[@"title"]);
   NSTextField *t = QText(card, head, QSignFont(quiz ? 23 : 25), QC(kQInk), x, y, w);
   t.selectable = NO;
+  gSay = t;
   y = NSMaxY(t.frame);
   if (S(st[@"text"]).length) {
     NSTextField *x1 = QText(card, S(st[@"text"]), QF(16, NO), QC(kQText2), x, y + 12, w);
@@ -1025,8 +1056,8 @@ static NSString *Initials(NSString *t) {
       if (self.lsPicked >= 0) {
         b.enabled = NO;
         NSString *mark = nil;
-        if ((NSInteger)i == ans) { b.result = 1; mark = @"pass"; }
-        else if ((NSInteger)i == self.lsPicked) { b.result = 2; mark = @"fail"; }
+        if ((NSInteger)i == ans) { b.result = 1; mark = @"pass"; c = [c stringByAppendingString:@" Right answer."]; }
+        else if ((NSInteger)i == self.lsPicked) { b.result = 2; mark = @"fail"; c = [c stringByAppendingString:@" Your answer, not right."]; }
         else b.result = 3;
         if (mark) {
           QIcon *ic = QMakeIcon(b, mark, w - 16 - 26, (h - 26) / 2, 26);
@@ -1036,12 +1067,14 @@ static NSString *Initials(NSString *t) {
       }
       [card addSubview:b];
       [b setAccessibilityLabel:c];
+      if (i == 0) gKeys = b;
       y += h + 10;
     }
     if (self.lsPicked >= 0) {
       BOOL right = self.lsPicked == ans;
       CGFloat bot = QWhatToDo(card, right ? @"Right." : @"Not quite.", right ? S(st[@"right"]) : S(st[@"wrong"]), x, y + 6, w);
       QEnter(card.subviews.lastObject, 0);
+      gSay = card.subviews.lastObject.subviews.firstObject;
       y = bot;
     } else y -= 10;
   } else if ([kind isEqualToString:@"act"]) {
@@ -1114,7 +1147,8 @@ static NSString *Initials(NSString *t) {
   CGFloat bottom = wordsBottom;
   QScene *pic = nil;
   if (scene) {
-    pic = [[QScene alloc] initWithScene:scene markers:spot animate:motion];
+    NSString *label = S(scene[@"label"]).length ? scene[@"label"] : S(book[@"pictureLabel"]);
+    pic = [[QScene alloc] initWithScene:scene label:label markers:spot animate:motion];
     CGFloat py = wide ? kLsPad - 8 : wordsBottom + 16 - 8;
     pic.frame = NSMakeRect(wide ? pad + iw - kLsPicW : pad + floor((iw - kLsPicW) / 2), py, kLsPicW, pic.frame.size.height);
     [card addSubview:pic];
@@ -1154,6 +1188,7 @@ static NSString *Initials(NSString *t) {
   QLsButton *nb = [self lsButton:nt style:0 tag:0 action:@selector(lsNextPressed:) in:col x:0 y:y];
   nb.frame = NSMakeRect(QW - nb.frame.size.width, y, nb.frame.size.width, kQBtnH);
   nb.enabled = !([kind isEqualToString:@"quiz"] && self.lsPicked < 0);
+  if (nb.enabled) gKeys = nb;
   self.lsRevealY = y + kQBtnH;
   [self endColumn:y + kQBtnH];
 }
@@ -1170,6 +1205,7 @@ static NSString *Initials(NSString *t) {
   [tick drawInAfter:0.1];
   y += 88 + 22;
   NSTextField *h = QLine(col, @"Lesson complete", QSignFont(36), QC(kQInk), 0, y, QW, NSTextAlignmentCenter);
+  gSay = h;
   y = NSMaxY(h.frame) + 20;
   CGFloat sw = 560;
   NSDictionary *at = [QHabitSign attrs];
@@ -1178,6 +1214,10 @@ static NSString *Initials(NSString *t) {
   QHabitSign *sign = [[QHabitSign alloc] initWithFrame:NSMakeRect(cx - sw / 2 - kQSignMargin, y - kQSignMargin, sw + 2 * kQSignMargin, ph + 2 * kQSignMargin)];
   sign.text = S(l[@"habit"]);
   sign.plate = NSMakeSize(sw, ph);
+  // (only drawn: VoiceOver reads it as a text)
+  [sign setAccessibilityElement:YES];
+  [sign setAccessibilityRole:NSAccessibilityStaticTextRole];
+  [sign setAccessibilityValue:sign.text];
   [col addSubview:sign];
   y += ph + 24;
   BOOL all = [self lsDone].count == ls.count;
@@ -1193,11 +1233,16 @@ static NSString *Initials(NSString *t) {
     [col addSubview:ad];
     y = NSMaxY(ad.frame) + 22;
   }
+  if (gNotSaved) {
+    NSTextField *ns = QLine(col, @"Your progress could not be saved on this Mac.", QF(13.5, NO), QC(0x93370D), 0, y, QW, NSTextAlignmentCenter);
+    y = NSMaxY(ns.frame) + 22;
+  }
   BOOL more = li + 1 < (NSInteger)ls.count;
   NSString *b1 = @"Next lesson", *b2 = @"All lessons";
   CGFloat w1 = QBtnWidth(b1), w2 = QBtnWidth(b2), total = more ? w1 + 14 + w2 : w2, x = cx - total / 2;
-  if (more) { [self lsButton:b1 style:0 tag:0 action:@selector(lsNextLessonPressed:) in:col x:x y:y]; x += w1 + 14; }
-  [self lsButton:b2 style:1 tag:0 action:@selector(lsHomePressed:) in:col x:x y:y];
+  if (more) { gKeys = [self lsButton:b1 style:0 tag:0 action:@selector(lsNextLessonPressed:) in:col x:x y:y]; x += w1 + 14; }
+  QLsButton *all2 = [self lsButton:b2 style:1 tag:0 action:@selector(lsHomePressed:) in:col x:x y:y];
+  if (!more) gKeys = all2;
   [self endColumn:y + kQBtnH];
 }
 

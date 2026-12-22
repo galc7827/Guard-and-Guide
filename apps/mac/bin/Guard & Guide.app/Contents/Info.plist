@@ -13,9 +13,9 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>2.7.0</string>
+  <string>2.8.0</string>
   <key>CFBundleVersion</key>
-  <string>2.7.0</string>
+  <string>2.8.0</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>LSMinimumSystemVersion</key>
@@ -24,6 +24,8 @@
   <string>Guard &amp; Guide asks programs to quit before it updates them, and asks Finder to move programs you remove to the Trash.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright (c) 2026 Craft and Logic Studio</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>

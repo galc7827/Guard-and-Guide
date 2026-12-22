@@ -40,8 +40,7 @@ const noComments = (f, s) => (/\.ps1$|\.sh$/.test(f) ? s.replace(/<!--[\s\S]*?--
 // ------------------------------------------------------------------ the words
 
 const WORDS = ['Who to ask for help', 'Add someone you trust to help with this computer. Their name and email address then show at the bottom of the sidebar.',
-  'Name', 'Email address', 'Save', 'Remove', 'Kept only on this computer. It is never added to the installer or to a saved report.',
-  'Saved. It now shows in the sidebar.', 'Removed. The sidebar no longer shows anyone to ask.', 'Enter both a name and an email address.',
+  'Name', 'Email address', 'Save', 'Remove', 'Saved. It now shows in the sidebar.', 'Removed. The sidebar no longer shows anyone to ask.', 'Enter both a name and an email address.',
   'That does not look like an email address. It should look like name@example.com.', 'It could not be saved. Please try again.', 'It could not be removed. Please try again.'];
 
 test('Need a hand?: docs/DESIGN.md gives its words, and both apps say exactly them', () => {
@@ -52,7 +51,12 @@ test('Need a hand?: docs/DESIGN.md gives its words, and both apps say exactly th
     assert.ok(win.includes('"' + w + '"') || win.includes("'" + w + "'"), 'Windows says: ' + w);
     assert.ok(mac.includes('@"' + w.replace('this computer', 'this Mac') + '"'), 'the Mac says: ' + w);
   }
-  for (const [n, s] of [['Windows', win], ['the Mac', mac]]) assert.ok(s.includes('NEED A HAND?') && s.includes('Need a hand? '), n + ': the card and the small sign');
+  // Where it is kept: on Windows the data folder is shared by all accounts, on the Mac each has its own.
+  const kept = { Windows: 'Kept only on this computer, where everyone who uses it can see it. It is never added to the installer or to a saved report.', 'the Mac': 'Kept only on this Mac. It is never added to the installer or to a saved report.' };
+  for (const [n, s] of [['Windows', win], ['the Mac', mac]]) {
+    assert.ok(s.includes('NEED A HAND?') && s.includes('Need a hand? '), n + ': the card and the small sign');
+    assert.ok(flat.includes('"' + kept[n] + '"') && s.includes('"' + kept[n] + '"'), n + ' and DESIGN.md say: ' + kept[n]);
+  }
 });
 
 test('Need a hand?: Settings has it after "Save a report" and before Privacy, in both apps', () => {
@@ -315,16 +319,30 @@ test('the Settings footer suits anyone who shares the app: it names no street or
 // About (docs/DESIGN.md): a button at the end of Settings' footer, the same words in both apps, and
 // no email, phone or web address in it.
 const ABOUT = {
-  Windows: { files: ['apps/windows/QacWindow.xaml.ps1', 'apps/windows/QacApp.ps1', 'apps/windows/QacPages.ps1'], words: ['Guard & Guide for Windows', 'Checks this computer, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this computer. They are never sent anywhere.', 'Free and open source, under the MIT License.', 'Craft and Logic Studio'] },
-  Mac: { files: ['apps/mac/src/QacPages.m', 'apps/mac/src/QacMain.m'], words: ['Guard & Guide for Mac', 'Checks this Mac, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this Mac. They are never sent anywhere.', 'Free and open source, under the MIT License.', 'Craft and Logic Studio'] },
+  Windows: { files: ['apps/windows/QacWindow.xaml.ps1', 'apps/windows/QacApp.ps1', 'apps/windows/QacPages.ps1'], words: ['Guard & Guide for Windows', 'Checks this computer, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this computer. They are never sent anywhere.', 'It has no ads and nothing to buy. No one from Guard & Guide will ever call you.', 'It works with the protection this computer already has. It is not an antivirus, and it is not made by Microsoft.', 'Free to use and share, under the MIT License.', 'Craft and Logic Studio'] },
+  Mac: { files: ['apps/mac/src/QacPages.m', 'apps/mac/src/QacMain.m'], words: ['Guard & Guide for Mac', 'Checks this Mac, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this Mac. They are never sent anywhere.', 'It has no ads and nothing to buy. No one from Guard & Guide will ever call you.', 'It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.', 'Free to use and share, under the MIT License.', 'Craft and Logic Studio'] },
 };
 test('About: docs/DESIGN.md gives its words', () => {
   assert.ok(flat.includes('**About.**'));
   for (const a of Object.values(ABOUT)) for (const w of a.words) assert.ok(flat.includes('"' + w + '"'), 'DESIGN.md says: ' + w);
 });
+// The sidebar's line, Settings > Privacy and "How the score works": the words of docs/DESIGN.md.
+test('Windows: the sidebar line, Privacy and "How the score works" say the words of docs/DESIGN.md', () => {
+  const xaml = read('apps/windows/QacWindow.xaml.ps1').replace(/&amp;/g, '&');
+  assert.ok(flat.includes('"Helps keep this PC (or Mac) up to date and teaches you to stay safe online"'));
+  assert.ok(xaml.includes('Text="Helps keep this PC up to date and teaches you to stay safe online"'));
+  const privacy = [...between(DESIGN, 'Privacy\'s words, exact (on Windows):', 'On the Mac:').matchAll(/^\s+- "(.+)"$/gm)].map((m) => m[1]);
+  assert.equal(privacy.length, 3);
+  const card = between(xaml, 'Text="Privacy"', 'Text="Uninstall"');
+  assert.deepEqual([...card.matchAll(/Text="([^"]+)"/g)].map((m) => m[1]).slice(1), privacy, 'the three paragraphs, and nothing else');
+  const score = [...between(DESIGN, 'Under the grade, the small text button "How the score works"', '**The app icon').matchAll(/^- "(.+)"$/gm)].map((m) => m[1]);
+  assert.equal(score.length, 3);
+  const pages = between(read('apps/windows/QacPages.ps1'), '$script:QacScoreWords = @(', 'function Add-QacHero').replace(/''/g, "'");
+  for (const w of score) assert.ok(pages.includes("'" + w + "'"), 'the app says: ' + w);
+});
 for (const [name, a] of Object.entries(ABOUT)) {
   test(name + ': About says the words of docs/DESIGN.md, with a Close button', () => {
-    const text = a.files.filter((f) => fs.existsSync(path.join(ROOT, f))).map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
+    const text = a.files.filter((f) => fs.existsSync(path.join(ROOT, f))).map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n').replace(/&amp;/g, '&');
     for (const w of a.words.slice(1)) assert.ok(text.includes(w), name + ' is missing: ' + w);
     assert.match(text, /About/);
     assert.match(text, /Close/);

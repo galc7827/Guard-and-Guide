@@ -44,8 +44,13 @@ param(
     [string]$ScanFile = ''
 )
 
+# Only Windows' own modules: this runs as administrator, and any program can put a module in the person's
+# Documents folder. In this order: PowerShell adds that folder again, also in the PowerShell that looks for
+# updates below, when the list is the one Windows starts with.
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '2.7.0'
+$CollectorVersion = '2.8.0'
 # Saved with every check (the app's History reads it); there is only one kind of check.
 $Phase = 'pre'
 $ScriptPath = $MyInvocation.MyCommand.Definition
@@ -65,13 +70,19 @@ function Invoke-Section([string]$Name, [scriptblock]$Block) {
 
 $HasCim = [bool](Get-Command Get-CimInstance -ErrorAction SilentlyContinue)
 
+# A question that Windows does not answer in a minute is given up, so that it cannot hold up the check.
 function Get-Wmi([string]$Class, [string]$Namespace = 'root\cimv2', [string]$Filter = '') {
     if ($HasCim) {
-        if ($Filter) { return Get-CimInstance -ClassName $Class -Namespace $Namespace -Filter $Filter -ErrorAction Stop }
-        return Get-CimInstance -ClassName $Class -Namespace $Namespace -ErrorAction Stop
+        if ($Filter) { return Get-CimInstance -ClassName $Class -Namespace $Namespace -Filter $Filter -OperationTimeoutSec 60 -ErrorAction Stop }
+        return Get-CimInstance -ClassName $Class -Namespace $Namespace -OperationTimeoutSec 60 -ErrorAction Stop
     }
     if ($Filter) { return Get-WmiObject -Class $Class -Namespace $Namespace -Filter $Filter -ErrorAction Stop }
     return Get-WmiObject -Class $Class -Namespace $Namespace -ErrorAction Stop
+}
+
+# A time as the app reads it, whatever calendar or time separator this PC's region uses.
+function Format-IsoDate([datetime]$When) {
+    return $When.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
 }
 
 function ConvertTo-IsoDate($Value) {
@@ -84,7 +95,7 @@ function ConvertTo-IsoDate($Value) {
         elseif ($s -match '^\d{8}$') { $d = [datetime]::ParseExact($s, 'yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture) }
         else { $d = [datetime]::Parse($s, [Globalization.CultureInfo]::InvariantCulture) }
         if ($d.Year -lt 1990 -or $d.Year -gt 2100) { return $null }
-        return $d.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        return (Format-IsoDate $d)
     } catch { return $null }
 }
 
@@ -139,7 +150,7 @@ function ConvertTo-QacCoreJson($Value, [int]$Indent = 0) {
     if ($null -eq $Value) { return 'null' }
     if ($Value -is [bool]) { if ($Value) { return 'true' } else { return 'false' } }
     if ($Value -is [string] -or $Value -is [char] -or $Value -is [guid] -or $Value -is [enum]) { return (Format-JsonString ([string]$Value)) }
-    if ($Value -is [datetime]) { return '"' + $Value.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') + '"' }
+    if ($Value -is [datetime]) { return '"' + (Format-IsoDate $Value) + '"' }
     if ($Value -is [int] -or $Value -is [long] -or $Value -is [int16] -or $Value -is [byte] -or
         $Value -is [uint16] -or $Value -is [uint32] -or $Value -is [uint64] -or $Value -is [sbyte]) { return [string]$Value }
     if ($Value -is [double] -or $Value -is [single] -or $Value -is [decimal]) {
@@ -182,7 +193,7 @@ try {
     $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 } catch {}
 
-$NowIso = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+$NowIso = Format-IsoDate (Get-Date)
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 $script:JsonParser = $null
@@ -246,6 +257,57 @@ $network = @{ active = $null; proxy = @{ enabled = $null; server = $null; autoCo
 $backup = @{}
 $win11 = @{ indicators = @() }
 
+# What Windows only tells through its own functions. Without this type (a locked-down PC) those details are left out.
+try {
+    Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class QacCoreNative {
+    [DllImport("kernel32.dll")] public static extern bool GetFirmwareType(ref uint firmwareType);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int RegGetValue(IntPtr key, string path, string name, uint flags, IntPtr type, IntPtr data, ref uint size);
+    [DllImport("wlanapi.dll")] static extern uint WlanOpenHandle(uint version, IntPtr reserved, out uint negotiated, out IntPtr handle);
+    [DllImport("wlanapi.dll")] static extern uint WlanCloseHandle(IntPtr handle, IntPtr reserved);
+    [DllImport("wlanapi.dll")] static extern uint WlanEnumInterfaces(IntPtr handle, IntPtr reserved, out IntPtr list);
+    [DllImport("wlanapi.dll")] static extern uint WlanQueryInterface(IntPtr handle, ref Guid card, int question, IntPtr reserved, out uint size, out IntPtr data, IntPtr type);
+    [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr memory);
+
+    // Whether a text value under HKEY_LOCAL_MACHINE holds something. Only its size is asked for, never the text itself.
+    public static bool HasText(string path, string name) {
+        uint size = 0;
+        return RegGetValue(new IntPtr(unchecked((int)0x80000002)), path, name, 2, IntPtr.Zero, IntPtr.Zero, ref size) == 0 && size > 4;
+    }
+
+    // The Wi-Fi connection in use, as Windows describes it (WLAN_CONNECTION_ATTRIBUTES), or null.
+    // error: 5 when Windows does not allow it (location is turned off).
+    public static byte[] WifiConnection(out uint error) {
+        IntPtr handle, list, data;
+        uint size;
+        byte[] found = null;
+        error = WlanOpenHandle(2, IntPtr.Zero, out size, out handle);
+        if (error != 0) return null;
+        try {
+            error = WlanEnumInterfaces(handle, IntPtr.Zero, out list);
+            if (error != 0) return null;
+            int cards = Marshal.ReadInt32(list);
+            for (int i = 0; i < cards && found == null; i++) {
+                // WLAN_INTERFACE_INFO: the card's id, its name (256 letters) and its state (1: connected).
+                IntPtr card = new IntPtr(list.ToInt64() + 8 + 532 * i);
+                if (Marshal.ReadInt32(card, 528) != 1) continue;
+                Guid id = (Guid)Marshal.PtrToStructure(card, typeof(Guid));
+                error = WlanQueryInterface(handle, ref id, 7, IntPtr.Zero, out size, out data, IntPtr.Zero);
+                if (error != 0) continue;
+                found = new byte[size];
+                Marshal.Copy(data, found, 0, (int)size);
+                WlanFreeMemory(data);
+            }
+            WlanFreeMemory(list);
+        } finally { WlanCloseHandle(handle, IntPtr.Zero); }
+        return found;
+    }
+}
+'@
+} catch {}
+
 # ----------------------------------------------------------------- device --
 
 Invoke-Section 'Computer' {
@@ -290,17 +352,8 @@ Invoke-Section 'Computer' {
     } catch {}
     $device.firmwareMode = $null
     try {
-        if (-not ('QacCoreFirmware' -as [type])) {
-            Add-Type -ErrorAction Stop -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class QacCoreFirmware {
-    [DllImport("kernel32.dll")] public static extern bool GetFirmwareType(ref uint firmwareType);
-}
-'@
-        }
         $fwType = [uint32]0
-        if ([QacCoreFirmware]::GetFirmwareType([ref]$fwType)) {
+        if ([QacCoreNative]::GetFirmwareType([ref]$fwType)) {
             if ($fwType -eq 1) { $device.firmwareMode = 'Legacy BIOS' } elseif ($fwType -eq 2) { $device.firmwareMode = 'UEFI' }
         }
     } catch {}
@@ -349,14 +402,19 @@ Invoke-Section 'Storage' {
     $sysDiskNumber = $null
     try { $sysDiskNumber = "$((Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':')) -ErrorAction Stop).DiskNumber)" } catch {}
 
+    # Which drives warn that they may fail, by disk number. The warnings are listed by device ("<PNP ID>_0").
     $predict = @{}
     if ($IsAdmin) {
         try {
-            foreach ($p in @(Get-Wmi 'MSStorageDriver_FailurePredictStatus' 'root\wmi')) { $predict["$($p.InstanceName)"] = [bool]$p.PredictFailure }
+            $drives = @(Get-Wmi 'Win32_DiskDrive')
+            foreach ($p in @(Get-Wmi 'MSStorageDriver_FailurePredictStatus' 'root\wmi')) {
+                $drive = $drives | Where-Object { "$($p.InstanceName)".ToUpper().StartsWith("$($_.PNPDeviceID)_".ToUpper()) } | Select-Object -First 1
+                if ($drive) { $predict["$($drive.Index)"] = [bool]$p.PredictFailure }
+                # A warning from a drive that is not in the list: it cannot be named, but it counts.
+                elseif ($p.PredictFailure) { $storage.smartPredictFailure = $true }
+            }
         } catch {}
     }
-    $anyPredict = $false
-    foreach ($k in $predict.Keys) { if ($predict[$k]) { $anyPredict = $true } }
 
     $disks = @()
     $gotPhysical = $false
@@ -370,7 +428,7 @@ Invoke-Section 'Storage' {
                 if ($media -eq 'Unspecified' -and $bus -eq 'NVMe') { $media = 'SSD' }
                 $health = "$($d.HealthStatus)"
                 if ($health -eq '0') { $health = 'Healthy' } elseif ($health -eq '1') { $health = 'Warning' } elseif ($health -eq '2') { $health = 'Unhealthy' }
-                $disk = @{ name = "$($d.FriendlyName)".Trim(); type = $media; bus = $bus; sizeGB = (Get-Round $d.Size 1GB); health = $health; system = ("$($d.DeviceId)" -eq $sysDiskNumber) }
+                $disk = @{ name = "$($d.FriendlyName)".Trim(); type = $media; bus = $bus; sizeGB = (Get-Round $d.Size 1GB); health = $health; system = ("$($d.DeviceId)" -eq $sysDiskNumber); predictFailure = $predict["$($d.DeviceId)"] }
                 if ($IsAdmin) {
                     try {
                         $rc = $d | Get-StorageReliabilityCounter -ErrorAction Stop
@@ -387,10 +445,9 @@ Invoke-Section 'Storage' {
     }
     if (-not $gotPhysical) {
         foreach ($d in @(Get-Wmi 'Win32_DiskDrive')) {
-            $disks += @{ name = "$($d.Model)".Trim(); type = 'Unknown'; bus = "$($d.InterfaceType)"; sizeGB = (Get-Round $d.Size 1GB); health = "$($d.Status)"; system = ("$($d.Index)" -eq $sysDiskNumber) }
+            $disks += @{ name = "$($d.Model)".Trim(); type = 'Unknown'; bus = "$($d.InterfaceType)"; sizeGB = (Get-Round $d.Size 1GB); health = "$($d.Status)"; system = ("$($d.Index)" -eq $sysDiskNumber); predictFailure = $predict["$($d.Index)"] }
         }
     }
-    if ($predict.Count -gt 0) { $storage.smartPredictFailure = $anyPredict }
     $storage.disks = $disks
 
     $sys = $null
@@ -399,8 +456,7 @@ Invoke-Section 'Storage' {
     $sysVol = $null
     foreach ($v in $vols) { if ($v.system) { $sysVol = $v } }
     $storage.system = @{}
-    if ($sys) { $storage.system.name = $sys.name; $storage.system.type = $sys.type; $storage.system.health = $sys.health; $storage.system.diskSizeGB = $sys.sizeGB }
-    if ($predict.Count -gt 0) { $storage.system.predictFailure = $anyPredict }
+    if ($sys) { $storage.system.name = $sys.name; $storage.system.type = $sys.type; $storage.system.health = $sys.health; $storage.system.diskSizeGB = $sys.sizeGB; $storage.system.predictFailure = $sys.predictFailure }
     if ($sysVol) { $storage.system.sizeGB = $sysVol.sizeGB; $storage.system.freeGB = $sysVol.freeGB; $storage.system.fileSystem = $sysVol.fileSystem }
 }
 
@@ -416,11 +472,15 @@ Invoke-Section 'Battery' {
         & powercfg.exe /batteryreport /xml /output "$tmp" 2>&1 | Out-Null
         if (Test-Path -LiteralPath $tmp -ErrorAction SilentlyContinue) {
             [xml]$x = Get-Content -LiteralPath $tmp -ErrorAction Stop | Out-String
-            $b = @($x.BatteryReport.Batteries.Battery)[0]
+            # A laptop with two batteries: the one that holds the least of its original capacity.
+            $all = @($x.BatteryReport.Batteries.Battery | Where-Object { $_ })
+            $b = $all | Sort-Object { if ("$($_.DesignCapacity)" -match '^[1-9]\d*$' -and "$($_.FullChargeCapacity)" -match '^\d+$') { [double]$_.FullChargeCapacity / [double]$_.DesignCapacity } else { 9 } } | Select-Object -First 1
             if ($b) {
+                $battery.batteries = $all.Count
                 if ("$($b.DesignCapacity)" -match '^\d+$') { $battery.designCapacity = [int]$b.DesignCapacity }
                 if ("$($b.FullChargeCapacity)" -match '^\d+$') { $battery.fullChargeCapacity = [int]$b.FullChargeCapacity }
-                if ("$($b.CycleCount)" -match '^\d+$') { $battery.cycleCount = [int]$b.CycleCount }
+                # Windows writes 0 when the battery does not say.
+                if ("$($b.CycleCount)" -match '^[1-9]\d*$') { $battery.cycleCount = [int]$b.CycleCount }
                 $battery.manufacturer = "$($b.Manufacturer)".Trim()
                 $battery.chemistry = "$($b.Chemistry)".Trim()
             }
@@ -431,7 +491,7 @@ Invoke-Section 'Battery' {
     if (-not $battery.designCapacity -and $IsAdmin) {
         try { $battery.designCapacity = [int](@(Get-Wmi 'BatteryStaticData' 'root\wmi')[0].DesignedCapacity) } catch {}
         try { $battery.fullChargeCapacity = [int](@(Get-Wmi 'BatteryFullChargedCapacity' 'root\wmi')[0].FullChargedCapacity) } catch {}
-        try { $battery.cycleCount = [int](@(Get-Wmi 'BatteryCycleCount' 'root\wmi')[0].CycleCount) } catch {}
+        try { $n = [int](@(Get-Wmi 'BatteryCycleCount' 'root\wmi')[0].CycleCount); if ($n -gt 0) { $battery.cycleCount = $n } } catch {}
     }
 }
 
@@ -440,6 +500,8 @@ Invoke-Section 'Battery' {
 Invoke-Section 'Update history' {
     $recent = @()
     $lastQuality = $null
+    # Updates of other programs (.NET, Office, ...) say nothing about Windows' own security fixes.
+    $otherKbs = @{}
     try {
         $searcher = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()
         $count = $searcher.GetTotalHistoryCount()
@@ -450,8 +512,10 @@ Invoke-Section 'Update history' {
                 $title = "$($h.Title)"
                 if ($title -match 'Security Intelligence Update|Definition Update|KB2267602|Antimalware platform') { continue }
                 $when = [datetime]::SpecifyKind($h.Date, [DateTimeKind]::Utc)
-                if ($recent.Count -lt 25) { $recent += @{ title = $title; date = $when.ToString('yyyy-MM-ddTHH:mm:ssZ') } }
-                if ($title -match 'Cumulative Update|Security Update|Quality Rollup|Servicing Stack|Extended Security') {
+                if ($recent.Count -lt 25) { $recent += @{ title = $title; date = (Format-IsoDate $when) } }
+                if ($title -match '\.NET|Office|Visual|SQL|Skype|for Microsoft (?!Windows)') {
+                    if ($title -match 'KB\d+') { $otherKbs[$Matches[0]] = $true }
+                } elseif ($title -match 'Cumulative Update|Security Update|Quality Rollup|Servicing Stack|Extended Security') {
                     if ($null -eq $lastQuality -or $when -gt $lastQuality) { $lastQuality = $when }
                 }
             }
@@ -459,7 +523,7 @@ Invoke-Section 'Update history' {
     } catch { Add-Err 'Update history' $_.Exception.Message }
     try {
         foreach ($hf in @(Get-HotFix -ErrorAction Stop)) {
-            if (-not $hf.InstalledOn) { continue }
+            if (-not $hf.InstalledOn -or $otherKbs.ContainsKey("$($hf.HotFixID)")) { continue }
             $d = $null
             try { $d = [datetime]$hf.InstalledOn } catch {}
             if (-not $d -or $d.Year -lt 1990) { continue }
@@ -467,7 +531,7 @@ Invoke-Section 'Update history' {
         }
     } catch {}
     $updates.recent = $recent
-    if ($lastQuality) { $updates.lastInstalled = $lastQuality.ToString('yyyy-MM-ddTHH:mm:ssZ') }
+    if ($lastQuality) { $updates.lastInstalled = Format-IsoDate $lastQuality }
 }
 
 Invoke-Section 'Update settings' {
@@ -497,12 +561,22 @@ if ($SkipUpdateScan) {
     Write-Host ('  - Checking Windows Update for waiting updates (up to {0} min)' -f [math]::Ceiling($UpdateScanTimeoutSec / 60)) -NoNewline
     try {
         $job = Start-Job -ScriptBlock {
+            # Its own process, for when it takes too long (below).
+            'PID|' + $PID
             # A failed search (no internet, for one) is reported as such, not as "nothing waiting".
             try {
                 $session = New-Object -ComObject Microsoft.Update.Session
                 $session.ClientApplicationID = 'Guard and Guide'
                 $result = $session.CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
                 foreach ($u in $result.Updates) {
+                    # Only what Windows installs without being asked, as the updates in this app do: no previews
+                    # or other optional updates, and no new Windows version (that has a line of its own in the
+                    # report). Not the virus list either: it is new several times a day and updates itself.
+                    if ($u.BrowseOnly -or -not $u.AutoSelectOnWebSites) { continue }
+                    # (By number and kind too: the titles are in the language of Windows.)
+                    if ("$($u.Title)" -match 'KB2267602|Security Intelligence Update|Definition Update|^(Feature update to )?Windows 1\d(, | )version \d\dH\d') { continue }
+                    $kinds = @($u.Categories | ForEach-Object { "$($_.CategoryID)" })
+                    if ($kinds -contains '3689bdc8-b205-4af4-8d4a-a63924c5e9d5' -or $kinds -contains 'e0789628-ce08-4437-be74-2495b842f43b') { continue }
                     $cats = @(); foreach ($c in $u.Categories) { $cats += $c.Name }
                     $kbs = @(); foreach ($k in $u.KBArticleIDs) { $kbs += ('KB' + $k) }
                     '{0}|{1}|{2}|{3}|{4}' -f ("$($u.Title)" -replace '\|', '/'), ($cats -join ', '), $u.MsrcSeverity, ($kbs -join ','), $u.Type
@@ -530,7 +604,7 @@ if ($SkipUpdateScan) {
                 $code = "$($failed[1])"
                 if (-not $code -and ($failed -join ' ') -match '0x([0-9A-Fa-f]{8})') { $code = '0x' + $Matches[1].ToUpper() }
                 $updates.scanDetail = (("$code " + ($failed[2..($failed.Count - 1)] -join ' ')).Trim())
-                if ($code -match '^0x(8024402C|80072EE7|80072EFD|80072EFE|80072F8F|8024401C|8024402F|80244022|8024401B|80244007)$') { $updates.scanError = 'This PC is not connected to the internet' }
+                if ($code -match '^0x(8024402C|80072EE7|80072EFD|80072EE2|80072EFE|80072F8F|80240438|80244007|80244010|80244016|80244017|8024401B|8024401C|80244022|8024402F)$') { $updates.scanError = 'This PC is not connected to the internet' }
                 elseif ($code -match '^0x(80070422|8024A000)$') { $updates.scanError = 'The Windows Update service is turned off' }
                 else { $updates.scanError = 'Windows Update gave an error' }
             } else {
@@ -538,6 +612,8 @@ if ($SkipUpdateScan) {
                 $updates.scanned = $true
             }
         } elseif ($job.State -eq 'Running') {
+            # Stop-Job alone waits until Windows Update answers: end the search's own process first.
+            if ("$(@(Receive-Job $job -ErrorAction SilentlyContinue)[0])" -match '^PID\|(\d+)$') { Stop-Process -Id ([int]$Matches[1]) -Force -ErrorAction SilentlyContinue }
             Stop-Job $job
             $updates.scanError = 'Windows Update took too long to answer'
         } else {
@@ -591,7 +667,14 @@ Invoke-Section 'Antivirus' {
 Invoke-Section 'Firewall' {
     $fw = @{ profiles = @{}; products = @() }
     $got = $false
-    if (Get-Command Get-NetFirewallProfile -ErrorAction SilentlyContinue) {
+    # With the firewall's service stopped nothing is filtered, whatever its saved settings say.
+    $service = ''
+    try { $service = "$((Get-Wmi 'Win32_Service' 'root\cimv2' "Name='MpsSvc'").State)" } catch {}
+    if ($service -match '^Stop') {
+        foreach ($k in @('Domain', 'Private', 'Public')) { $fw.profiles[$k] = $false }
+        $got = $true
+    }
+    if (-not $got -and (Get-Command Get-NetFirewallProfile -ErrorAction SilentlyContinue)) {
         try {
             $profs = $null
             try { $profs = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop) } catch { $profs = @(Get-NetFirewallProfile -ErrorAction Stop) }
@@ -627,7 +710,7 @@ Invoke-Section 'Encryption' {
             $enc.protection = "$($bl.ProtectionStatus)"
             $enc.enabled = ("$($bl.ProtectionStatus)" -eq 'On')
             $enc.percent = $bl.EncryptionPercentage
-            $enc.protectors = @($bl.KeyProtector | ForEach-Object { "$($_.KeyProtectorType)" })
+            $enc.protectors = @($bl.KeyProtector | Where-Object { $_ } | ForEach-Object { "$($_.KeyProtectorType)" })
             $done = $true
         } catch { Add-Err 'Encryption' $_.Exception.Message }
     }
@@ -679,12 +762,16 @@ Invoke-Section 'Sign-in and sharing settings' {
     $security.uac = @{ enabled = ((Get-RegValue $sys 'EnableLUA') -ne 0); consentPromptAdmin = (Get-RegValue $sys 'ConsentPromptBehaviorAdmin'); secureDesktop = (Get-RegValue $sys 'PromptOnSecureDesktop') }
     $wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
     $auto = "$(Get-RegValue $wl 'AutoAdminLogon')"
+    $stored = $null
+    try { $stored = [QacCoreNative]::HasText('SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon', 'DefaultPassword') } catch {}
     $security.autoLogin = @{
         enabled = ($auto -eq '1')
         user = $(if ($auto -eq '1') { "$(Get-RegValue $wl 'DefaultUserName')" } else { $null })
-        storedPassword = ($null -ne (Get-RegValue $wl 'DefaultPassword') -and "$(Get-RegValue $wl 'DefaultPassword')" -ne '')
+        storedPassword = $stored
     }
-    $deny = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections'
+    # A policy (a work PC) goes before the PC's own setting.
+    $deny = Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' 'fDenyTSConnections'
+    if ($null -eq $deny) { $deny = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections' }
     $ra = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance' 'fAllowToGetHelp'
     $security.remoteAccess = @{ rdp = ($null -ne $deny -and [int]$deny -eq 0); remoteAssistance = ($null -ne $ra -and [int]$ra -eq 1) }
     $smb1 = $null
@@ -742,7 +829,11 @@ Invoke-Section 'User accounts' {
             $sid = "$($u.SID)"
             if ($sid -match '-501$') { $guest = [bool]$u.Enabled }
             if ($sid -match '-(500|501|503|504)$' -and -not $u.Enabled) { continue }
-            $list += @{ name = "$($u.Name)"; enabled = [bool]$u.Enabled; admin = ($adminNames -contains $u.Name); lastLogon = (ConvertTo-IsoDate $u.LastLogon); profileLastUsed = (ConvertTo-IsoDate $profileUse[$sid]); passwordLastSet = (ConvertTo-IsoDate $u.PasswordLastSet); passwordRequired = [bool]$u.PasswordRequired; source = "$($u.PrincipalSource)"; builtin = ($sid -match '-(500|501|503|504)$') }
+            $builtin = $sid -match '-(500|501|503|504)$'
+            # Windows does not keep the day an account was made. For one that was never used, the day its password was set stands in for it (not for Windows' own accounts: those came with it).
+            $created = $null
+            if (-not $u.LastLogon -and -not $profileUse[$sid] -and -not $builtin) { $created = ConvertTo-IsoDate $u.PasswordLastSet }
+            $list += @{ name = "$($u.Name)"; enabled = [bool]$u.Enabled; admin = ($adminNames -contains $u.Name); created = $created; lastLogon = (ConvertTo-IsoDate $u.LastLogon); profileLastUsed = (ConvertTo-IsoDate $profileUse[$sid]); passwordLastSet = (ConvertTo-IsoDate $u.PasswordLastSet); passwordRequired = [bool]$u.PasswordRequired; source = "$($u.PrincipalSource)"; builtin = $builtin }
         }
     } else {
         foreach ($u in @(Get-Wmi 'Win32_UserAccount' 'root\cimv2' 'LocalAccount=True')) {
@@ -793,6 +884,8 @@ function Get-AppIconUri([string]$DisplayIcon) {
         if ($p -eq '') { return $null }
         if ($script:iconCache.ContainsKey($p)) { return $script:iconCache[$p] }
         $script:iconCache[$p] = $null
+        # Only from this PC's own drives: any program can write a network path there, and this runs as administrator.
+        if ($p -notmatch '^[A-Za-z]:\\' -or (New-Object IO.DriveInfo($p.Substring(0, 1))).DriveType -eq 'Network') { return $null }
         if (-not (Test-Path -LiteralPath $p -PathType Leaf -ErrorAction SilentlyContinue)) { return $null }
         if ([IO.Path]::GetExtension($p).ToLower() -eq '.ico') {
             # Newer .ico files keep each size as a PNG, which System.Drawing.Icon reads as noise:
@@ -856,7 +949,7 @@ Invoke-Section 'Installed programs' {
     foreach ($root in $roots) {
         if (-not (Test-Path -Path $root -ErrorAction SilentlyContinue)) { continue }
         foreach ($key in @(Get-ChildItem -Path $root -ErrorAction SilentlyContinue)) {
-            $p = Get-ItemProperty -Path $key.PSPath -ErrorAction SilentlyContinue
+            $p = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
             if (-not $p) { continue }
             $name = "$($p.DisplayName)".Trim()
             if ($name -eq '') { continue }
@@ -1171,7 +1264,9 @@ function Read-ChromiumData([string]$Browser, [string]$UserName, [string]$DataRoo
                     if ($h -and -not $hosts.Contains($h)) { [void]$hosts.Add($h) }
                 }
             }
-            $td = Get-JPath $prefs @('default_search_provider_data', 'template_url_data')
+            # The browsers keep the search engine in Secure Preferences on most PCs.
+            $td = Get-JPath $sprefs @('default_search_provider_data', 'template_url_data')
+            if (-not ($td -is [System.Collections.IDictionary])) { $td = Get-JPath $prefs @('default_search_provider_data', 'template_url_data') }
             $sn = Get-JKey $td 'short_name'
             $searchName = $null
             if ($sn -is [string] -and (Format-CleanText $sn) -ne '') { $searchName = Format-CleanText $sn }
@@ -1372,7 +1467,7 @@ function Read-WingetTable([string]$Text) {
     # rows are kept.
     $cut = [string][char]0x2026
     $idRe = '^[A-Za-z0-9][A-Za-z0-9_.+\-]*(\.[A-Za-z0-9_.+\-]+|' + $cut + ')$'
-    $verRe = '^[A-Za-z0-9_.+\-]*\d[A-Za-z0-9_.+\-]*' + $cut + '?$'
+    $verRe = '^[A-Za-z0-9_.+\-]*\d[A-Za-z0-9_.+\-]*( \(\d+\)?)?' + $cut + '?$'
     $inTable = $false
     foreach ($raw in ($Text -split "`n")) {
         $line = $raw.TrimEnd("`r")
@@ -1381,7 +1476,8 @@ function Read-WingetTable([string]$Text) {
         if ($line -match '^-{10,}\s*$') { $inTable = $true; continue }
         if (-not $inTable) { continue }
         if ($line.Trim() -eq '') { $inTable = $false; continue }
-        $t = @($line.Trim() -split '\s+')
+        # A version with its build number, "6.0.4 (38135)", is one column.
+        $t = @(($line.Trim() -replace ('\s+(\(\d+(?:\)|' + $cut + '))(?=\s|$)'), ([string][char]1 + '$1')) -split '\s+' | ForEach-Object { $_.Replace([char]1, ' ') })
         if ($t.Count -lt 4) { continue }
         $i = $t.Count - 1
         $avail = $t[$i]; $i--
@@ -1399,13 +1495,13 @@ function Read-WingetTable([string]$Text) {
     return ,$list
 }
 
-function Invoke-WingetUpgrade([string]$Exe) {
+function Invoke-WingetUpgrade([string]$Exe, [string]$Quiet = ' --disable-interactivity') {
     $r = @{ tool = 'winget'; checked = $false; reason = 'failed'; detail = $null; list = @() }
     $p = $null
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $Exe
-        $psi.Arguments = 'upgrade --source winget --disable-interactivity'
+        $psi.Arguments = 'upgrade --source winget' + $Quiet
         $psi.UseShellExecute = $false
         $psi.RedirectStandardOutput = $true
         $psi.RedirectStandardError = $true
@@ -1425,8 +1521,11 @@ function Invoke-WingetUpgrade([string]$Exe) {
         $text = "$($outTask.Result)"
         if ($text.Length -gt 1048576) { $text = $text.Substring(0, 1048576) }
         $code = $p.ExitCode
-        # 0x8A150014: no installed package matched; 0x8A15002B: no applicable upgrade.
-        if ($text -match '(?m)^-{10,}\s*$' -or $code -eq 0 -or $code -eq -1978335212 -or $code -eq -1978335189) {
+        # 0x8A150002: winget from before 1.4 does not know --disable-interactivity.
+        if ($code -eq -1978335230 -and $Quiet) { return (Invoke-WingetUpgrade $Exe '') }
+        # 0x8A150014: no installed package matched; 0x8A15002B: no applicable upgrade. When winget
+        # could not read its list it can end with these too, but then it says so: nothing was checked.
+        if ($text -match '(?m)^-{10,}\s*$' -or (($code -eq 0 -or $code -eq -1978335212 -or $code -eq -1978335189) -and $text -notmatch 'Failed when (searching|opening) source')) {
             $r.checked = $true
             $r.reason = $null
             $rows = Read-WingetTable $text
@@ -1457,36 +1556,47 @@ Invoke-Section 'Program updates' {
 }
 
 Invoke-Section 'Network settings' {
-    $px = $null
-    try { $px = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop } catch {}
-    if ($px) {
+    # Of every signed-in account: the check can run as another administrator. The first one with a proxy counts.
+    $hives = @(Get-UserHives)
+    if ($hives.Count -eq 0) { $hives = @('HKCU:') }
+    foreach ($h in $hives) {
+        $px = $null
+        try { $px = Get-ItemProperty -LiteralPath ($h + '\Software\Microsoft\Windows\CurrentVersion\Internet Settings') -ErrorAction Stop } catch {}
+        if (-not $px) { continue }
         $en = ($px.ProxyEnable -eq 1)
-        $network.proxy.enabled = $en
         $srv = "$($px.ProxyServer)".Trim()
-        if ($en -and $srv -ne '') { $network.proxy.server = Format-CleanText $srv }
         $pac = "$($px.AutoConfigURL)".Trim()
+        $network.proxy.enabled = $en
+        if ($en -and $srv -ne '') { $network.proxy.server = Format-CleanText $srv }
         if ($pac -ne '') { $network.proxy.autoConfigUrl = Format-CleanText $pac }
+        if ($en -or $pac -ne '') { break }
     }
     $hostsFile = [IO.Path]::Combine($env:SystemRoot, 'System32\drivers\etc\hosts')
-    $loopIps = @('127.0.0.1', '::1', '255.255.255.255', 'fe80::1%lo0')
-    $loopNames = @('localhost', 'localhost.localdomain', 'broadcasthost', 'ip6-localhost', 'ip6-loopback', 'local')
     if ([IO.File]::Exists($hostsFile) -and (New-Object IO.FileInfo($hostsFile)).Length -le 33554432) {
-        $entries = @()
+        $loop = '^(127\.0\.0\.1|::1|255\.255\.255\.255|fe80::1%lo0)$'
+        $loopNames = '^(localhost|localhost\.localdomain|broadcasthost|ip6-localhost|ip6-loopback|local)$'
+        # Lines that send a website somewhere else are kept first (up to 50 lines in all): a long list
+        # of blocked websites (127.x, 0.0.0.0) or of devices at home must not hide one.
+        $near = '^(127\.|0\.0\.0\.0$|::1?$|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|fe80:|f[cd][0-9a-f]{2}:)'
+        $away = @()
+        $other = @()
         $total = 0
+        $blank = [char[]](' ', "`t")
         foreach ($line in [IO.File]::ReadAllLines($hostsFile)) {
-            $t = $line
-            $hash = $t.IndexOf('#')
-            if ($hash -ge 0) { $t = $t.Substring(0, $hash) }
-            $parts = @($t.Trim() -split '\s+' | Where-Object { $_ -ne '' })
-            if ($parts.Count -lt 2) { continue }
-            for ($i = 1; $i -lt $parts.Count; $i++) {
-                if ($loopIps -contains $parts[0].ToLower() -and $loopNames -contains $parts[$i].ToLower()) { continue }
+            $parts = $line.Split('#')[0].Split($blank, [StringSplitOptions]::RemoveEmptyEntries)
+            if ($parts.Length -lt 2) { continue }
+            $ip = $parts[0]
+            $isNear = $ip -match $near
+            $isLoop = $ip -match $loop
+            for ($i = 1; $i -lt $parts.Length; $i++) {
+                if ($isLoop -and $parts[$i] -match $loopNames) { continue }
                 $total++
-                if ($entries.Count -lt 50) { $entries += @{ ip = (Format-CleanText $parts[0]); host = (Format-CleanText $parts[$i]) } }
+                if (-not $isNear) { if ($away.Count -lt 50) { $away += @{ ip = (Format-CleanText $ip); host = (Format-CleanText $parts[$i]) } } }
+                elseif ($other.Count -lt 50) { $other += @{ ip = (Format-CleanText $ip); host = (Format-CleanText $parts[$i]) } }
             }
         }
         $network.hosts.total = $total
-        $network.hosts.entries = @($entries)
+        $network.hosts.entries = @(($away + $other) | Select-Object -First 50)
     }
 }
 
@@ -1495,28 +1605,37 @@ function Add-Unique($List, [string]$Value, [int]$Max) {
     if ($v -ne '' -and $List.Count -lt $Max -and -not $List.Contains($v)) { [void]$List.Add($v) }
 }
 
-function Get-NetshValue([string]$Text, [string]$Label) {
-    $m = [regex]::Match($Text, '(?m)^\s*' + $Label + '\s*:\s*(.*?)\s*$')
-    if ($m.Success) { return $m.Groups[1].Value }
-    return ''
+# What the report uses of Windows' answer about the Wi-Fi connection in use (WLAN_CONNECTION_ATTRIBUTES),
+# with the English names that netsh prints. netsh itself answers in the language of the PC.
+function Read-WifiConnection([byte[]]$Raw) {
+    $kinds = @{ 1 = 'Open'; 2 = 'Shared'; 3 = 'WPA-Enterprise'; 4 = 'WPA-Personal'; 5 = 'WPA-None'; 6 = 'WPA2-Enterprise'; 7 = 'WPA2-Personal'
+        8 = 'WPA3-Enterprise 192 Bits'; 9 = 'WPA3-Personal'; 10 = 'OWE'; 11 = 'WPA3-Enterprise' }
+    $ciphers = @{ 0 = 'None'; 1 = 'WEP'; 2 = 'TKIP'; 4 = 'CCMP'; 5 = 'WEP'; 8 = 'GCMP'; 9 = 'GCMP-256'; 10 = 'CCMP-256'; 257 = 'WEP' }
+    $ssid = Format-CleanText ([Text.Encoding]::UTF8.GetString($Raw, 524, [Math]::Min(32, [BitConverter]::ToInt32($Raw, 520))))
+    if ($ssid -eq '') { $ssid = $null }
+    return @{ ssid = $ssid; security = $kinds[[BitConverter]::ToInt32($Raw, 596)]; cipher = $ciphers[[BitConverter]::ToInt32($Raw, 600)]
+        signal = [BitConverter]::ToInt32($Raw, 576); rssi = $null; noise = $null; channel = $null; band = $null; phy = $null; rateMbps = $null }
 }
 
 Invoke-Section 'Network connection' {
     $cfgs = @()
     try { $cfgs = @(Get-Wmi 'Win32_NetworkAdapterConfiguration' 'root\cimv2' 'IPEnabled=True') } catch {}
-    # The connection carrying the default route.
+    # The connections with a way to the internet: the first one is in use. A VPN can come before the
+    # Wi-Fi it goes through (one that shows 0.0.0.0 as its gateway is left out).
+    $onWifi = $false
     try {
-        $gw = @($cfgs | Where-Object { @($_.DefaultIPGateway).Count -gt 0 -and "$(@($_.DefaultIPGateway)[0])" -ne '' } | Sort-Object { if ($null -ne $_.IPConnectionMetric) { [int]$_.IPConnectionMetric } else { 9999 } })
-        if ($gw.Count -gt 0) {
+        $gw = @($cfgs | Where-Object { @(@($_.DefaultIPGateway) -notmatch '^(|0\.0\.0\.0|::)$').Count -gt 0 } | Sort-Object { if ($null -ne $_.IPConnectionMetric) { [int]$_.IPConnectionMetric } else { 9999 } })
+        foreach ($c in $gw) {
             $nic = $null
-            try { $nic = @(Get-Wmi 'Win32_NetworkAdapter' 'root\cimv2' ("DeviceID='" + $gw[0].Index + "'"))[0] } catch {}
+            try { $nic = @(Get-Wmi 'Win32_NetworkAdapter' 'root\cimv2' ("DeviceID='" + $c.Index + "'"))[0] } catch {}
             $conn = ''
-            $desc = "$($gw[0].Description)"
+            $desc = "$($c.Description)"
             if ($nic) { $conn = "$($nic.NetConnectionID)".Trim(); $desc = "$($nic.Name) $($nic.AdapterType)" }
-            if (("$conn $desc") -match 'Wi-?Fi|Wireless|WLAN|802\.11') { $network.active = 'Wi-Fi' }
-            elseif ($conn -match '^Ethernet( \d+)?$') { $network.active = 'Ethernet' }
-            elseif ($conn -ne '') { $network.active = (Format-CleanText $conn) }
-            elseif ($desc.Trim() -ne '') { $network.active = (Format-CleanText $desc) }
+            if (("$conn $desc") -match 'Wi-?Fi|Wireless|WLAN|802\.11') { $name = 'Wi-Fi'; $onWifi = $true }
+            elseif ($conn -match '^Ethernet( \d+)?$') { $name = 'Ethernet' }
+            elseif ($conn -ne '') { $name = Format-CleanText $conn }
+            else { $name = Format-CleanText $desc }
+            if (-not $network.active -and $name -ne '') { $network.active = $name }
         }
     } catch {}
     # DNS servers in use, and those typed in by hand (not handed out by the router).
@@ -1524,37 +1643,33 @@ Invoke-Section 'Network connection' {
         $servers = New-Object System.Collections.ArrayList
         foreach ($c in $cfgs) { foreach ($s in @($c.DNSServerSearchOrder)) { Add-Unique $servers "$s" 20 } }
         $manual = New-Object System.Collections.ArrayList
-        foreach ($base in @('HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces', 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces')) {
-            foreach ($k in @(Get-ChildItem -Path $base -ErrorAction SilentlyContinue)) {
-                $ns = "$(Get-RegValue $k.PSPath 'NameServer')"
-                foreach ($s in @($ns -split '[,\s;]+')) { Add-Unique $manual $s 20 }
+        # Only of the connections in use: addresses stay behind on cards that are off or gone.
+        foreach ($c in @($cfgs | Where-Object { $_.SettingID })) {
+            $own = New-Object System.Collections.ArrayList
+            foreach ($base in @('Tcpip', 'Tcpip6')) {
+                $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $base + '\Parameters\Interfaces\' + $c.SettingID
+                # NameServer is set for the network card, ProfileNameServer for one network (Windows 11).
+                foreach ($n in @('NameServer', 'ProfileNameServer')) {
+                    foreach ($s in @("$(Get-RegValue $key $n)" -split '[,\s;]+')) { Add-Unique $own $s 20 }
+                }
             }
+            if ($own.Count -eq 0) { continue }
+            # A VPN writes its own addresses there, for the card it adds (not a part of the PC: ROOT\ or SWD\).
+            $part = ''
+            try { $part = "$(@(Get-Wmi 'Win32_NetworkAdapter' 'root\cimv2' ("DeviceID='" + $c.Index + "'"))[0].PNPDeviceID)" } catch {}
+            if ($part -match '^(ROOT|SWD)\\') { continue }
+            foreach ($s in $own) { Add-Unique $manual $s 20 }
         }
         $network.dns.servers = @($servers)
         $network.dns.manual = @($manual)
     } catch {}
-    # Wi-Fi details from netsh (read-only). Windows 11 24H2 can refuse without location permission.
-    if ($network.active -eq 'Wi-Fi') {
+    # The Wi-Fi in use, also under a VPN (not beside a cable). Windows 11 can refuse while location is off.
+    if ($onWifi -and $network.active -ne 'Ethernet') {
         try {
-            $txt = ''
-            if (Get-Command netsh -ErrorAction SilentlyContinue) { $txt = (& netsh wlan show interfaces 2>&1 | Out-String) }
-            if ($txt -match 'location' -and $txt -match 'permission') {
-                $network.wifiBlocked = 'location'
-            } elseif ($txt -match '(?m)^\s*SSID\s*:') {
-                $ssid = Format-CleanText (Get-NetshValue $txt 'SSID')
-                $ch = Format-CleanText (Get-NetshValue $txt 'Channel')
-                $band = Format-CleanText (Get-NetshValue $txt 'Band')
-                if ($band -eq '' -and $ch -match '^\d+$') { if ([int]$ch -le 14) { $band = '2.4 GHz' } else { $band = '5 GHz' } }
-                $sig = $null
-                if ((Get-NetshValue $txt 'Signal') -match '^(\d+)') { $sig = [int]$Matches[1] }
-                $rate = $null
-                $rv = Get-NetshValue $txt 'Receive rate \(Mbps\)'
-                if ($rv -match '^[\d.]+$') { $rate = [double]::Parse($rv, [Globalization.CultureInfo]::InvariantCulture) }
-                $w = @{ ssid = $ssid; security = (Format-CleanText (Get-NetshValue $txt 'Authentication')); cipher = (Format-CleanText (Get-NetshValue $txt 'Cipher'))
-                        signal = $sig; rssi = $null; noise = $null; channel = $ch; band = $band; phy = (Format-CleanText (Get-NetshValue $txt 'Radio type')); rateMbps = $rate }
-                foreach ($wk in @($w.Keys)) { if ($w[$wk] -is [string] -and $w[$wk] -eq '') { $w[$wk] = $null } }
-                $network.wifi = $w
-            }
+            $code = [uint32]0
+            $raw = [QacCoreNative]::WifiConnection([ref]$code)
+            if ($raw) { $network.wifi = Read-WifiConnection $raw }
+            elseif ($code -eq 5) { $network.wifiBlocked = 'location' }
         } catch {}
     }
     # Folders this PC shares with others (not the built-in admin shares).
@@ -1574,25 +1689,37 @@ Invoke-Section 'Backup' {
     $oneDrive = $false
     $folderBackup = $false
     foreach ($h in @(Get-UserHives)) {
+        $signedIn = $false
         $acct = $h + '\Software\Microsoft\OneDrive\Accounts'
-        if (Test-Path -Path $acct -ErrorAction SilentlyContinue) {
-            foreach ($a in @(Get-ChildItem -Path $acct -ErrorAction SilentlyContinue)) {
-                if ((Get-ItemProperty -Path $a.PSPath -ErrorAction SilentlyContinue).UserFolder) { $oneDrive = $true }
+        if (Test-Path -LiteralPath $acct -ErrorAction SilentlyContinue) {
+            foreach ($a in @(Get-ChildItem -LiteralPath $acct -ErrorAction SilentlyContinue)) {
+                if ((Get-ItemProperty -LiteralPath $a.PSPath -ErrorAction SilentlyContinue).UserFolder) { $signedIn = $true; $oneDrive = $true }
             }
         }
-        $usf = Get-ItemProperty -Path ($h + '\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') -ErrorAction SilentlyContinue
-        if ($usf -and ("$($usf.Personal)" -match 'OneDrive' -or "$($usf.Desktop)" -match 'OneDrive' -or "$($usf.'My Pictures')" -match 'OneDrive')) { $folderBackup = $true }
+        # The folders can stay inside OneDrive's after signing out of it: then nothing is copied.
+        if (-not $signedIn) { continue }
+        $usf = Get-ItemProperty -LiteralPath ($h + '\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') -ErrorAction SilentlyContinue
+        if ($usf -and ("$($usf.Personal)" -match 'OneDrive' -or "$($usf.Desktop)" -match 'OneDrive')) { $folderBackup = $true }
     }
     $backup.oneDriveSignedIn = $oneDrive
     $backup.oneDriveFolderBackup = $folderBackup
-    $fh = $false
+    # File History: whether an account has it set up, whether it is still on, and up to when it has
+    # saved the files. Of several accounts: one where it is on, with the latest save.
+    $fh = $null
     try {
         foreach ($pr in @(Get-Wmi 'Win32_UserProfile')) {
             if ($pr.Special -or -not $pr.LocalPath) { continue }
-            if (Test-Path -LiteralPath (Join-Path "$($pr.LocalPath)" 'AppData\Local\Microsoft\Windows\FileHistory\Configuration\Config1.xml') -ErrorAction SilentlyContinue) { $fh = $true }
+            $cfg = Join-Path "$($pr.LocalPath)" 'AppData\Local\Microsoft\Windows\FileHistory\Configuration\Config1.xml'
+            if (-not (Test-Path -LiteralPath $cfg -ErrorAction SilentlyContinue)) { continue }
+            $on = ("$(Get-Content -LiteralPath $cfg -TotalCount 500 -ErrorAction SilentlyContinue)" -notmatch '<DPStatus>\s*disabled\s*<')
+            $saved = Get-RegValue ('Registry::HKEY_USERS\' + $pr.SID + '\Software\Microsoft\Windows\CurrentVersion\FileHistory') 'ProtectedUpToTime'
+            $last = $null
+            try { $last = ConvertTo-IsoDate ([DateTime]::FromFileTimeUtc([int64]$saved)) } catch {}
+            if (-not $fh -or ($on -and -not $fh.on) -or ($on -eq $fh.on -and "$last" -gt "$($fh.last)")) { $fh = @{ on = $on; last = $last } }
         }
     } catch {}
-    $backup.fileHistoryConfigured = $fh
+    $backup.fileHistoryConfigured = [bool]$fh
+    if ($fh) { $backup.fileHistoryOn = $fh.on; $backup.fileHistoryLast = $fh.last }
     if ($IsAdmin -and (Get-Command Get-ComputerRestorePoint -ErrorAction SilentlyContinue)) {
         try {
             $rps = @(Get-ComputerRestorePoint -ErrorAction Stop)
@@ -1608,7 +1735,7 @@ Invoke-Section 'Windows 11 readiness' {
     $ind = @()
     if (Test-Path -Path $base -ErrorAction SilentlyContinue) {
         foreach ($k in @(Get-ChildItem -Path $base -ErrorAction SilentlyContinue)) {
-            $p = Get-ItemProperty -Path $k.PSPath -ErrorAction SilentlyContinue
+            $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
             if ($p -and ($p.UpgEx -or $p.RedReason)) { $ind += @{ key = $k.PSChildName; upgEx = "$($p.UpgEx)"; redReason = "$($p.RedReason)" } }
         }
     }

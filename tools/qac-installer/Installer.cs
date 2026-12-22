@@ -4,16 +4,17 @@
 // permission, unpacks those files into a new folder that only Administrators and SYSTEM can
 // change, starts the installer window from there (qac\install\Install-QacWindows.ps1, with no
 // console window), and removes the folder afterwards. The folder it was started from is passed on
-// as -From, where the installer looks for the Windows 11 files. The copy of this program that
-// the installer puts in the install folder as "Uninstall Guard and Guide.exe" (started with
-// --uninstall by Apps & features) runs the uninstaller the same way, from a temporary copy of
-// itself so that the install folder can be removed.
-// Built with the .NET Framework 4 compiler that Windows 10 and 11 include: run build.ps1.
+// as -From, where the installer looks for the Windows 11 files.
+// The same source, built with no files inside, is "Uninstall Guard and Guide.exe" in the install
+// folder (started with --uninstall by Windows' list of installed apps). It copies the uninstall scripts
+// into such a folder, starts the uninstaller window from there and ends, so that the install folder
+// can be removed. That window removes its folder itself (Remove-QacTempCopy).
+// Built with the .NET Framework 4 compiler that Windows 10 and 11 include: run build.ps1. The
+// messages and the "starting" window are in tools\qac-launcher\Dialogs.cs.
 // With QAC_NO_ELEVATE=1 (development and tests) it does not ask for permission, and passes its
 // other arguments on to the script. That is honoured only when the program is NOT elevated: an
 // environment variable of a standard user can reach an elevated process, so it is ignored there.
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -26,37 +27,43 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Guard & Guide setup")]
 [assembly: AssemblyProduct("Guard & Guide")]
 [assembly: AssemblyCompany("Craft and Logic Studio")]
-[assembly: AssemblyVersion("2.7.0.0")]
-[assembly: AssemblyFileVersion("2.7.0.0")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Craft and Logic Studio. MIT License.")]
+[assembly: AssemblyVersion("2.8.0.0")]
+[assembly: AssemblyFileVersion("2.8.0.0")]
 
 internal static class Installer
 {
-    private const string Title = "Guard & Guide";
+    private static bool uninstall;
+    private static string Name { get { return uninstall ? "The uninstaller" : "The installer"; } }
 
     [STAThread]
     private static int Main(string[] args)
     {
         try { return Run(args); }
-        catch (Exception)
+        catch (Exception ex)
         {
-            Say("The installer could not start. Restart the computer and try again.");
+            int why = ex.HResult & 0xFFFF;
+            Dialogs.Say(Name + " could not start.", why == 112 || why == 39   // the disk is full
+                ? "There is not enough room on this computer" + (uninstall ? "" : ": Guard & Guide needs about 50 MB") + ". Free up some space, then try again."
+                : "Restart the computer, then try again.");
             return 1;
         }
     }
 
     private static int Run(string[] args)
     {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
         string self = Assembly.GetExecutingAssembly().Location;
         string dir = Path.GetDirectoryName(self);
         bool test = Environment.GetEnvironmentVariable("QAC_NO_ELEVATE") == "1" && !IsAdmin();
         // A copy named "Uninstall ..." is the uninstaller, however it was started.
-        bool uninstall = Path.GetFileName(self).StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase);
-        bool fromTemp = false, asked = false;
+        uninstall = Path.GetFileName(self).StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase);
+        bool asked = false;
         StringBuilder rest = new StringBuilder();
         foreach (string a in args)
         {
             if (a == "--uninstall") { uninstall = true; }
-            else if (a == "--from-temp") { fromTemp = IsOurTempCopy(dir); }
             else if (a == "--elevated") { asked = true; }
             else if (test) { rest.Append(' ').Append(Quote(a)); }
         }
@@ -65,142 +72,107 @@ internal static class Installer
         bool packed = !uninstall && HasPayload();
         string scriptName = uninstall ? "Uninstall-QacWindows.ps1" : "Install-QacWindows.ps1";
         string script = Path.Combine(dir, @"qac\install\" + scriptName);
-        if (!File.Exists(script)) { script = Path.Combine(dir, scriptName); }
         if (!packed && (!File.Exists(script) || !File.Exists(Path.Combine(Path.GetDirectoryName(script), "QacInstallCommon.ps1"))))
         {
-            Say(uninstall
-                ? "Some of the program's files are missing, so it cannot be removed here.\n\nOpen Apps and features in Settings and remove Guard & Guide from there, or run the installer again first."
-                : "Some of the installer's files are missing, so it cannot start.\n\nDownload the installer again.");
+            Dialogs.Say(uninstall ? "Some of the program's files are missing, so it cannot be removed yet." : "Some of the installer's files are missing, so it cannot start.",
+                uninstall ? "Run the installer again, then remove it." : "Download the installer again.");
+            return 2;
+        }
+        if (!uninstall && (Environment.OSVersion.Version.Major < 10 || !Environment.Is64BitOperatingSystem))
+        {
+            Dialogs.Say("It could not be installed", "Guard & Guide needs Windows 10 or 11 (64-bit). This computer has an older kind of Windows, so it cannot be installed here.");
             return 2;
         }
 
+        // One at a time: a second start brings the window that is open already to the front.
+        string title = (uninstall ? "Remove " : "Install ") + Dialogs.Title;
+        if (!test && Dialogs.Focus(title)) { return 0; }
         if (!test && !asked && !IsAdmin())
         {
-            while (true)
-            {
-                try
-                {
-                    ProcessStartInfo up = new ProcessStartInfo(self, "--elevated" + (uninstall ? " --uninstall" : ""));
-                    up.UseShellExecute = true;
-                    up.Verb = "runas";
-                    up.WorkingDirectory = Environment.SystemDirectory;
-                    Process.Start(up);
-                    return 0;
-                }
-                catch (Win32Exception)
-                {
-                    DialogResult r = MessageBox.Show(
-                        (uninstall ? "Removing Guard & Guide" : "Installing Guard & Guide") + " needs permission to change this computer.\n\nChoose Try again, then choose Yes when Windows asks.",
-                        Title, MessageBoxButtons.RetryCancel, MessageBoxIcon.Information);
-                    if (r != DialogResult.Retry) { return 2; }
-                }
-            }
+            return Dialogs.StartAsAdmin(self, "--elevated" + (uninstall ? " --uninstall" : ""), @"Local\GuardAndGuide.Setup.Asking", delegate { return Dialogs.IsOpen(title); },
+                uninstall ? "Removing Guard & Guide needs administrator permission, because it takes a program off this computer." : "Installing Guard & Guide needs administrator permission, because it adds a program to this computer.",
+                Name + " could not start.");
         }
 
-        if (uninstall && !fromTemp)
-        {
-            // The install folder cannot be removed while this program runs from it: carry on
-            // from a copy in a folder that only Administrators and SYSTEM can change (the
-            // uninstaller runs with administrator rights, so nobody else may swap its files).
-            string temp = Path.Combine(TempRoot(), TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
-            if (Directory.Exists(temp) || File.Exists(temp)) { throw new IOException("temp folder exists"); }
-            Directory.CreateDirectory(temp, LockedDown());
-            Directory.CreateDirectory(Path.Combine(temp, @"qac\install"));
-            File.Copy(self, Path.Combine(temp, Path.GetFileName(self)), true);
-            string srcDir = Path.GetDirectoryName(script);
-            foreach (string f in Directory.GetFiles(srcDir, "*.ps1"))
-            {
-                File.Copy(f, Path.Combine(temp, @"qac\install\" + Path.GetFileName(f)), true);
-            }
-            string win = Path.Combine(dir, "qac.ico");
-            if (File.Exists(win)) { File.Copy(win, Path.Combine(temp, "qac.ico"), true); }
-            ProcessStartInfo again = new ProcessStartInfo(Path.Combine(temp, Path.GetFileName(self)), "--uninstall --from-temp" + (asked ? " --elevated" : "") + rest);
-            again.UseShellExecute = false;
-            again.WorkingDirectory = Environment.SystemDirectory;
-            if (IsAdmin()) { CleanEnvironment(again); }
-            if (test) { again.EnvironmentVariables["QAC_NO_ELEVATE"] = "1"; }
-            Process.Start(again);
-            return 0;
-        }
-
-        string unpacked = null;
-        if (packed)
-        {
-            // A new folder, made in one step with its final permissions (nobody else may add or
-            // swap a file in it before the elevated installer runs them), filled from this program.
-            unpacked = Path.Combine(TempRoot(), InstallPrefix + Guid.NewGuid().ToString("N"));
-            if (Directory.Exists(unpacked) || File.Exists(unpacked)) { throw new IOException("temp folder exists"); }
-            Directory.CreateDirectory(unpacked, LockedDown());
-            try
-            {
-                Unpack(unpacked);
-                // The installer copies this program into the install folder as the uninstaller.
-                // Its bytes only: not a read-only mark or a "downloaded from the internet" mark.
-                byte[] me = File.ReadAllBytes(self);
-                using (FileStream o = new FileStream(Path.Combine(unpacked, InstallerName), FileMode.CreateNew, FileAccess.Write)) { o.Write(me, 0, me.Length); }
-            }
-            catch (Exception)
-            {
-                RemoveQuietly(unpacked);
-                throw;
-            }
-            script = Path.Combine(unpacked, @"qac\install\" + scriptName);
-        }
-
-        ProcessStartInfo psi = new ProcessStartInfo();
-        psi.FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-        StringBuilder a2 = new StringBuilder("-NoProfile -STA -ExecutionPolicy Bypass -File ");
-        a2.Append(Quote(script));
-        if (packed) { a2.Append(" -From ").Append(Quote(dir)); }
-        a2.Append(rest);
-        psi.Arguments = a2.ToString();
-        psi.UseShellExecute = false;
-        psi.CreateNoWindow = true;
-        psi.WorkingDirectory = Environment.SystemDirectory;
-        if (IsAdmin()) { CleanEnvironment(psi); }
-
+        string temp = null, unpacked = null;
         int code;
-        try
+        // (a test run passes arguments on to the script, and those may never show a window)
+        using (Form starting = rest.Length == 0 ? Dialogs.MakeStarting(title) : null)
         {
-            using (Process p = Process.Start(psi))
-            {
-                // The script shows its own window and exits with 0 (done), 2 (cancelled) or 3
-                // (failed, and it said why). Anything else, or a quick exit, means the window itself
-                // could not open, which would otherwise show nothing at all.
-                p.WaitForExit();
-                code = p.ExitCode;
-            }
-        }
-        finally
-        {
-            if (unpacked != null) { RemoveQuietly(unpacked); }
-        }
-        if (fromTemp)
-        {
+            if (starting != null) { starting.Show(); Application.DoEvents(); }
             try
             {
-                ProcessStartInfo clean = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-                    "/c ping -n 4 127.0.0.1 >nul & rd /s /q " + Quote(dir));
-                clean.UseShellExecute = false;
-                clean.CreateNoWindow = true;
-                clean.WorkingDirectory = Environment.SystemDirectory;
-                Process.Start(clean);
+                // A new folder, made in one step with its final permissions (nobody else may add or
+                // swap a file in it before the elevated PowerShell runs them).
+                if (uninstall)
+                {
+                    temp = Path.Combine(TempRoot(), UninstallPrefix + Guid.NewGuid().ToString("N"));
+                    if (Directory.Exists(temp) || File.Exists(temp)) { throw new IOException("temp folder exists"); }
+                    Directory.CreateDirectory(temp, LockedDown());
+                    CopyScripts(dir, temp);
+                    script = Path.Combine(temp, @"qac\install\" + scriptName);
+                }
+                else if (packed)
+                {
+                    unpacked = Path.Combine(TempRoot(), InstallPrefix + Guid.NewGuid().ToString("N"));
+                    if (Directory.Exists(unpacked) || File.Exists(unpacked)) { throw new IOException("temp folder exists"); }
+                    Directory.CreateDirectory(unpacked, LockedDown());
+                    Unpack(unpacked);
+                    script = Path.Combine(unpacked, @"qac\install\" + scriptName);
+                }
+
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+                StringBuilder a2 = new StringBuilder("-NoProfile -STA -ExecutionPolicy RemoteSigned -File ");
+                a2.Append(Quote(script));
+                if (packed) { a2.Append(" -From ").Append(Quote(dir)); }
+                a2.Append(rest);
+                psi.Arguments = a2.ToString();
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WorkingDirectory = Environment.SystemDirectory;
+                if (IsAdmin()) { CleanEnvironment(psi); }
+
+                using (Process p = Process.Start(psi))
+                {
+                    if (starting != null && !Dialogs.ShowStarting(starting, p, Name)) { return 0; }
+                    // The uninstaller's window goes on by itself: this program is in the folder it removes.
+                    if (uninstall && !p.HasExited) { temp = null; return 0; }
+                    p.WaitForExit();
+                    code = p.ExitCode;
+                }
             }
-            catch (Exception) { }
+            finally
+            {
+                if (unpacked != null) { RemoveQuietly(unpacked); }
+                if (temp != null) { RemoveQuietly(temp); }
+            }
         }
+        // The script shows its own window and exits with 0 (done), 2 (cancelled) or 3 (failed, and it
+        // said why). Anything else means that the window itself could not open.
         if (code != 0 && code != 2 && code != 3)
         {
-            Say((uninstall ? "The uninstaller window" : "The installer window") + " could not open. Restart the computer and try again.\n\nIf this is a work or school computer, it may not allow programs to be installed.");
+            Dialogs.Say(Name + " window could not open.", "Restart the computer, then try again.\n\nIf this is a work or school computer, it may not allow programs to be installed.");
             return 1;
         }
         return code == 3 ? 1 : 0;
     }
 
-    private const string TempPrefix = "qac-uninstall-";
-    private const string InstallPrefix = "qac-install-";
-    // The copy of itself it unpacks (installed as the uninstaller), whatever this file is called.
-    private const string InstallerName = "Install Guard and Guide.exe";
+    private const string UninstallPrefix = "GuardAndGuide-uninstall-";
+    private const string InstallPrefix = "GuardAndGuide-install-";
     private const string PayloadPrefix = "payload/";
+
+    // What the uninstaller window needs: the install scripts, the logo and the shared window parts.
+    private static void CopyScripts(string from, string to)
+    {
+        Directory.CreateDirectory(Path.Combine(to, @"qac\install"));
+        Directory.CreateDirectory(Path.Combine(to, "collect"));
+        foreach (string f in Directory.GetFiles(Path.Combine(from, @"qac\install"), "*.ps1")) { File.Copy(f, Path.Combine(to, @"qac\install\" + Path.GetFileName(f))); }
+        foreach (string f in new string[] { "qac.ico", @"collect\WindowParts.ps1" })
+        {
+            if (File.Exists(Path.Combine(from, f))) { File.Copy(Path.Combine(from, f), Path.Combine(to, f)); }
+        }
+    }
 
     // The files to install, built into this program by build.ps1 as resources named payload/<path>.
     private static bool HasPayload()
@@ -231,6 +203,7 @@ internal static class Installer
             {
                 s.CopyTo(f);
             }
+            Application.DoEvents();   // the "starting" window goes on moving
         }
     }
 
@@ -239,7 +212,6 @@ internal static class Installer
         try { Directory.Delete(folder, true); } catch (Exception) { }
     }
 
-    // Where the uninstaller's working copy goes: C:\Windows\Temp, never a user's own temp folder.
     // An elevated PowerShell must not trust the environment it was started from: an ordinary user
     // can set variables that reach it. The folders it relies on are set from Windows itself, and
     // anything that could redirect it (every QAC_ test setting, .NET and PowerShell switches) is dropped.
@@ -268,7 +240,9 @@ internal static class Installer
         env["ALLUSERSPROFILE"] = pd;
         env["ComSpec"] = Path.Combine(sys, "cmd.exe");
         env["Path"] = sys + ";" + win + ";" + Path.Combine(sys, "Wbem") + ";" + Path.Combine(sys, @"WindowsPowerShell\v1.0");
-        env["PSModulePath"] = Path.Combine(pf, @"WindowsPowerShell\Modules") + ";" + Path.Combine(sys, @"WindowsPowerShell\v1.0\Modules");
+        // Windows' own modules first. When this is word for word what Windows has (Program Files first),
+        // PowerShell puts the person's Documents folder in front, where any program can write.
+        env["PSModulePath"] = Path.Combine(sys, @"WindowsPowerShell\v1.0\Modules") + ";" + Path.Combine(pf, @"WindowsPowerShell\Modules");
         env["TEMP"] = TempRoot();
         env["TMP"] = TempRoot();
     }
@@ -278,20 +252,10 @@ internal static class Installer
         foreach (string k in d.Keys) { yield return k; }
     }
 
+    // C:\Windows\Temp, never a user's own temp folder.
     private static string TempRoot()
     {
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp");
-    }
-
-    // --from-temp is believed only when this program really sits in such a folder: otherwise
-    // typing it by hand would make the clean-up delete whatever folder the program is in.
-    private static bool IsOurTempCopy(string dir)
-    {
-        string full = Path.GetFullPath(dir).TrimEnd('\\');
-        string parent = Path.GetDirectoryName(full);
-        return parent != null
-            && string.Equals(parent.TrimEnd('\\'), Path.GetFullPath(TempRoot()).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
-            && Path.GetFileName(full).StartsWith(TempPrefix, StringComparison.OrdinalIgnoreCase);
     }
 
     // Administrators and SYSTEM full control (and, in a test, the person running it), owner
@@ -337,10 +301,5 @@ internal static class Installer
         }
         q.Append('\\', slashes * 2).Append('"');
         return q.ToString();
-    }
-
-    private static void Say(string text)
-    {
-        MessageBox.Show(text, Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 }

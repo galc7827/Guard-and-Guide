@@ -64,12 +64,12 @@ The lessons and pages are the same on Windows and Mac.
 
 ## Install
 
-Get the installer only from [Releases](../../releases/latest), or from someone you know and trust.
+Download the installer from [Releases](../../releases/latest). Check that the release version matches your download. The names below refer to this source version, which may be newer than the published release.
 
-- **Windows:** open **Install Guard and Guide 2.7.0.exe**. When Windows asks for permission, check that it says Guard & Guide, then choose **Yes**.
-- **Mac:** unzip **Install Guard and Guide for Mac 2.7.0.zip** and open the installer.
+- **Windows:** before opening **Install Guard and Guide 2.8.0.exe**, open Properties > Digital Signatures and check that Windows reports a valid signature from the expected publisher. Verify the publisher again when Windows asks for permission.
+- **Mac:** unzip **Install Guard and Guide for Mac 2.8.0.zip** and open the installer. Let macOS verify the app.
 
-**Is it the real file?** The files under Releases are not signed yet, so Windows says it does not know the publisher ("Windows protected your PC"), and a Mac may refuse to open the installer. Do not click past a warning like that on trust, here or anywhere else. Check the file first: every release lists the fingerprint (SHA-256) of its files. On Windows, `Get-FileHash` in PowerShell shows a file's fingerprint; on a Mac, `shasum -a 256` in Terminal does. If it is not the same, delete the file.
+If the publisher is unknown, the signature is missing or invalid, or your computer blocks the installer, stop. Do not bypass the warning. If the release includes a SHA-256 checksum, compare it with the downloaded file using `Get-FileHash` on Windows or `shasum -a 256` on Mac. Discard a mismatched download.
 
 **To remove it:** on Windows, open Settings, then Apps, then Installed apps. On a Mac, open Guard & Guide, then Settings. You can keep your past checks, or remove everything.
 

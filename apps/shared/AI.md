@@ -1,10 +1,10 @@
-# QAC apps: the "Learn about AI" page
+# Guard & Guide: the "Learn about AI" page
 
-A page in both QAC apps ("Learn about AI" in the sidebar, the last page under TRAINING) that tells
+A page in both Guard & Guide apps ("Learn about AI" in the sidebar, the last page under TRAINING) that tells
 the person about the Government of Canada's free AI course, shows how they can check that it
 really is from the Government of Canada, and opens the course in their web browser.
 
-Sources (read 2026-12-15):
+Sources (checked 2026-12-22):
 - the course: https://canadians.ailiteracyforall.ca/ ("AI for All: Essentials for Canadians",
   powered by Amii, funded by the Government of Canada; six chapters; free)
 - the proof: https://ised-isde.canada.ca/site/ised/en/ai-literacy-building-knowledge-and-skills-canadians

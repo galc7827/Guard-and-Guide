@@ -1,6 +1,6 @@
 # Password checker: what both apps show
 
-A page in both QAC apps ("Password strength" in the rail) that teaches what makes a password strong,
+A page in both Guard & Guide apps ("Password strength" in the rail) that teaches what makes a password strong,
 for adults who are not technical and older children. You type a password and see, as you type:
 a strength meter, how long a computer would take to guess it, a checklist, what makes it weak, and one next step. Below it: short,
 illustrated lessons and examples.
@@ -78,7 +78,7 @@ illustrated lessons and examples.
   meterTitle, crackTitle, checksTitle, foundTitle, lessonsTitle, examplesTitle, examplesNote }`;
   `examplesNote` is shown under "Examples" on both apps.
 
-## The page (both apps, in the QAC look of docs/DESIGN.md)
+## The page (both apps, in the Guard & Guide look of docs/DESIGN.md)
 
 For adults who are not technical, and older children: calm and plain, like the rest of the app.
 No brick wall, no rainbow of character colours, no confetti. Top to bottom:

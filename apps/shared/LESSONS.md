@@ -4,7 +4,7 @@ A short course inside Guard & Guide (Windows and Mac) on the scams AI makes more
 convincing. For adults who are not technical: one idea per screen, big buttons, plain words, calm
 tone (what to do, not how scary it is). Engaging through realistic pictures of what a scam looks
 like, red flags that appear one by one, and a quick "would you fall for it?" question in each
-lesson. Grown-up look: the QAC look (docs/DESIGN.md), no cartoons, no mascots, no confetti, no
+lesson. Grown-up look: the Guard & Guide look (docs/DESIGN.md), no cartoons, no mascots, no confetti, no
 scores or points.
 
 The words are in `apps/shared/lessons.json` (the one source both apps read; this file is its

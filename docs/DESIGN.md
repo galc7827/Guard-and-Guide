@@ -15,8 +15,8 @@ Computer Guardian and QAC Mac Guardian (2.0.0 to 2.6.x), QAC Computer Updater an
 ## Decisions
 
 - Installed with a downloaded installer: one file on Windows, a zipped installer app on the Mac.
-  Both are named with the version (`Install Guard and Guide 2.7.0.exe`, `Install Guard and Guide
-  for Mac 2.7.0.zip`) and attached to the GitHub release of that version.
+  Both are named with the release version (`Install Guard and Guide X.Y.Z.exe`, `Install Guard and
+  Guide for Mac X.Y.Z.zip`) and attached to the matching GitHub release.
 - A reminder to check the computer: every day, every week or every month (the default).
 - Nothing about the computer or the person leaves it. No sending, no telemetry. Checking and
   updating reach Microsoft, Apple, winget and Homebrew the way updating by hand does. "Save report"
@@ -106,18 +106,15 @@ Dates people see are month first in both apps ("December 21, 2026"; the release 
 written below). A message about something that went wrong says what happened and what to do first; the
 computer's own words come last, after "Technical details:".
 
-Look: the QAC look below (Clear). Window about 1100x760, resizable. Motion: short, quiet animations (pages and cards fade in and rise, the score
+Look: the Guard & Guide look below (Clear). Window about 1100x760, resizable. Motion: short, quiet animations (pages and cards fade in and rise, the score
 ring sweeps, ticks pop, a light celebration only when updates succeed), all off when the system
 asks for reduced motion and in pictures and tests.
 
-## The QAC look (both apps)
+## The Guard & Guide look (both apps)
 
-Both apps look clear and calm: a light grey sidebar, pale pages, white cards with soft edges, one teal
-accent, and the score as a ring you can read from across the room. Three looks were compared on
-the private design canvas "QAC Guardian: look options" and Clear was chosen; the page layouts
-still follow the earlier boards ("Overview", "Updates", "Done", "Nothing was updated", "History",
-"Settings", "Mac") on the first private design canvas, in these colours. This section is the part
-that both apps must follow.
+Both apps use the Clear visual system: a light grey sidebar, pale pages, white cards with soft
+edges, one teal accent, and a score ring that is easy to read. This section is the shared visual
+specification that both apps follow.
 
 **Colours.** Teal #0F766E, the one accent (primary buttons, links, focus, the score ring, the open
 page's icon); deep teal #115E59 (hover), #134E4A (pressed); soft teal #E6F4F1. Page #F7F8FA; ink

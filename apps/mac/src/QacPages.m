@@ -158,10 +158,10 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
   NSTextField *t = QText(c, @"Step 2 of 2: choose your updates. Nothing is changed until you choose.", QF(15, NO), QC(kQText2), x0, NSMaxY(h.frame) + 4, tw);
   QMakeIcon(c, @"pass", px, 24 + floor((h.frame.size.height - 28) / 2), 28);
   QButton *next = QBtn(c, bt, 0, self, @selector(ovContinue:), x0, NSMaxY(t.frame) + 16);
-  NSString *label = @"Current state PDF";
+  NSString *label = @"Save health report (PDF)";
   BOOL stack = NSMaxX(next.frame) + 12 + QBtnWidth(label) > QW - px;
   QButton *pdf = QBtn(c, label, 1, self, @selector(ovPrint:), stack ? x0 : NSMaxX(next.frame) + 12, stack ? NSMaxY(next.frame) + 8 : NSMinY(next.frame));
-  pdf.toolTip = @"Save and open the PDF for printing";
+  pdf.toolTip = @"Save a copy in Downloads or another folder, then open it for printing.";
   CGFloat hgt = NSMaxY(pdf.frame) + 24;
   c.frame = NSMakeRect(0, y, QW, hgt);
   return NSMaxY(c.frame) + 20;
@@ -407,10 +407,10 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
     QButton *again = QBtn(right, @"Check again", 1, self, @selector(ovCheck:), NSMaxX(b1.frame) + 12, ry);
     if (!self.nextUpdates) {
       NSDictionary *delta = [m[@"changes"] isKindOfClass:NSDictionary.class] ? m[@"changes"] : nil;
-      NSString *label = [delta[@"afterUpdate"] boolValue] ? @"After updates PDF" : @"Current state PDF";
+      NSString *label = [delta[@"afterUpdate"] boolValue] ? @"Save update results (PDF)" : @"Save health report (PDF)";
       CGFloat x = NSMaxX(again.frame) + 12;
       if (x + QBtnWidth(label) > w) { x = 0; ry += kQBtnH + 8; }
-      QBtn(right, label, 1, self, @selector(ovPrint:), x, ry).toolTip = @"Save and open the PDF for printing";
+      QBtn(right, label, 1, self, @selector(ovPrint:), x, ry).toolTip = @"Save a copy in Downloads or another folder, then open it for printing.";
     }
   }
   ry += kQBtnH;
@@ -653,7 +653,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
   }
 
   // ---- the full report: one row a part, opened with a click
-  QButton *savePDF = QBtn(col, @"Save report", 1, self, @selector(ovSave:), 0, y);
+  QButton *savePDF = QBtn(col, @"Save report (PDF)", 1, self, @selector(ovSave:), 0, y);
   savePDF.toolTip = @"Save this report as a PDF";
   [savePDF setFrameOrigin:NSMakePoint(QW - savePDF.frame.size.width, y)];
   QLine(col, @"Full report", QSignFont(23), QC(kQInk), 0, y + 7, QW - savePDF.frame.size.width - 12, NSTextAlignmentLeft);
@@ -937,7 +937,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
   y = NSMaxY(c.frame) + 20;
   // the report
   c = [self settingsCard:@"Save a report" text:@"Save your latest check as a PDF you can keep, print or share. The app never sends anything." y:y right:170];
-  QButton *b = QBtn(c, @"Save report...", 1, self, @selector(setSave:), 0, 0);
+  QButton *b = QBtn(c, @"Save report (PDF)", 1, self, @selector(setSave:), 0, 0);
   [b setFrameOrigin:NSMakePoint(QW - 28 - b.frame.size.width, (c.frame.size.height - kQBtnH) / 2)];
   y = NSMaxY(c.frame) + 20;
   // who to ask for help: the sidebar's "Need a hand?" card (QacContact.m)

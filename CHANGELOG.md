@@ -3,6 +3,12 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.8.2 - 2026-12-22
+
+- Save health report (PDF) and Save update results (PDF) open in Downloads by default.
+- Report names now include the type of check and its local date and time. The PDF
+  title matches the heading on the first page, including reports saved from History.
+
 ## 2.8.1 - 2026-12-22
 
 - Save report creates a printable PDF on Windows and Mac with the score,

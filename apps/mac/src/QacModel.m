@@ -83,11 +83,17 @@ static NSInteger DaysAgo(NSDate *d) {
   return [Cal() components:NSCalendarUnitDay fromDate:[Cal() startOfDayForDate:d] toDate:[Cal() startOfDayForDate:[NSDate date]] options:0].day;
 }
 static BOOL ThisYear(NSDate *d) { return [Cal() component:NSCalendarUnitYear fromDate:d] == [Cal() component:NSCalendarUnitYear fromDate:[NSDate date]]; }
-// "December 12, 2026 at 3:42 PM".
-NSString *QReportDay(NSString *iso) {
-  NSDate *d = IsoDate(iso);
-  return d ? Fmt(d, @"yyyy-MM-dd HHmmss") : @"";
+NSString *QReportTitle(NSDictionary *model) {
+  NSDictionary *changes = [model[@"changes"] isKindOfClass:NSDictionary.class] ? model[@"changes"] : nil;
+  if ([changes[@"afterUpdate"] boolValue]) return @"Computer Health After Updates";
+  return changes ? @"Computer Health Report" : @"Computer Health Before Updates";
 }
+NSString *QReportFileName(NSDictionary *model) {
+  NSDate *d = IsoDate(QStr(model[@"lastChecked"]));
+  NSString *stamp = d ? Fmt(d, @"' - 'MMM d, yyyy 'at' h-mm-ss a") : @"";
+  return [NSString stringWithFormat:@"Guard & Guide - %@%@.pdf", QReportTitle(model), stamp];
+}
+// "December 12, 2026 at 3:42 PM".
 NSString *QNiceDate(NSString *iso) {
   NSDate *d = IsoDate(iso);
   return d ? Fmt(d, @"MMMM d, yyyy 'at' h:mm a") : @"";

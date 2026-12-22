@@ -117,7 +117,7 @@ static NSArray *Wrap(NSString *text, CGFloat width, CGFloat size, BOOL bold) {
   }
 }
 - (void)summary:(NSDictionary *)m changes:(NSDictionary *)changes {
-  Label([changes[@"afterUpdate"] boolValue] ? @"Computer health after updates" : @"Computer health report",40,73,25,navy,YES,0);
+  Label(QReportTitle(m),40,73,25,navy,YES,0);
   self.y = 110;
   NSDictionary *device = [m[@"computer"] isKindOfClass:NSDictionary.class] ? m[@"computer"] : @{};
   NSMutableOrderedSet *who = [NSMutableOrderedSet orderedSet];
@@ -264,7 +264,7 @@ NSData *QReportData(NSDictionary *model) {
   CGDataConsumerRef sink = CGDataConsumerCreateWithCFData((__bridge CFMutableDataRef)data);
   if (!sink) return nil;
   CGRect page = CGRectMake(0,0,612,792);
-  NSDictionary *meta = @{(id)kCGPDFContextTitle:@"Computer health report", (id)kCGPDFContextAuthor:@"Guard & Guide"};
+  NSDictionary *meta = @{(id)kCGPDFContextTitle:QReportTitle(model), (id)kCGPDFContextAuthor:@"Guard & Guide"};
   CGContextRef ctx = CGPDFContextCreate(sink,&page,(__bridge CFDictionaryRef)meta);
   CGDataConsumerRelease(sink);
   if (!ctx) return nil;

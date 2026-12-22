@@ -1653,6 +1653,12 @@ int main(int argc, const char *argv[]) {
       PDFDocument *doc = [[PDFDocument alloc] initWithData:pdf];
       out[@"report"] = doc.string ?: @"";
       out[@"pagesSaved"] = @(doc.pageCount);
+      NSSavePanel *save = [a reportPanel:a.model];
+      out[@"downloads"] = @([save.directoryURL.path isEqualToString:NSSearchPathForDirectoriesInDomains(NSDownloadsDirectory, NSUserDomainMask, YES).firstObject]);
+      out[@"filename"] = save.nameFieldStringValue;
+      out[@"afterName"] = QReportFileName(out[@"past"]);
+      out[@"beforeName"] = QReportFileName(@{@"changes":NSNull.null});
+      out[@"pdfTitle"] = doc.documentAttributes[PDFDocumentTitleAttribute] ?: @"";
       a.curPage = @"historydetail";
       NSArray *events = a.model[@"history"];
       for (NSUInteger i=0; i<events.count; i++) {
@@ -1798,13 +1804,18 @@ test('apps/mac: what the app\'s own code answers: dates, words, the reminder\'s 
     assert.deepEqual(m.past, past, 'the report as it was on the third check');
     if (process.env.QAC_PDF_SAMPLE) fs.copyFileSync(path.join(dir, 'sample.pdf'), process.env.QAC_PDF_SAMPLE);
     assert.ok(m.pagesSaved >= 2);
+    assert.equal(m.downloads, true);
+    assert.equal(m.pdfTitle, 'Computer Health Report');
+    assert.equal(m.filename, 'Guard & Guide - Computer Health Report - Dec 19, 2026 at 10-00-00 AM.pdf');
+    assert.equal(m.afterName, 'Guard & Guide - Computer Health After Updates - Dec 18, 2026 at 4-09-00 PM.pdf');
+    assert.equal(m.beforeName, 'Guard & Guide - Computer Health Before Updates.pdf');
     assert.match(m.pastReport, /December 18, 2026/);
-    for (const w of ['Computer health after updates', 'What improved', 'What can still improve', 'What updates cannot fix', 'Hardware and support limits', 'Work completed']) assert.ok(m.pastReport.includes(w), w);
+    for (const w of ['Computer Health After Updates', 'What improved', 'What can still improve', 'What updates cannot fix', 'Hardware and support limits', 'Work completed']) assert.ok(m.pastReport.includes(w), w);
     assert.ok(!m.report.includes('What improved'));
     if (process.env.QAC_PDF_SAMPLE) fs.copyFileSync(path.join(dir, 'past.pdf'), process.env.QAC_PDF_SAMPLE + '.after.pdf');
     assert.match(m.report, /December 19, 2026/);
     const text = m.report.replace(/\s+/g, ' ');
-    for (const w of ['Computer health report', 'out of 100', 'What to do first', 'Check results', 'Good', 'Review', 'To fix', 'Apps to review', 'Optional steps', 'Guard & Guide did not share this report.']) assert.ok(text.includes(w), w);
+    for (const w of ['Computer Health Report', 'out of 100', 'What to do first', 'Check results', 'Good', 'Review', 'To fix', 'Apps to review', 'Optional steps', 'Guard & Guide did not share this report.']) assert.ok(text.includes(w), w);
     assert.ok(!text.includes('base64') && !text.includes('Programs to review'));
     for (const a of m.model.attention) assert.ok(text.includes(a.title), a.title);
 
@@ -1820,7 +1831,7 @@ test('apps/mac: what the app\'s own code answers: dates, words, the reminder\'s 
     const pdfPages = ask({ pages: [560,820].flatMap((width) => [m.model, past].map((model) => ({ width, page: 'overview', model }))) }).pages;
     pdfPages.forEach((q, i) => {
       assert.deepEqual(q.cut, []);
-      assert.ok(q.words.includes(i % 2 ? '[After updates PDF]' : '[Current state PDF]'));
+      assert.ok(q.words.includes(i % 2 ? '[Save update results (PDF)]' : '[Save health report (PDF)]'));
     });
     const on820 = pages.slice(-7).map((q) => q.words.join('\n'));
     assert.match(on820[1], /\[Update now\]\n\[Check again\]\n[\s\S]*\[How the score works\][\s\S]*^To fix$/m);

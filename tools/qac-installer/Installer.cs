@@ -28,8 +28,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Guard & Guide")]
 [assembly: AssemblyCompany("Craft and Logic Studio")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Craft and Logic Studio. MIT License.")]
-[assembly: AssemblyVersion("2.8.1.0")]
-[assembly: AssemblyFileVersion("2.8.1.0")]
+[assembly: AssemblyVersion("2.8.2.0")]
+[assembly: AssemblyFileVersion("2.8.2.0")]
 
 internal static class Installer
 {

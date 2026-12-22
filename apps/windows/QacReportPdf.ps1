@@ -1,5 +1,18 @@
 # Local, searchable Letter PDF. PDFsharp is loaded only when a report is saved.
 # Use the same title, detail and program helpers as the displayed check.
+function Get-QacReportTitle($Model) {
+    if ($Model.changes.afterUpdate) { return 'Computer Health After Updates' }
+    if ($null -eq $Model.changes) { return 'Computer Health Before Updates' }
+    return 'Computer Health Report'
+}
+
+function Get-QacPdfFileName($Model) {
+    $day = ConvertTo-QacLocal "$($Model.lastChecked)"
+    $name = 'Guard & Guide - ' + (Get-QacReportTitle $Model)
+    if ($day) { $name += ' - ' + $day.ToString("MMM d, yyyy 'at' h-mm-ss tt", [Globalization.CultureInfo]::InvariantCulture) }
+    return ConvertTo-QacFileName $name '.pdf'
+}
+
 function Write-QacReportPdf($Model, [string]$Path) {
     $ErrorActionPreference = 'Stop'
     if ($null -eq $Model.score) { throw 'Check your computer first.' }
@@ -10,7 +23,7 @@ function Write-QacReportPdf($Model, [string]$Path) {
     $doc = [PdfSharp.Pdf.PdfDocument]::new()
     $ch = $Model.changes
     $after = [bool]$ch.afterUpdate
-    $doc.Info.Title = if ($after) { 'Computer health after updates' } else { 'Computer health report' }
+    $doc.Info.Title = Get-QacReportTitle $Model
     $doc.Info.Author = 'Guard & Guide'
     $doc.Info.Creator = 'Guard & Guide ' + $script:QacVersion
     $state = @{ g = $null; y = 0; fonts = @{}; colors = @{} }

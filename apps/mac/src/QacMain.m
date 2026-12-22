@@ -1121,6 +1121,15 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   }];
 }
 
+- (NSSavePanel *)reportPanel:(NSDictionary *)report {
+  NSSavePanel *panel = [NSSavePanel savePanel];
+  panel.nameFieldStringValue = QReportFileName(report);
+  panel.directoryURL = [[NSFileManager defaultManager] URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
+  panel.allowedFileTypes = @[@"pdf"];
+  panel.allowsOtherFileTypes = NO;
+  panel.canCreateDirectories = YES;
+  return panel;
+}
 - (void)saveReportNow { [self saveReportForPrinting:NO]; }
 - (void)saveReportForPrinting:(BOOL)print {
   NSDictionary *report = self.model;
@@ -1141,16 +1150,8 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   }
   NSString *testTo = [self envVal:@"QAC_TEST_SAVE_TO"];
   if (testTo.length) { [QReportData(report) writeToFile:testTo atomically:YES]; return; }
-  NSSavePanel *panel = [NSSavePanel savePanel];
-  NSString *day = QReportDay(QStr(report[@"lastChecked"]));
-  NSDictionary *ch = [report[@"changes"] isKindOfClass:NSDictionary.class] ? report[@"changes"] : nil;
-  NSString *name = [ch[@"afterUpdate"] boolValue] ? @"After updates" : @"Computer health";
-  if (print) panel.message = @"Save the PDF, then choose Print in your PDF viewer.";
-  panel.nameFieldStringValue = [NSString stringWithFormat:@"%@ %@.pdf",name,day];
-  panel.directoryURL = [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"] isDirectory:YES];
-  panel.allowedFileTypes = @[@"pdf"];
-  panel.allowsOtherFileTypes = NO;
-  panel.canCreateDirectories = YES;
+  NSSavePanel *panel = [self reportPanel:report];
+  if (print) panel.message = @"The report will open after you save it. Choose Print to print a copy.";
   [panel beginSheetModalForWindow:self.win completionHandler:^(NSModalResponse r) {
     if (r != NSModalResponseOK || !panel.URL.isFileURL) return;
     if (![panel.URL.pathExtension.lowercaseString isEqualToString:@"pdf"]) {

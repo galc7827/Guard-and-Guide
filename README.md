@@ -13,7 +13,7 @@ Checks your computer, helps keep it up to date, and teaches how to stay safe onl
 ## What it does
 
 - **Check and update.** One button checks the computer and shows its score out of 100. Then it opens the updates you can install. Nothing is removed unless you choose it.
-- **Last report.** What needs your attention, in plain words, and how the score has changed. Choose **Current state PDF** after the first check to save and open a printable copy. After updates and a follow-up check, **After updates PDF** compares scores and lists verified improvements, remaining work and hardware or support limits. **Save report** saves a PDF without opening it.
+- **Last report.** What needs your attention, in plain words, and how the score has changed. Choose **Save health report (PDF)** after the first check to save and open a printable copy. After updates and a follow-up check, **Save update results (PDF)** compares scores and lists verified improvements, remaining work and hardware or support limits. **Save report (PDF)** saves a copy without opening it. All reports default to Downloads. You can choose a different folder.
 - **History.** Every check and update. On Windows, each update run also has a technical log for whoever helps with the computer.
 - **Reminder.** A reminder to check, every month, week or day.
 - **Training.** Short lessons on scams, a password checker, and a free course on AI.
@@ -66,8 +66,8 @@ The lessons and pages are the same on Windows and Mac.
 
 Download the installer from [Releases](../../releases/latest). Check that the release version matches your download. The names below refer to this source version, which may be newer than the published release.
 
-- **Windows:** before opening **Install Guard and Guide 2.8.1.exe**, open Properties > Digital Signatures and check that Windows reports a valid signature from the expected publisher. Verify the publisher again when Windows asks for permission.
-- **Mac:** unzip **Install Guard and Guide for Mac 2.8.1.zip** and open the installer. Let macOS verify the app.
+- **Windows:** before opening **Install Guard and Guide 2.8.2.exe**, open Properties > Digital Signatures and check that Windows reports a valid signature from the expected publisher. Verify the publisher again when Windows asks for permission.
+- **Mac:** unzip **Install Guard and Guide for Mac 2.8.2.zip** and open the installer. Let macOS verify the app.
 
 If the publisher is unknown, the signature is missing or invalid, or your computer blocks the installer, stop. Do not bypass the warning. If the release includes a SHA-256 checksum, compare it with the downloaded file using `Get-FileHash` on Windows or `shasum -a 256` on Mac. Discard a mismatched download.
 

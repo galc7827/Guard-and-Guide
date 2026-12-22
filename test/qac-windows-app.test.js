@@ -279,6 +279,13 @@ test('a check from start to end: Start, the report and the updates; one that fai
     Wait-Check; $r.failed = @($S.page, $S.ChkTitle.Text, $S.ChkSub.Text, (Get-Focus))
     Set-How 'ok'; Press $S.BtnRetry; Wait-Check
     $r.pdf = Get-Name (Find-Button $S.ReportPanel 'Btn-printReport')
+    $folder = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders','{374DE290-123F-4565-9164-39C4925E467B}', $null)
+    if (!$folder) { $folder = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads' }
+    $r.downloads = $true
+    foreach ($print in @($false,$true)) {
+        $dialog = New-QacReportDialog $S.model $print
+        if ($dialog.InitialDirectory -ne $folder -or $dialog.FileName -notlike 'Guard & Guide - Computer Health*.pdf') { $r.downloads = $false }
+    }
     $r.done = @{ page = $S.page; words = @(Words $S.ReportPanel); next = [bool](Find-Button $S.ReportPanel 'Btn-next'); year = [IO.Path]::GetFileName(@([IO.Directory]::GetDirectories($S.paths.ChecksDir) | Sort-Object)[-1]).Substring(0, 4); note = @(Get-Note)[0] }
     # The card stays until the report is left.
     Show-Page 'settings'; Show-Page 'overview'; $r.once = [bool](Find-Button $S.ReportPanel 'Btn-next')
@@ -308,8 +315,9 @@ test('a check from start to end: Start, the report and the updates; one that fai
   assert.match(out.checking[3], /^Step 1 of 2: when the check is done, you see your score, then the updates\. /);
   assert.deepEqual([out.failed[0], out.failed[1], out.failed[3]], ['checking', 'The check stopped before it finished', 'BtnRetry']);
   assert.match(out.failed[2], /^It stopped while: [^\n]+\. Try again\. If it keeps happening, restart the computer first\.\n\nTechnical details: Drive not found\.$/, 'what to do first; the computer\'s own words last');
-  assert.equal(out.pdf, 'Current state PDF');
-  assert.equal(out.afterPdf, 'After updates PDF');
+  assert.equal(out.downloads, true);
+  assert.equal(out.pdf, 'Save health report (PDF)');
+  assert.equal(out.afterPdf, 'Save update results (PDF)');
   assert.equal(out.done.page, 'overview');
   assert.ok(out.done.words.includes('Your check is done') && out.done.next, show(out.done.words));
   assert.equal(out.done.year, String(new Date().getFullYear()), 'saved under a date every computer reads the same');

@@ -44,6 +44,7 @@ $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('Progra
 # The app's Windows calls: its taskbar id, its title bar colour, per-monitor DPI and the scales, and what
 # makes Windows ask before it shuts down while updates run (Set-QacUpdatesRunning).
 $script:QacNative = '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);' +
+    ' [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, [MarshalAs(UnmanagedType.LPWStr)] out string path);' +
     ' [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);' +
     ' [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);' +
     ' [DllImport("user32.dll")] public static extern uint GetDpiForSystem();' +
@@ -651,22 +652,33 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
     }
 }
 
+function Get-QacDownloadsFolder {
+    # FOLDERID_Downloads follows the user's redirected or renamed Downloads folder.
+    $id = [Guid]'374DE290-123F-4565-9164-39C4925E467B'
+    [string]$folder = ''
+    try {
+        if ([QacApp.Taskbar]::SHGetKnownFolderPath([ref]$id, 0, [IntPtr]::Zero, [ref]$folder) -eq 0 -and $folder) { return $folder }
+    } catch {}
+    return [IO.Path]::Combine([Environment]::GetFolderPath('UserProfile'), 'Downloads')
+}
+
+function New-QacReportDialog($Model, [bool]$Print) {
+    $dlg = New-Object Microsoft.Win32.SaveFileDialog
+    $dlg.Title = if ($Print) { 'Save and open your report for printing' } else { 'Save your report as a PDF' }
+    $dlg.Filter = 'PDF document (*.pdf)|*.pdf'
+    $dlg.DefaultExt = '.pdf'
+    $dlg.AddExtension = $true
+    $dlg.OverwritePrompt = $true
+    $dlg.FileName = Get-QacPdfFileName $Model
+    $dlg.InitialDirectory = Get-QacDownloadsFolder
+    return $dlg
+}
+
 function Save-QacReportFile($Model, [bool]$Print = $false) {
     $S = $script:QS
     if (-not $Model -or $null -eq $Model.score) { return $false }
     try {
-        $day = (ConvertTo-QacLocal "$($Model.lastChecked)")
-        $name = if ($Model.changes.afterUpdate) { 'After updates' } else { 'Computer health' }
-        if ($day) { $name += ' ' + $day.ToString('yyyy-MM-dd HHmmss', [Globalization.CultureInfo]::InvariantCulture) }
-        $dlg = New-Object Microsoft.Win32.SaveFileDialog
-        $dlg.Title = if ($Print) { 'Save PDF to open for printing' } else { 'Save report' }
-        $dlg.Filter = 'PDF document (*.pdf)|*.pdf'
-        $dlg.DefaultExt = '.pdf'
-        $dlg.AddExtension = $true
-        $dlg.OverwritePrompt = $true
-        $dlg.FileName = (ConvertTo-QacFileName $name '.pdf')
-        $docs = [Environment]::GetFolderPath('MyDocuments')
-        if ($docs -and [IO.Directory]::Exists($docs)) { $dlg.InitialDirectory = $docs }
+        $dlg = New-QacReportDialog $Model $Print
         if ($dlg.ShowDialog($S.win) -ne $true) { return $false }
         Write-QacReportPdf $Model $dlg.FileName
         if ($Print) {

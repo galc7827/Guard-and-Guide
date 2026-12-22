@@ -603,7 +603,7 @@ $script:QacXaml = @'
                   <TextBlock Text="Save a report" Style="{StaticResource H2}"/>
                   <TextBlock Text="Save your latest check as a PDF you can keep, print or share. The app never sends anything." Style="{StaticResource Body}" Margin="0,4,0,0"/>
                 </StackPanel>
-                <Button x:Name="BtnSave" Grid.Column="1" Style="{StaticResource Secondary}" Content="Save report" VerticalAlignment="Center"/>
+                <Button x:Name="BtnSave" Grid.Column="1" Style="{StaticResource Secondary}" Content="Save report (PDF)" VerticalAlignment="Center"/>
               </Grid>
               <TextBlock x:Name="SaveNote" Margin="0,12,0,0" Foreground="#067647" TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel>

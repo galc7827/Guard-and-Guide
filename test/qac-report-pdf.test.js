@@ -34,7 +34,14 @@ test('PDF: save and replace, long rows, empty results and locked destination', {
       $checks = @(@{at='2026-12-09T14:10:00Z';scan=Read-QacJsonFile "$from/windows10-pre.json"},
                   @{at='2026-12-10T21:10:00Z';scan=Read-QacJsonFile "$from/windows10-post.json"})
       $runs = (Read-QacJsonFile "$from/windows10-update.json").runs
+      $before = Get-QacReportModel -Checks @($checks[0]) -Updates @()
       $after = Get-QacReportModel -Checks $checks -Updates $runs
+      $ordinary = Get-QacReportModel -Checks $checks -Updates @()
+      foreach ($pair in @(@($before,'Computer Health Before Updates'),@($after,'Computer Health After Updates'),@($ordinary,'Computer Health Report'))) {
+        $stamp = (ConvertTo-QacLocal $pair[0].lastChecked).ToString("MMM d, yyyy 'at' h-mm-ss tt", [Globalization.CultureInfo]::InvariantCulture)
+        $want = "Guard & Guide - $($pair[1]) - $stamp.pdf"
+        if ((Get-QacPdfFileName $pair[0]) -cne $want) { throw "Expected $want" }
+      }
       if (!$after.changes.afterUpdate -or !$after.changes.fixed.Count) { throw 'Expected verified improvements' }
       Write-QacReportPdf $after (Join-Path $env:GG_TEST_OUT 'after.pdf')
       $lock = [IO.File]::Open($path,'Open','Read','None')

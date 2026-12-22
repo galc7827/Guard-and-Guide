@@ -764,9 +764,9 @@ $script:QacScoreWords = @(
     'A: 90 to 100. B: 80 to 89. C: 65 to 79. D: 50 to 64. F: below 50.')
 
 function New-QacPrintButton([bool]$After) {
-    $title = if ($After) { 'After updates PDF' } else { 'Current state PDF' }
+    $title = if ($After) { 'Save update results (PDF)' } else { 'Save health report (PDF)' }
     $b = New-QacButton $title $false 'printReport'
-    $b.ToolTip = 'Save and open the PDF for printing'
+    $b.ToolTip = 'Save a copy in Downloads or another folder, then open it for printing.'
     [Windows.Automation.AutomationProperties]::SetHelpText($b, $b.ToolTip)
     return $b
 }
@@ -1229,7 +1229,7 @@ function Add-QacSections($Panel, $Model, [string]$SaveArg = '') {
     $hd = New-QacSignText 'Full report' 23 '#101828'
     $hd.VerticalAlignment = 'Center'
     [void]$row.Children.Add($hd)
-    $sv = New-QacButton 'Save report' $false 'saveReport' $SaveArg
+    $sv = New-QacButton 'Save report (PDF)' $false 'saveReport' $SaveArg
     $sv.ToolTip = 'Save this report as a PDF'
     $sv.Margin = '0'
     [Windows.Controls.Grid]::SetColumn($sv, 1)

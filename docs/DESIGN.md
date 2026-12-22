@@ -54,14 +54,14 @@ strength**, **Learn about AI**. Right: the page.
   first unless it was checked in the last hour, or the last page of an update run still waits for an
   answer ("Restart now"). Start's check says "Step 1 of 2: when the check is
   done, you see your score, then the updates." and ends on the report with a card at the top ("Your
-  check is done", "Step 2 of 2: choose your updates.", **Continue to updates** and **Current state PDF**).
+  check is done", "Step 2 of 2: choose your updates.", **Continue to updates** and **Save health report (PDF)**).
   The first check also shows this card when started from Updates. On later visits, the check from
   Update now or Updates leads straight to the updates. Stopping the check returns to Home.
 - **Last report** (the Overview): big status (score ring and grade, the small button **How the score
   works** under them, one-line plain headline, "Last checked 3 days ago"), what needs attention (each
   with what to do, plain), **Update now** and **Check again**. The PDF button appears here when the
-  card above is absent. It saves and opens a printable copy. When a recorded update ran between
-  the last two checks, **After updates PDF** compares the scores, separates confirmed improvements
+  card above is absent. It opens the save dialog in Downloads, then opens the saved PDF for printing. When a recorded update ran between
+  the last two checks, **Save update results (PDF)** compares the scores, separates confirmed improvements
   from work recorded by the updater, and explains remaining steps and limits. Below is the full report for
   the latest check. First run (no check yet): a welcome and **Check my computer** (Mac: **Check my Mac**).
 - **Checking** (while a check runs): progress steps and an overall bar. Usually a few minutes. Ends on Overview with the report updated. On Windows a
@@ -93,7 +93,7 @@ strength**, **Learn about AI**. Right: the page.
   `apps/shared/AI.md`.
 - **Settings**: the reminder on/off, how often (every day, every week on a chosen weekday, or every
   month on a chosen day 1 to 28; always at 10:00) and the saved note saying when it shows (Windows: it
-  shows as off when Windows no longer has its task), "Save report" (through a save dialog: a local PDF on Windows and Mac with a score graphic,
+  shows as off when Windows no longer has its task), "Save report (PDF)" (through a save dialog: a local PDF on Windows and Mac with a score graphic,
   prioritized steps, changes and detailed checks), who to ask for help ("Need a hand?" below), privacy, About (version), how to uninstall.
   Privacy's words, exact (on Windows):
   - "Your checks stay on this computer and are never sent anywhere, not even to the makers of this app."

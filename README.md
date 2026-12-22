@@ -64,12 +64,12 @@ The lessons and pages are the same on Windows and Mac.
 
 ## Install
 
-**There is not yet a public installer release from this repository.** Download Guard &amp; Guide installers only from this repository's [Releases page](../../releases) when a release is published. Do not download installers from third-party sites.
+**Guard &amp; Guide 2.8.2 is available from this repository's [Releases page](../../releases/tag/v2.8.2).** Do not download Guard &amp; Guide installers from third-party sites.
 
 Use the version, file names, publisher name, and SHA-256 checksums recorded in the release:
 
-- **Windows:** before opening the installer, open **Properties** > **Digital Signatures** and check that Windows reports a valid signature from the publisher named in the release. Verify the same publisher when Windows asks for permission.
-- **Mac:** unzip the Mac installer and let macOS verify the app. Check that the release record identifies the expected Developer ID publisher.
+- **Windows:** before opening the installer, open **Properties** > **Digital Signatures**. Version 2.8.2 is signed by **Colin Gallagher** through Microsoft ID Verified Code Signing. Verify the same publisher when Windows asks for permission.
+- **Mac:** unzip the Mac installer and let macOS verify the notarized Developer ID app.
 
 If the publisher is unknown, the signature is missing or invalid, or your computer blocks the installer, stop. Do not bypass the warning. If the release includes a SHA-256 checksum, compare it with the downloaded file using `Get-FileHash` on Windows or `shasum -a 256` on Mac. Discard a mismatched download.
 

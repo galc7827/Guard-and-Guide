@@ -268,7 +268,8 @@ test('apps/mac: the QAC look (docs/DESIGN.md): a soft grey sidebar over the page
     for (const m of read(path.join(SRC, f)).matchAll(/([\w.\]\[ ]+?)\.stringValue = /g)) assert.match(m[1].trim(), inputs, `${f}: ${m[0]} (use QSetText for a label)`);
   }
   const pw = read(path.join(SRC, 'QacPassword.m'));
-  assert.match(pw.slice(pw.indexOf('static void DrawCentered('), pw.indexOf('drawWithRect:')), /QSignLines\(ps, at\[NSFontAttributeName\]\);/, 'the sign\'s words keep their line height');
+  assert.match(pw, /SetWrapped\(reason, why, QF\(15, NO\)/, 'the explanation wraps at the available width');
+  assert.doesNotMatch(pw, /QPwSign|Time to guess|crackTitle/, 'no time predictions in the password view');
   // 2-step verification (MFA): its own card from app/password.js, framed in teal, before the examples.
   assert.match(pw, /mfa: QacPasswordCheck\.mfa/);
   const at = pw.indexOf('NSDictionary *mfa = ');

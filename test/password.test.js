@@ -73,14 +73,14 @@ test('password.json (the Windows word lists) is current', () => {
 test('the result has the agreed shape, one brick per character, and nothing empty or odd', () => {
   for (const pw of cases()) {
     const r = P.check(pw);
-    assert.deepEqual(Object.keys(r), ['empty', 'length', 'classes', 'bricks', 'log10', 'level', 'label', 'color', 'crack', 'compare', 'checks', 'found', 'tip']);
+    assert.deepEqual(Object.keys(r), ['empty', 'length', 'classes', 'bricks', 'log10', 'level', 'label', 'color', 'reason', 'checks', 'found', 'tip']);
     assert.equal(r.length, Math.min(pw.length, 64), 'only the first 64 characters count');
     assert.equal(r.bricks.length, r.length);
     assert.ok(r.tip);
     if (!pw) { assert.equal(r.empty, true); assert.equal(r.level, -1); continue; }
     assert.ok(r.level >= 0 && r.level <= 4 && Number.isFinite(r.log10) && r.log10 >= 0, pw);
-    assert.deepEqual(r.checks.map((c) => c.id), ['length', 'common', 'pattern', 'mix']);
-    assert.ok(r.label && r.color && r.crack && r.compare);
+    assert.deepEqual(r.checks.map((c) => c.id), ['length', 'common', 'pattern']);
+    assert.ok(r.label && r.color && r.reason);
     for (const f of r.found) { assert.ok(f.shown.startsWith(f.hidden + ' ("'), f.shown); assert.ok(!f.hidden.includes('"')); }
     assert.doesNotMatch(JSON.stringify(r), /NaN|undefined|Infinity/);
   }
@@ -91,7 +91,7 @@ test('what it says: common, personal and patterned passwords are weak; long rand
   for (const pw of ['password', '123456', 'qwerty123', 'P@ssw0rd!', 'Summer2024!', 'Fluffy2015', 'iloveyou', 'aaaaaaaa', 'abcdefgh', 'hunter2', 'Biscuit2015!']) {
     assert.equal(level(pw), 0, pw + ' is very weak');
   }
-  assert.ok(level('Xk9#mPq2Lz') >= 3, 'ten random characters');
+  assert.ok(level('Xk9#mPq2Lz') < 3, 'ten random characters');
   assert.ok(level('maple-rocket-whisper-canyon') >= 3, 'four random words');
   assert.equal(level('Moon!Kettle7-Grape-Socks'), 4);
   // The examples climb from very weak to very strong.
@@ -128,12 +128,9 @@ test('what it says: common, personal and patterned passwords are weak; long rand
   // The page's own examples are not for use, however strong they are.
   for (const e of P.examples) {
     const r = P.check(e.text);
-    if (r.level >= 2) assert.match(r.tip, /example from this page, so do not use it/, e.text);
+    assert.match(r.tip, /example is public/, e.text);
   }
   assert.doesNotMatch(P.check('Moon!Kettle7-Grape-Socks!').tip, /example/);
-  // The guess time and the level agree.
-  assert.equal(P.check('password').crack, 'Instantly');
-  assert.match(P.check('Moon!Kettle7-Grape-Socks').crack, /years/);
 });
 
 const met = (pw, id) => P.check(pw).checks.find((c) => c.id === id);
@@ -167,8 +164,8 @@ test('weak passwords in disguise are weak: accents, typed twice, famous phrases,
   }
   assert.deepEqual(P.check('To Be, or Not to Be!').found.map((f) => f.shown), ['a well-known phrase ("To Be, or Not to Be")']);
   assert.equal(met('to be or not to be', 'common').detail, 'It is built on a phrase many people know.');
-  assert.equal(P.check('to be or not to be').tip, 'It is built on a phrase many people know. Choose words that do not belong together.');
-  assert.match(P.lessons.find((l) => l.id === 'phrase').text, /Do not use a saying, a quote or a song\./);
+  assert.match(P.check('to be or not to be').reason, /familiar phrase/);
+  assert.match(P.lessons.find((l) => l.id === 'phrase').text, /Avoid sayings, quotes and song lyrics\./);
   // A sentence of very short words is not random letters.
   assert.ok(P.check('my cat is on the mat').level <= 2);
   assert.ok(P.check('my cat likes warm sunny windows').level >= 3);
@@ -194,46 +191,39 @@ test('the checklist judges the whole password: no tick against what anyone can s
   }
   // What it says of a password that only has a common one in it.
   assert.equal(met('monkey', 'common').detail, 'It is one of the passwords people use most, so it is guessed first.');
-  assert.equal(P.check('monkey').tip, 'This is one of the most used passwords. Choose something nobody else would.');
+  assert.match(P.check('monkey').tip, /five unrelated words/);
   assert.equal(met('chocolatecake', 'common').detail, 'It is built on one of the passwords people use most.');
-  assert.equal(P.check('chocolatecake').tip, 'It is built on one of the passwords people use most. Choose something nobody else would.');
+  assert.match(P.check('chocolatecake').reason, /commonly used password/);
   const long = P.check('administratorX7#kQ9!mZ2&p');
-  assert.equal(long.level, 4); assert.match(long.tip, /^Very strong\./);
+  assert.ok(long.level < 3); assert.match(long.reason, /commonly used password/);
   assert.deepEqual(P.check('password12345!').found.map((f) => f.hidden), ['a very common password', 'a very common password'], '12345 is not a word or a name');
 });
 
-test('the advice and the rating agree: five unrelated words, and why four common ones are not enough', () => {
-  assert.match(P.lessons.find((l) => l.id === 'phrase').text, /^Five or more unrelated words, such as ([a-z]+-){4}[a-z]+ \(not that one\)/);
-  const five = P.examples.find((e) => /^Five random words/.test(e.note));
-  assert.equal(five.text.split('-').length, 5); assert.ok(P.lessons.find((l) => l.id === 'phrase').text.includes(five.text));
+test('a practical target with no compulsory character mix or time promises', () => {
+  const five = P.examples.find(e => e.button === 'Five random words');
+  assert.equal(five.text.split('-').length, 5);
   assert.ok(P.check(five.text).level >= 3);
-  const r = P.check('apple-rocket-window-river');
-  assert.ok(r.level < 3 && r.checks.every((c) => c.ok), 'every check is met, so the next step says why');
-  assert.equal(r.tip, 'These are very common words. Add one or two less common ones.');
-  // Random characters are rated as before: none of this makes them weaker.
-  for (const pw of ['Xk9#mPq2Lz', 'xK9#mP2$vL7!qR4@nW8z', 'j8Tb5mRy!bjJ1rB']) assert.ok(P.check(pw).level >= 3 && !P.check(pw).found.length, pw);
-});
-
-test('guess times are realistic: a present-day attacker, words priced as attackers guess them, no huge numbers', () => {
-  // Never more than "Over 100 years", however long or random.
-  for (const pw of ['xK9#mP2$vL7!qR4@nW8z', 'Moon!Kettle7-Grape-Socks', 'q'.repeat(3) + 'Zr8!Wm2#Lk5@Xt9$Hb3%Pv7^', 'my cat likes warm sunny windows']) {
-    const r = P.check(pw);
-    assert.equal(r.crack, 'Over 100 years', pw);
-    assert.equal(r.compare, 'Very hard to guess, even for criminals with powerful computers.', pw);
+  assert.match(P.lessons.find(l => l.id === 'manager').text, /16 characters/);
+  assert.match(P.lessons.find(l => l.id === 'phrase').text, /five unrelated words/);
+  assert.match(P.lessons.find(l => l.id === 'long').text, /AI.*limits attempts/);
+  for (const text of ['Xk9#mPq2Lz', 'j8Tb5mRy!bjJ1rB', 'Moon!Kettle7-Grape-Socks'.repeat(2), 'ILoveMyFamily2026!', 'apple-rocket-window-river']) {
+    assert.ok(P.check(text).level < 3, text);
   }
-  const words = JSON.stringify(P.examples.concat(['Ilovemygrandkids2024', 'BlueHouseGreenCar77', 'correcthorsebattery'].map((t) => ({ text: t }))).map((e) => P.check(e.text)));
-  assert.doesNotMatch(words, /Thousands|Millions|Billions|Trillions|Out of reach/);
-  // About a trillion guesses a second: 10^12 guesses is a second, 10^16.94 about a day.
-  const at = (pw) => P.check(pw);
-  assert.equal(at('kT7#pQ').label, 'Very weak', 'six random characters');
-  assert.match(at('Ilovemygrandkids2024').crack, /^(Instantly|About \d+ (second|minute|hour)s?)$/, 'twenty characters of everyday words fall fast');
-  assert.ok(at('Ilovemygrandkids2024').level <= 1);
-  // The same separator again costs little, so four words with one separator are weaker than with
-  // four different ones.
-  assert.ok(at('maple-rocket-whisper-canyon').log10 < at('maple-rocket!whisper#canyon').log10);
-  assert.deepEqual(at('maple-rocket-whisper-canyon').found, [], 'a separator is not named as a weakness');
-  // The real risk is said plainly.
-  assert.match(P.lessons.find((l) => l.id === 'unique').text, /stolen, not guessed/);
+  assert.ok(P.check('xK9#mP2$vL7!qR4@nW8z').level >= 3);
+  assert.equal(met('xK9#mP2$vL7!qR4@','length').ok, true);
+  assert.equal(met('j8Tb5mRy!bjJ1rB','length').ok, false);
+  assert.match(P.check('Fluffy2015!').reason, /year/);
+  assert.match(P.check('ILoveMyFamily2026!').reason, /familiar phrase/);
+  assert.match(P.check('apple-rocket-window-river').tip, /five unrelated words/);
+  assert.ok(P.check('Ilovemygrandkids2024').level <= 1);
+  assert.ok(P.check('maple-rocket-whisper-canyon').log10 < P.check('maple-rocket!whisper#canyon').log10);
+  assert.match(P.lessons.find(l => l.id === 'unique').text, /stolen password/);
+  for (const text of cases()) {
+    const r = P.check(text);
+    assert.ok(!('crack' in r || 'compare' in r));
+    assert.doesNotMatch([r.reason, r.label, r.tip].join(' '), /instantly|\d+ (seconds?|minutes?|hours?|days?|years?)/i);
+    if (r.level >= 3) assert.ok(r.checks.every(c => c.ok), text);
+  }
 });
 
 test('the page, lessons and examples are plain words, and the page says nothing is kept', () => {
@@ -241,7 +231,7 @@ test('the page, lessons and examples are plain words, and the page says nothing 
   // A workplace's own logging can record more than this app does, so the page does not promise for it.
   assert.match(P.page.privacy, /On a work or school computer, try a password like yours, not the real one\.$/);
   assert.ok(P.lessons.length >= 5 && P.lessons.every((l) => l.id && l.title && l.text));
-  assert.match(P.page.examplesNote, /only examples: do not use them/);
+  assert.match(P.page.examplesNote, /examples are public. Never use one/);
   const text = JSON.stringify([P.page, P.lessons, P.mfa, P.examples]);
   assert.doesNotMatch(text, /\b(entropy|brute|hash|bits|zxcvbn)\b/i);
 });

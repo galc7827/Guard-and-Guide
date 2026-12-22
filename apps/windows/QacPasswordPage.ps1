@@ -5,7 +5,7 @@
 # run in a second runspace. Pure ASCII. Dot-sourced by QacApp.ps1 after QacPages.ps1.
 #
 # Type a password and see, as you type: the strength (a meter of five parts and a lock that closes
-# at Strong), how long a computer would take to guess it (a sign like the score sign), a checklist,
+# at Strong), the reason for the rating, a checklist,
 # what makes it easier to guess and the next step; then examples to compare and good habits.
 # Privacy: nothing typed is saved, logged, sent, put on the clipboard or given to another program.
 # The check runs in a second runspace of this same program so typing never stutters. Every change
@@ -31,10 +31,9 @@ $script:QacPwTrack = '#EAECF0'
 # The checklist's rules before anything is typed (the titles Get-QacPasswordCheck gives them;
 # test/qac-password-page.test.js checks they agree).
 $script:QacPwRules = @(
-    @{ id = 'length'; title = '12 characters or more' }
+    @{ id = 'length'; title = '16 characters or more' }
     @{ id = 'common'; title = 'Not a common password' }
     @{ id = 'pattern'; title = 'No easy patterns' }
-    @{ id = 'mix'; title = 'A mix of characters, or extra length' }
 )
 $script:QacPwMaxLength = 64
 # The habits' line icons (24 x 24, drawn like the rest of the app's icons).
@@ -200,7 +199,7 @@ function Update-QacPwFound {
         $d = New-QacDot 'good' 20
         $d.Margin = '0,1,12,0'; $d.VerticalAlignment = 'Top'
         [void]$g.Children.Add($d)
-        $t = New-QacWrapText 'Nothing obvious to guess.' 15 '#067647' 'SemiBold'
+        $t = New-QacWrapText 'No obvious pattern found.' 15 '#067647' 'SemiBold'
         [Windows.Controls.Grid]::SetColumn($t, 1)
         [void]$g.Children.Add($t)
         [void]$P.foundList.Children.Add($g)
@@ -209,8 +208,8 @@ function Update-QacPwFound {
     $named = ($P.reveal -and $P.foundGen -eq $P.gen)
     # Unnamed, the same kind of thing found more than once is one line.
     $lines = New-Object System.Collections.ArrayList
-    # Nothing to name, yet not strong: it is too short, or has too few kinds of characters.
-    if (@($list).Count -eq 0) { [void]$lines.Add('Nothing obvious, but a computer can try every combination.') }
+    # Nothing to name, yet not strong: suggest a practical next step.
+    if (@($list).Count -eq 0) { [void]$lines.Add('Try a longer, randomly generated password.') }
     elseif ($named) { foreach ($f in @($list)) { [void]$lines.Add("$($f.shown)") } }
     else {
         $count = [ordered]@{}
@@ -249,8 +248,7 @@ function Update-QacPasswordView($R) {
         Set-QacPwColor $script:QacPwWaiting
         Set-QacPwMeter -1 $script:QacPwWaiting
         Set-QacLockClosed $P.lock $false
-        $P.crack.Text = [string][char]0x2014
-        $P.compare.Text = ''
+        $P.reason.Text = "$($P.words.prompt)"
         foreach ($rule in $script:QacPwRules) { Set-QacPwRule $P.rules[$rule.id] $null '' }
         $P.lastFound = $null
     } else {
@@ -260,8 +258,7 @@ function Update-QacPasswordView($R) {
         Set-QacPwColor $look.fill
         Set-QacPwMeter $level $look.fill
         Set-QacLockClosed $P.lock ($level -ge 3)
-        if ($P.crack.Text -ne "$($R.crack)") { $P.crack.Text = "$($R.crack)"; Invoke-QacFadeIn $P.crack 0 0 220 }
-        $P.compare.Text = "$($R.compare)"
+        $P.reason.Text = "$($R.reason)"
         foreach ($ch in @($R.checks)) { $row = $P.rules["$($ch.id)"]; if ($row) { Set-QacPwRule $row ([bool]$ch.ok) "$($ch.detail)" } }
         $P.lastFound = @($R.found)
     }
@@ -269,15 +266,15 @@ function Update-QacPasswordView($R) {
     $P.tip.Text = "$($R.tip)"
     $say = -not [bool]$R.empty
     Set-QacSaid $P.label $(if ($say) { "$($P.words.meterTitle): $($P.label.Text)" } else { $P.label.Text }) $say
-    Set-QacSaid $P.crack $(if ($say) { "$($P.words.crackTitle): $($P.crack.Text)" } else { "$($P.words.crackTitle)" }) $say
+    Set-QacSaid $P.reason "$($P.words.reasonTitle): $($P.reason.Text)" $say
     Set-QacSaid $P.tipText "Next step: $($R.tip)" $say
     Update-QacPwFound
 }
 
 # Nothing typed (what Get-QacPasswordCheck says for an empty box, without loading its lists).
 function New-QacPwNothing {
-    return @{ empty = $true; length = 0; bricks = @(); log10 = 0; level = -1; label = ''; color = ''; crack = ''; compare = ''; checks = @(); found = @()
-        tip = 'Type a password to see how strong it is.' }
+    return @{ empty = $true; length = 0; bricks = @(); log10 = 0; level = -1; label = ''; color = ''; reason = ''; checks = @(); found = @()
+        tip = 'Try five unrelated words or let a password manager create 16 or more random characters.' }
 }
 
 # The check runs in a second runspace of this program, one job at a time. Each job checks one or
@@ -601,6 +598,18 @@ function Show-QacPasswordPage($Panel) {
     $note.Child = $ng
     [void]$Panel.Children.Add($note)
 
+    $choices = New-Object Windows.Controls.WrapPanel
+    $choices.Margin = '0,14,0,-8'
+    foreach ($ex in $info.examples) {
+        if (!$ex.button) { continue }
+        $choice = New-QacLookButton "$($ex.button)" $false
+        $choice.Tag = $ex.text
+        $choice.Margin = '0,0,8,8'
+        $choice.Add_Click({ param($sender, $e) Select-QacPwExample ([string]$sender.Tag) })
+        [void]$choices.Children.Add($choice)
+    }
+    [void]$Panel.Children.Add($choices)
+
     # The box and the result.
     $card = New-QacCard '28,24,28,26'
     $card.Margin = '0,16,0,0'
@@ -661,7 +670,7 @@ function Show-QacPasswordPage($Panel) {
     $line.Height = 1; $line.Background = Get-Brush '#EAECF0'; $line.Margin = '0,24,0,22'
     [void]$main.Children.Add($line)
 
-    # The lock, the strength and its meter; the time to guess it, on a sign.
+    # The lock, the strength and its meter; a plain explanation.
     $res = New-Object Windows.Controls.Grid
     foreach ($w in @('Auto', '*', 'Auto')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $res.ColumnDefinitions.Add($cd) }
     $lock = New-QacLock $P.levelBrush
@@ -695,32 +704,16 @@ function Show-QacPasswordPage($Panel) {
     $right = New-Object Windows.Controls.StackPanel
     $right.Margin = '28,0,0,0'; $right.Width = 250; $right.VerticalAlignment = 'Center'
     [Windows.Controls.Grid]::SetColumn($right, 2)
-    $plate = New-Object Windows.Controls.Border
-    $plate.Background = Get-Brush '#FFFFFF'; $plate.CornerRadius = 12; $plate.Padding = 4
-    $fx = New-Object Windows.Media.Effects.DropShadowEffect
-    $fx.Color = [Windows.Media.Color]::FromRgb(0x15, 0x20, 0x1A); $fx.BlurRadius = 14; $fx.ShadowDepth = 3; $fx.Direction = 270; $fx.Opacity = 0.16
-    $plate.Effect = $fx
-    $sign = New-Object Windows.Controls.Border
-    $sign.BorderBrush = Get-Brush '#101828'; $sign.BorderThickness = 2.5; $sign.CornerRadius = 8; $sign.Padding = '12,9,12,10'
-    $ss = New-Object Windows.Controls.StackPanel
-    $st1 = New-QacSignText ("$($words.crackTitle)".ToUpperInvariant()) 12 '#101828'
-    $st1.HorizontalAlignment = 'Center'; $st1.TextAlignment = 'Center'
-    [void]$ss.Children.Add($st1)
-    $crack = New-QacSignText ([string][char]0x2014) 25 '#101828'
-    $crack.HorizontalAlignment = 'Center'; $crack.TextAlignment = 'Center'; $crack.Margin = '0,3,0,0'
-    [Windows.Automation.AutomationProperties]::SetAutomationId($crack, 'PwCrack')
-    [void]$ss.Children.Add($crack)
-    $sign.Child = $ss
-    $plate.Child = $sign
-    [void]$right.Children.Add($plate)
-    $cmp = New-QacWrapText '' 13.5 '#667085'
-    $cmp.Margin = '4,10,4,0'; $cmp.TextAlignment = 'Center'
-    [void]$right.Children.Add($cmp)
+    [void]$right.Children.Add((New-QacSignText "$($words.reasonTitle)" 18 '#101828'))
+    $reason = New-QacWrapText '' 15 '#344054'
+    $reason.Margin = '0,5,0,0'
+    [Windows.Automation.AutomationProperties]::SetAutomationId($reason, 'PwReason')
+    [void]$right.Children.Add($reason)
     [void]$res.Children.Add($right)
     [void]$main.Children.Add($res)
     $card.Child = $main
     [void]$Panel.Children.Add($card)
-    $P.lock = $lock; $P.label = $label; $P.segs = $segs; $P.crack = $crack; $P.compare = $cmp
+    $P.lock = $lock; $P.label = $label; $P.segs = $segs; $P.reason = $reason
 
     # The checklist; what makes it easier to guess, and the next step.
     $two = New-QacPwColumns
@@ -772,6 +765,35 @@ function Show-QacPasswordPage($Panel) {
     [void]$Panel.Children.Add($two)
     $P.foundList = $fl; $P.tip = $tipBox.Tag.text; $P.tipText = $tipBox.Child
 
+    # Good password habits.
+    [void]$Panel.Children.Add((New-QacHeading "$($words.lessonsTitle)" '0,32,0,14'))
+    $lg = New-Object Windows.Controls.Primitives.UniformGrid
+    $lg.Columns = 2
+    $i = 0
+    foreach ($l in @($info.lessons)) {
+        $lc = New-QacCard '22,20,22,22'
+        $lc.Margin = $(if ($i % 2 -eq 0) { '0,0,8,16' } else { '8,0,0,16' })
+        $g = New-Object Windows.Controls.Grid
+        $f0 = New-Object Windows.Controls.ColumnDefinition; $f0.Width = 'Auto'
+        $f1 = New-Object Windows.Controls.ColumnDefinition; $f1.Width = '*'
+        $g.ColumnDefinitions.Add($f0); $g.ColumnDefinitions.Add($f1)
+        $path = $script:QacPwHabitIcons["$($l.id)"]
+        if (-not $path) { $path = $script:QacPwHabitIcons['long'] }
+        $ic = New-QacTile $path 'green' 40
+        $ic.Margin = '0,0,16,0'; $ic.VerticalAlignment = 'Top'
+        [void]$g.Children.Add($ic)
+        $sp = New-Object Windows.Controls.StackPanel
+        [Windows.Controls.Grid]::SetColumn($sp, 1)
+        [void]$sp.Children.Add((New-QacWrapText "$($l.title)" 16 '#101828' 'SemiBold'))
+        $lt = New-QacWrapText "$($l.text)" 14.5 '#475467'
+        $lt.Margin = '0,4,0,0'
+        [void]$sp.Children.Add($lt)
+        [void]$g.Children.Add($sp)
+        $lc.Child = $g
+        [void]$lg.Children.Add($lc)
+        $i++
+    }
+    [void]$Panel.Children.Add($lg)
     # 2-step verification (MFA): the one step that protects an account even when its password is
     # stolen. Its own card, framed in sign green, so it is not lost among the habits below.
     if ($info.mfa) {
@@ -867,35 +889,6 @@ function Show-QacPasswordPage($Panel) {
     $ec.Child = $rows
     [void]$Panel.Children.Add($ec)
 
-    # Good password habits.
-    [void]$Panel.Children.Add((New-QacHeading "$($words.lessonsTitle)" '0,32,0,14'))
-    $lg = New-Object Windows.Controls.Primitives.UniformGrid
-    $lg.Columns = 2
-    $i = 0
-    foreach ($l in @($info.lessons)) {
-        $lc = New-QacCard '22,20,22,22'
-        $lc.Margin = $(if ($i % 2 -eq 0) { '0,0,8,16' } else { '8,0,0,16' })
-        $g = New-Object Windows.Controls.Grid
-        $f0 = New-Object Windows.Controls.ColumnDefinition; $f0.Width = 'Auto'
-        $f1 = New-Object Windows.Controls.ColumnDefinition; $f1.Width = '*'
-        $g.ColumnDefinitions.Add($f0); $g.ColumnDefinitions.Add($f1)
-        $path = $script:QacPwHabitIcons["$($l.id)"]
-        if (-not $path) { $path = $script:QacPwHabitIcons['long'] }
-        $ic = New-QacTile $path 'green' 40
-        $ic.Margin = '0,0,16,0'; $ic.VerticalAlignment = 'Top'
-        [void]$g.Children.Add($ic)
-        $sp = New-Object Windows.Controls.StackPanel
-        [Windows.Controls.Grid]::SetColumn($sp, 1)
-        [void]$sp.Children.Add((New-QacWrapText "$($l.title)" 16 '#101828' 'SemiBold'))
-        $lt = New-QacWrapText "$($l.text)" 14.5 '#475467'
-        $lt.Margin = '0,4,0,0'
-        [void]$sp.Children.Add($lt)
-        [void]$g.Children.Add($sp)
-        $lc.Child = $g
-        [void]$lg.Children.Add($lc)
-        $i++
-    }
-    [void]$Panel.Children.Add($lg)
     Update-QacPasswordView (New-QacPwNothing)
     Show-QacPwExampleLevels
     # Load the checker while the page is idle, so the first character does not wait for it.

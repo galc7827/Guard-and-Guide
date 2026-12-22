@@ -6,8 +6,8 @@ d85d75048fa16a5bc1bd1a943dc2157a7e68f25095a98e97db05212679707743  apps/mac/src/Q
 fa54b5c184bd0329e6a6e4f56e4e3a737ac025e43af7979547b0e6e1e9dc35c4  apps/mac/src/QacMain.m
 77641dff51e618b1a85136d0248fc3cb1e7a8595403e115e12d13ba2f8eb32f8  apps/mac/src/QacModel.m
 6b56037103ffaf5429ae075962c51bf32c9e4b08286d75d6135285cc5a5bf680  apps/mac/src/QacPages.m
-4f952b8603707338e12071e328cfa399a3b73fd6cc7a50ff7f968f61e154166a  apps/mac/src/QacPassword.m
+27a62b878d2dece7a61195a5c2bcb93e96dfa9123bce2c9285f47176bcc56200  apps/mac/src/QacPassword.m
 fa5ccf871ae8aed85002ca503c6df3050813660d78a2a2bc906d8cd9ea204450  apps/mac/src/QacReportPDF.m
 fce6875dd46010a98147f931bb6aba815076807e2184b727f077059cf6aee96b  apps/mac/src/QacUI.m
 188ebab49ba40a94fab928db6dc2a5441cdc74016b3f6ae0d4baaab9f6bd7e5e  apps/mac/src/QacUpdates.m
-796e7cc8356c43f182b36940f72f7ea21efb9aebcc8a3b6a17be30ec01b8d1ed  apps/mac/bin/Guard & Guide.app/Contents/MacOS/Guard and Guide
+55e1f7317d661dc60ebb7fb52d1036eee6c69ac9b4a3893ec0c5b73fbd886d66  apps/mac/bin/Guard & Guide.app/Contents/MacOS/Guard and Guide

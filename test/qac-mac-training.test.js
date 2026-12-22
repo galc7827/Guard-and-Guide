@@ -162,22 +162,38 @@ test('Mac password page: a chosen example comes into view; what is typed or past
   assert.deepEqual(box(out.accent), ['\u00b4', '', 'Hide', 'shown box']);
   assert.deepEqual(box(out.letter), ['', '\u00e9', 'Show', 'hidden box']);
   assert.deepEqual(box(out.long), ['', 'Moon!Kettle7-Grape-Socks'.repeat(3).slice(0, 64), 'Show', 'hidden box'], 'a long paste is cut at 64');
-  assert.deepEqual(out.long.heard, ['Strength: Very weak. Time to guess: Instantly.', 'Strength: Very strong. Time to guess: Over 100 years.'], 'the example, then the person\'s own');
+  assert.deepEqual(out.long.heard, ['Strength: Very weak. This is based on a commonly used password.', 'Strength: Fair. Repeating the same text adds length without much extra protection.'], 'the example, then the person\'s own');
   assert.deepEqual(box(out.asked), ['mine', '', 'Hide', 'shown box'], 'Show was pressed: it stays shown');
   assert.deepEqual(box(out.hid), ['', 'mi7!ne', 'Show', 'hidden box'], 'typing goes on where the caret was');
+});
+
+test('Mac password page: shortcut examples explain risk without a countdown', { skip }, () => {
+  const steps = [['size', 720, 560], ['show', 'passwords']];
+  const examples = require('../apps/core/app/password.js').examples.filter(e => e.button);
+  assert.equal(examples.length, 3);
+  for (const e of examples) steps.push(['on', e.button], ['space'], ['read', e.button]);
+  const states = use(steps);
+  for (const e of examples) {
+    const q = states[e.button];
+    assert.equal(q.shown, e.text);
+    assert.deepEqual(q.cut, []);
+    assert.ok(q.texts.includes(require('../apps/core/app/password.js').check(e.text).reason));
+    assert.ok(q.found.join(' ').includes('This example is public.'));
+    assert.doesNotMatch(q.said.concat(q.heard).join(' '), /Time to guess|Instantly|Over 100 years/i);
+  }
 });
 
 test('Mac password page: VoiceOver is told the result and whether each check is met; equal findings are one line; no green tick below Strong', { skip }, () => {
   const out = use([['show', 'passwords'], ['read', 'empty'], ['do', 'pwexample 0'], ['read', 'weak'], ['do', 'pw kT7#pQ'], ['read', 'short'],
     ['do', 'pwhide'], ['do', 'pw blue dog red cat'], ['read', 'same'], ['do', 'pw Moon!Kettle7-Grape-Socks'], ['read', 'strong']]);
-  for (const t of ['Waiting for a password', 'text: Time to guess', '12 characters or more']) assert.ok(out.empty.said.includes(t), t + ' in ' + out.empty.said.slice(0, 14));
-  for (const t of ['Strength: Very weak', 'text: Time to guess: Instantly. Guessing software would find it almost at once.', '12 characters or more, not met', 'Not a common password, not met', 'No easy patterns, met']) {
+  for (const t of ['Waiting for a password', 'What stands out', '16 characters or more']) assert.ok(out.empty.said.includes(t), t + ' in ' + out.empty.said.slice(0, 14));
+  for (const t of ['Strength: Very weak', 'This is based on a commonly used password.', '16 characters or more, not met', 'Not a common password, not met', 'No easy patterns, met']) {
     assert.ok(out.weak.said.includes(t), t + ' in ' + out.weak.said.slice(0, 18));
   }
-  assert.deepEqual(out.weak.heard, ['Strength: Very weak. Time to guess: Instantly.'], 'said when it changes');
-  assert.equal(out.short.found[0], 'Nothing obvious, but a computer can try every combination.');
-  assert.deepEqual(out.same.found, ['A common word or name (4 times)', 'Next step: These are very common words. Add one or two less common ones.']);
-  assert.equal(out.strong.found[0], 'Nothing obvious to guess.');
+  assert.deepEqual(out.weak.heard, ['Strength: Very weak. This is based on a commonly used password.'], 'said when it changes');
+  assert.equal(out.short.found[0], 'Try a longer, randomly generated password.');
+  assert.deepEqual(out.same.found, ['A common word or name (4 times)', 'Next step: Use a passphrase generator to pick five unrelated words. Picture them together to remember them.']);
+  assert.equal(out.strong.found[0], 'No obvious pattern found.');
 });
 
 test('Mac lessons: the keyboard and VoiceOver go on with the lesson; every picture is called an example; an answer says if it is right', { skip }, () => {

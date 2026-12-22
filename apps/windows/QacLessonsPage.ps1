@@ -826,7 +826,7 @@ function Show-QacLessonFinish([int]$Index) {
     $h = New-QacSignText 'Lesson complete' 32 '#101828'
     $h.HorizontalAlignment = 'Center'; $h.TextAlignment = 'Center'; $h.Margin = '0,22,0,0'
     [void]$col.Children.Add($h)
-    # The habit, on a white sign (as the password page's "Time to guess" sign).
+    # The habit, on a white sign.
     $plate = New-Object Windows.Controls.Border
     $plate.Background = Get-Brush '#FFFFFF'; $plate.CornerRadius = 14; $plate.Padding = 5
     $plate.Margin = '0,26,0,0'

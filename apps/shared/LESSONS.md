@@ -47,7 +47,7 @@ Replaces the page's content (same page, same sidebar item):
   disabled until an answer is picked.
 - Finishing marks the lesson done (saved at once), then shows the finish screen: a green tick in a
   circle that pops in, "Lesson complete", the lesson's `habit` in a white sign card (sign font,
-  2 px ink border, like the password page's "Time to guess" sign), and buttons **Next lesson**
+  2 px ink border), and buttons **Next lesson**
   (primary; absent after the last) and **All lessons** (secondary). After the last lesson the
   finish screen also says `allDoneLine`. When it could not be saved, it says "Your progress could
   not be saved on this computer." (on the Mac: "on this Mac.").

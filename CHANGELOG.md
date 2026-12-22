@@ -5,6 +5,10 @@ everywhere (see "Build" in README.md).
 
 ## 2.8.2 - 2026-12-22
 
+- Password strength on Windows and Mac explains each rating without a countdown.
+  Three example buttons show common mistakes and a memorable passphrase. Guidance
+  covers five unrelated words, password managers and two-step verification.
+
 - Save health report (PDF) and Save update results (PDF) open in Downloads by default.
 - Report names now include the type of check and its local date and time. The PDF
   title matches the heading on the first page, including reports saved from History.

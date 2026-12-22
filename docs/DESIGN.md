@@ -80,7 +80,7 @@ strength**, **Learn about AI**. Right: the page.
   a purchase).
 - **History**: past checks (Windows: the newest 100) and update runs, newest first. A check opens to
   its report and what changed since the one before, an update run to what was done.
-- **Password strength**: a password checker that teaches (meter, lock, guess-time sign, checklist,
+- **Password strength**: a password checker that teaches (meter, lock, reason for the rating, checklist,
   what makes it guessable, next step, examples, good habits). Contract and privacy rules: `apps/shared/PASSWORD.md`.
 - **Scam safety**: short lessons on AI-era scams (copied voices, fake videos, perfect emails, scam
   texts and calls, fake warnings), each with a drawn picture of the scam (a band over it says

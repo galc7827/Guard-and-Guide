@@ -1565,8 +1565,8 @@ function Set-QacPreview([string]$Screen) {
         'history' { Show-Page 'history'; Show-QacHistoryPage $S.ReportPanel $S.model }
         'history-detail' { Show-Page 'history'; Show-QacCheckDetail $S.ReportPanel $S.model }
         'history-run' { Show-Page 'history'; Show-QacRunDetail $S.ReportPanel $S.model.history[1] $S.data.updates[0] }
-        'passwords' { Show-Page 'passwords'; Show-QacPasswordPage $S.PwPanel; Set-QacPasswordText 'Fluffy2015' $true $true }
-        'passwords-strong' { Show-Page 'passwords'; Show-QacPasswordPage $S.PwPanel; Set-QacPasswordText 'maple-rocket-whisper-canyon' $true $true
+        'passwords' { Show-Page 'passwords'; Show-QacPasswordPage $S.PwPanel; Set-QacPasswordText 'Fluffy2015!' $true $true }
+        'passwords-strong' { Show-Page 'passwords'; Show-QacPasswordPage $S.PwPanel; Set-QacPasswordText 'canoe-lantern-velvet-onion-orbit' $true $true
             # (Further down the page, for a look at the examples and habits: QAC_PREVIEW_SCROLL, pixels.)
             if ("$env:QAC_PREVIEW_SCROLL" -match '^\d+$') { [void]$S.win.Dispatcher.BeginInvoke([Action]{ $script:QS.PasswordScreen.ScrollToVerticalOffset([double]$env:QAC_PREVIEW_SCROLL) }, [Windows.Threading.DispatcherPriority]::Loaded) } }
         'passwords-empty' { Show-Page 'passwords'; Show-QacPasswordPage $S.PwPanel; Set-QacPwExampleLevelsNow }

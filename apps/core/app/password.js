@@ -1,13 +1,8 @@
 /*
  * QAC password checker for the QAC apps (see apps/shared/PASSWORD.md).
  *
- * Estimates how many guesses a password-guessing computer would need, the way attackers guess:
- * common passwords and well-known phrases first, then words and names, years, keyboard runs,
- * sequences and repeats, then everything else by brute force. Plain teaching aid, not a security
- * guarantee.
- * The times are for a criminal with a rig of modern graphics cards guessing against a website's
- * stolen password list that was stored with a fast scramble: about a trillion guesses a second.
- * That is the bad case, not the usual one; it is meant to be realistic, not to frighten.
+ * Local teaching aid. The five levels describe relative strength. No clock, hardware
+ * assumptions or prediction of a particular service's security.
  * Runs in Node (require), in a browser and in JavaScriptCore (global QacPasswordCheck).
  * The PowerShell copy (apps/windows/QacPassword.ps1) must give the same results; its word lists
  * come from apps/shared/password.json (node tools/export-password.js). Pure ASCII.
@@ -147,8 +142,7 @@
   const MAX_SCAN = 64;         // only the first 64 characters are looked at (the boxes take no more)
   const MAX_WORD = 16;
   const L2 = Math.log10(2);
-  const RATE_LOG = 12;         // a trillion guesses a second
-  // Levels by guess time: under a second, a day, a year, 100 years, then more.
+  // Internal strength bands, with conservative limits applied before display.
   const LEVEL_AT = [12, 16.94, 19.5, 21.5];
   const LABELS = ['Very weak', 'Weak', 'Fair', 'Strong', 'Very strong'];
   const COLORS = ['red', 'orange', 'yellow', 'green', 'teal'];
@@ -349,37 +343,12 @@
   const FOUND_MANY = { word: 'common words or names', wordlike: 'words or names' };
   const PATTERNS = { year: true, sequence: true, keyboard: true, repeat: true };
 
-  function crackText(secLog) {
-    if (secLog < 0) return 'Instantly';
-    const s = Math.pow(10, secLog);
-    const about = (v, unit) => { const k = Math.max(1, Math.floor(v + 0.5)); return 'About ' + k + ' ' + unit + (k === 1 ? '' : 's'); };
-    if (s < 60) return about(s, 'second');
-    if (s < 3600) return about(s / 60, 'minute');
-    if (s < 86400) return about(s / 3600, 'hour');
-    if (s < 2629800) return about(s / 86400, 'day');
-    if (s < 31557600) return about(s / 2629800, 'month');
-    const y = s / 31557600;
-    if (y < 100) return about(y, 'year');
-    // Beyond that a number means little: computers get faster every year.
-    return 'Over 100 years';
-  }
-  function compareText(secLog) {
-    if (secLog < 0) return 'Guessing software would find it almost at once.';
-    const s = Math.pow(10, secLog);
-    if (s < 3600) return 'Guessing software would find it in under an hour.';
-    if (s < 86400) return 'Guessing software would find it within a day.';
-    const y = s / 31557600;
-    if (y < 1) return 'Guessing software would find it within a year.';
-    if (y < 100) return 'Guessing software would need years to find it.';
-    return 'Very hard to guess, even for criminals with powerful computers.';
-  }
-
   function check(text) {
     const pw = (typeof text === 'string' ? text : '').slice(0, MAX_SCAN);
     const n = pw.length;
     if (!n) {
       return { empty: true, length: 0, classes: { lower: false, upper: false, digit: false, symbol: false, other: false }, bricks: [],
-        log10: 0, level: -1, label: '', color: '', crack: '', compare: '', checks: [], found: [], tip: 'Type a password to see how strong it is.' };
+        log10: 0, level: -1, label: '', color: '', reason: '', checks: [], found: [], tip: 'Try five unrelated words or let a password manager create 16 or more random characters.' };
     }
     const classes = { lower: false, upper: false, digit: false, symbol: false, other: false };
     let lower = ''; let unleet = '';
@@ -414,6 +383,14 @@
     const log10 = r2(Math.max(0, best[n]));
     let level = 0;
     while (level < 4 && log10 >= LEVEL_AT[level]) level++;
+    // A short string or a familiar base should never get a green light.
+    if (n < 16) level = Math.min(level, n < 12 ? 1 : 2);
+    if (known.length) level = Math.min(level, 1);
+    // A pattern inside a common password counts too (hello123), but not a chance one in a word (banana).
+    const commons = known.concat(path).filter((m) => m.kind === 'common');
+    const hasPattern = path.some((m) => PATTERNS[m.kind]) || matches.some((m) => PATTERNS[m.kind] &&
+      commons.some((c) => c.i <= m.i && m.j <= c.j && (!LETTERS_RE.test(lower.slice(m.i, m.j)) || (m.j - m.i) * 2 >= c.j - c.i)));
+    if (hasPattern) level = Math.min(level, 2);
     // In a strong password, words are just what it is made of (a passphrase): not flagged.
     const parts = []; let words = 0;
     path.forEach((m) => {
@@ -434,52 +411,46 @@
       seen[shown] = true;
       found.push({ kind: p.kind, shown, hidden: text });
     });
-    const secLog = log10 - RATE_LOG;
-    const kinds = Object.keys(classes).filter((t) => classes[t]).length;
     // Judged from every piece, not only the cheapest ones: 123456 is a common password and a pattern.
     const isListed = known.some((m) => m.kind === 'common' && m.j - m.i === n);
     const isPhrase = !known.some((m) => m.kind === 'common');
     const built = isPhrase ? 'It is built on a phrase many people know.' : 'It is built on one of the passwords people use most.';
-    // A pattern inside a common password counts too (hello123), but not a chance one in a word (banana).
-    const commons = known.concat(path).filter((m) => m.kind === 'common');
-    const hasPattern = found.some((f) => PATTERNS[f.kind]) || matches.some((m) => PATTERNS[m.kind] &&
-      commons.some((c) => c.i <= m.i && m.j <= c.j && (!LETTERS_RE.test(lower.slice(m.i, m.j)) || (m.j - m.i) * 2 >= c.j - c.i)));
     const checks = [
-      { id: 'length', ok: n >= 12, title: '12 characters or more',
-        detail: n >= 12 ? n + ' characters. A good length.' : n + (n === 1 ? ' character' : ' characters') + '. Add ' + (12 - n) + ' more.' },
+      { id: 'length', ok: n >= 16, title: '16 characters or more',
+        detail: n >= 16 ? n + ' characters. A good length.' : n + (n === 1 ? ' character' : ' characters') + '. Add ' + (16 - n) + ' more.' },
       { id: 'common', ok: !known.length, title: 'Not a common password',
-        detail: !known.length ? 'It is not on the lists of passwords people use most.'
+        detail: !known.length ? 'No match on the short list checked here.'
           : isListed ? 'It is one of the passwords people use most, so it is guessed first.' : built },
       { id: 'pattern', ok: !hasPattern, title: 'No easy patterns',
-        detail: hasPattern ? 'Patterns like 1234, qwerty, aaa or a year are guessed early.' : 'No 1234, qwerty, repeated letters or years.' },
-      // A long passphrase needs no mix: its length already makes it hard to guess.
-      { id: 'mix', ok: kinds >= 3 || n >= 16, title: 'A mix of characters, or extra length',
-        detail: kinds >= 3 ? 'A good mix.' : (n >= 16 ? 'Long enough that a mix is not needed.' : 'Capitals, numbers or symbols help a little. Length helps more.') }
+        detail: hasPattern ? 'Patterns like 1234, qwerty, aaa or a year are guessed early.' : 'No 1234, qwerty, repeated letters or years.' }
     ];
+    const isExample = examples.some((e) => e.text === pw);
+    const reason = isExample && level >= 3 ? 'Random words can work well. Anyone can copy this public example, so never use it.'
+      : known.length ? (isPhrase ? 'A familiar phrase stays easy to guess even with extra numbers or symbols.' : 'This is based on a commonly used password.')
+      : found.some((f) => f.kind === 'year') ? 'A year is easy to predict, especially next to a name or word.'
+      : found.some((f) => f.kind === 'repeat') ? 'Repeating the same text adds length without much extra protection.'
+      : hasPattern ? 'A familiar pattern makes this easier to guess.'
+      : n < 16 ? 'This is short. Aim for at least 16 characters.'
+      : level < 3 ? 'Familiar words can be predictable even in a long password.'
+      : 'Harder to guess if chosen at random. This check cannot tell if it was reused or leaked.';
     let tip;
-    if (isListed) tip = 'This is one of the most used passwords. Choose something nobody else would.';
-    else if (known.length && level < 3) tip = built + (isPhrase ? ' Choose words that do not belong together.' : ' Choose something nobody else would.');
-    else if (n < 8) tip = 'Make it longer. Aim for 12 characters or more.';
-    else if (hasPattern && level < 3) tip = 'Avoid patterns like 1234, qwerty, aaa or a year. They are guessed first.';
-    else if (n < 12) tip = 'Make it longer: add another word.';
-    else if (level < 3 && words > 1) tip = 'These are very common words. Add one or two less common ones.';
-    else if (level < 3) tip = 'Add another word, or put a number or symbol somewhere unexpected.';
-    else if (level === 3) tip = 'Strong. One more word would make it very strong.';
-    else tip = 'Very strong. Use it for one account only, let a password manager remember it, and turn on 2-step verification.';
-    if (level >= 2 && examples.some((e) => e.text === pw)) tip = 'This is an example from this page, so do not use it. Make up your own the same way.';
+    if (isExample) tip = 'This example is public. Use a generator to pick five unrelated words of your own.';
+    else if (known.length || hasPattern || words > 1) tip = 'Use a passphrase generator to pick five unrelated words. Picture them together to remember them.';
+    else if (level < 3) tip = 'Let a password manager create and save a random password of at least 16 characters.';
+    else tip = 'Use a different password for each account and turn on 2-step verification.';
     return {
       empty: false, length: n, classes,
       bricks: weak.map((w, k) => ({ kind: kindOf(pw[k]), weak: w })),
       log10, level, label: LABELS[level], color: COLORS[level],
-      crack: crackText(secLog), compare: compareText(secLog), checks, found, tip
+      reason, checks, found, tip
     };
   }
 
   const lessons = [
-    { id: 'long', title: 'Length matters most', text: 'Each extra character multiplies the guesses needed. Aim for at least 12. Swapping o for 0 adds very little.' },
-    { id: 'phrase', title: 'Use a passphrase', text: 'Five or more unrelated words, such as maple-rocket-whisper-canyon-tulip (not that one), are long, easy to remember and hard to guess. Do not use a saying, a quote or a song.' },
-    { id: 'unique', title: 'A different password for each account', text: 'Many passwords are stolen, not guessed: leaked by a website or typed into a fake sign-in page, then tried on other sites. A different password for each account keeps the damage to one.' },
-    { id: 'manager', title: 'Use a password manager', text: 'The one built into your phone or web browser can create and remember a strong password for every account.' },
+    { id: 'phrase', title: 'Need to remember it?', text: 'Use a passphrase generator to pick five unrelated words. Picture them together in a funny scene. Avoid sayings, quotes and song lyrics.' },
+    { id: 'manager', title: 'Prefer not to memorize it?', text: 'Let a password manager generate and save a different random password of at least 16 characters for each account.' },
+    { id: 'long', title: 'Why no countdown?', text: 'AI can spot familiar patterns. Guessing time also depends on how a site limits attempts and protects passwords. This app cannot see those settings.' },
+    { id: 'unique', title: 'A different password for each account', text: 'A stolen password can be tried on other sites. Using a different one for every account limits the damage.' },
     { id: 'secret', title: 'Never share it', text: 'Banks and other companies never ask for your password by email, text or phone. Anyone who does is trying to steal it.' },
     { id: 'personal', title: 'Avoid personal details', text: 'Names, birthdays, pets and favourite teams are easy to find on social media.' }
   ];
@@ -498,20 +469,21 @@
   };
   const examples = [
     { text: 'password', note: 'One of the most guessed passwords there is.' },
-    { text: 'Fluffy2015', note: 'A pet\'s name and a year: easy to find out.' },
+    { text: 'Fluffy2015!', button: 'Pet name and year', note: 'A pet\'s name and a year: easy to find out.' },
     { text: 'P@ssw0rd!', note: 'Swapping letters for symbols barely helps.' },
-    { text: 'sunny-garden-42', note: 'Words and a number: better, but short.' },
-    { text: 'maple-rocket-whisper-canyon-tulip', note: 'Five random words: long and easy to remember.' },
-    { text: 'Moon!Kettle7-Grape-Socks', note: 'Random words with a twist: very strong.' }
+    { text: 'ILoveMyFamily2026!', button: 'Long but familiar', note: 'Long, but based on a familiar phrase.' },
+    { text: 'canoe-lantern-velvet-onion-orbit', button: 'Five random words', note: 'Five unrelated words. Generate your own.' },
+    { text: 'Moon!Kettle7-Grape-Socks', note: 'A public example. Never reuse it.' }
   ];
   const page = {
     title: 'How strong is your password?',
-    intro: 'Type a password to see how long criminals with powerful computers could take to guess it, and what would make it stronger.',
+    intro: 'Choose a public example below or try a made-up password. Never use these examples for an account.',
     privacy: 'This app does not save or send what you type, and it is cleared when you leave this page. On a work or school computer, try a password like yours, not the real one.',
     placeholder: 'Type a password', show: 'Show', hide: 'Hide',
-    meterTitle: 'Strength', crackTitle: 'Time to guess', checksTitle: 'Checklist',
-    foundTitle: 'What makes it easier to guess', lessonsTitle: 'Good password habits', examplesTitle: 'Examples',
-    examplesNote: 'Select one to see how it rates. These are only examples: do not use them.'
+    prompt: 'AI can spot familiar patterns. Try an example to see what stands out.',
+    meterTitle: 'Strength', reasonTitle: 'What stands out', checksTitle: 'Checklist',
+    foundTitle: 'How to improve it', lessonsTitle: 'Good password habits', examplesTitle: 'Examples',
+    examplesNote: 'These examples are public. Never use one as your password.'
   };
 
   return { check, lessons, mfa, examples, page, lists: { common: COMMON, phrases: PHRASES, words: WORDS, names: NAMES, fold: FOLD } };

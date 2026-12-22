@@ -51,7 +51,7 @@ Two examples after a check, with made-up computers:
 ## Training
 
 - **Scam safety.** 9 short lessons, about 3 minutes each, on the scams AI makes more convincing: copied voices, fake videos, emails, texts, calls and virus warnings. Each one shows a real-looking scam and points out its warning signs.
-- **Password strength.** Shows how long a password would take to guess, and how to make it stronger. Nothing typed is saved or sent.
+- **Password strength.** Try public examples to see what makes a password predictable. Get guidance on passphrases, password managers and two-step verification. The app keeps the check local and clears the entry when you leave.
 - **Learn about AI.** Explains the Government of Canada's free course, AI for All, with a button to start it.
 
 The lessons and pages are the same on Windows and Mac.

@@ -1,7 +1,7 @@
 // Guard & Guide for Mac: the Passwords page (apps/shared/PASSWORD.md, "The page"), in the QAC look
 // (docs/DESIGN.md). Type a password and see, as you type: how strong it is (a lock, the level in the
-// sign typeface and a meter of five segments), how long a computer would take to guess it (drawn
-// as a road sign), a checklist, what makes it easier to guess and one next step. Below: examples
+// sign typeface and a meter of five segments), the reason for the rating, a checklist,
+// what makes it easier to guess and one next step. Below: examples
 // to compare and good password habits. Calm and plain: no bricks, no rainbow, no confetti.
 //
 // Privacy: what is typed lives only in the box, and in memory, while this page is open. The app
@@ -15,9 +15,7 @@
 #import <objc/message.h>
 
 #define PW_MAX 64            // the most the box takes (app/password.js looks at no more)
-#define PW_SIGN_W 288.0      // the "Time to guess" sign's plate
-#define PW_SIGN_H 100.0
-#define PW_CARDS_H 372.0     // the checklist card and the one beside it (taller when a narrow page needs it)
+#define PW_CARDS_H 294.0     // the checklist card and the one beside it (taller when a narrow page needs it)
 
 static BOOL gByExample;      // the box is shown only because an example was chosen (Show was not pressed)
 static BOOL gAdded;          // the last change of the shown box typed or pasted something (not only deleted)
@@ -113,87 +111,6 @@ static void NoAssist(id o) {
     NSRectFill(NSMakeRect(s.origin.x, 0, w * f, h));
     [NSGraphicsContext restoreGraphicsState];
   }
-}
-@end
-
-// "Time to guess", drawn as a road sign like the score's: a white plate round an ink border, the
-// time in the sign typeface; under the plate, what that means, in small grey text. A new time
-// cross-fades over the old one.
-@interface QPwSign : NSView
-@property (copy) NSString *title, *text, *oldText, *note, *oldNote;
-@property (nonatomic) double fade;     // 1: only the new text
-- (void)setText:(NSString *)t note:(NSString *)n animate:(BOOL)animate;
-@end
-@implementation QPwSign
-- (BOOL)isFlipped { return YES; }
-- (NSView *)hitTest:(NSPoint)p { return nil; }
-- (instancetype)initWithFrame:(NSRect)f {
-  self = [super initWithFrame:f];
-  _fade = 1;
-  return self;
-}
-- (void)setFade:(double)f { _fade = f; [self setNeedsDisplay:YES]; }
-- (void)setText:(NSString *)t note:(NSString *)n animate:(BOOL)animate {
-  if ([t isEqualToString:_text ?: @""] && [n isEqualToString:_note ?: @""]) return;
-  self.oldText = _text;
-  self.oldNote = _note;
-  self.text = t;
-  self.note = n;
-  if (!animate || !QMotion()) { self.fade = 1; return; }
-  __weak QPwSign *me = self;
-  QTween(self, @"fade", 0.22, 0, nil, ^(double x) { me.fade = x; }, nil);
-}
-static void DrawCentered(NSString *s, NSDictionary *at, CGFloat cx, CGFloat y, CGFloat w, double alpha) {
-  if (!s.length || alpha <= 0.01) return;
-  NSMutableDictionary *a = [at mutableCopy];
-  a[NSForegroundColorAttributeName] = [at[NSForegroundColorAttributeName] colorWithAlphaComponent:alpha];
-  // (a title keeps its close lines: see QSignLines)
-  NSMutableParagraphStyle *ps = [at[NSParagraphStyleAttributeName] mutableCopy] ?: [[NSMutableParagraphStyle alloc] init];
-  QSignLines(ps, at[NSFontAttributeName]);
-  a[NSParagraphStyleAttributeName] = ps;
-  NSRect br = [s boundingRectWithSize:NSMakeSize(w, 1000) options:NSStringDrawingUsesLineFragmentOrigin attributes:a];
-  [s drawWithRect:NSMakeRect(cx - w / 2, y, w, ceil(br.size.height)) options:NSStringDrawingUsesLineFragmentOrigin attributes:a];
-}
-- (NSDictionary *)textAttrs:(NSString *)s width:(CGFloat)w {
-  CGFloat size = 30;
-  NSFont *f = QSignFont(size);
-  while (size > 16 && [s sizeWithAttributes:@{NSFontAttributeName: f}].width > w) { size -= 1; f = QSignFont(size); }
-  NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
-  ps.alignment = NSTextAlignmentCenter;
-  ps.lineBreakMode = NSLineBreakByClipping;
-  return @{NSFontAttributeName: f, NSForegroundColorAttributeName: QC(kQInk), NSParagraphStyleAttributeName: ps};
-}
-- (void)drawRect:(NSRect)r {
-  CGFloat m = kQSignMargin;
-  NSRect pl = NSMakeRect(m, m, PW_SIGN_W, PW_SIGN_H);
-  [NSGraphicsContext saveGraphicsState];
-  NSShadow *sh = [[NSShadow alloc] init];
-  sh.shadowColor = [QC(kQInk) colorWithAlphaComponent:0.14];
-  sh.shadowBlurRadius = 12;
-  sh.shadowOffset = NSMakeSize(0, -3);
-  [sh set];
-  [[NSColor whiteColor] setFill];
-  [[NSBezierPath bezierPathWithRoundedRect:pl xRadius:12 yRadius:12] fill];
-  [NSGraphicsContext restoreGraphicsState];
-  NSRect in = NSInsetRect(pl, 5 + 1.25, 5 + 1.25);
-  NSBezierPath *bp = [NSBezierPath bezierPathWithRoundedRect:in xRadius:8 yRadius:8];
-  bp.lineWidth = 2.5;
-  [QC(kQInk) setStroke];
-  [bp stroke];
-  CGFloat cx = NSMidX(in), iw = in.size.width - 24;
-  NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
-  ps.alignment = NSTextAlignmentCenter;
-  NSDictionary *ta = @{NSFontAttributeName: QSignFont(12), NSForegroundColorAttributeName: QC(kQInk), NSKernAttributeName: @(12 * 0.16), NSParagraphStyleAttributeName: ps};
-  DrawCentered([_title ?: @"" uppercaseString], ta, cx, in.origin.y + 14, iw, 1);
-  CGFloat ty = in.origin.y + 38;
-  DrawCentered(_oldText, [self textAttrs:_oldText ?: @"" width:iw], cx, ty, iw, 1 - _fade);
-  DrawCentered(_text, [self textAttrs:_text ?: @"" width:iw], cx, ty, iw, _fade);
-  NSMutableParagraphStyle *ns = [[NSMutableParagraphStyle alloc] init];
-  ns.alignment = NSTextAlignmentCenter;
-  ns.lineSpacing = 2;
-  NSDictionary *na = @{NSFontAttributeName: QF(13, NO), NSForegroundColorAttributeName: QC(kQText4), NSParagraphStyleAttributeName: ns};
-  DrawCentered(_oldNote, na, NSMidX(pl), NSMaxY(pl) + 10, PW_SIGN_W, 1 - _fade);
-  DrawCentered(_note, na, NSMidX(pl), NSMaxY(pl) + 10, PW_SIGN_W, _fade);
 }
 @end
 
@@ -401,7 +318,19 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   }
   NSMutableDictionary *V = [NSMutableDictionary dictionary];
   self.pwViews = V;
-  // ---- the tester: the box, then the strength and the time to guess
+  // Use the same selection and privacy handling as the example rows.
+  NSArray *ex = [self.pwInfo[@"examples"] isKindOfClass:NSArray.class] ? self.pwInfo[@"examples"] : @[];
+  CGFloat bx = 0;
+  for (NSUInteger i = 0; i < ex.count; i++) {
+    NSString *name = QStr(ex[i][@"button"]);
+    if (!name.length) continue;
+    if (bx && bx + QBtnWidth(name) > QW) { bx = 0; y += kQBtnH + 8; }
+    QButton *choice = QBtn(col, name, 1, self, @selector(pwExampleButton:), bx, y);
+    choice.tag = i;
+    bx = NSMaxX(choice.frame) + 8;
+  }
+  if (bx) y += kQBtnH + 16;
+  // The tester, with the strength and a plain explanation.
   QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
   V[@"card"] = c;
   NSString *showT = [self pwWord:@"show" or:@"Show"], *hideT = [self pwWord:@"hide" or:@"Hide"];
@@ -441,7 +370,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   rule.wantsLayer = YES;
   rule.layer.backgroundColor = QC(kQLine).CGColor;
   [c addSubview:rule];
-  CGFloat y0 = 118, leftW = QW - 56 - PW_SIGN_W - 40, ly = y0 + 12;
+  CGFloat rw = floor((QW - 86) * 0.52), leftW = QW - 86 - rw, ly = 118;
   QLock *lock = [[QLock alloc] initWithFrame:NSMakeRect(28, ly + 12, 40, 50)];
   [c addSubview:lock];
   V[@"lock"] = lock;
@@ -458,14 +387,10 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   QPwMeter *meter = [[QPwMeter alloc] initWithFrame:NSMakeRect(84, ly + 62, leftW - 56, 10)];
   [c addSubview:meter];
   V[@"meter"] = meter;
-  QPwSign *sign = [[QPwSign alloc] initWithFrame:NSMakeRect(QW - 28 - PW_SIGN_W - kQSignMargin, y0 - kQSignMargin, PW_SIGN_W + 2 * kQSignMargin, PW_SIGN_H + 46 + 2 * kQSignMargin)];
-  sign.title = [self pwWord:@"crackTitle" or:@"Time to guess"];
-  // (only drawn: VoiceOver reads it as a text)
-  [sign setAccessibilityElement:YES];
-  [sign setAccessibilityRole:NSAccessibilityStaticTextRole];
-  [c addSubview:sign];
-  V[@"sign"] = sign;
-  c.frame = NSMakeRect(0, y, QW, y0 + PW_SIGN_H + 46 + 24);
+  CGFloat rx = 28 + leftW + 30;
+  NSTextField *heading = QLine(c, [self pwWord:@"reasonTitle" or:@"What stands out"], QSignFont(18), QC(kQInk), rx, ly, rw, NSTextAlignmentLeft);
+  V[@"reason"] = QText(c, @"", QF(15, NO), QC(kQText2), rx, NSMaxY(heading.frame) + 5, rw);
+  c.frame = NSMakeRect(0, y, QW, ly + 126 + 18);
   y = NSMaxY(c.frame) + 16;
   // ---- the checklist (left) and what makes it easier to guess, with the next step (right)
   CGFloat cw = (QW - 16) / 2;
@@ -474,7 +399,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   QLine(kc, [self pwWord:@"checksTitle" or:@"Checklist"], QSignFont(20), QC(kQInk), 24, 22, cw - 48, NSTextAlignmentLeft);
   NSArray *titles = [self.pwInfo[@"checkTitles"] isKindOfClass:[NSArray class]] ? self.pwInfo[@"checkTitles"] : @[];
   NSMutableArray *ci = [NSMutableArray array], *ct = [NSMutableArray array], *cd = [NSMutableArray array];
-  for (NSInteger i = 0; i < 4; i++) {
+  for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
     [ci addObject:QMakeIcon(kc, @"pending", 24, 62, 22)];
     NSTextField *tt = QText(kc, i < (NSInteger)titles.count ? QStr(titles[i]) : @"", QF(15, YES), QC(kQInk), 58, 63, cw - 82);
     NSTextField *dt = QText(kc, @"", QF(14, NO), QC(kQText4), 58, 85, cw - 82);
@@ -495,6 +420,30 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   V[@"foundCard"] = fc;
   V[@"found"] = fb;
   y += PW_CARDS_H + 16;
+  y += 10;
+  // ---- good password habits, two to a row
+  NSArray *ls = [self.pwInfo[@"lessons"] isKindOfClass:[NSArray class]] ? self.pwInfo[@"lessons"] : @[];
+  if (ls.count) {
+    NSTextField *lh = QLine(col, [self pwWord:@"lessonsTitle" or:@"Good password habits"], QSignFont(23), QC(kQInk), 0, y, QW, NSTextAlignmentLeft);
+    y = NSMaxY(lh.frame) + 14;
+    for (NSInteger i = 0; i < (NSInteger)ls.count; i += 2) {
+      CGFloat rowH = 0;
+      NSMutableArray *row = [NSMutableArray array];
+      for (NSInteger j = i; j < MIN(i + 2, (NSInteger)ls.count); j++) {
+        NSDictionary *l = [ls[j] isKindOfClass:[NSDictionary class]] ? ls[j] : @{};
+        QCard *lc = QMakeCard(col, y, cw, 0xFFFFFF, kQLine);
+        lc.frame = NSMakeRect((j - i) * (cw + 16), y, cw, 40);
+        QMakeTile(lc, LessonIcon(QStr(l[@"id"])), @"green", 24, 24, 40);
+        NSTextField *lt = QText(lc, QStr(l[@"title"]), QF(16, YES), QC(kQInk), 80, 24, cw - 104);
+        NSTextField *lx = QText(lc, QStr(l[@"text"]), QF(14, NO), QC(kQText3), 80, NSMaxY(lt.frame) + 4, cw - 104);
+        rowH = MAX(rowH, MAX(NSMaxY(lx.frame) + 24, 88));
+        [row addObject:lc];
+      }
+      for (QCard *lc in row) lc.frame = NSMakeRect(lc.frame.origin.x, y, cw, rowH);
+      y += rowH + 16;
+    }
+  }
+  y += 12;
   // ---- 2-step verification (MFA): the one step that protects an account even when its password is
   // stolen. Its own card, framed in teal, so it is not lost among the habits below.
   NSDictionary *mfa = [self.pwInfo[@"mfa"] isKindOfClass:[NSDictionary class]] ? self.pwInfo[@"mfa"] : nil;
@@ -518,7 +467,6 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
     y = NSMaxY(mc.frame) + 28;
   } else y += 12;
   // ---- examples, from very weak to very strong: one goes into the box at once, shown
-  NSArray *ex = [self.pwInfo[@"examples"] isKindOfClass:[NSArray class]] ? self.pwInfo[@"examples"] : @[];
   if (ex.count) {
     NSTextField *eh = QLine(col, [self pwWord:@"examplesTitle" or:@"Examples"], QSignFont(23), QC(kQInk), 0, y, QW, NSTextAlignmentLeft);
     y = NSMaxY(eh.frame) + 4;
@@ -541,28 +489,6 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
     }
     QFinishListCard(ec, ex.count * rh);
     y = NSMaxY(ec.frame) + 28;
-  }
-  // ---- good password habits, two to a row
-  NSArray *ls = [self.pwInfo[@"lessons"] isKindOfClass:[NSArray class]] ? self.pwInfo[@"lessons"] : @[];
-  if (ls.count) {
-    NSTextField *lh = QLine(col, [self pwWord:@"lessonsTitle" or:@"Good password habits"], QSignFont(23), QC(kQInk), 0, y, QW, NSTextAlignmentLeft);
-    y = NSMaxY(lh.frame) + 14;
-    for (NSInteger i = 0; i < (NSInteger)ls.count; i += 2) {
-      CGFloat rowH = 0;
-      NSMutableArray *row = [NSMutableArray array];
-      for (NSInteger j = i; j < MIN(i + 2, (NSInteger)ls.count); j++) {
-        NSDictionary *l = [ls[j] isKindOfClass:[NSDictionary class]] ? ls[j] : @{};
-        QCard *lc = QMakeCard(col, y, cw, 0xFFFFFF, kQLine);
-        lc.frame = NSMakeRect((j - i) * (cw + 16), y, cw, 40);
-        QMakeTile(lc, LessonIcon(QStr(l[@"id"])), @"green", 24, 24, 40);
-        NSTextField *lt = QText(lc, QStr(l[@"title"]), QF(16, YES), QC(kQInk), 80, 24, cw - 104);
-        NSTextField *lx = QText(lc, QStr(l[@"text"]), QF(14, NO), QC(kQText3), 80, NSMaxY(lt.frame) + 4, cw - 104);
-        rowH = MAX(rowH, MAX(NSMaxY(lx.frame) + 24, 88));
-        [row addObject:lc];
-      }
-      for (QCard *lc in row) lc.frame = NSMakeRect(lc.frame.origin.x, y, cw, rowH);
-      y += rowH + 16;
-    }
   }
   [self endColumn:y];
   [self pwRender:NO];
@@ -624,22 +550,19 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
     QTween(lock, @"shut", shut ? 0.42 : 0.3, 0, shut ? ^double(double t) { return QEaseBack(t); } : nil, ^(double t) { wl.closed = wasShut + (shut - wasShut) * t; }, nil);
   } else lock.closed = shut;
   [lock setNeedsDisplay:YES];
-  // the time to guess
-  QPwSign *sign = V[@"sign"];
-  [sign setText:empty ? @"\u2014" : QStr(r[@"crack"]) note:empty ? @"" : QStr(r[@"compare"]) animate:move];
-  // for VoiceOver: what each result is, and, as you type, the new result
+  NSTextField *reason = V[@"reason"];
+  NSString *why = empty ? [self pwWord:@"prompt" or:@"Try an example."] : QStr(r[@"reason"]);
+  SetWrapped(reason, why, QF(15, NO), QC(kQText2), NSMinX(reason.frame), NSMinY(reason.frame), reason.frame.size.width);
   NSString *strength = [NSString stringWithFormat:@"%@: %@", [self pwWord:@"meterTitle" or:@"Strength"], label.stringValue];
-  NSString *time = empty ? sign.title : [NSString stringWithFormat:@"%@: %@", sign.title, sign.text];
   ReadAs(label, strength);
-  [sign setAccessibilityValue:empty ? time : [NSString stringWithFormat:@"%@. %@", time, sign.note]];
-  if (animate && !empty && !([r[@"label"] isEqual:old[@"label"]] && [r[@"crack"] isEqual:old[@"crack"]]))
+  if (animate && !empty && !([r[@"label"] isEqual:old[@"label"]] && [r[@"reason"] isEqual:old[@"reason"]]))
     NSAccessibilityPostNotificationWithUserInfo(self.win, NSAccessibilityAnnouncementRequestedNotification,
-      @{NSAccessibilityAnnouncementKey: [NSString stringWithFormat:@"%@. %@.", strength, time], NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
+      @{NSAccessibilityAnnouncementKey: [NSString stringWithFormat:@"%@. %@", strength, why], NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
   // the checklist: a green tick when met, an amber "!" when not, a grey ring before anything is typed
   NSArray *checks = [r[@"checks"] isKindOfClass:[NSArray class]] ? r[@"checks"] : @[];
   NSArray *oldChecks = [old[@"checks"] isKindOfClass:[NSArray class]] ? old[@"checks"] : @[];
   NSArray *ci = V[@"checkIcons"], *cd = V[@"checkDetails"], *ctl = V[@"checkTitles"];
-  for (NSInteger i = 0; i < 4; i++) {
+  for (NSInteger i = 0; i < (NSInteger)ci.count; i++) {
     NSDictionary *k = i < (NSInteger)checks.count && [checks[i] isKindOfClass:[NSDictionary class]] ? checks[i] : nil;
     NSDictionary *was = i < (NSInteger)oldChecks.count && [oldChecks[i] isKindOfClass:[NSDictionary class]] ? oldChecks[i] : nil;
     NSString *kind = !k ? @"pending" : [k[@"ok"] boolValue] ? @"pass" : @"warn";
@@ -656,7 +579,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   }
   // each row under the one before: the dot, the title, and what it means
   CGFloat ry = 62;
-  for (NSInteger i = 0; i < 4; i++) {
+  for (NSInteger i = 0; i < (NSInteger)ci.count; i++) {
     NSDictionary *k = i < (NSInteger)checks.count && [checks[i] isKindOfClass:[NSDictionary class]] ? checks[i] : nil;
     NSTextField *tt = ctl[i], *dt = cd[i];
     QIcon *ic = ci[i];
@@ -675,7 +598,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
     fy = NSMaxY(t.frame) + 16;
   } else if (!found.count && level >= 3) {
     QMakeIcon(fb, @"pass", 0, fy, 22);
-    NSTextField *t = QLine(fb, @"Nothing obvious to guess.", QF(15, NO), QC(0x067647), 34, fy + 1, fw - 34, NSTextAlignmentLeft);
+    NSTextField *t = QText(fb, @"No obvious pattern found.", QF(15, NO), QC(0x067647), 34, fy + 1, fw - 34);
     fy = MAX(NSMaxY(t.frame), fy + 22) + 16;
   } else {
     NSMutableArray *lines = [NSMutableArray array];
@@ -687,8 +610,8 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
       if (self.pwShown || ![times containsObject:t]) [lines addObject:t];
       [times addObject:t];
     }
-    // Nothing to name, yet not strong: it is too short, or has too few kinds of characters.
-    if (!found.count) [lines addObject:@"Nothing obvious, but a computer can try every combination."];
+    // Nothing to name, yet not strong: suggest a practical next step.
+    if (!found.count) [lines addObject:@"Try a longer, randomly generated password."];
     NSInteger shownN = lines.count > 4 ? 3 : (NSInteger)lines.count;
     for (NSInteger i = 0; i < shownN; i++) {
       NSString *t = lines[i];
@@ -770,6 +693,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   NSView *c = self.pwViews[@"card"];
   [c scrollRectToVisible:NSInsetRect(c.bounds, 0, -16)];
 }
+- (void)pwExampleButton:(QButton *)b { [self pwUseExample:b.tag]; }
 - (void)pwExampleRow:(QRow *)r { [self pwUseExample:r.rowTag]; }
 
 // ------------------------------------------------------------------ tests (QAC_TEST_CONTROL)
@@ -791,10 +715,10 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   NSMutableArray *ok = [NSMutableArray array];
   for (NSDictionary *k in [r[@"checks"] isKindOfClass:[NSArray class]] ? r[@"checks"] : @[]) if ([k[@"ok"] boolValue]) [ok addObject:QStr(k[@"id"])];
   QPwMeter *m = self.pwViews[@"meter"];
-  return [NSString stringWithFormat:@"pw level=%@ label=%@ segments=%.0f len=%lu hiddenbox=%lu shownbox=%lu shown=%d found=%lu ok=%@ lock=%d sign=%@\n",
+  return [NSString stringWithFormat:@"pw level=%@ label=%@ segments=%.0f len=%lu hiddenbox=%lu shownbox=%lu shown=%d found=%lu ok=%@ lock=%d\n",
     QStr(r[@"level"]), QStr(r[@"label"]), m.amount, (unsigned long)[self pwText].length, (unsigned long)self.pwSecure.stringValue.length,
     (unsigned long)self.pwPlain.stringValue.length, self.pwShown, (unsigned long)f.count, [ok componentsJoinedByString:@","],
-    [r[@"level"] integerValue] >= 3, ((QPwSign *)self.pwViews[@"sign"]).text ?: @""];
+    [r[@"level"] integerValue] >= 3];
 }
 
 @end

@@ -49,7 +49,7 @@ const run = (body, env) => {
   return JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
 };
 
-test('the page builds in the QAC look: wording, checklist, strength, the time-to-guess sign, examples with their levels, habits', { skip, timeout: 180000 }, () => {
+test('the page builds in the QAC look: wording, checklist, strength, the plain-language explanation, examples with their levels, habits', { skip, timeout: 180000 }, () => {
   const out = run(`
     $p = New-Object Windows.Controls.StackPanel
     Show-QacPasswordPage $p
@@ -57,8 +57,8 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
     $empty = New-Object System.Collections.ArrayList; Read-QacTexts $p $empty
     $emptySegs = Get-QacSegs
     Set-QacPasswordText 'Fluffy2015' $false $true
-    $weak = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; masked = (Read-QacFound); crack = $Q.crack.Text; compare = $Q.compare.Text; tip = $Q.tip.Text; segs = (Get-QacSegs)
-      names = @((Get-QacName $Q.label), (Get-QacName $Q.crack), (Get-QacName $Q.tipText)); live = @((Get-QacLive $Q.label), (Get-QacLive $Q.crack), (Get-QacLive $Q.tipText)); rules = @($script:QacPwRules | ForEach-Object { Get-QacName $Q.rules[$_.id].title }) }
+    $weak = @{ level = $Q.label.Text; lock = $Q.lock.Tag.closed; masked = (Read-QacFound); reason = $Q.reason.Text; tip = $Q.tip.Text; segs = (Get-QacSegs)
+      names = @((Get-QacName $Q.label), (Get-QacName $Q.reason), (Get-QacName $Q.tipText)); live = @((Get-QacLive $Q.label), (Get-QacLive $Q.reason), (Get-QacLive $Q.tipText)); rules = @($script:QacPwRules | ForEach-Object { Get-QacName $Q.rules[$_.id].title }) }
     Set-QacPwReveal $true
     $weak.shown = (Read-QacFound)
     # Nothing to name in it, yet every combination can be tried.
@@ -75,7 +75,7 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
       page = $info.page; examples = @($info.examples | ForEach-Object { $_.text }); lessons = @($info.lessons | ForEach-Object { $_.title }); mfa = @(@($info.mfa.title, $info.mfa.text, $info.mfa.note) + @($info.mfa.points))
       boxMax = $Q.box.MaxLength; textMax = $Q.text.MaxLength; undo = $Q.text.IsUndoEnabled; menu = [Windows.Controls.ContextMenuService]::GetIsEnabled($Q.text)
       spell = [Windows.Controls.SpellCheck]::GetIsEnabled($Q.text); ime = [Windows.Input.InputMethod]::GetIsInputMethodEnabled($Q.text); drop = $Q.text.AllowDrop }`);
-  for (const t of [out.page.title, out.page.intro, out.page.privacy, out.page.checksTitle, out.page.foundTitle, out.page.examplesTitle, out.page.examplesNote, out.page.lessonsTitle, 'Waiting for a password', out.page.crackTitle.toUpperCase()]) assert.ok(out.empty.includes(t), 'shows ' + t);
+  for (const t of [out.page.title, out.page.intro, out.page.privacy, out.page.checksTitle, out.page.foundTitle, out.page.examplesTitle, out.page.examplesNote, out.page.lessonsTitle, 'Waiting for a password', out.page.reasonTitle, out.page.prompt]) assert.ok(out.empty.includes(t), 'shows ' + t);
   for (const t of out.rules.concat(out.examples, out.lessons)) assert.ok(out.empty.includes(t), 'shows ' + t);
   // 2-step verification (MFA) has its own card, with every word of it, before the examples.
   assert.equal(out.mfa.length, 7);
@@ -88,27 +88,27 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
   assert.equal(out.weak.level, 'Very weak');
   assert.deepEqual(out.weak.segs, ['#FFB42318'].concat(Array(4).fill('#FFEAECF0')), 'Very weak: one red part');
   assert.equal(out.weak.lock, false);
-  assert.equal(out.weak.crack, 'Instantly');
-  assert.match(out.weak.compare, /Guessing software/);
+  assert.match(out.weak.reason, /year/);
+  assert.doesNotMatch(out.all.join(' '), /Time to guess|Instantly|Over 100 years/);
   assert.ok(out.weak.tip.length > 0);
   assert.ok(out.weak.masked.length > 0);
   for (const t of out.weak.masked) assert.ok(!/Fluffy|2015/.test(t), 'while hidden, no piece of the password is shown: ' + t);
   assert.ok(out.weak.shown.some((t) => t.includes('Fluffy')), 'once shown, the pieces are named');
   // For Narrator: the result says what it is and is read out when it changes; a check says if it is met.
-  assert.deepEqual(out.weak.names, ['Strength: Very weak', 'Time to guess: Instantly', 'Next step: ' + out.weak.tip]);
+  assert.deepEqual(out.weak.names, ['Strength: Very weak', 'What stands out: ' + out.weak.reason, 'Next step: ' + out.weak.tip]);
   assert.deepEqual(out.weak.live, ['Polite', 'Polite', 'Polite']);
   assert.equal(out.hears, true, 'the .NET features Narrator needs for this are on (they are off in PowerShell)');
-  assert.deepEqual(out.weak.rules, ['12 characters or more, not met', 'Not a common password, met', 'No easy patterns, not met', 'A mix of characters, or extra length, met']);
-  assert.deepEqual(out.short, { level: 'Very weak', found: ['Nothing obvious, but a computer can try every combination.'], dot: 'Needs attention' }, 'no green tick on a very weak password');
+  assert.deepEqual(out.weak.rules, ['16 characters or more, not met', 'Not a common password, met', 'No easy patterns, not met']);
+  assert.deepEqual(out.short, { level: 'Very weak', found: ['Try a longer, randomly generated password.'], dot: 'Needs attention' }, 'no green tick on a very weak password');
   assert.equal(out.strong.level, 'Very strong');
   assert.deepEqual(out.strong.segs, Array(5).fill('#FF0F766E'), 'Very strong: all five parts in teal');
   assert.equal(out.strong.lock, true, 'the lock closes at Strong and up');
-  assert.deepEqual(out.strong.found, ['Nothing obvious to guess.']);
+  assert.deepEqual(out.strong.found, ['No obvious pattern found.']);
   assert.equal(out.strong.dot, 'Good');
   // Each example shows its level, from the checker.
   assert.deepEqual(Object.keys(out.pills).sort(), out.examples.slice().sort());
   assert.deepEqual(out.pills['password'], { text: 'Very weak', shown: 'Visible' });
-  assert.deepEqual(out.pills['maple-rocket-whisper-canyon-tulip'], { text: 'Very strong', shown: 'Visible' });
+  assert.deepEqual(out.pills['canoe-lantern-velvet-onion-orbit'], { text: 'Very strong', shown: 'Visible' });
   assert.deepEqual(out.pills['Moon!Kettle7-Grape-Socks'], { text: 'Very strong', shown: 'Visible' });
   assert.equal(out.boxMax, 64); assert.equal(out.textMax, 64);
   assert.equal(out.undo, false, 'the shown box keeps no undo history');
@@ -116,6 +116,29 @@ test('the page builds in the QAC look: wording, checklist, strength, the time-to
   assert.equal(out.spell, false, 'no spelling check on the shown box');
   assert.equal(out.ime, false, 'no input method on the shown box');
   assert.equal(out.drop, false, 'nothing is dragged in or out of the shown box');
+});
+
+test('quick examples use the regular private example handler and explain the result', { skip }, () => {
+  const out = run(`
+    $panel = New-Object Windows.Controls.StackPanel
+    Show-QacPasswordPage $panel
+    $q = $script:QacPw
+    $result = @()
+    foreach ($wrap in $panel.Children) {
+        if ($wrap -isnot [Windows.Controls.WrapPanel]) { continue }
+        foreach ($b in $wrap.Children) {
+            $b.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            if (!(Wait-QacPw { $q.foundGen -eq $q.gen -and $null -ne $q.lastFound })) { throw 'Example did not finish' }
+            $result += @{ name = $b.Content; text = $q.text.Text; reason = $q.reason.Text; tip = $q.tip.Text }
+        }
+    }
+    ConvertTo-Json -InputObject $result -Compress`);
+  const P = require('../apps/core/app/password.js');
+  assert.equal(out.length, 3);
+  assert.deepEqual(out, P.examples.filter(e => e.button).map(e => {
+    const r = P.check(e.text);
+    return {name:e.button, text:e.text, reason:r.reason, tip:r.tip};
+  }));
 });
 
 test('choosing an example or showing the box never shows pieces of an earlier password (each result belongs to its own text)', { skip, timeout: 180000 }, () => {

@@ -197,7 +197,7 @@ test('the window: keyboard, focus, names for a screen reader, questions, larger 
     Show-Page 'overview'; Pump
     $b = Find-Button $S.ReportPanel 'Btn-score'; [void]$b.Focus(); Press $b; Pump
     Set-QacFocus $S.ReportScroll
-    $r.score = @{ title = $S.DlgTitle.Text; text = $S.DlgText.Text; focus = Get-Focus; help = [Windows.Automation.AutomationProperties]::GetHelpText($S.DlgYes); yes = $S.DlgYes.Content; no = [string]$S.DlgNo.Visibility
+    $r.score = @{ title = $S.DlgTitle.Text; text = $S.DlgText.Text; scale = @($S.GradeScale.Children | ForEach-Object { [Windows.Automation.AutomationProperties]::GetName($_) }); focus = Get-Focus; help = [Windows.Automation.AutomationProperties]::GetHelpText($S.DlgYes); yes = $S.DlgYes.Content; no = [string]$S.DlgNo.Visibility
       tab = @([string][Windows.Input.KeyboardNavigation]::GetTabNavigation($S.Overlay), [string][Windows.Input.KeyboardNavigation]::GetDirectionalNavigation($S.Overlay)) }
     Send-Key $S.win 'Escape' 'PreviewKeyDownEvent'; Pump; $r.score.after = @([string]$S.Overlay.Visibility, (Get-Focus))
     $script:answer = ''
@@ -233,7 +233,9 @@ test('the window: keyboard, focus, names for a screen reader, questions, larger 
   assert.deepEqual(out.enter, ['settings', 'history', 'False']);
   const s = out.score;
   assert.deepEqual([s.title, s.focus, s.yes, s.no], ['How the score works', 'DlgYes', 'Close', 'Collapsed']);
-  assert.equal(s.help, s.title + '\n' + s.text, 'a screen reader says the question with the button');
+  assert.deepEqual(s.scale, ['A: 90 to 100', 'B: 80 to 89', 'C: 65 to 79', 'D: 50 to 64', 'F: below 50']);
+  assert.ok(!s.text.includes('A: 90'), 'no duplicate paragraph of grades');
+  assert.equal(s.help, s.title + '\n' + s.text + '\n\n' + s.scale.join('. ') + '.', 'the spoken grade ranges accompany the Close button');
   assert.deepEqual(s.tab, ['Cycle', 'Contained'], 'Tab and the arrow keys stay in the question');
   assert.deepEqual(s.after, ['Collapsed', 'Btn-score'], 'back where it was');
   assert.deepEqual(out.esc, ['Collapsed', '', 'ok']);
@@ -276,6 +278,7 @@ test('a check from start to end: Start, the report and the updates; one that fai
     $r.checking = @($S.page, (Get-Focus), (Get-Name $S.CheckScreen), $S.ChkSub.Text)
     Wait-Check; $r.failed = @($S.page, $S.ChkTitle.Text, $S.ChkSub.Text, (Get-Focus))
     Set-How 'ok'; Press $S.BtnRetry; Wait-Check
+    $r.pdf = Get-Name (Find-Button $S.ReportPanel 'Btn-printReport')
     $r.done = @{ page = $S.page; words = @(Words $S.ReportPanel); next = [bool](Find-Button $S.ReportPanel 'Btn-next'); year = [IO.Path]::GetFileName(@([IO.Directory]::GetDirectories($S.paths.ChecksDir) | Sort-Object)[-1]).Substring(0, 4); note = @(Get-Note)[0] }
     # The card stays until the report is left.
     Show-Page 'settings'; Show-Page 'overview'; $r.once = [bool](Find-Button $S.ReportPanel 'Btn-next')
@@ -297,11 +300,16 @@ test('a check from start to end: Start, the report and the updates; one that fai
     $script:UWE.timer.Stop(); Invoke-QacNav 'updates'; $r.lookFailed = [string]$S.wantUpdates; $S.wantUpdates = $false
     # The updates' last button: their page goes, and the computer is checked again.
     Set-How 'ok'; Start-Sleep -Milliseconds 1100; $S.UpdatesHost.Content = $page; $S.updatesStarted = $true
-    & $script:QacOnDone $null; $r.after = @($S.ChkTitle.Text, [string]$S.updatesStarted, [string][bool]$S.UpdatesHost.Content); Wait-Check; $r.last = $S.page`);
+    & $script:QacOnDone $null; $r.after = @($S.ChkTitle.Text, [string]$S.updatesStarted, [string][bool]$S.UpdatesHost.Content); Wait-Check; $r.last = $S.page
+    $S.model.changes = @{ afterUpdate = $true }
+    Show-QacOverviewPage $S.ReportPanel $S.model
+    $r.afterPdf = Get-Name (Find-Button $S.ReportPanel 'Btn-printReport')`);
   assert.deepEqual(out.checking.slice(0, 3), ['checking', 'CheckScreen', 'Checking your computer']);
   assert.match(out.checking[3], /^Step 1 of 2: when the check is done, you see your score, then the updates\. /);
   assert.deepEqual([out.failed[0], out.failed[1], out.failed[3]], ['checking', 'The check stopped before it finished', 'BtnRetry']);
   assert.match(out.failed[2], /^It stopped while: [^\n]+\. Try again\. If it keeps happening, restart the computer first\.\n\nTechnical details: Drive not found\.$/, 'what to do first; the computer\'s own words last');
+  assert.equal(out.pdf, 'Current state PDF');
+  assert.equal(out.afterPdf, 'After updates PDF');
   assert.equal(out.done.page, 'overview');
   assert.ok(out.done.words.includes('Your check is done') && out.done.next, show(out.done.words));
   assert.equal(out.done.year, String(new Date().getFullYear()), 'saved under a date every computer reads the same');

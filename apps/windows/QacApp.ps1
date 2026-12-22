@@ -89,6 +89,7 @@ try {
     if ($Preview -and -not ($env:QAC_PREVIEW_AT_MS -and $env:QAC_MOTION -eq '1')) { $script:QacMotion = $false }
     . ([IO.Path]::Combine($PSScriptRoot, 'QacPassword.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'QacPages.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot, 'QacReportPdf.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'QacPasswordPage.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'QacAiPage.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'QacLessonsPage.ps1'))
@@ -244,6 +245,30 @@ function Show-QacDialog([string]$Title, [string]$Text, [string]$YesText, [string
     $S.dialogMode = $Mode
     $S.DlgTitle.Text = $Title
     $S.DlgText.Text = $Text
+    $S.GradeScale.Visibility = 'Collapsed'
+    if ($Mode -eq 'score') {
+        if (!$S.GradeScale.Children.Count) {
+            # Keep one source of truth for the spoken ranges and the visual key.
+            foreach ($part in ($script:QacScoreWords[2].TrimEnd('.') -split '\. ')) {
+                $letter, $range = $part -split ': '
+                $tile = New-Object Windows.Controls.Border
+                $tile.Background = Get-Brush '#EFF6F5'; $tile.CornerRadius = 8
+                $tile.Padding = '0,8'; $tile.Margin = '3,0'
+                $stack = New-Object Windows.Controls.StackPanel
+                $grade = New-Text $letter 20 '#115E59' 'SemiBold'
+                $grade.HorizontalAlignment = 'Center'
+                $points = New-Text ($range -replace ' to ', [string][char]0x2013) 14 '#344054'
+                $points.HorizontalAlignment = 'Center'
+                [void]$stack.Children.Add($grade)
+                [void]$stack.Children.Add($points)
+                $tile.Child = $stack
+                [Windows.Automation.AutomationProperties]::SetName($tile, $part)
+                [void]$S.GradeScale.Children.Add($tile)
+            }
+        }
+        $S.GradeScale.Visibility = 'Visible'
+        $Text += "`n`n" + $script:QacScoreWords[2]
+    }
     $S.DlgYes.Content = $YesText
     if ($NoText) { $S.DlgNo.Content = $NoText; $S.DlgNo.Visibility = 'Visible' } else { $S.DlgNo.Visibility = 'Collapsed' }
     $S.dialogYes = $OnYes
@@ -595,7 +620,7 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
         # another check, however long the person read the report.
         'next' { if (-not $S.checking) { Show-Page 'updates' } }
         'report' { Invoke-QacNav 'overview' }
-        'score' { Show-QacDialog 'How the score works' ($script:QacScoreWords -join "`n`n") 'Close' '' }
+        'score' { Show-QacDialog 'How the score works' ($script:QacScoreWords[0..1] -join "`n`n") 'Close' '' $null 'score' }
         'page' { if (@('lessons', 'passwords', 'ai') -contains $Arg) { Show-Page $Arg } }
         'history' { Show-Page 'history' }
         'openCheck' {
@@ -617,6 +642,7 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
             $p = Get-QacUpdateLogPath $Arg
             if ($p) { try { Start-Process -FilePath ([IO.Path]::Combine([Environment]::SystemDirectory, 'notepad.exe')) -ArgumentList ('"' + $p + '"') } catch {} }
         }
+        'printReport' { [void](Save-QacReportFile $S.model $true) }
         'saveReport' {
             $m = $S.model
             if ($Arg -and $Arg -ne 'latest') { $m = Get-QacModelAt $Arg }
@@ -625,25 +651,37 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
     }
 }
 
-function Save-QacReportFile($Model) {
+function Save-QacReportFile($Model, [bool]$Print = $false) {
     $S = $script:QS
-    if (-not $Model) { return $false }
+    if (-not $Model -or $null -eq $Model.score) { return $false }
     try {
         $day = (ConvertTo-QacLocal "$($Model.lastChecked)")
-        $name = 'Computer report'
-        if ($day) { $name += ' ' + $day.ToString('yyyy-MM-dd') }
+        $name = if ($Model.changes.afterUpdate) { 'After updates' } else { 'Computer health' }
+        if ($day) { $name += ' ' + $day.ToString('yyyy-MM-dd HHmmss', [Globalization.CultureInfo]::InvariantCulture) }
         $dlg = New-Object Microsoft.Win32.SaveFileDialog
-        $dlg.Title = 'Save report'
-        $dlg.Filter = 'Text file (*.txt)|*.txt'
-        $dlg.DefaultExt = '.txt'
+        $dlg.Title = if ($Print) { 'Save PDF to open for printing' } else { 'Save report' }
+        $dlg.Filter = 'PDF document (*.pdf)|*.pdf'
+        $dlg.DefaultExt = '.pdf'
         $dlg.AddExtension = $true
         $dlg.OverwritePrompt = $true
-        $dlg.FileName = (ConvertTo-QacFileName $name '.txt')
+        $dlg.FileName = (ConvertTo-QacFileName $name '.pdf')
         $docs = [Environment]::GetFolderPath('MyDocuments')
         if ($docs -and [IO.Directory]::Exists($docs)) { $dlg.InitialDirectory = $docs }
         if ($dlg.ShowDialog($S.win) -ne $true) { return $false }
-        # A byte order mark, so Notepad and every printer program read it as UTF-8.
-        [IO.File]::WriteAllText($dlg.FileName, (ConvertTo-QacReportText $Model), (New-Object Text.UTF8Encoding($true)))
+        Write-QacReportPdf $Model $dlg.FileName
+        if ($Print) {
+            try {
+                # Use the desktop shell to open only the PDF just saved, with no print job sent.
+                $start = New-Object Diagnostics.ProcessStartInfo
+                $start.FileName = [IO.Path]::Combine([Environment]::GetFolderPath('Windows'), 'explorer.exe')
+                $start.Arguments = '"' + $dlg.FileName + '"'
+                $start.UseShellExecute = $false
+                [void][Diagnostics.Process]::Start($start)
+            } catch {
+                Show-QacDialog 'Report saved' ('Open "' + $dlg.FileName + '" and choose Print.') 'OK' ''
+            }
+            return $true
+        }
         # Said where the button was pressed: on Settings under its button, elsewhere in a notice.
         if ($S.page -eq 'settings') { Show-QacNote $S.SaveNote ('Saved: ' + $dlg.FileName) '#067647' }
         else {
@@ -724,7 +762,7 @@ function Start-QacCheck([bool]$Again) {
     Set-BigIcon $S.BigIcon 'running'
     if ($Again) { $S.ChkTitle.Text = 'Checking your computer again' } else { $S.ChkTitle.Text = 'Checking your computer' }
     $S.ChkSub.Text = 'This usually takes a few minutes. Nothing on your computer is changed, and you can keep using it.'
-    if ($S.thenUpdate -and $S.thenUpdateNav -eq 'home') { $S.ChkSub.Text = 'Step 1 of 2: when the check is done, you see your score, then the updates. ' + $S.ChkSub.Text }
+    if ($S.thenUpdate -and ($S.thenUpdateNav -eq 'home' -or $null -eq $S.model.score)) { $S.ChkSub.Text = 'Step 1 of 2: when the check is done, you see your score, then the updates. ' + $S.ChkSub.Text }
     elseif ($S.thenUpdate) { $S.ChkSub.Text = 'Step 1 of 2: when the check is done, the updates open. ' + $S.ChkSub.Text }
     Invoke-QacSay ($S.ChkTitle.Text + '. ' + $S.ChkSub.Text)
     $S.groupState = @()
@@ -818,7 +856,7 @@ function Complete-QacCheck {
     # A check started by Start (or Update now, or Updates) goes on to the updates; after Start, the
     # report comes first, with its score and "Continue to updates".
     $then = [bool]$S.thenUpdate
-    $fromStart = ("$($S.thenUpdateNav)" -eq 'home')
+    $fromStart = ("$($S.thenUpdateNav)" -eq 'home' -or $null -eq $S.model.score)
     $S.thenUpdate = $false
     if ($c.stopped) {
         try { $dir = [IO.Path]::GetDirectoryName($c.file); if ([IO.Directory]::Exists($dir) -and @([IO.Directory]::GetFileSystemEntries($dir)).Count -eq 0) { [IO.Directory]::Delete($dir) } } catch {}
@@ -1288,7 +1326,7 @@ function Invoke-QacSaveLatest {
     $S = $script:QS
     $S.SaveNote.Visibility = 'Collapsed'
     if ($S.reportWait) { Show-QacNote $S.SaveNote 'Your report is still being made. Try again in a moment.' '#93370D' }
-    elseif (-not $S.model) { Show-QacNote $S.SaveNote 'There is no report yet. Check your computer first.' '#93370D' }
+    elseif (-not $S.model -or $null -eq $S.model.score) { Show-QacNote $S.SaveNote 'There is no report yet. Check your computer first.' '#93370D' }
     else { [void](Save-QacReportFile $S.model) }
 }
 
@@ -1340,7 +1378,7 @@ function Initialize-QacWindow {
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
             'CheckNote', 'CheckNoteText', 'BtnCheckNote', 'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder', 'BtnAbout', 'AboutOverlay', 'AboutVersion', 'BtnAboutClose',
             'ContactNameBox', 'ContactEmailBox', 'BtnContactSave', 'BtnContactRemove', 'ContactNote',
-            'Overlay', 'DlgTitle', 'DlgText', 'DlgNo', 'DlgYes', 'BtnBackReport', 'UpdatesLock')) {
+            'Overlay', 'DlgTitle', 'DlgText', 'GradeScale', 'DlgNo', 'DlgYes', 'BtnBackReport', 'UpdatesLock')) {
         $S[$n] = $win.FindName($n)
     }
     $icon = Get-QacFrame $paths.Icon 32

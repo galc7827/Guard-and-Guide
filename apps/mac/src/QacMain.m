@@ -757,7 +757,7 @@ static const double kQFollowWait = 15;
     self.thenNav = nil;
     // Update now and the sidebar's Updates: straight on to the updates. Home's Start: the score
     // first, on the report, with "Your check is done" and Continue to updates above it.
-    if (!fromHome) { self.curPage = @"overview"; [self goUpdates]; return; }
+    if (!fromHome && [self.model[@"changes"] isKindOfClass:NSDictionary.class]) { self.curPage = @"overview"; [self goUpdates]; return; }
     self.nextUpdates = YES;
   }
   self.curPage = @"overview";
@@ -1077,7 +1077,19 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   CGFloat w = 520, iw = w - 64;
   QFlip *v = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w, 400)];
   CGFloat y = NSMaxY(QText(v, texts[0], QSignFont(22), QC(kQInk), 32, 28, iw).frame) + 14;
-  for (NSUInteger i = 1; i < texts.count; i++) y = NSMaxY(QText(v, texts[i], QF(15, NO), QC(kQText2), 32, y, iw).frame) + 12;
+  for (NSUInteger i = 1; i < texts.count - 1; i++) y = NSMaxY(QText(v, texts[i], QF(15, NO), QC(kQText2), 32, y, iw).frame) + 12;
+  NSArray *grades = [[texts.lastObject stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]] componentsSeparatedByString:@". "];
+  CGFloat cell = (iw - 6 * (grades.count - 1)) / grades.count;
+  for (NSUInteger i = 0; i < grades.count; i++) {
+    NSArray *pair = [grades[i] componentsSeparatedByString:@": "];
+    QCard *tile = QMakeCard(v, y + 4, cell, 0xEFF6F5, 0xEFF6F5);
+    tile.radius = 8;
+    tile.frame = NSMakeRect(32 + (cell + 6) * i, y + 4, cell, 64);
+    QLine(tile, pair.firstObject, QSignFont(20), QC(kQDeep), 0, 7, cell, NSTextAlignmentCenter);
+    QLine(tile, [pair.lastObject stringByReplacingOccurrencesOfString:@" to " withString:@"\u2013"], QF(14, NO), QC(kQText2), 0, 35, cell, NSTextAlignmentCenter);
+    [tile setAccessibilityLabel:grades[i]];
+  }
+  y += 74;
   QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, y + 10);
   [b setFrameOrigin:NSMakePoint(w - 32 - b.frame.size.width, b.frame.origin.y)];
   b.keyEquivalent = @"\r";
@@ -1109,9 +1121,17 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   }];
 }
 
-- (void)saveReportNow {
-  NSString *html = [self reportHTML];
-  if (!html.length) {
+- (void)saveReportNow { [self saveReportForPrinting:NO]; }
+- (void)saveReportForPrinting:(BOOL)print {
+  NSDictionary *report = self.model;
+  if ([self.curPage isEqualToString:@"historydetail"]) {
+    NSArray *history = self.model[@"history"];
+    if (self.histIndex < 0 || self.histIndex >= (NSInteger)history.count) return;
+    NSString *at = QStr(history[self.histIndex][@"at"]);
+    if (!at.length) return;
+    report = [self modelWithChecksUpTo:at];
+  }
+  if (![report[@"score"] isKindOfClass:NSNumber.class]) {
     NSAlert *a = [[NSAlert alloc] init];
     a.messageText = @"There is no report to save yet";
     a.informativeText = @"Check your Mac first. The report shows what the check found.";
@@ -1120,22 +1140,35 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
     return;
   }
   NSString *testTo = [self envVal:@"QAC_TEST_SAVE_TO"];
-  if (testTo.length) { QWriteFile(testTo, html); return; }
-  NSDateFormatter *f = [[NSDateFormatter alloc] init];
-  f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];   // (this year on every Mac, whatever its calendar)
-  f.dateFormat = @"yyyy-MM-dd";
+  if (testTo.length) { [QReportData(report) writeToFile:testTo atomically:YES]; return; }
   NSSavePanel *panel = [NSSavePanel savePanel];
-  panel.nameFieldStringValue = [NSString stringWithFormat:@"Computer report %@.html", [f stringFromDate:[NSDate date]]];
+  NSString *day = QReportDay(QStr(report[@"lastChecked"]));
+  NSDictionary *ch = [report[@"changes"] isKindOfClass:NSDictionary.class] ? report[@"changes"] : nil;
+  NSString *name = [ch[@"afterUpdate"] boolValue] ? @"After updates" : @"Computer health";
+  if (print) panel.message = @"Save the PDF, then choose Print in your PDF viewer.";
+  panel.nameFieldStringValue = [NSString stringWithFormat:@"%@ %@.pdf",name,day];
   panel.directoryURL = [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"] isDirectory:YES];
-  panel.allowedFileTypes = @[@"html"];
+  panel.allowedFileTypes = @[@"pdf"];
+  panel.allowsOtherFileTypes = NO;
   panel.canCreateDirectories = YES;
   [panel beginSheetModalForWindow:self.win completionHandler:^(NSModalResponse r) {
-    if (r != NSModalResponseOK || !panel.URL) return;
-    if (![html writeToURL:panel.URL atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
+    if (r != NSModalResponseOK || !panel.URL.isFileURL) return;
+    if (![panel.URL.pathExtension.lowercaseString isEqualToString:@"pdf"]) {
+      NSAlert *a = [NSAlert new];
+      a.messageText = @"Choose a file name ending in .pdf.";
+      [a runModal];
+      return;
+    }
+    if (![QReportData(report) writeToURL:panel.URL atomically:YES]) {
       NSAlert *a = [[NSAlert alloc] init];
       a.messageText = @"The report could not be saved there";
       a.informativeText = @"Please try another folder.";
       [a addButtonWithTitle:@"OK"];
+      [a beginSheetModalForWindow:self.win completionHandler:nil];
+    } else if (print && ![NSWorkspace.sharedWorkspace openURL:panel.URL]) {
+      NSAlert *a = [NSAlert new];
+      a.messageText = @"Report saved";
+      a.informativeText = [NSString stringWithFormat:@"Open %@ and choose Print.",panel.URL.path];
       [a beginSheetModalForWindow:self.win completionHandler:nil];
     }
   }];

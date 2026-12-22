@@ -763,7 +763,15 @@ $script:QacScoreWords = @(
     'Everything that could be checked counts: good counts in full, needs a look counts half, and to fix counts nothing. Security updates, virus protection and a healthy drive count most, and a serious problem with one of them keeps the score low until it is fixed. Optional steps, and things that are only good to know, never count.',
     'A: 90 to 100. B: 80 to 89. C: 65 to 79. D: 50 to 64. F: below 50.')
 
-function Add-QacHero($Panel, $Model, [bool]$Buttons) {
+function New-QacPrintButton([bool]$After) {
+    $title = if ($After) { 'After updates PDF' } else { 'Current state PDF' }
+    $b = New-QacButton $title $false 'printReport'
+    $b.ToolTip = 'Save and open the PDF for printing'
+    [Windows.Automation.AutomationProperties]::SetHelpText($b, $b.ToolTip)
+    return $b
+}
+
+function Add-QacHero($Panel, $Model, [bool]$Buttons, [bool]$Next = $false) {
     $card = New-QacCard '32,28,32,28'
     $card.CornerRadius = 20
     $g = New-Object Windows.Controls.Grid
@@ -807,6 +815,7 @@ function Add-QacHero($Panel, $Model, [bool]$Buttons) {
         $row = New-Object Windows.Controls.WrapPanel
         [void]$row.Children.Add((New-QacButton 'Update now' $true 'update' '' 'updates'))
         [void]$row.Children.Add((New-QacButton 'Check again' $false 'check'))
+        if (!$Next) { [void]$row.Children.Add((New-QacPrintButton ([bool]$Model.changes.afterUpdate))) }
         # (8 px under each, so there is a gap when they do not fit side by side.)
         foreach ($b in $row.Children) { $b.Margin = '0,0,12,8' }
         $row.Margin = '0,20,0,-8'
@@ -1169,13 +1178,14 @@ function New-QacReportRow($Sec, [bool]$First) {
     $body.Visibility = 'Collapsed'
     foreach ($it in $items) {
         $row = New-Object Windows.Controls.Border
-        $row.Padding = '32,12,22,14'
+        # The status icon aligns with the parent title. The child text is one step in.
+        $row.Padding = '78,12,22,14'
         $row.BorderBrush = Get-Brush '#EAECF0'; $row.BorderThickness = '0,1,0,0'
         $row.Background = Get-Brush '#FFFFFF'
         $rg = New-Object Windows.Controls.Grid
         Add-QacColumns $rg @('Auto', '*')
         $d = New-QacDot (Get-QacDotKind "$($it.status)") 20
-        $d.Margin = '0,1,26,0'; $d.VerticalAlignment = 'Top'
+        $d.Margin = '0,1,12,0'; $d.VerticalAlignment = 'Top'
         [void]$rg.Children.Add($d)
         $is = New-Object Windows.Controls.StackPanel
         [Windows.Controls.Grid]::SetColumn($is, 1)
@@ -1220,6 +1230,7 @@ function Add-QacSections($Panel, $Model, [string]$SaveArg = '') {
     $hd.VerticalAlignment = 'Center'
     [void]$row.Children.Add($hd)
     $sv = New-QacButton 'Save report' $false 'saveReport' $SaveArg
+    $sv.ToolTip = 'Save this report as a PDF'
     $sv.Margin = '0'
     [Windows.Controls.Grid]::SetColumn($sv, 1)
     [void]$row.Children.Add($sv)
@@ -1345,8 +1356,14 @@ function Add-QacNextStep($Panel) {
     $t.Margin = '0,6,0,0'
     [void]$sp.Children.Add($t)
     $b = New-QacButton 'Continue to updates' $true 'next' '' 'updates'
-    $b.HorizontalAlignment = 'Left'; $b.Margin = '0,18,0,0'
-    [void]$sp.Children.Add($b)
+    $actions = New-Object Windows.Controls.WrapPanel
+    $actions.Margin = '0,18,0,-8'
+    $b.Margin = '0,0,12,8'
+    [void]$actions.Children.Add($b)
+    $print = New-QacPrintButton $false
+    $print.Margin = '0,0,0,8'
+    [void]$actions.Children.Add($print)
+    [void]$sp.Children.Add($actions)
     [void]$g.Children.Add($sp)
     $card.Child = $g
     [void]$Panel.Children.Add($card)
@@ -1363,7 +1380,7 @@ function Show-QacOverviewPage($Panel, $Model, [bool]$Next = $false) {
         return
     }
     if ($Next) { Add-QacNextStep $Panel }
-    Add-QacHero $Panel $Model $true
+    Add-QacHero $Panel $Model $true $Next
     Add-QacGlance $Panel $Model
     Add-QacChanges $Panel $Model
     Add-QacAttention $Panel $Model

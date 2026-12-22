@@ -153,24 +153,21 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
 - (CGFloat)nextStepCard:(CGFloat)y {
   QCard *c = QMakeCard(self.col, y, QW, 0xFFFFFF, kQLine);
   NSString *bt = @"Continue to updates";
-  CGFloat px = 28, x0 = px + 28 + 16, bw = QBtnWidth(bt);
-  BOOL side = QW - x0 - px - bw - 24 >= 300;
-  CGFloat tw = side ? QW - x0 - px - bw - 24 : QW - x0 - px;
+  CGFloat px = 28, x0 = px + 28 + 16, tw = QW - x0 - px;
   NSTextField *h = QText(c, @"Your check is done", QSignFont(21), QC(kQInk), x0, 24, tw);
   NSTextField *t = QText(c, @"Step 2 of 2: choose your updates. Nothing is changed until you choose.", QF(15, NO), QC(kQText2), x0, NSMaxY(h.frame) + 4, tw);
   QMakeIcon(c, @"pass", px, 24 + floor((h.frame.size.height - 28) / 2), 28);
-  CGFloat hgt;
-  if (side) {
-    hgt = MAX(NSMaxY(t.frame), 24 + kQBtnH) + 24;
-    QBtn(c, bt, 0, self, @selector(ovContinue:), QW - px - bw, floor((hgt - kQBtnH) / 2));
-  } else {
-    QBtn(c, bt, 0, self, @selector(ovContinue:), x0, NSMaxY(t.frame) + 16);
-    hgt = NSMaxY(t.frame) + 16 + kQBtnH + 24;
-  }
+  QButton *next = QBtn(c, bt, 0, self, @selector(ovContinue:), x0, NSMaxY(t.frame) + 16);
+  NSString *label = @"Current state PDF";
+  BOOL stack = NSMaxX(next.frame) + 12 + QBtnWidth(label) > QW - px;
+  QButton *pdf = QBtn(c, label, 1, self, @selector(ovPrint:), stack ? x0 : NSMaxX(next.frame) + 12, stack ? NSMaxY(next.frame) + 8 : NSMinY(next.frame));
+  pdf.toolTip = @"Save and open the PDF for printing";
+  CGFloat hgt = NSMaxY(pdf.frame) + 24;
   c.frame = NSMakeRect(0, y, QW, hgt);
   return NSMaxY(c.frame) + 20;
 }
 - (void)ovSave:(id)s { [self saveReportNow]; }
+- (void)ovPrint:(id)s { [self saveReportForPrinting:YES]; }
 
 // A page's title (in the sign's typeface) and the sentence under it.
 - (CGFloat)heading:(NSString *)t sub:(NSString *)sub y:(CGFloat)y {
@@ -407,7 +404,14 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
     QBtn(right, @"Back to History", 1, self, @selector(histBack:), 0, ry);
   } else {
     QButton *b1 = QBtn(right, @"Update now", 0, self, @selector(ovUpdate:), 0, ry);
-    QBtn(right, @"Check again", 1, self, @selector(ovCheck:), NSMaxX(b1.frame) + 12, ry);
+    QButton *again = QBtn(right, @"Check again", 1, self, @selector(ovCheck:), NSMaxX(b1.frame) + 12, ry);
+    if (!self.nextUpdates) {
+      NSDictionary *delta = [m[@"changes"] isKindOfClass:NSDictionary.class] ? m[@"changes"] : nil;
+      NSString *label = [delta[@"afterUpdate"] boolValue] ? @"After updates PDF" : @"Current state PDF";
+      CGFloat x = NSMaxX(again.frame) + 12;
+      if (x + QBtnWidth(label) > w) { x = 0; ry += kQBtnH + 8; }
+      QBtn(right, label, 1, self, @selector(ovPrint:), x, ry).toolTip = @"Save and open the PDF for printing";
+    }
   }
   ry += kQBtnH;
   CGFloat inner = MAX(leftH, ry), hh = inner + 56;
@@ -649,7 +653,11 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
   }
 
   // ---- the full report: one row a part, opened with a click
-  y = [self section:@"Full report" y:y];
+  QButton *savePDF = QBtn(col, @"Save report", 1, self, @selector(ovSave:), 0, y);
+  savePDF.toolTip = @"Save this report as a PDF";
+  [savePDF setFrameOrigin:NSMakePoint(QW - savePDF.frame.size.width, y)];
+  QLine(col, @"Full report", QSignFont(23), QC(kQInk), 0, y + 7, QW - savePDF.frame.size.width - 12, NSTextAlignmentLeft);
+  y += savePDF.frame.size.height + 14;
   {
     QCard *c = QMakeListCard(col, y, QW);
     CGFloat cy = 0;
@@ -928,7 +936,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
   c.frame = NSMakeRect(0, y, QW, cy + 22);
   y = NSMaxY(c.frame) + 20;
   // the report
-  c = [self settingsCard:@"Save a report" text:@"Save your latest check as a file you can keep, print, or send to someone yourself. The app never sends anything." y:y right:170];
+  c = [self settingsCard:@"Save a report" text:@"Save your latest check as a PDF you can keep, print or share. The app never sends anything." y:y right:170];
   QButton *b = QBtn(c, @"Save report...", 1, self, @selector(setSave:), 0, 0);
   [b setFrameOrigin:NSMakePoint(QW - 28 - b.frame.size.width, (c.frame.size.height - kQBtnH) / 2)];
   y = NSMaxY(c.frame) + 20;
@@ -1038,7 +1046,7 @@ static void RowStatus(NSView *r, NSString *state, CGFloat rightX, CGFloat midY) 
   } else {
     NSString *sub = @"Please leave this window open. This only looks: nothing on your Mac is changed.";
     // (Home's Start shows the score first; Update now and the sidebar's Updates go straight on)
-    if (self.thenUpdates) sub = [([self.thenNav isEqualToString:@"home"] ? @"Step 1 of 2: when the check is done, you see your score, then the updates. " : @"Step 1 of 2: when the check is done, the updates open. ") stringByAppendingString:sub];
+    if (self.thenUpdates) sub = [(([self.thenNav isEqualToString:@"home"] || ![self.model[@"score"] isKindOfClass:NSNumber.class]) ? @"Step 1 of 2: when the check is done, you see your score, then the updates. " : @"Step 1 of 2: when the check is done, the updates open. ") stringByAppendingString:sub];
     y = [self heading:self.checkAgain ? @"Checking your Mac again" : @"Checking your Mac" sub:stopped ? @"Stopping..." : sub y:0] + 24;
     // how far it is
     QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);

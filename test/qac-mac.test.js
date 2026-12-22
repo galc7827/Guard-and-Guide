@@ -899,7 +899,9 @@ test('apps/mac: the Learn about AI page opens its four links and nothing else, t
   const open = src.slice(src.indexOf('static BOOL QOpenAiLink('), src.indexOf('\n}\n', src.indexOf('static BOOL QOpenAiLink(')));
   assert.match(open, /^static BOOL QOpenAiLink\(NSString \*url\) \{\s*if \(!QAiLinkAllowed\(url\)\) return NO;\s*NSURL \*u = \[NSURL URLWithString:url\];\s*if \(!u\) return NO;\s*return \[\[NSWorkspace sharedWorkspace\] openURL:u\];$/);
   const code = all.split('\n').map((l) => l.replace(/^\s*\/\/.*$/, '')).join('\n');
-  assert.equal((code.match(/openURL/g) || []).length, 1, 'one place opens a web page');
+  const local = '[NSWorkspace.sharedWorkspace openURL:panel.URL]';
+  assert.ok(code.includes(local) && code.includes('!panel.URL.isFileURL') && code.includes('![panel.URL.pathExtension.lowercaseString isEqualToString:@"pdf"]'));
+  assert.equal((code.replace(local, '').match(/openURL/g) || []).length, 1, 'only the saved PDF and approved web links open');
   assert.equal((code.match(/URLWithString/g) || []).length, 1, 'one place makes an address');
   assert.ok(!/openURLs|openFile|LSOpen|launchApplication|NSWorkspaceOpenConfiguration|NSAppleEventDescriptor/.test(code), 'nothing else opens anything');
   assert.equal((code.match(/QOpenAiLink\(/g) || []).length, 2, 'QOpenAiLink is called once, by the buttons');
@@ -1136,7 +1138,7 @@ test('apps/mac: the words match the Windows app: section counts, an app\'s advic
   const model = read(path.join(SRC, 'QacModel.m'));
   assert.match(between(model, 'NSString *QAppWhy(', '\n}\n'), /@\{@"remove": @"Consider removing it\.", @"ask": @"Check that you want it\.", @"update": @"Update it\."\}\[QStr\(p\[@"verdict"\]\)\]/);
   for (const w of ["remove = 'Consider removing it", "ask = 'Check that you want it", "update = 'Update it"]) assert.ok(win.includes(w), 'Windows: ' + w);
-  assert.ok(pages.includes('QAppName(p)') && pages.includes('QAppWhy(p)') && model.includes('QHTML(QAppName(p)), QHTML(QAppWhy(p))'));
+  assert.ok(pages.includes('QAppName(p)') && pages.includes('QAppWhy(p)') && read(path.join(SRC, 'QacReportPDF.m')).includes('title:QAppName(p) details:@[QAppWhy(p)]'));
   // Something unwanted: calm words, amber as on Windows, never red.
   assert.ok(pages.includes('if ([k isEqualToString:@"pup"]) return @"You may not want this";'));
   assert.ok(upd.includes('if ([k isEqualToString:@"pup"]) return @[@"You may not want this", @"attention"];'));
@@ -1176,7 +1178,7 @@ test('apps/mac: Home: one Start button checks the Mac first, shows the score, th
   assert.match(flow, /return m >= -5 && m < 60;/, 'a check in the last hour is enough');
   const finish = between(main, '- (void)finishCheckAfter {', '- (void)goUpdates {');
   assert.match(finish, /BOOL fromHome = \[self\.thenNav isEqualToString:@"home"\];/, 'it knows the check came from Home\'s Start');
-  assert.match(finish, /if \(!fromHome\) \{ self\.curPage = @"overview"; \[self goUpdates\]; return; \}/, 'Update now and Updates: after the check, straight on to the updates');
+  assert.match(finish, /if \(!fromHome && \[self\.model\[@"changes"\] isKindOfClass:NSDictionary\.class\]\) \{ self\.curPage = @"overview"; \[self goUpdates\]; return; \}/, 'Update now and Updates: after the check, straight on to the updates');
   assert.match(finish, /self\.nextUpdates = YES;\s*\}\s*self\.curPage = @"overview";\s*\[self rebuild\];/, 'Start: after the check, the report (the score) first');
   assert.match(main, /if \(!\[p isEqualToString:@"overview"\]\) self\.nextUpdates = NO;/, 'the next-step card goes once another page opens');
   assert.match(pages, /if \(!detail && self\.nextUpdates\) y = \[self nextStepCard:y\];/, 'the card sits above the score, not on a History report');
@@ -1188,7 +1190,7 @@ test('apps/mac: Home: one Start button checks the Mac first, shows the score, th
   assert.ok(!/- \(void\)ovContinue:[^\n]*checkThenUpdates/.test(pages));
   assert.match(main, /if \(again\) \[self startCheck:YES thenUpdates:NO\];/, 'the updates end with a check');
   assert.match(main, /self\.curPage = then \? @"home" : @"overview";/, 'stopped: back to Home');
-  assert.match(pages, /if \(self\.thenUpdates\) sub = \[\(\[self\.thenNav isEqualToString:@"home"\] \? @"Step 1 of 2: when the check is done, you see your score, then the updates\. " : @"Step 1 of 2: when the check is done, the updates open\. "\)/);
+  assert.match(pages, /if \(self\.thenUpdates\) sub = \[\(\(\[self\.thenNav isEqualToString:@"home"\] \|\| !\[self\.model\[@"score"\] isKindOfClass:NSNumber\.class\]\) \? @"Step 1 of 2: when the check is done, you see your score, then the updates\. " : @"Step 1 of 2: when the check is done, the updates open\. "\)/);
   assert.match(flow, /self\.thenNav = nav;\s*\[self rebuild\];/, 'the checking page is drawn again once it knows where the check came from');
   assert.match(main, /self\.curPage = @"loading";\s*\[self rebuild\];\s*\[self\.win displayIfNeeded\];/, 'the window shows Getting your report ready at once');
   assert.match(main, /else \{ if \(\[self\.curPage isEqualToString:@"loading"\]\) self\.curPage = @"home"; \[self rebuild\]; \}/, 'then it opens on Home');
@@ -1601,6 +1603,7 @@ test('apps/mac: a failed check is tried again from its own page; the update step
 const macOnly = process.platform !== 'darwin' && 'needs a Mac (clang)';
 const PROBE = `#undef main
 #import "Qac.h"
+#import <PDFKit/PDFKit.h>
 @interface Presses : NSObject
 @property NSInteger n;
 @end
@@ -1640,7 +1643,28 @@ int main(int argc, const char *argv[]) {
     a.dataDir = in[@"data"];
     if (in[@"old"]) [a takeOldData];
     out[@"settings"] = [a settingsDict];
-    if (in[@"model"]) { [a loadModel]; out[@"model"] = a.model; out[@"past"] = [a modelWithChecksUpTo:in[@"model"]]; out[@"html"] = [a reportHTML]; }
+    if (in[@"model"]) {
+      [a loadModel];
+      out[@"model"] = a.model;
+      out[@"past"] = [a modelWithChecksUpTo:in[@"model"]];
+      a.envText = [@"QAC_TEST_SAVE_TO=" stringByAppendingString:in[@"samplePDF"]];
+      [a saveReportNow];
+      NSData *pdf = [NSData dataWithContentsOfFile:in[@"samplePDF"]];
+      PDFDocument *doc = [[PDFDocument alloc] initWithData:pdf];
+      out[@"report"] = doc.string ?: @"";
+      out[@"pagesSaved"] = @(doc.pageCount);
+      a.curPage = @"historydetail";
+      NSArray *events = a.model[@"history"];
+      for (NSUInteger i=0; i<events.count; i++) {
+        if (![events[i][@"at"] isEqual:in[@"model"]]) continue;
+        a.histIndex = (NSInteger)i;
+        a.envText = [@"QAC_TEST_SAVE_TO=" stringByAppendingString:in[@"pastPDF"]];
+        [a saveReportNow];
+        PDFDocument *old = [[PDFDocument alloc] initWithURL:[NSURL fileURLWithPath:in[@"pastPDF"]]];
+        out[@"pastReport"] = old.string ?: @"";
+        break;
+      }
+    }
     if (in[@"choices"]) {
       a.D = in[@"choices"]; a.programs = a.D[@"programs"]; a.sysOn = in[@"sysOn"];
       out[@"plan"] = [a buildPlan]; out[@"confirm"] = [a confirmAlert].informativeText;
@@ -1693,7 +1717,7 @@ test('apps/mac: what the app\'s own code answers: dates, words, the reminder\'s 
     write(path.join(dir, 'probe.m'), PROBE);
     const exe = path.join(dir, 'probe');
     const c = spawnSync('/usr/bin/clang', ['-fobjc-arc', '-Wall', '-Werror', '-Wno-deprecated-declarations', '-mmacosx-version-min=10.12', '-Dmain=qac_main', '-I', SRC,
-      ...SOURCES.filter((f) => f.endsWith('.m')).map((f) => path.join(SRC, f)), path.join(dir, 'probe.m'), '-framework', 'Cocoa', '-framework', 'JavaScriptCore', '-framework', 'QuartzCore', '-o', exe], { encoding: 'utf8' });
+      ...SOURCES.filter((f) => f.endsWith('.m')).map((f) => path.join(SRC, f)), path.join(dir, 'probe.m'), '-framework', 'Cocoa', '-framework', 'JavaScriptCore', '-framework', 'QuartzCore', '-framework', 'PDFKit', '-o', exe], { encoding: 'utf8' });
     assert.equal(c.status, 0, c.stderr);
     const res = path.join(dir, 'res'), agents = path.join(dir, 'agents'), data = path.join(dir, 'Support', 'Guard and Guide');
     for (const [from, to] of [['apps/core/app/engine.js', 'app/engine.js'], ['apps/core/app/kb.js', 'app/kb.js'], ['apps/mac/reminder.sh', 'qac/mac/reminder.sh']]) {
@@ -1765,15 +1789,24 @@ test('apps/mac: what the app\'s own code answers: dates, words, the reminder\'s 
     write(path.join(data, 'checks', '2098-01-02 030405', 'scan.json'), JSON.stringify(scans[0].scan));   // (saved while the clock was ahead: it waits, and never hides a new check)
     write(path.join(data, 'update.json'), read(path.join(ROOT, 'test', 'fixtures', 'samples', 'mac-2011-update.json')));
     const runs = sample('mac-2011-update.json');
-    const m = ask({ model: scans[2].at });
+    const m = ask({ model: scans[2].at, samplePDF: path.join(dir, 'sample.pdf'), pastPDF: path.join(dir, 'past.pdf') });
+    assert.equal(fs.readFileSync(path.join(dir, 'sample.pdf')).subarray(0,5).toString(), '%PDF-');
     const plain = (x) => JSON.parse(JSON.stringify(x));
     assert.deepEqual(m.model, plain(Engine.reportModel(scans, runs, {})), 'the report of all the checks');
     const past = plain(Engine.reportModel(scans.slice(0, 3), runs, {}));
     delete past.history; delete m.past.history;
     assert.deepEqual(m.past, past, 'the report as it was on the third check');
-    // the saved file: a word beside each mark, the app's version and what the score is
-    for (const w of ['Needs a look</span>', 'To fix</span>', 'Good</span>', '<h2>Apps to look at</h2>', '<b>What to do:</b>', '<b>If you want to:</b>', 'name="viewport"', 'This report was not sent to anyone. The score is Guard &amp; Guide\'s own.']) assert.ok(m.html.includes(w), w);
-    assert.ok(!m.html.includes('base64') && !/Programs to look at|Problem/.test(m.html));
+    if (process.env.QAC_PDF_SAMPLE) fs.copyFileSync(path.join(dir, 'sample.pdf'), process.env.QAC_PDF_SAMPLE);
+    assert.ok(m.pagesSaved >= 2);
+    assert.match(m.pastReport, /December 18, 2026/);
+    for (const w of ['Computer health after updates', 'What improved', 'What can still improve', 'What updates cannot fix', 'Hardware and support limits', 'Work completed']) assert.ok(m.pastReport.includes(w), w);
+    assert.ok(!m.report.includes('What improved'));
+    if (process.env.QAC_PDF_SAMPLE) fs.copyFileSync(path.join(dir, 'past.pdf'), process.env.QAC_PDF_SAMPLE + '.after.pdf');
+    assert.match(m.report, /December 19, 2026/);
+    const text = m.report.replace(/\s+/g, ' ');
+    for (const w of ['Computer health report', 'out of 100', 'What to do first', 'Check results', 'Good', 'Review', 'To fix', 'Apps to review', 'Optional steps', 'Guard & Guide did not share this report.']) assert.ok(text.includes(w), w);
+    assert.ok(!text.includes('base64') && !text.includes('Programs to review'));
+    for (const a of m.model.attention) assert.ok(text.includes(a.title), a.title);
 
     // ---- the pages: every word fits, from the narrowest column to the widest
     const long = 'It shows alarming messages about this computer to sell itself, and it is hard to remove by hand.';
@@ -1784,6 +1817,11 @@ test('apps/mac: what the app\'s own code answers: dates, words, the reminder\'s 
     const pages = ask({ pages: [560, 610, 660, 730, 820].flatMap((width) => ['home', 'overview', 'history', 'settings'].map((page) => ({ width, page, open: ['0', '1', '2', '3', '4', '5', '6', '7'] }))
       .concat([{ width, page: 'updates', filter: 'all', choices: updates }, { width, page: 'overview', model: good }, { width, page: 'updates', filter: 'updates', choices: updates }])) }).pages;
     for (const q of pages) assert.deepEqual(q.cut, [], q.words[0]);
+    const pdfPages = ask({ pages: [560,820].flatMap((width) => [m.model, past].map((model) => ({ width, page: 'overview', model }))) }).pages;
+    pdfPages.forEach((q, i) => {
+      assert.deepEqual(q.cut, []);
+      assert.ok(q.words.includes(i % 2 ? '[After updates PDF]' : '[Current state PDF]'));
+    });
     const on820 = pages.slice(-7).map((q) => q.words.join('\n'));
     assert.match(on820[1], /\[Update now\]\n\[Check again\]\n[\s\S]*\[How the score works\][\s\S]*^To fix$/m);
     for (const w of ['You may not want this', long, 'Homebrew is a free program that installs and updates apps. It is made by volunteers, not by Apple or by Guard & Guide.']) assert.ok(on820[4].includes(w), w);

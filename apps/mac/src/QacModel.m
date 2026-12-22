@@ -51,13 +51,6 @@ NSString *QJSON(id obj) {
   NSData *d = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
   return d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : @"null";
 }
-NSString *QHTML(NSString *s) {
-  s = [s stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
-  s = [s stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
-  s = [s stringByReplacingOccurrencesOfString:@">" withString:@"&gt;"];
-  return [s stringByReplacingOccurrencesOfString:@"\"" withString:@"&quot;"];
-}
-
 static NSDate *IsoDate(NSString *iso) {
   if (![iso length]) return nil;
   static NSDateFormatter *f1, *f2;
@@ -91,6 +84,10 @@ static NSInteger DaysAgo(NSDate *d) {
 }
 static BOOL ThisYear(NSDate *d) { return [Cal() component:NSCalendarUnitYear fromDate:d] == [Cal() component:NSCalendarUnitYear fromDate:[NSDate date]]; }
 // "December 12, 2026 at 3:42 PM".
+NSString *QReportDay(NSString *iso) {
+  NSDate *d = IsoDate(iso);
+  return d ? Fmt(d, @"yyyy-MM-dd HHmmss") : @"";
+}
 NSString *QNiceDate(NSString *iso) {
   NSDate *d = IsoDate(iso);
   return d ? Fmt(d, @"MMMM d, yyyy 'at' h:mm a") : @"";
@@ -334,68 +331,6 @@ static NSString *IsoOf(NSDate *d) {
   JSValue *v = [self.ctx evaluateScript:@"JSON.stringify(QacReportEngine.reportModel(JSON.parse(qacChecksJson), JSON.parse(qacUpdatesJson), {}))"];
   id o = QParseJSON([v isString] ? [v toString] : nil);
   return [o isKindOfClass:[NSDictionary class]] ? o : nil;
-}
-
-// The report as one file (opens in any browser; nothing in it runs).
-- (NSString *)reportHTML {
-  NSDictionary *m = self.model;
-  if (![m[@"score"] isKindOfClass:[NSNumber class]]) return @"";
-  NSMutableString *h = [NSMutableString string];
-  NSDictionary *cmp = [m[@"computer"] isKindOfClass:[NSDictionary class]] ? m[@"computer"] : @{};
-  NSString *cond = QStr(m[@"condition"]);
-  NSString *tint = [cond isEqualToString:@"good"] ? @"#067647" : [cond isEqualToString:@"fair"] ? @"#B54708" : @"#B42318";
-  // An item's status in words beside its mark (it may be printed in grey, or read by someone who sees no difference between
-  // the colours), and its texts, each on a line of its own.
-  NSString *(^mark)(NSDictionary *) = ^(NSDictionary *it) { return [NSString stringWithFormat:@"<span class=\"s %@\">&#9679; %@</span>", QHTML(QStr(it[@"status"])), QHTML(QStatusWord(QStr(it[@"status"])))]; };
-  NSString *(^texts)(NSDictionary *) = ^(NSDictionary *it) {
-    NSArray *tx = QItemTexts(it);
-    return [NSString stringWithFormat:@"%@%@", [tx[0] length] ? [NSString stringWithFormat:@"<div class=\"d\">%@</div>", QHTML(tx[0])] : @"", [tx[1] length] ? [NSString stringWithFormat:@"<div>%@</div>", QHTML(tx[1])] : @""];
-  };
-  NSString *(^todo)(NSString *, NSDictionary *) = ^(NSString *lead, NSDictionary *it) { return [QStr(it[@"action"]) length] ? [NSString stringWithFormat:@"<div class=\"todo\"><b>%@</b> %@</div>", lead, QHTML(QStr(it[@"action"]))] : @""; };
-  [h appendString:@"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Computer report</title><style>"
-    "body{font:15px/1.5 -apple-system,Helvetica,Arial,sans-serif;color:#101828;max-width:760px;margin:32px auto;padding:0 20px}"
-    "h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px}.sub{color:#667085}"
-    ".card{border:1px solid #EAECF0;border-radius:12px;padding:14px 18px;margin:10px 0}"
-    ".score{font-size:44px;font-weight:700}.row{padding:6px 0;border-top:1px solid #F2F4F7}.row:first-child{border-top:0}"
-    ".k{font-weight:600}.d{color:#667085}.s{display:inline-block;min-width:112px;font-size:13px;font-weight:600}.todo{background:#EFF4FF;border-radius:8px;padding:8px 12px;margin-top:6px}"
-    ".pass{color:#067647}.warn{color:#B54708}.fail{color:#B42318}.info,.unknown{color:#667085}"
-    "</style></head><body>"];
-  [h appendFormat:@"<h1>%@</h1><div class=\"sub\">%@ &middot; %@ &middot; checked %@</div>",
-    QHTML(QStr(cmp[@"name"]).length ? QStr(cmp[@"name"]) : @"Your computer"), QHTML(QStr(cmp[@"os"])), QHTML(QStr(cmp[@"model"])), QHTML(QNiceDate(QStr(m[@"lastChecked"])))];
-  [h appendFormat:@"<div class=\"card\"><span class=\"score\" style=\"color:%@\">%@ &nbsp;%@</span> <span class=\"sub\">out of 100</span><div><b>%@</b></div>", tint, QHTML(QStr(m[@"grade"])), QHTML(QStr(m[@"score"])), QHTML(QStr(m[@"headline"]))];
-  NSArray *held = m[@"heldDownBy"];
-  if ([held isKindOfClass:[NSArray class]] && held.count) {
-    [h appendString:@"<div class=\"sub\">What holds it back:</div><ul>"];
-    for (id x in held) [h appendFormat:@"<li>%@</li>", QHTML(QStr(x))];
-    [h appendString:@"</ul>"];
-  }
-  [h appendString:@"</div>"];
-  NSArray *att = m[@"attention"];
-  if ([att isKindOfClass:[NSArray class]] && att.count) {
-    [h appendString:@"<h2>What needs attention</h2>"];
-    for (NSDictionary *a in att) [h appendFormat:@"<div class=\"card\"><div>%@ <span class=\"k\">%@</span></div>%@%@</div>", mark(a), QHTML(QStr(a[@"title"])), texts(a), todo(@"What to do:", a)];
-  }
-  NSArray *opt = m[@"optional"];
-  if ([opt isKindOfClass:[NSArray class]] && opt.count) {
-    [h appendString:@"<h2>Optional extra steps</h2><div class=\"sub\">Doesn't affect your score. Do them if you like.</div>"];
-    for (NSDictionary *a in opt) [h appendFormat:@"<div class=\"card\"><div class=\"k\">%@</div>%@%@</div>", QHTML(QStr(a[@"title"])), texts(a), todo(@"If you want to:", a)];
-  }
-  [h appendString:@"<h2>Everything that was checked</h2>"];
-  for (NSDictionary *s in m[@"sections"]) {
-    [h appendFormat:@"<div class=\"card\"><div class=\"k\">%@</div>", QHTML(QStr(s[@"title"]))];
-    for (NSDictionary *it in s[@"items"]) {
-      [h appendFormat:@"<div class=\"row\">%@ <span class=\"k\">%@</span> <span class=\"d\">%@</span></div>", mark(it), QHTML(QStr(it[@"title"])), QHTML(QItemTexts(it)[0])];
-    }
-    [h appendString:@"</div>"];
-  }
-  NSDictionary *pr = [m[@"programs"] isKindOfClass:[NSDictionary class]] ? m[@"programs"] : nil;
-  if ([pr[@"flagged"] count]) {
-    [h appendString:@"<h2>Apps to look at</h2><div class=\"card\">"];
-    for (NSDictionary *p in pr[@"flagged"]) [h appendFormat:@"<div class=\"row\"><div class=\"k\">%@</div><div class=\"d\">%@</div></div>", QHTML(QAppName(p)), QHTML(QAppWhy(p))];
-    [h appendString:@"</div>"];
-  }
-  [h appendString:@"<p class=\"sub\">Made by Guard &amp; Guide " QAC_VERSION " on this Mac. This report was not sent to anyone. The score is Guard &amp; Guide's own.</p></body></html>"];
-  return h;
 }
 
 @end

@@ -878,7 +878,10 @@ test('a narrow page: the counts of a report part go under its name, the tiles ke
       $row = @(New-QacReportRow @{ key = 'access'; title = 'Accounts and access'; items = $items } $true)[0]
       $h = Lay $row $w
       $words = @(Get-Els $row.Content ([Windows.Controls.TextBlock]))
-      $r.rows += @{ w = $w; name = (Get-Box $words[0] $h); nameLines = [Math]::Round($words[0].ActualHeight / 21); pills = @($words | Select-Object -Skip 2 | ForEach-Object { , (Get-Box $_ $h) }) }
+      Set-QacRowOpen $row $true
+      $expanded = Lay $row.Tag.body $w
+      $child = @(Get-Els $row.Tag.body ([Windows.Controls.TextBlock]))[0]
+      $r.rows += @{ child = (Get-Box $child $expanded); w = $w; name = (Get-Box $words[0] $h); nameLines = [Math]::Round($words[0].ActualHeight / 21); pills = @($words | Select-Object -Skip 2 | ForEach-Object { , (Get-Box $_ $h) }) }
     }
     $m = @{ sections = @(@{ key = 'security'; items = @(@{ id = 'antivirus'; status = 'warn'; title = 'Virus protection is out of date' }) }, @{ key = 'health'; items = @(@{ id = 'disk-space'; status = 'warn'; title = 'Free disk space'; detail = '14 GB free of 476 GB (3%)' }) }) }
     foreach ($w in 560, 700, 780, 900) {
@@ -891,6 +894,10 @@ test('a narrow page: the counts of a report part go under its name, the tiles ke
     ConvertTo-Json -Compress -Depth 5 -InputObject $r`);
   const [small, wide] = out.rows;
   assert.deepEqual([small.nameLines, wide.nameLines], [1, 1], 'the name is on one line');
+  for (const row of out.rows) {
+    assert.ok(row.child[0] >= row.name[0] + 24 && row.child[0] <= row.name[0] + 36, JSON.stringify(row));
+    assert.ok(row.child[2] <= row.w - 20, 'child stays inside the card');
+  }
   assert.equal(small.pills.length, 5);
   for (const o of out.rows) for (const p of o.pills) assert.ok(p[0] >= 0 && p[2] <= o.w, 'every count is inside: ' + JSON.stringify(o));
   for (const p of small.pills) assert.ok(p[1] >= small.name[3], 'under the name');
@@ -1212,7 +1219,7 @@ test('the window: a finished check moves on to the report only from the check pa
       $dir = Join-Path $env:TEMP ('qacflow-' + [guid]::NewGuid()); [void](New-Item -ItemType Directory $dir); $file = Join-Path $dir 'scan.json'; Set-Content $file '{}'
       $S = @{ page = $Page; checking = $true; model = $null; reportFailed = $false; updatesStarted = $false; autoClose = $false; dialogMode = ''; navQuiet = $false
         child = @{ file = $file; done = @{ t = 'done' }; fatal = $null; stopped = $false; proc = $null; errTask = $null; step = '' } }
-      foreach ($n in 'DlgTitle', 'DlgText', 'DlgNo', 'Overlay', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'ListCard', 'BtnStop', 'BtnRetry', 'BtnBackReport', 'UpdatesHost', 'UpdatesLock', 'CheckNote', 'CheckNoteText', 'BtnCheckNote') { $S[$n] = New-Part }
+      foreach ($n in 'DlgTitle', 'DlgText', 'GradeScale', 'DlgNo', 'Overlay', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'ListCard', 'BtnStop', 'BtnRetry', 'BtnBackReport', 'UpdatesHost', 'UpdatesLock', 'CheckNote', 'CheckNoteText', 'BtnCheckNote') { $S[$n] = New-Part }
       $S.DlgYes = New-Object Windows.Controls.Button
       $S.CheckScreen = New-Object psobject; $S.CheckScreen | Add-Member -MemberType ScriptMethod -Name ScrollToTop -Value { }
       $script:QS = $S; $script:shown.Clear(); return $S
@@ -1288,8 +1295,10 @@ test('the window: checking always comes before updating (Start, Update now and U
     $script:lastAt = (Get-Date).AddMinutes(-1); $script:shown.Clear(); Invoke-QacAction 'next' ''; $r.next = @($script:shown)
     # ...also when the report was read for more than an hour: still no second check.
     $script:lastAt = (Get-Date).AddHours(-2); $script:shown.Clear(); Invoke-QacAction 'next' ''; $r.nextLate = @($script:shown)
-    # A check started by Update now (or Updates) that ends on the check page: straight on to the updates.
-    $S = New-S 'checking' $null; $S.thenUpdate = $true; $S.thenUpdateNav = 'updates'; $S.checking = $true; Complete-QacCheck; $r.afterUpd = @($script:shown); $r.afterUpdNext = [bool]$S.nextUpdates
+    # A first scan started from Updates also offers the current report.
+    $S = New-S 'checking' $null; $S.thenUpdate = $true; $S.thenUpdateNav = 'updates'; $S.checking = $true; Complete-QacCheck; $r.first = @($script:shown) + @([bool]$S.nextUpdates)
+    # With an earlier scan, Update now continues directly to the updates.
+    $S = New-S 'checking' $null; $S.model = @{score=70}; $S.thenUpdate = $true; $S.thenUpdateNav = 'updates'; $S.checking = $true; Complete-QacCheck; $r.afterUpd = @($script:shown); $r.afterUpdNext = [bool]$S.nextUpdates
     # Updates in the sidebar, never checked: the check first.
     $S = New-S 'home' $null; Invoke-QacNav 'updates'; $r.nav = @($script:shown)
     # The Updates page left open since a check 3 hours ago: that list is old. It goes, and the check comes first.
@@ -1326,6 +1335,7 @@ test('the window: checking always comes before updating (Start, Update now and U
   assert.deepEqual(out.next, ['updates'], 'Continue to updates: straight to the updates, no second check');
   assert.deepEqual(out.nextLate, ['updates'], 'Continue to updates two hours later: still the updates, not a new check');
   assert.deepEqual(out.afterUpd, ['updates'], 'after Update now or Updates, straight on to the updates');
+  assert.deepEqual(out.first, ['overview', true]);
   assert.equal(out.afterUpdNext, false);
   assert.deepEqual(out.nav, ['check:updates'], 'Updates checks first');
   assert.deepEqual(out.stale, ['check:updates', 'started=False page='], 'an old list of updates never opens again without a check');
@@ -1344,7 +1354,7 @@ test('the window: checking always comes before updating (Start, Update now and U
   assert.match(app, /\$script:QacOnDone = \{[\s\S]*?Start-QacCheck \$true\s*\}/, 'the updates end with another check');
   assert.match(app, /page = 'home'/, 'the window opens on Home');
   assert.match(app, /Show-QacOverviewPage \$S\.ReportPanel \$S\.model \(\[bool\]\$S\.nextUpdates\)/);
-  assert.match(app, /if \(\$S\.thenUpdate -and \$S\.thenUpdateNav -eq 'home'\) \{ \$S\.ChkSub\.Text = 'Step 1 of 2: when the check is done, you see your score, then the updates\. '/, 'after Start: the score, then the updates');
+  assert.match(app, /if \(\$S\.thenUpdate -and \(\$S\.thenUpdateNav -eq 'home' -or \$null -eq \$S\.model\.score\)\) \{ \$S\.ChkSub\.Text = 'Step 1 of 2: when the check is done, you see your score, then the updates\. '/, 'after Start: the score, then the updates');
   assert.match(app, /elseif \(\$S\.thenUpdate\) \{ \$S\.ChkSub\.Text = 'Step 1 of 2: when the check is done, the updates open\. '/, 'Update now and Updates: straight on');
   const pages = fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8');
   assert.match(pages, /function Add-QacNextStep\(\$Panel\) \{[\s\S]*?'Your check is done'[\s\S]*?'Step 2 of 2: choose your updates\. Nothing is changed until you choose\.'[\s\S]*?New-QacButton 'Continue to updates' \$true 'next'/);

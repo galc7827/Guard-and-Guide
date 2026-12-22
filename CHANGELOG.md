@@ -3,6 +3,14 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.8.1 - 2026-12-22
+
+- Save report creates a printable PDF on Windows and Mac with the score,
+  recommended steps, changes since the previous check and detailed results.
+- The first check and the check after updates offer printable PDFs. The comparison
+  separates verified improvements, remaining steps and hardware or support limits.
+- Grade ranges line up under their letters. Expanded report rows are indented on Windows.
+
 ## 2.8.0 - 2026-12-22
 
 - Optional help contact in Settings, stored only on this computer. A new lighthouse icon.

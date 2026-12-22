@@ -11,7 +11,7 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.8.0"
+#define QAC_VERSION @"2.8.1"
 // The day it was released (written here by tools/set-version.js from CHANGELOG.md).
 #define QAC_RELEASE_DATE @"2026-12-22"
 
@@ -104,7 +104,8 @@ NSString *QNextReminder(NSString *every, NSInteger day, NSInteger weekday, NSDat
 NSArray *QItemTexts(NSDictionary *it);
 NSString *QAppName(NSDictionary *p);
 NSString *QAppWhy(NSDictionary *p);
-NSString *QHTML(NSString *s);
+NSData *QReportData(NSDictionary *model);
+NSString *QReportDay(NSString *iso);
 
 // motion (QacUI.m): quick, small animations, none when the Mac is set to reduce motion
 void QSetMotion(BOOL on, double slow);
@@ -361,6 +362,7 @@ NSColor *QStatusColor(NSString *s);
 - (void)writeRun:(NSString *)name text:(NSString *)t;
 - (void)setClosable:(BOOL)flag;
 - (void)saveReportNow;
+- (void)saveReportForPrinting:(BOOL)print;
 - (void)newModelPage;
 - (void)doSaveSettings;
 - (void)onRunLine:(NSString *)line;
@@ -386,7 +388,6 @@ NSColor *QStatusColor(NSString *s);
 - (NSString *)modelSignature;
 - (NSDictionary *)settingsDict;
 - (NSDictionary *)modelWithChecksUpTo:(NSString *)at;
-- (NSString *)reportHTML;
 @end
 
 @interface QApp (Pages)

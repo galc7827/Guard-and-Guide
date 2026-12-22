@@ -20,7 +20,7 @@ APP_NAME="Guard & Guide.app"
 OLD_NAMES=("QAC Mac Guardian" "QAC Mac Updater")
 BUNDLE_ID="com.qac.macupdater"
 LABEL="com.qac.macupdater.reminder"
-VERSION="2.8.0"
+VERSION="2.8.1"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)

@@ -27,7 +27,7 @@ NAME="Guard & Guide"
 XNAME="Guard &amp; Guide"
 EXE="Guard and Guide"
 APP="$DEST/$NAME.app"
-VERSION="2.8.0"
+VERSION="2.8.1"
 
 mkdir -p "$DEST"
 rm -rf "$APP"

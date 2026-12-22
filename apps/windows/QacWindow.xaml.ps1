@@ -601,7 +601,7 @@ $script:QacXaml = @'
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel Margin="0,0,24,0">
                   <TextBlock Text="Save a report" Style="{StaticResource H2}"/>
-                  <TextBlock Text="Save your latest check as a file you can keep, print, or send to someone yourself. The app never sends anything." Style="{StaticResource Body}" Margin="0,4,0,0"/>
+                  <TextBlock Text="Save your latest check as a PDF you can keep, print or share. The app never sends anything." Style="{StaticResource Body}" Margin="0,4,0,0"/>
                 </StackPanel>
                 <Button x:Name="BtnSave" Grid.Column="1" Style="{StaticResource Secondary}" Content="Save report" VerticalAlignment="Center"/>
               </Grid>
@@ -719,7 +719,10 @@ $script:QacXaml = @'
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <TextBlock x:Name="DlgTitle" Style="{StaticResource H2}" FontSize="22"/>
           <ScrollViewer Grid.Row="1" Margin="0,10,-14,0" Padding="0,0,14,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-            <TextBlock x:Name="DlgText" Style="{StaticResource Body}" Foreground="#344054"/>
+            <StackPanel>
+              <TextBlock x:Name="DlgText" Style="{StaticResource Body}" Foreground="#344054"/>
+              <UniformGrid x:Name="GradeScale" Columns="5" Rows="1" Margin="-3,18,-3,0" Visibility="Collapsed"/>
+            </StackPanel>
           </ScrollViewer>
           <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
             <Button x:Name="DlgNo" Style="{StaticResource Secondary}" Content="Go back" Margin="0,0,12,0"/>

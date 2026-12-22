@@ -54,12 +54,15 @@ strength**, **Learn about AI**. Right: the page.
   first unless it was checked in the last hour, or the last page of an update run still waits for an
   answer ("Restart now"). Start's check says "Step 1 of 2: when the check is
   done, you see your score, then the updates." and ends on the report with a card at the top ("Your
-  check is done", "Step 2 of 2: choose your updates.", **Continue to updates**), so the score is
-  seen before the updates; the check from Update now or Updates ends on the updates. Stopped, it
-  goes back to Home.
+  check is done", "Step 2 of 2: choose your updates.", **Continue to updates** and **Current state PDF**).
+  The first check also shows this card when started from Updates. On later visits, the check from
+  Update now or Updates leads straight to the updates. Stopping the check returns to Home.
 - **Last report** (the Overview): big status (score ring and grade, the small button **How the score
   works** under them, one-line plain headline, "Last checked 3 days ago"), what needs attention (each
-  with what to do, plain), two buttons: **Update now** and **Check again**. Below: the full report for
+  with what to do, plain), **Update now** and **Check again**. The PDF button appears here when the
+  card above is absent. It saves and opens a printable copy. When a recorded update ran between
+  the last two checks, **After updates PDF** compares the scores, separates confirmed improvements
+  from work recorded by the updater, and explains remaining steps and limits. Below is the full report for
   the latest check. First run (no check yet): a welcome and **Check my computer** (Mac: **Check my Mac**).
 - **Checking** (while a check runs): progress steps and an overall bar. Usually a few minutes. Ends on Overview with the report updated. On Windows a
   person can look at other pages meanwhile and stays there; when the check ends, a line under that page
@@ -90,8 +93,8 @@ strength**, **Learn about AI**. Right: the page.
   `apps/shared/AI.md`.
 - **Settings**: the reminder on/off, how often (every day, every week on a chosen weekday, or every
   month on a chosen day 1 to 28; always at 10:00) and the saved note saying when it shows (Windows: it
-  shows as off when Windows no longer has its task), "Save report" (through a save dialog: a text file on Windows, a web page
-  (.html) on the Mac), who to ask for help ("Need a hand?" below), privacy, About (version), how to uninstall.
+  shows as off when Windows no longer has its task), "Save report" (through a save dialog: a local PDF on Windows and Mac with a score graphic,
+  prioritized steps, changes and detailed checks), who to ask for help ("Need a hand?" below), privacy, About (version), how to uninstall.
   Privacy's words, exact (on Windows):
   - "Your checks stay on this computer and are never sent anywhere, not even to the makers of this app."
   - "What a check notes: this computer's name, model and serial number; its Windows version, drives, battery and security settings; its accounts and when they were last used; its programs; its Wi-Fi and network settings; its shared folders and backup; and, from its web browsers, only their add-ons, search engine and the websites allowed to send notifications."
@@ -213,6 +216,9 @@ Under the grade, the small text button "How the score works" opens the app's own
 does not come from Apple."):
 - "The score is Guard & Guide's own. It does not come from Microsoft."
 - "Everything that could be checked counts: good counts in full, needs a look counts half, and to fix counts nothing. Security updates, virus protection and a healthy drive count most, and a serious problem with one of them keeps the score low until it is fixed. Optional steps, and things that are only good to know, never count."
+
+Display the five grades in equal columns, with each letter above its range. Read the ranges aloud as follows.
+
 - "A: 90 to 100. B: 80 to 89. C: 65 to 79. D: 50 to 64. F: below 50."
 
 **The app icon: a lighthouse** (2.8.0). A lighthouse does both halves of the name: it guards and

@@ -5,12 +5,12 @@
 // reminder notice (--reminder, which runs WITHOUT administrator rights and only opens
 // the app, through this same program, when the person presses Check now).
 // While PowerShell loads the app (a few seconds), a small "starting" window shows, so opening the
-// app never looks as if nothing happened; it closes once the app's own window is on screen.
+// app never looks as if nothing happened; it closes once the app's own window is on screen. A second
+// copy brings the app's window to the front. The messages are in Dialogs.cs.
 // Built with the .NET Framework 4 compiler that Windows 10 and 11 include: run build.ps1.
 // Development and tests: QAC_NO_ELEVATE=1 does not ask for permission and passes its own
 // arguments on to the app (only when it is not already running as administrator).
 using System;
-using System.ComponentModel;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -30,28 +30,26 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Guard & Guide")]
 [assembly: AssemblyProduct("Guard & Guide")]
 [assembly: AssemblyCompany("Craft and Logic Studio")]
-[assembly: AssemblyVersion("2.7.0.0")]
-[assembly: AssemblyFileVersion("2.7.0.0")]
-[assembly: AssemblyInformationalVersion("2.7.0")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Craft and Logic Studio. MIT License.")]
+[assembly: AssemblyVersion("2.8.2.0")]
+[assembly: AssemblyFileVersion("2.8.2.0")]
+[assembly: AssemblyInformationalVersion("2.8.2")]
 
 internal static class QacLauncher
 {
-    private const string Title = "Guard & Guide";
     private const string AppId = "QAC.ComputerUpdater";
     private const string MutexName = @"Local\QAC.ComputerUpdater.Window";
+    private const string ShowEvent = @"Local\QAC.ComputerUpdater.Show";      // set by a second copy
+    private const string AskingName = @"Local\QAC.ComputerUpdater.Asking";   // while Windows asks for permission
+    private const string NoStart = "Guard & Guide could not start.";
+    private const string FilesMissing = "Some of the app's files are missing, so it cannot start.";
+    private const string AdminWhy = "Guard & Guide needs administrator permission, because checking and updating use protected parts of Windows.";
     private const int ReminderDaysMonth = 25;   // Every month: quiet while the last check is under 25 days old
     private const int ReminderDaysWeek = 6;     // Every week: under 6 days; every day: checked today
+    private static int minute = 60000;          // (tests make it shorter)
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindow(string cls, string title);
-    [DllImport("user32.dll")]
-    private static extern bool ShowWindow(IntPtr h, int cmd);
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr h);
-    [DllImport("user32.dll")]
-    private static extern bool AllowSetForegroundWindow(int pid);
 
     [STAThread]
     private static int Main(string[] args)
@@ -59,7 +57,7 @@ internal static class QacLauncher
         try { return Run(args); }
         catch (Exception)
         {
-            Say("Guard & Guide could not start.", "Restart the computer and try again.");
+            Dialogs.Say(NoStart, "Restart the computer, then try again.");
             return 1;
         }
     }
@@ -76,7 +74,7 @@ internal static class QacLauncher
         string root = FindRoot(self);
         if (root == null)
         {
-            Say("Some of the app's files are missing, so it cannot start.", "Install Guard & Guide again, then open it from the Start menu.");
+            Dialogs.Say(FilesMissing, "Install Guard & Guide again, then open it from the Start menu.");
             return 2;
         }
         if (Has(args, "--reminder")) { return Reminder(self, root, args); }
@@ -88,31 +86,9 @@ internal static class QacLauncher
         if (test && !admin && args.Length >= 2 && args[0] == "--print-env") { return PrintEnvironment(args[1]); }
         if (!admin && !test)
         {
-            if (AlreadyRunning()) { Focus(); return 0; }
-            while (true)
-            {
-                try
-                {
-                    ProcessStartInfo up = new ProcessStartInfo(self, "--elevated");
-                    up.UseShellExecute = true;
-                    up.Verb = "runas";
-                    up.WorkingDirectory = Environment.SystemDirectory;
-                    Process.Start(up);
-                    return 0;
-                }
-                catch (Win32Exception ex)
-                {
-                    if (ex.NativeErrorCode != 1223)
-                    {
-                        Say("Guard & Guide could not start.", "Restart the computer and try again.");
-                        return 1;
-                    }
-                    // No at the permission prompt.
-                    if (!Ask("Permission needed",
-                        "Guard & Guide needs your permission to check and update this computer.\n\nWhen Windows asks, choose Yes. Nothing is changed until you press a button.",
-                        "Try again", "Close", false, null)) { return 0; }
-                }
-            }
+            if (Dialogs.AlreadyRunning(MutexName)) { Dialogs.AskToShow(ShowEvent, Dialogs.Title); return 0; }
+            int asked = Dialogs.StartAsAdmin(self, "--elevated", AskingName, delegate { return Dialogs.AlreadyRunning(MutexName); }, AdminWhy, NoStart);
+            return asked == 2 ? 0 : asked;
         }
 
         Mutex mutex = null;
@@ -120,13 +96,13 @@ internal static class QacLauncher
         {
             bool created;
             mutex = new Mutex(true, MutexName, out created);
-            if (!created) { Focus(); return 0; }
+            if (!created) { Dialogs.AskToShow(ShowEvent, Dialogs.Title); return 0; }
         }
         try
         {
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = PowerShellPath();
-            StringBuilder a = new StringBuilder("-NoProfile -NoLogo -ExecutionPolicy Bypass -File ");
+            StringBuilder a = new StringBuilder("-NoProfile -NoLogo -ExecutionPolicy RemoteSigned -File ");
             a.Append(Quote(AppScript(self, root)));
             // Only a development run (not as administrator) passes arguments on.
             if (test && !admin) { foreach (string x in args) { a.Append(' ').Append(Quote(x)); } }
@@ -142,12 +118,16 @@ internal static class QacLauncher
             else if (Environment.GetEnvironmentVariable("QAC_CLEAN_ENV") == "1") { CleanEnvironment(psi.EnvironmentVariables, true); }
             using (Process p = Process.Start(psi))
             {
+                if (!test) { Dialogs.ShowWhenAsked(ShowEvent, p.Id); }
                 // (not for a development run that passes arguments on: those may never show a window)
-                if (!test || args.Length == 0) { ShowStarting(p); }
+                if (!test || args.Length == 0)
+                {
+                    using (Form f = Dialogs.MakeStarting(Dialogs.Title)) { if (!Dialogs.ShowStarting(f, p, Dialogs.Title)) { return 0; } }
+                }
                 p.WaitForExit();
                 if (p.ExitCode != 0)
                 {
-                    Say("Guard & Guide closed unexpectedly.", "Open it again. If this keeps happening, restart the computer first.\n\nIf this is a work or school computer, it may not allow the app to run.");
+                    Dialogs.Say("Guard & Guide closed unexpectedly.", "Open it again. If this keeps happening, restart the computer first.\n\nIf this is a work or school computer, it may not allow the app to run.");
                     return 1;
                 }
             }
@@ -257,7 +237,9 @@ internal static class QacLauncher
         Put(env, "CommonProgramFiles", cf64); Put(env, "CommonProgramW6432", cf64); Put(env, "CommonProgramFiles(x86)", cf86);
         Put(env, "ProgramData", data); Put(env, "ALLUSERSPROFILE", data);
         Put(env, "Path", sys + ";" + win + ";" + Path.Combine(sys, "Wbem") + ";" + Path.Combine(sys, @"WindowsPowerShell\v1.0") + "\\");
-        Put(env, "PSModulePath", Path.Combine(pf64, @"WindowsPowerShell\Modules") + ";" + Path.Combine(sys, @"WindowsPowerShell\v1.0\Modules"));
+        // Windows' own modules first. When this is word for word what Windows has (Program Files first),
+        // PowerShell puts the person's Documents folder in front, where any program can write.
+        Put(env, "PSModulePath", Path.Combine(sys, @"WindowsPowerShell\v1.0\Modules") + ";" + Path.Combine(pf64, @"WindowsPowerShell\Modules"));
         Put(env, "ComSpec", Path.Combine(sys, "cmd.exe"));
         Put(env, "PATHEXT", ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC");
         Put(env, "OS", "Windows_NT");
@@ -299,24 +281,6 @@ internal static class QacLauncher
         }
     }
 
-    private static bool AlreadyRunning()
-    {
-        try { using (Mutex m = Mutex.OpenExisting(MutexName, System.Security.AccessControl.MutexRights.Synchronize)) { return true; } }
-        catch (WaitHandleCannotBeOpenedException) { return false; }
-        catch (UnauthorizedAccessException) { return true; }
-        catch (Exception) { return false; }
-    }
-
-    private static void Focus()
-    {
-        try
-        {
-            IntPtr h = FindWindow(null, Title);
-            if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }
-        }
-        catch (Exception) { }
-    }
-
     // One argument as Windows programs read a command line.
     private static string Quote(string s)
     {
@@ -336,7 +300,8 @@ internal static class QacLauncher
 
     // ---------------------------------------------------------------- reminder --
 
-    // The newest check: the newest folder in checks\ named yyyy-MM-dd HHmmss that holds scan.json.
+    // The newest check: the newest folder in checks\ named yyyy-MM-dd HHmmss that holds scan.json. A
+    // date that cannot be right (saved while the clock was wrong, or in another calendar) does not count.
     private static DateTime? LastCheck(string data)
     {
         DateTime? best = null;
@@ -349,7 +314,7 @@ internal static class QacLauncher
                 string name = Path.GetFileName(d);
                 DateTime t;
                 if (name.Length >= 17 && DateTime.TryParseExact(name.Substring(0, 17), "yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)
-                    && File.Exists(Path.Combine(d, "scan.json")))
+                    && t.Year > 2000 && t < DateTime.Now.AddDays(1) && File.Exists(Path.Combine(d, "scan.json")))
                 {
                     if (!best.HasValue || t > best.Value) { best = t; }
                 }
@@ -381,29 +346,41 @@ internal static class QacLauncher
         return m.Success ? m.Groups[1].Value : "month";
     }
 
+    // How many days ago the last check was (int.MaxValue: never), or -1 when it is too early for a reminder.
+    private static int DaysWhenDue(string data)
+    {
+        string settings = ReadSettings(data);
+        if (ReminderOff(settings)) { return -1; }
+        DateTime? last = LastCheck(data);
+        if (!last.HasValue) { return int.MaxValue; }
+        int days = (DateTime.Today - last.Value.Date).Days;
+        string every = ReminderEvery(settings);
+        if (every == "day") { return days < 1 ? -1 : days; }
+        return (DateTime.Now - last.Value).TotalDays < (every == "week" ? ReminderDaysWeek : ReminderDaysMonth) ? -1 : days;
+    }
+
     private static string ReminderText(int days)
     {
-        string body = "It takes a few minutes. Checking does not change your programs, files or settings.";
-        if (days == int.MaxValue) { return body + "\n\nYour computer has not been checked yet."; }
-        if (days <= 1) { return body + "\n\nYour last check was yesterday or today."; }
-        return body + "\n\nYour last check was " + days + " days ago.";
+        return "It takes a few minutes. Checking does not change your programs, files or settings.\n\n"
+            + (days == int.MaxValue ? "Your computer has not been checked yet."
+                : days == 1 ? "Your last check was yesterday." : "Your last check was " + days + " days ago.")
+            + "\n\nTo change or turn off this reminder, open Settings in the app.";
     }
 
     // Exit 0 normally. With --check-only (tests): 10 when the notice would be shown, else 0.
     private static int Reminder(string self, string root, string[] args)
     {
         string data = DataDir(root);
-        string settings = ReadSettings(data);
-        if (ReminderOff(settings)) { return 0; }
-        string every = ReminderEvery(settings);
-        DateTime? last = LastCheck(data);
-        int days = int.MaxValue;
-        if (last.HasValue) { days = (int)Math.Floor((DateTime.Now - last.Value).TotalDays); }
-        if (every == "day" && last.HasValue && last.Value.Date == DateTime.Today) { return 0; }
-        if (every == "week" && days < ReminderDaysWeek) { return 0; }
-        if (every == "month" && days < ReminderDaysMonth) { return 0; }
-        if (Has(args, "--check-only")) { return 10; }
-        if (Ask("Time to check your computer", ReminderText(days), "Check now", "Not now", true, null))
+        int days = DaysWhenDue(data);
+        if (Has(args, "--check-only")) { return days < 0 ? 0 : 10; }
+        // While the app is open the person may be checking already: wait until it closes, two hours at most.
+        for (int i = 0; i < 120 && days >= 0 && Dialogs.AlreadyRunning(MutexName); i++)
+        {
+            Thread.Sleep(minute);
+            days = DaysWhenDue(data);
+        }
+        if (days < 0) { return 0; }
+        if (Dialogs.Ask("Time to check your computer", ReminderText(days), "Check now", "Not now", true))
         {
             ProcessStartInfo go = new ProcessStartInfo(self);
             go.UseShellExecute = true;
@@ -413,250 +390,14 @@ internal static class QacLauncher
         return 0;
     }
 
-    // ---------------------------------------------------------------- messages --
-
-    private static void Say(string heading, string text)
-    {
-        Ask(heading, text, "OK", null, false, null);
-    }
-
-    private static Icon AppIcon()
-    {
-        try { return Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch (Exception) { return null; }
-    }
-
-    // A small plain window: the app's icon, a heading, some words, and one or two buttons.
-    // True when the first button was pressed. Corner: bottom right of the screen, like a notice.
-    private static Form MakeDialog(string heading, string text, string yes, string no, bool corner)
-    {
-        Form f = new Form();
-        f.Text = Title;
-        f.FormBorderStyle = FormBorderStyle.FixedDialog;
-        f.MaximizeBox = false;
-        f.MinimizeBox = false;
-        f.ShowInTaskbar = true;
-        f.BackColor = Color.White;
-        f.Font = new Font("Segoe UI", 10f);
-        f.AutoScaleMode = AutoScaleMode.Dpi;
-        Icon ico = AppIcon();
-        if (ico != null) { f.Icon = ico; }
-
-        int width = 340;
-        PictureBox pic = new PictureBox();
-        pic.SizeMode = PictureBoxSizeMode.Zoom;
-        pic.Location = new Point(24, 24);
-        pic.Size = new Size(48, 48);
-        if (ico != null)
-        {
-            try { pic.Image = new Icon(ico, 48, 48).ToBitmap(); } catch (Exception) { pic.Image = ico.ToBitmap(); }
-        }
-        f.Controls.Add(pic);
-
-        Label head = new Label();
-        head.UseMnemonic = false;
-        head.Text = heading;
-        head.Font = new Font("Segoe UI Semibold", 13f);
-        head.ForeColor = Color.FromArgb(16, 24, 40);
-        head.AutoSize = true;
-        head.MaximumSize = new Size(width, 0);
-        head.Location = new Point(88, 24);
-        f.Controls.Add(head);
-        Size hs = head.PreferredSize;
-
-        Label body = new Label();
-        body.UseMnemonic = false;
-        body.Text = text;
-        body.ForeColor = Color.FromArgb(71, 84, 103);
-        body.AutoSize = true;
-        body.MaximumSize = new Size(width, 0);
-        body.Location = new Point(88, 24 + hs.Height + 10);
-        f.Controls.Add(body);
-        Size bs = body.PreferredSize;
-
-        int y = Math.Max(24 + hs.Height + 10 + bs.Height, 72) + 24;
-        Button b1 = MakeButton(yes, true);
-        Button b2 = no == null ? null : MakeButton(no, false);
-        int right = 88 + width;
-        b1.Location = new Point(right - b1.Width, y);
-        b1.DialogResult = DialogResult.OK;
-        f.Controls.Add(b1);
-        f.AcceptButton = b1;
-        if (b2 != null)
-        {
-            b2.Location = new Point(b1.Left - 10 - b2.Width, y);
-            b2.DialogResult = DialogResult.Cancel;
-            f.Controls.Add(b2);
-            f.CancelButton = b2;
-        }
-        f.ClientSize = new Size(right + 24, y + b1.Height + 24);
-        if (corner)
-        {
-            f.TopMost = true;
-            f.StartPosition = FormStartPosition.Manual;
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            f.Location = new Point(wa.Right - f.Width - 16, wa.Bottom - f.Height - 16);
-        }
-        else { f.StartPosition = FormStartPosition.CenterScreen; }
-        return f;
-    }
-
-    private static Button MakeButton(string text, bool primary)
-    {
-        Button b = new Button();
-        b.Text = text;
-        b.FlatStyle = FlatStyle.Flat;
-        b.Font = new Font("Segoe UI Semibold", 10f);
-        b.Size = new Size(Math.Max(104, TextRenderer.MeasureText(text, b.Font).Width + 44), 38);
-        b.UseVisualStyleBackColor = false;
-        b.Cursor = Cursors.Hand;
-        if (primary)
-        {
-            b.BackColor = Color.FromArgb(15, 118, 110);    // teal #0F766E, as in the app
-            b.ForeColor = Color.White;
-            b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(17, 94, 89);   // deep teal #115E59
-            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(19, 78, 74);
-        }
-        else
-        {
-            b.BackColor = Color.White;
-            b.ForeColor = Color.FromArgb(52, 64, 84);
-            b.FlatAppearance.BorderColor = Color.FromArgb(208, 213, 221);
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(249, 250, 251);
-        }
-        return b;
-    }
-
-    private static bool Ask(string heading, string text, string yes, string no, bool corner, string unused)
-    {
-        using (Form f = MakeDialog(heading, text, yes, no, corner))
-        {
-            return f.ShowDialog() == DialogResult.OK;
-        }
-    }
-
-    // ---------------------------------------------------------------- starting --
-
-    // The "starting" window: the app's icon and name, "Starting", and a moving teal bar.
-    private static Form MakeStarting()
-    {
-        Form f = new Form();
-        f.Text = Title;
-        f.FormBorderStyle = FormBorderStyle.None;
-        f.ShowInTaskbar = true;
-        f.BackColor = Color.White;
-        f.Font = new Font("Segoe UI", 10f);
-        f.AutoScaleMode = AutoScaleMode.Dpi;
-        f.StartPosition = FormStartPosition.CenterScreen;
-        Icon ico = AppIcon();
-        if (ico != null) { f.Icon = ico; }
-
-        PictureBox pic = new PictureBox();
-        pic.SizeMode = PictureBoxSizeMode.Zoom;
-        pic.Location = new Point(28, 28);
-        pic.Size = new Size(48, 48);
-        if (ico != null)
-        {
-            try { pic.Image = new Icon(ico, 48, 48).ToBitmap(); } catch (Exception) { pic.Image = ico.ToBitmap(); }
-        }
-        f.Controls.Add(pic);
-
-        Label head = new Label();
-        head.UseMnemonic = false;
-        head.Text = Title;
-        head.Font = new Font("Segoe UI Semibold", 13f);
-        head.ForeColor = Color.FromArgb(16, 24, 40);
-        head.AutoSize = true;
-        head.Location = new Point(92, 28);
-        f.Controls.Add(head);
-        Size hs = head.PreferredSize;
-
-        Label body = new Label();
-        body.UseMnemonic = false;
-        body.Text = "Starting. This takes a few seconds.";
-        body.ForeColor = Color.FromArgb(71, 84, 103);
-        body.AutoSize = true;
-        body.Location = new Point(92, 28 + hs.Height + 4);
-        f.Controls.Add(body);
-        Size bs = body.PreferredSize;
-
-        int width = Math.Max(92 + Math.Max(hs.Width, bs.Width) + 28, 400);
-        int y = Math.Max(28 + hs.Height + 4 + bs.Height, 76) + 20;
-        Panel track = new Panel();
-        track.BackColor = Color.FromArgb(234, 236, 240);
-        track.Location = new Point(28, y);
-        track.Size = new Size(width - 56, 6);
-        Panel bar = new Panel();
-        bar.BackColor = Color.FromArgb(15, 118, 110);    // teal #0F766E, as in the app
-        bar.Size = new Size(track.Width / 3, 6);
-        bar.Location = new Point(-bar.Width, 0);
-        track.Controls.Add(bar);
-        f.Controls.Add(track);
-        f.ClientSize = new Size(width, y + 6 + 28);
-
-        System.Windows.Forms.Timer move = new System.Windows.Forms.Timer();
-        move.Interval = 15;
-        move.Tick += delegate
-        {
-            int x = bar.Left + Math.Max(2, track.Width / 90);
-            bar.Left = x > track.Width ? -bar.Width : x;
-        };
-        f.Shown += delegate { move.Start(); };
-        f.FormClosed += delegate { move.Stop(); move.Dispose(); };
-        f.Paint += delegate(object s, PaintEventArgs e)
-        {
-            using (Pen line = new Pen(Color.FromArgb(208, 213, 221)))
-            {
-                e.Graphics.DrawRectangle(line, 0, 0, f.ClientSize.Width - 1, f.ClientSize.Height - 1);
-            }
-        };
-        return f;
-    }
-
-    // Shows the "starting" window until the app's window is on screen, then brings that window to
-    // the front, or until the app has ended (its own messages follow).
-    private static void ShowStarting(Process p)
-    {
-        try { AllowSetForegroundWindow(p.Id); } catch (Exception) { }
-        using (Form f = MakeStarting())
-        {
-            System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
-            watch.Interval = 100;
-            IntPtr shown = IntPtr.Zero;
-            int wait = 0;
-            watch.Tick += delegate
-            {
-                try
-                {
-                    if (p.HasExited) { f.Close(); return; }
-                    if (shown == IntPtr.Zero)
-                    {
-                        p.Refresh();
-                        shown = p.MainWindowHandle;
-                        return;
-                    }
-                    // a moment for the app's window to draw its first page
-                    if (++wait < 4) { return; }
-                    SetForegroundWindow(shown);
-                    f.Close();
-                }
-                catch (Exception) { f.Close(); }
-            };
-            f.Shown += delegate { watch.Start(); };
-            f.FormClosed += delegate { watch.Stop(); };
-            Application.Run(f);
-            watch.Dispose();
-        }
-    }
-
     // --preview reminder|permission|missing|starting <png>: a picture of one message, for development.
     private static int Preview(string which, string png)
     {
         Form f;
-        if (which == "starting") { f = MakeStarting(); }
-        else if (which == "reminder") { f = MakeDialog("Time to check your computer", ReminderText(31), "Check now", "Not now", true); }
-        else if (which == "permission") { f = MakeDialog("Permission needed", "Guard & Guide needs your permission to check and update this computer.\n\nWhen Windows asks, choose Yes. Nothing is changed until you press a button.", "Try again", "Close", false); }
-        else { f = MakeDialog("Some of the app's files are missing, so it cannot start.", "Install Guard & Guide again, then open it from the Start menu.", "OK", null, false); }
+        if (which == "starting") { f = Dialogs.MakeStarting(Dialogs.Title); }
+        else if (which == "reminder") { f = Dialogs.MakeDialog("Time to check your computer", ReminderText(31), "Check now", "Not now", true); }
+        else if (which == "permission") { f = Dialogs.MakeDialog("Permission needed", Dialogs.PermissionText(AdminWhy), "Try again", "Close", false); }
+        else { f = Dialogs.MakeDialog(FilesMissing, "Install Guard & Guide again, then open it from the Start menu.", "OK", null, false); }
         using (f)
         {
             f.Show();

@@ -21,7 +21,7 @@ const URLS = [
 // Every sentence the page says (apps/shared/AI.md, "The page").
 const WORDS = [
   'Learn about AI',
-  'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
+  'A free online course, paid for by the Government of Canada, explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.',
   'FREE COURSE',
   'AI for All: Essentials for Canadians',
   'Free', 'Online',
@@ -37,6 +37,7 @@ const WORDS = [
   'The Future of AI in Canada', 'How Canadians can help shape what comes next.',
   'Is it really from the Government of Canada?',
   'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.',
+  'Guard & Guide is not part of the Government of Canada or of Amii. This page only points you to their course.',
   'See the Government of Canada page',
   'Opens ised-isde.canada.ca in your web browser.',
   'Good to know:',

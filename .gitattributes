@@ -9,6 +9,8 @@ apps/core/collect/mac-update/* text eol=lf
 *.icns binary
 # Built programs and icons are binary.
 *.exe binary
+*.dll binary
+apps/windows/PdfSharp-LICENSE.txt text eol=lf
 *.ico binary
 # The QAC Mac apps are sealed by their code signature: kept byte for byte, never converted.
 apps/mac/bin/** -text

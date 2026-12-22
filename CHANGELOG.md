@@ -3,6 +3,32 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.8.2 - 2026-12-22
+
+- Password strength on Windows and Mac explains each rating without a countdown.
+  Three example buttons show common mistakes and a memorable passphrase. Guidance
+  covers five unrelated words, password managers and two-step verification.
+
+- Save health report (PDF) and Save update results (PDF) open in Downloads by default.
+- Report names now include the type of check and its local date and time. The PDF
+  title matches the heading on the first page, including reports saved from History.
+
+## 2.8.1 - 2026-12-22
+
+- Save report creates a printable PDF on Windows and Mac with the score,
+  recommended steps, changes since the previous check and detailed results.
+- The first check and the check after updates offer printable PDFs. The comparison
+  separates verified improvements, remaining steps and hardware or support limits.
+- Grade ranges line up under their letters. Expanded report rows are indented on Windows.
+
+## 2.8.0 - 2026-12-22
+
+- Optional help contact in Settings, stored only on this computer. A new lighthouse icon.
+- More accurate checks, clearer reports and improved keyboard and screen reader support.
+- Updated password guidance and scam lessons on both platforms.
+- Windows updates now follow recommended choices and give installers time to finish.
+- Revised installation, removal and reminder handling on Windows and Mac.
+
 ## 2.7.0 - 2026-12-21
 
 - **A new name: Guard & Guide.** QAC Computer Guardian is now **Guard & Guide** (for Windows),

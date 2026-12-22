@@ -98,7 +98,7 @@ function New-QacAiTitle([string]$Text, [string]$Margin = '0,0,0,0') {
 function Show-QacAiPage($Panel) {
     $Panel.Children.Clear()
     [void]$Panel.Children.Add((New-QacSignText 'Learn about AI' 34 '#101828'))
-    $s = New-QacWrapText 'A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.' 16 '#475467'
+    $s = New-QacWrapText 'A free online course, paid for by the Government of Canada, explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.' 16 '#475467'
     $s.Margin = '0,6,0,20'
     [void]$Panel.Children.Add($s)
 
@@ -178,6 +178,9 @@ function Show-QacAiPage($Panel) {
     $p3 = New-QacWrapText 'Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.' 15.5 '#344054'
     $p3.Margin = '0,10,0,0'
     [void]$sp3.Children.Add($p3)
+    $n3 = New-QacWrapText 'Guard & Guide is not part of the Government of Canada or of Amii. This page only points you to their course.' 15.5 '#344054'
+    $n3.Margin = '0,10,0,0'
+    [void]$sp3.Children.Add($n3)
     [void]$sp3.Children.Add((New-QacAiButtons @((New-QacAiButton 'See the Government of Canada page' $false 'proof'))))
     [void]$sp3.Children.Add((New-QacAiSmall 'Opens ised-isde.canada.ca in your web browser.'))
     $box = New-QacWhatToDo 'Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.' 'Good to know:'

@@ -11,9 +11,9 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.7.0"
+#define QAC_VERSION @"2.8.2"
 // The day it was released (written here by tools/set-version.js from CHANGELOG.md).
-#define QAC_RELEASE_DATE @"2026-12-21"
+#define QAC_RELEASE_DATE @"2026-12-22"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
@@ -80,6 +80,10 @@ NSFont *QF(CGFloat size, BOOL bold);
 NSFont *QFM(CGFloat size);
 NSFont *QSignFont(CGFloat size);
 void QShadow(NSView *v);
+NSString *QPlainLine(NSString *s);             // one line of plain text: hidden characters dropped, spaces tidied (QacContact.m)
+NSString *QContactName(id v);                  // a name as it is kept (at most 60 characters), or nil
+BOOL QIsEmail(NSString *t);
+NSDictionary *QContactFrom(NSString *json);    // the contact in contact.json's text (name, email), or nil
 NSString *QStr(id v);
 NSString *QJoin(NSArray *a);
 NSString *QPlural(NSInteger n, NSString *one, NSString *many);
@@ -94,10 +98,15 @@ NSString *QAgo(NSString *iso);
 NSString *QDayMonth(NSString *iso);
 NSString *QWhen(NSString *iso);
 NSString *QShortDay(NSString *iso);
-NSString *QCheckedAt(NSString *iso);
+NSString *QLastChecked(NSString *iso);
 BOOL QRecentCheck(NSString *every, NSDate *last, NSDate *at);
-NSString *QNextReminder(NSString *every, NSInteger day, NSInteger weekday, NSDate *last, BOOL withYear);
-NSString *QHTML(NSString *s);
+NSString *QNextReminder(NSString *every, NSInteger day, NSInteger weekday, NSDate *last);
+NSArray *QItemTexts(NSDictionary *it);
+NSString *QAppName(NSDictionary *p);
+NSString *QAppWhy(NSDictionary *p);
+NSData *QReportData(NSDictionary *model);
+NSString *QReportTitle(NSDictionary *model);
+NSString *QReportFileName(NSDictionary *model);
 
 // motion (QacUI.m): quick, small animations, none when the Mac is set to reduce motion
 void QSetMotion(BOOL on, double slow);
@@ -128,7 +137,7 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @end
 @interface QSwitch : NSButton
 @property (nonatomic) BOOL on;
-@end
+@end   // (its title: its name, for VoiceOver)
 @interface QNav : NSButton
 @property (nonatomic) BOOL selected;
 @end
@@ -155,6 +164,7 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @property SEL action;
 @property NSInteger rowTag;
 @property BOOL topRule;
+@property (copy) NSString *state;   // what VoiceOver adds to its words (open, closed)
 @end
 // The sidebar (a soft grey, a line at its right edge), and the badge (the app icon's own plate).
 @interface QRail : QFlip
@@ -212,6 +222,7 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
 QCard *QMakeListCard(NSView *parent, CGFloat y, CGFloat w);
 void QMakeRule(NSView *parent, CGFloat x, CGFloat y, CGFloat w);
 QCard *QMakePill(NSView *parent, NSString *text, NSString *kind, CGFloat x, CGFloat y, CGFloat size);
+NSString *QStatusWord(NSString *status);
 QCard *QMakeStatusChip(NSView *parent, NSString *status, CGFloat x, CGFloat y);
 QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFloat y, CGFloat size);
 QLineIcon *QMakeLineIcon(NSView *parent, NSString *name, unsigned color, CGFloat x, CGFloat y, CGFloat size);
@@ -229,7 +240,6 @@ NSColor *QStatusColor(NSString *s);
 @interface QApp : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTextFieldDelegate, NSSearchFieldDelegate>
 // paths and settings
 @property (copy) NSString *resDir, *dataDir, *workDir, *controlDir, *envText;
-@property BOOL reminderMode;
 @property int myPid;
 // window
 @property (strong) NSWindow *win;
@@ -241,8 +251,8 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) QCard *bar;
 @property (strong) NSTextField *barText;
 @property (strong) QButton *b1, *b2;
-@property (strong) NSMenuItem *closeItem, *quitItem;
-@property (strong) NSWindow *aboutSheet;   // the About sheet while it is open
+@property (strong) NSMenuItem *closeItem, *quitItem, *settingsItem;
+@property (strong) NSWindow *aboutSheet;   // the About sheet (or How the score works) while it is open
 @property (copy) NSArray *aboutTexts;      // its words, top to bottom
 @property (strong) NSTextField *aboutCredit;   // its last line (who made it), centred
 @property (copy) NSString *curPage;
@@ -250,6 +260,13 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSTextField *railBusy, *railVersion, *railTraining;
 @property (strong) NSMutableSet *openRows;          // the Full report rows that are open
 @property BOOL railTight;   // a short window: the sidebar's list is tighter (fitWindow)
+// "Need a hand?" (QacContact.m): who to ask (name, email; nil when no one is set), its card or small
+// sign in the sidebar, and Settings' two boxes and the note under them
+@property (strong) NSDictionary *contactInfo;
+@property (strong) QCard *contactView;
+@property (strong) NSTextField *contactNameBox, *contactEmailBox;
+@property (copy) NSString *contactNote;
+@property unsigned contactNoteColor;
 // the report
 @property (strong) JSContext *ctx;
 @property (strong) NSDictionary *model;
@@ -257,7 +274,8 @@ NSColor *QStatusColor(NSString *s);
 @property (copy) NSString *updJsonText;
 @property (copy) NSString *modelSig;              // what the model was made from (modelSignature)
 @property NSInteger histIndex;
-@property (copy) NSString *saveNote;
+@property (copy) NSString *saveNote;              // Settings' line under the reminder, and whether it says that saving failed
+@property BOOL saveFailed;
 // runs
 @property int runN;
 @property (copy) NSString *runDir;
@@ -327,7 +345,7 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) QSwitch *remSwitch;
 @property (strong) NSPopUpButton *dayPop, *everyPop;  // the day (of the month or the week); how often
 @property (copy) NSString *remShown;                  // day, week or month: what the row shows now
-@property (strong) NSTextField *settingsNote;
+
 
 - (NSString *)envVal:(NSString *)k;
 - (BOOL)isBusy;
@@ -344,7 +362,9 @@ NSColor *QStatusColor(NSString *s);
 - (void)cancelUpdates;
 - (void)writeRun:(NSString *)name text:(NSString *)t;
 - (void)setClosable:(BOOL)flag;
+- (NSSavePanel *)reportPanel:(NSDictionary *)report;
 - (void)saveReportNow;
+- (void)saveReportForPrinting:(BOOL)print;
 - (void)newModelPage;
 - (void)doSaveSettings;
 - (void)onRunLine:(NSString *)line;
@@ -353,6 +373,8 @@ NSColor *QStatusColor(NSString *s);
 - (void)uninstallPressed:(id)s;
 - (void)aboutPressed:(id)s;
 - (void)aboutClose:(id)s;
+- (void)scorePressed:(id)s;
+- (void)announce:(NSString *)t;
 - (NSTask *)spawnScript:(NSString *)script args:(NSArray *)args extraEnv:(NSDictionary *)extra;
 - (void)followRow:(NSView *)v key:(NSString *)key;
 - (void)followApply;
@@ -368,7 +390,6 @@ NSColor *QStatusColor(NSString *s);
 - (NSString *)modelSignature;
 - (NSDictionary *)settingsDict;
 - (NSDictionary *)modelWithChecksUpTo:(NSString *)at;
-- (NSString *)reportHTML;
 @end
 
 @interface QApp (Pages)
@@ -382,6 +403,20 @@ NSColor *QStatusColor(NSString *s);
 - (CGFloat)section:(NSString *)t note:(NSString *)note y:(CGFloat)y;
 - (void)buildHistoryDetail;
 - (void)testHistDetail:(NSInteger)i;
+- (QCard *)settingsCard:(NSString *)title text:(NSString *)text y:(CGFloat)y right:(CGFloat)rw;
+@end
+
+@interface QApp (Contact)
+- (NSDictionary *)readContact;
+- (NSString *)saveContact:(NSString *)name email:(NSString *)email;   // saved, missing, email or failed
+- (BOOL)removeContact;
+- (void)placeContact;           // the sidebar's card or sign, made again
+- (void)contactBesideBusy;
+- (CGFloat)buildContactSettings:(CGFloat)y;
+- (void)contactSave:(id)s;
+- (void)contactRemove:(id)s;
+- (BOOL)contactTest:(NSString *)cmd;
+- (NSString *)contactState;
 @end
 
 @interface QApp (Password)

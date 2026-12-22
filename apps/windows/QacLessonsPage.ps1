@@ -3,8 +3,8 @@
 # a computer window), red flags that appear one by one and a quick "would you fall for it?" question
 # in each lesson. Drawn in WPF in the QAC look (docs\DESIGN.md) with the shared parts of QacPages.ps1
 # (New-QacCard, New-QacSignText, New-QacTile, New-QacIcon, New-QacDot, New-QacPill, New-QacWhatToDo
-# ...). Needs QacCommon.ps1, WindowParts.ps1 and QacPages.ps1. Pure ASCII. Dot-sourced by QacApp.ps1
-# after QacAiPage.ps1.
+# ...). Needs QacCommon.ps1, WindowParts.ps1, QacPages.ps1 and QacPasswordPage.ps1 (Set-QacSaid).
+# Pure ASCII. Dot-sourced by QacApp.ps1 after QacAiPage.ps1.
 #
 # The words are never in this file: they are read at run time from qac\shared\lessons.json (the one
 # source both apps read; the page's own small labels, such as "Back" and "Done", are LESSONS.md's).
@@ -171,6 +171,17 @@ function Initialize-QacLessonsPanel($Panel) {
 # What a quiet quiz or step change does to the top of the page.
 function Move-QacLessonsToTop {
     try { if ($script:QS -and $script:QS.LessonsScreen) { $script:QS.LessonsScreen.ScrollToTop() } } catch {}
+}
+
+# The focus on a new page's or step's title: the button just pressed is gone, and Tab would begin again
+# at the sidebar. Narrator reads the title. (Tab does not stop at it.)
+function Set-QacLessonFocus($Title) {
+    $Title.Focusable = $true
+    $Title.FocusVisualStyle = $null
+    [Windows.Input.KeyboardNavigation]::SetIsTabStop($Title, $false)
+    # (Narrator is told of the focus only once the new page is laid out.)
+    $Title.UpdateLayout()
+    [void]$Title.Focus()
 }
 
 function Stop-QacLessonMotion {
@@ -380,6 +391,15 @@ function Show-QacLessonHome {
     [void]$P.Children.Add($pg)
 }
 
+# Back to the home from a lesson.
+function Show-QacLessonHomeAgain {
+    $P = $script:QacLs.panel
+    Show-QacLessonHome
+    Invoke-QacStagger $P
+    Move-QacLessonsToTop
+    Set-QacLessonFocus $P.Children[0]
+}
+
 # --------------------------------------------------------------- the player --
 
 function Open-QacLesson([string]$Id, [int]$Step = 0) {
@@ -407,7 +427,7 @@ function New-QacLessonsBack {
     $b.Margin = '-8,-6,0,0'
     [Windows.Automation.AutomationProperties]::SetName($b, 'All lessons')
     [Windows.Automation.AutomationProperties]::SetAutomationId($b, 'Lesson-all')
-    $b.Add_Click({ Show-QacLessonHome; Invoke-QacStagger $script:QacLs.panel; Move-QacLessonsToTop })
+    $b.Add_Click({ Show-QacLessonHomeAgain })
     return $b
 }
 
@@ -460,7 +480,7 @@ function New-QacLessonButtons([string]$NextText, [bool]$NextEnabled) {
 
 function Move-QacLessonBack {
     $L = $script:QacLs
-    if ($L.step -le 0) { Show-QacLessonHome; Invoke-QacStagger $L.panel; Move-QacLessonsToTop; return }
+    if ($L.step -le 0) { Show-QacLessonHomeAgain; return }
     Show-QacLessonStep $L.lesson ($L.step - 1)
 }
 
@@ -543,7 +563,7 @@ function New-QacLsChoice([string]$Text, [int]$Index) {
 }
 
 # One pick: the right answer turns green with a tick, a wrong pick turns red with a cross, the others
-# are disabled, and the "What to do" box says why. Nothing is scored or kept.
+# are disabled, and the "What to do" box says why (Narrator reads it out). Nothing is scored or kept.
 function Select-QacLessonChoice([int]$N) {
     $L = $script:QacLs
     if ($L.picked -ge 0 -or -not $L.choices -or $N -lt 0 -or $N -ge $L.choices.Count) { return }
@@ -556,11 +576,13 @@ function Select-QacLessonChoice([int]$N) {
             $b.Background = Get-Brush '#ECFDF3'; $b.BorderBrush = Get-Brush '#15803D'
             $dot = New-QacDot 'good' 24
             $b.Tag.mark.Content = $dot
+            [Windows.Automation.AutomationProperties]::SetName($b, [Windows.Automation.AutomationProperties]::GetName($b) + ' Right answer.')
             Invoke-QacPop $dot 0 300 0.6
         } elseif ($i -eq $N) {
             $b.Background = Get-Brush '#FEE4E2'; $b.BorderBrush = Get-Brush '#B42318'
             $dot = New-QacDot 'problem' 24
             $b.Tag.mark.Content = $dot
+            [Windows.Automation.AutomationProperties]::SetName($b, [Windows.Automation.AutomationProperties]::GetName($b) + ' Your answer, not right.')
             Invoke-QacPop $dot 0 300 0.6
         } else { $b.Opacity = 0.55 }
         $b.IsEnabled = $false
@@ -573,6 +595,7 @@ function Select-QacLessonChoice([int]$N) {
     $box.Visibility = 'Visible'
     Invoke-QacFadeIn $box 0 6 240
     if ($L.nextBtn) { $L.nextBtn.IsEnabled = $true; [void]$L.nextBtn.Focus() }
+    Set-QacSaid $box.Child ($box.Tag.label.Text + $box.Tag.text.Text)
 }
 
 # The step card's text side (and, for a quiz, its answers and the box that explains).
@@ -745,7 +768,13 @@ function Show-QacLessonStep([int]$LessonIndex, [int]$StepIndex, [int]$Pick = -1)
     $sc = Get-QacLsValue $step 'scene'
     if ($sc -is [Collections.IDictionary]) {
         $scene = New-QacScene $sc
-        $pic = $scene.element
+        # A group with a name, so that Narrator does not read the picture's words as the app's own.
+        $pic = New-Object Windows.Controls.GroupBox
+        $plain = New-Object Windows.Controls.ControlTemplate([Windows.Controls.GroupBox])
+        $plain.VisualTree = New-Object Windows.FrameworkElementFactory([Windows.Controls.ContentPresenter])
+        $pic.Template = $plain
+        $pic.Content = $scene.element
+        [Windows.Automation.AutomationProperties]::SetName($pic, ('Picture, ' + (Get-QacSceneLabel $sc).ToLowerInvariant().TrimEnd('.').Replace('. ', ', ') + ': ' + (Get-QacLsText $sc 'title')))
         $marks = $scene.markers
     } elseif ($kind -eq 'act' -and (Get-QacLsText $step 'phone')) {
         $pic = New-QacLsPhoneSign (Get-QacLsText $step 'phone') (Get-QacLsText $step 'phoneLabel')
@@ -768,6 +797,7 @@ function Show-QacLessonStep([int]$LessonIndex, [int]$StepIndex, [int]$Pick = -1)
     Invoke-QacFadeIn $card 0 8 220
     if ($scene -and $scene.wave) { Start-QacSceneWave $scene.wave }
     Move-QacLessonsToTop
+    Set-QacLessonFocus $tx.Children[0]
     if ($kind -eq 'quiz' -and $Pick -ge 0) { Select-QacLessonChoice $Pick }
 }
 
@@ -796,7 +826,7 @@ function Show-QacLessonFinish([int]$Index) {
     $h = New-QacSignText 'Lesson complete' 32 '#101828'
     $h.HorizontalAlignment = 'Center'; $h.TextAlignment = 'Center'; $h.Margin = '0,22,0,0'
     [void]$col.Children.Add($h)
-    # The habit, on a white sign (as the password page's "Time to guess" sign).
+    # The habit, on a white sign.
     $plate = New-Object Windows.Controls.Border
     $plate.Background = Get-Brush '#FFFFFF'; $plate.CornerRadius = 14; $plate.Padding = 5
     $plate.Margin = '0,26,0,0'
@@ -834,7 +864,7 @@ function Show-QacLessonFinish([int]$Index) {
     $al = New-QacLookButton 'All lessons' $(-not $first)
     $al.Margin = '0,0,0,8'
     [Windows.Automation.AutomationProperties]::SetAutomationId($al, 'Lesson-all')
-    $al.Add_Click({ Show-QacLessonHome; Invoke-QacStagger $script:QacLs.panel; Move-QacLessonsToTop })
+    $al.Add_Click({ Show-QacLessonHomeAgain })
     [void]$row.Children.Add($al)
     [void]$col.Children.Add($row)
     [void]$P.Children.Add($col)
@@ -842,7 +872,9 @@ function Show-QacLessonFinish([int]$Index) {
     Invoke-QacFadeIn $h 120 8 260
     Invoke-QacFadeIn $plate 220 8 280
     Move-QacLessonsToTop
+    $col.UpdateLayout()
     if ($first) { [void]$first.Focus() } else { [void]$al.Focus() }
+    Set-QacSaid $ht $ht.Text
 }
 
 # A picture (-Preview) of one step: spec is "<lessonId>:<stepIndex>", with ":pick<N>" for a quiz with
@@ -1152,6 +1184,27 @@ function New-QacHomeBar([string]$Color) {
     return $b
 }
 
+# What the band above a picture says: the file's words, or the scene's own (a picture that is not of a scam).
+function Get-QacSceneLabel($Scene) {
+    $own = Get-QacLsText $Scene 'label'
+    if ($own) { return $own }
+    return (Get-QacLsText (Get-QacLessons).file 'pictureLabel')
+}
+
+# The band above a picture and the picture under it: a pretend warning is never taken for a real one.
+function Add-QacSceneBand($Scene, $Picture) {
+    $band = New-Object Windows.Controls.Border
+    $band.Background = Get-Brush '#FEF0C7'; $band.CornerRadius = 8; $band.Padding = '12,7,12,8'
+    $band.Margin = '0,0,0,12'; $band.Width = $Picture.Width
+    $t = New-QacWrapText (Get-QacSceneLabel $Scene) 14 '#93370D' 'SemiBold'
+    $t.TextAlignment = 'Center'
+    $band.Child = $t
+    $sp = New-Object Windows.Controls.StackPanel
+    [void]$sp.Children.Add($band)
+    [void]$sp.Children.Add($Picture)
+    return $sp
+}
+
 # A scene: @{ element; markers (flag number -> marker); wave (the bars, when there is a voice wave) }.
 function New-QacScene($Scene) {
     $frame = Get-QacLsText $Scene 'frame'
@@ -1287,5 +1340,6 @@ function New-QacScene($Scene) {
         [void]$root.Children.Add($win)
         $out.element = $root
     }
+    $out.element = Add-QacSceneBand $Scene $out.element
     return $out
 }

@@ -7,8 +7,9 @@
 // talks to them through files in a folder of the run.
 //
 // Data: ~/Library/Application Support/Guard and Guide (checks/<stamp>/scan.json, update.json,
-// settings.json). Started with --reminder (by the reminder LaunchAgent) it shows a small notice
-// instead, and only when the last check is old. Test settings, from the environment or from
+// settings.json, contact.json). Started with --reminder (by the reminder LaunchAgent) it is a short process of
+// its own that only shows a small notice, and only when the last check is old (remind); its Check now opens the
+// app with --check, which starts a check. Test settings, from the environment or from
 // Contents/Resources/qac-env.txt (NAME=value lines): QAC_DATA_DIR, QAC_AGENTS_DIR, QAC_QUICK,
 // QAC_UPDATE_DRY_RUN, QAC_TEST_SAVE_TO (a file the report is saved to, no panel) and
 // QAC_TEST_CONTROL (a folder whose cmd.txt drives the window; see runControl).
@@ -20,6 +21,7 @@
 #include <unistd.h>
 
 static NSString *const kName = @"Guard & Guide";
+static NSString *const kCheckNow = @"com.qac.macupdater.checknow";   // the reminder's Check now, told to the app that is open
 static NSString *const kVersion = QAC_VERSION;
 CGFloat QW = kQColMax, kQRailW = kQRailWide;
 
@@ -31,7 +33,56 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   return MAX(kQColMin, MIN(kQColMax, floor((width - rail - sbw - 2 * 20) / 10) * 10));
 }
 
-// The About sheet's window: Escape closes it, as Close does.
+// The window. What the keyboard reaches is scrolled into view, and the keys that nothing on the page uses (the
+// arrows, Page Up and Page Down, Space, Home, End) scroll the page.
+@interface QWindow : NSWindow
+@property (weak) NSScrollView *page;
+@end
+@implementation QWindow
+- (BOOL)makeFirstResponder:(NSResponder *)r {
+  BOOL ok = [super makeFirstResponder:r];
+  if (ok && NSApp.currentEvent.type == NSEventTypeKeyDown && [r isKindOfClass:[NSView class]] && [(NSView *)r isDescendantOf:self.page.documentView])
+    [(NSView *)r scrollRectToVisible:NSInsetRect([(NSView *)r bounds], -16, -16)];
+  return ok;
+}
+- (void)keyDown:(NSEvent *)e {
+  unichar c = e.charactersIgnoringModifiers.length == 1 ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
+  NSClipView *cv = self.page.contentView;
+  CGFloat h = cv.bounds.size.height, y = cv.bounds.origin.y, end = MAX(0, self.page.documentView.frame.size.height - h);
+  if (c == NSDownArrowFunctionKey) y += 40;
+  else if (c == NSUpArrowFunctionKey) y -= 40;
+  else if (c == NSPageDownFunctionKey || c == ' ') y += h - 40;
+  else if (c == NSPageUpFunctionKey) y -= h - 40;
+  else if (c == NSHomeFunctionKey) y = 0;
+  else if (c == NSEndFunctionKey) y = end;
+  else { [super keyDown:e]; return; }
+  [cv scrollToPoint:NSMakePoint(cv.bounds.origin.x, MAX(0, MIN(end, y)))];
+  [self.page reflectScrolledClipView:cv];
+}
+@end
+
+// The keyboard's place on a page that is drawn again: the control's kind, what it does and its number (nil for a
+// box being typed in, which looks after itself).
+static NSString *KeyName(NSView *v) {
+  if (![v respondsToSelector:@selector(action)]) return nil;
+  return [NSString stringWithFormat:@"%@ %@ %ld", v.className, NSStringFromSelector([(NSControl *)v action]), (long)([v respondsToSelector:@selector(rowTag)] ? [(QRow *)v rowTag] : v.tag)];
+}
+// The first control in V that takes the keyboard (the one of that NAME, when it is given).
+static NSView *KeyView(NSView *v, NSString *name) {
+  for (NSView *x in v.subviews) {
+    if (x.hidden) continue;
+    NSView *in = x.acceptsFirstResponder && KeyName(x) && (!name || [name isEqualToString:KeyName(x)]) ? x : KeyView(x, name);
+    if (in) return in;
+  }
+  return nil;
+}
+
+static void Redraw(NSView *v) {
+  [v setNeedsDisplay:YES];
+  for (NSView *x in v.subviews) Redraw(x);
+}
+
+// The window of About and of How the score works: Escape closes it, as Close does.
 @interface QAboutPanel : NSPanel
 @end
 @implementation QAboutPanel
@@ -45,6 +96,7 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   double _nextSecond;
   NSString *_lastBuilt, *_lastKey;
   BOOL _forceQuit;
+  id _awake;             // held while a check or the updates run (keepAwake)
 }
 
 // ------------------------------------------------------------------ settings of a test
@@ -66,13 +118,16 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
 
 // ------------------------------------------------------------------ the window
 // The sidebar: a soft grey from the top of the window (under its buttons) to the bottom, the
-// badge (the app icon), the pages, and at the foot the version.
+// badge (the app icon), the pages, and at the foot who to ask (QacContact.m) and the version.
 - (void)makeRail:(CGFloat)h {
   // In a narrow window a rail of icons (each page's name in its tooltip); in a short one the list
-  // is tighter, so that the version line keeps its room (docs/DESIGN.md "Small screens").
+  // is tighter, so that "Need a hand?" and the version line keep their room (docs/DESIGN.md "Small
+  // screens").
   BOOL narrow = kQRailW < kQRailWide, tight = self.railTight;
   QRail *rail = [[QRail alloc] initWithFrame:NSMakeRect(0, 0, kQRailW, h)];
   rail.autoresizingMask = NSViewHeightSizable;
+  __weak QApp *me = self;
+  rail.onLayout = ^{ [me placeContact]; };
   self.railView = rail;
   // the badge and the app's name, under the window's buttons
   CGFloat fs = narrow ? 18 : 22;
@@ -88,12 +143,12 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
   ps.lineSpacing = 1;
   NSTextField *tag = [NSTextField wrappingLabelWithString:@""];
-  tag.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Keeps this Mac up to date and teaches you to stay safe online" attributes:@{NSFontAttributeName: QF(12, NO), NSForegroundColorAttributeName: QC(0x667085), NSParagraphStyleAttributeName: ps}];
+  tag.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Helps keep this Mac up to date and teaches you to stay safe online" attributes:@{NSFontAttributeName: QF(12, NO), NSForegroundColorAttributeName: QC(0x667085), NSParagraphStyleAttributeName: ps}];
   tag.selectable = NO;
   tag.frame = NSMakeRect(tx, NSMaxY(n.frame) + 1, tw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
   [rail addSubview:tag];
   // (clear space under the name and tagline before the first page; a little less in a short window,
-  // so that the list and the version still fit there)
+  // so that the list, "Need a hand?" and the version still fit there)
   y = MAX(54 + bs.height, NSMaxY(tag.frame)) + (tight ? 20 : 42);
   }
   CGFloat bh = tight ? 36 : 44;
@@ -132,11 +187,12 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
   self.railBusy.hidden = narrow;   // (no room for its words: the pages' buttons are greyed)
   [rail addSubview:self.railBusy];
-  // at the foot: the version (the number alone in the rail)
+  // at the foot: the version (the number alone in the rail), and above it who to ask
   NSTextField *v = narrow ? QLine(rail, QAC_VERSION, QF(11, NO), QC(0x667085), 4, h - 24 - 16, kQRailW - 8, NSTextAlignmentCenter)
                           : QLine(rail, @"Version " QAC_VERSION, QF(12, NO), QC(0x667085), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
   self.railVersion = v;
+  [self placeContact];
 }
 
 - (void)navClicked:(QNav *)b {
@@ -153,7 +209,18 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
     b.selected = [k isEqualToString:cur];
     b.enabled = !busy;
   }
-  QSetText(self.railBusy, busy ? (self.checkRunning || [self.curPage isEqualToString:@"checking"] ? @"Checking your Mac. The other pages are available again when it finishes." : @"Updating. The other pages are available again when it finishes.") : @"", nil);
+  self.settingsItem.enabled = !busy;
+  NSString *words = !busy ? @"" : self.checkRunning || [self.curPage isEqualToString:@"checking"] ? @"Checking your Mac. The other pages are available again when it finishes." : @"Updating. The other pages are available again when it finishes.";
+  // In a short window the words take the version's place while they show; with no room at all they are left out
+  // (the page says the same).
+  QSetText(self.railBusy, words, nil);
+  NSRect r = self.railBusy.frame;
+  r.size.height = ceil([self.railBusy.cell cellSizeForBounds:NSMakeRect(0, 0, r.size.width, 1000)].height);
+  self.railBusy.frame = r;
+  if (NSMaxY(r) > self.railView.bounds.size.height - 12) words = @"";
+  self.railVersion.hidden = words.length && !self.railBusy.hidden && NSMaxY(r) + 8 > NSMinY(self.railVersion.frame);
+  QSetText(self.railBusy, words, nil);
+  [self contactBesideBusy];
 }
 
 - (void)setClosable:(BOOL)flag {
@@ -169,10 +236,21 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   // About: the same sheet as the small "About" at the foot of Settings (never the standard panel)
   [appMenu addItemWithTitle:[@"About " stringByAppendingString:kName] action:@selector(aboutPressed:) keyEquivalent:@""].target = self;
   [appMenu addItem:[NSMenuItem separatorItem]];
+  self.settingsItem = [appMenu addItemWithTitle:@"Settings\u2026" action:@selector(settingsPressed:) keyEquivalent:@","];
+  self.settingsItem.target = self;
+  [appMenu addItem:[NSMenuItem separatorItem]];
+  NSApp.servicesMenu = [[NSMenu alloc] initWithTitle:@"Services"];
+  [appMenu addItemWithTitle:@"Services" action:NULL keyEquivalent:@""].submenu = NSApp.servicesMenu;
+  [appMenu addItem:[NSMenuItem separatorItem]];
   [appMenu addItemWithTitle:[@"Hide " stringByAppendingString:kName] action:@selector(hide:) keyEquivalent:@"h"];
+  [appMenu addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
+  [appMenu addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
   [appMenu addItem:[NSMenuItem separatorItem]];
   self.quitItem = [appMenu addItemWithTitle:[@"Quit " stringByAppendingString:kName] action:@selector(terminate:) keyEquivalent:@"q"];
   NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
+  [edit addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+  [edit addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
+  [edit addItem:[NSMenuItem separatorItem]];
   [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
   [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
   [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
@@ -180,14 +258,25 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   NSMenu *win = [[NSMenu alloc] initWithTitle:@"Window"];
   win.autoenablesItems = NO;
   [win addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+  [win addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
   self.closeItem = [win addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
-  for (NSMenu *m in @[appMenu, edit, win]) {
+  [win addItem:[NSMenuItem separatorItem]];
+  [win addItemWithTitle:@"Bring All to Front" action:@selector(arrangeInFront:) keyEquivalent:@""];
+  NSMenu *help = [[NSMenu alloc] initWithTitle:@"Help"];
+  [help addItemWithTitle:@"How the score works" action:@selector(scorePressed:) keyEquivalent:@""].target = self;
+  for (NSMenu *m in @[appMenu, edit, win, help]) {
     NSMenuItem *top = [[NSMenuItem alloc] init];
     top.submenu = m;
     [bar addItem:top];
   }
   [NSApp setMainMenu:bar];
   [NSApp setWindowsMenu:win];
+  [NSApp setHelpMenu:help];
+}
+- (void)settingsPressed:(id)s {
+  if (self.win.attachedSheet) return;   // (a question is waiting for its answer)
+  [self.win makeKeyAndOrderFront:nil];
+  [self show:@"settings"];
 }
 
 - (void)makeWindow {
@@ -195,13 +284,15 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   CGFloat w = MIN(1240, sf.size.width - 40), h = MIN(820, sf.size.height - 40);
   // The green sidebar runs up under the window's buttons: the content fills the whole window and
   // the title bar is see-through, with no title in it.
-  self.win = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, w, h)
+  QWindow *win = [[QWindow alloc] initWithContentRect:NSMakeRect(0, 0, w, h)
                                          styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
                                            backing:NSBackingStoreBuffered defer:NO];
+  self.win = win;
   self.win.title = kName;
   self.win.titleVisibility = NSWindowTitleHidden;
   self.win.titlebarAppearsTransparent = YES;
   self.win.releasedWhenClosed = NO;
+  self.win.autorecalculatesKeyViewLoop = YES;   // (each page is made of new controls: Tab follows them)
   // Never brought back by macOS on the next start (with whatever page was showing).
   self.win.restorable = NO;
   // It can be made as small as 720 x 560 (half of a laptop's screen): the sidebar and the page fit
@@ -232,6 +323,7 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   self.scroll.borderType = NSNoBorder;
   self.scroll.automaticallyAdjustsContentInsets = NO;
   self.scroll.contentInsets = NSEdgeInsetsMake(0, 0, 0, 0);
+  win.page = self.scroll;
   [self keepScrollBars];
   [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scrollerStyleChanged:)
                                                name:NSPreferredScrollerStyleDidChangeNotification object:nil];
@@ -251,6 +343,9 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
     [fme followSaw:e];
     return e;
   }];
+  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(dayChanged:) name:NSCalendarDayChangedNotification object:nil];
+  [[NSWorkspace sharedWorkspace].notificationCenter addObserver:self selector:@selector(contrastChanged:)
+                                                           name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
   // the sidebar over the page (a scroll view may draw past its own edge, under a neighbour)
   [self makeRail:h];
   [root addSubview:self.railView positioned:NSWindowAbove relativeTo:nil];
@@ -284,9 +379,24 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   [NSApp activateIgnoringOtherApps:YES];
 }
 
+// A new day (told after waking too, when it began meanwhile): "Last checked today" and the next reminder are
+// written again.
+- (void)dayChanged:(NSNotification *)n {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (![self isBusy] && [@[@"home", @"overview", @"history"] containsObject:self.curPage]) [self rebuild];
+  });
+}
+// Increase contrast was turned on or off: the edges are drawn darker, or as before (QacUI.m, Edge).
+- (void)contrastChanged:(NSNotification *)n { Redraw(self.win.contentView); }
+
 - (void)mainPressed:(id)s {
   if ([self.curPage isEqualToString:@"updates"]) [self updMain];
-  else if ([self.curPage isEqualToString:@"checking"]) { if (self.checkFailed) [self show:@"overview"]; }
+  else if ([self.curPage isEqualToString:@"checking"] && self.checkFailed) {   // Try again: the same check
+    NSString *nav = self.thenNav;
+    [self startCheck:self.checkAgain thenUpdates:self.thenUpdates];
+    self.thenNav = nav;
+    [self rebuild];
+  }
 }
 - (void)secondPressed:(id)s {
   if ([self.curPage isEqualToString:@"updates"]) [self updSecond];
@@ -331,7 +441,7 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   if (col != QW && !self.win.inLiveResize) {
     QW = col;
     if (self.curPage.length) [self rebuild];
-  }
+  } else if ([self isBusy]) [self updateRail];   // (whether the sidebar has room for its words)
 }
 - (void)windowDidResize:(NSNotification *)n { [self fitWindow]; }
 - (void)windowDidEndLiveResize:(NSNotification *)n { [self fitWindow]; }
@@ -377,6 +487,7 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
 // style again when that preference changes or a mouse is plugged in or out, so it is set back.
 - (void)keepScrollBars {
   if (self.scroll.scrollerStyle != NSScrollerStyleLegacy) self.scroll.scrollerStyle = NSScrollerStyleLegacy;
+  self.scroll.verticalScroller.refusesFirstResponder = self.scroll.horizontalScroller.refusesFirstResponder = YES;   // (Tab goes from control to control)
 }
 
 - (void)scrollerStyleChanged:(NSNotification *)n {
@@ -440,6 +551,9 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   // drawing the same one again, as its progress changes, does not.
   if (![p isEqualToString:@"lessons"]) [self lessonsStop];
   self.entering = ![_lastKey isEqualToString:key];
+  // (a control on the page has the keyboard: the same one gets it back, or the first one of a page it opened)
+  NSView *held = (NSView *)self.win.firstResponder;
+  NSString *place = [held isKindOfClass:[NSView class]] && [held isDescendantOf:self.col] ? KeyName(held) : nil;
   // (what the page follows is said again by its builder: followRow:key:; a new page or screen
   // starts with nothing waiting on the person)
   self.followView = nil;
@@ -462,11 +576,12 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   _lastBuilt = p;
   [self layoutContent];
   [self updateRail];
-  if (same && keep > 0) {
+  if (place) [self.win makeFirstResponder:KeyView(self.col, same ? place : nil)];
+  if (same) {
     CGFloat maxY = MAX(0, self.doc.frame.size.height - self.scroll.contentView.bounds.size.height);
     [self.scroll.contentView scrollToPoint:NSMakePoint(0, MIN(keep, maxY))];
     [self.scroll reflectScrolledClipView:self.scroll.contentView];
-  } else if (!same) {
+  } else {
     [self.scroll.contentView scrollToPoint:NSMakePoint(0, 0)];
     [self.scroll reflectScrolledClipView:self.scroll.contentView];
   }
@@ -642,7 +757,7 @@ static const double kQFollowWait = 15;
     self.thenNav = nil;
     // Update now and the sidebar's Updates: straight on to the updates. Home's Start: the score
     // first, on the report, with "Your check is done" and Continue to updates above it.
-    if (!fromHome) { self.curPage = @"overview"; [self goUpdates]; return; }
+    if (!fromHome && [self.model[@"changes"] isKindOfClass:NSDictionary.class]) { self.curPage = @"overview"; [self goUpdates]; return; }
     self.nextUpdates = YES;
   }
   self.curPage = @"overview";
@@ -654,7 +769,7 @@ static const double kQFollowWait = 15;
   if (![self checkFolders].count) { [self startCheck:NO thenUpdates:YES]; return; }
   if (self.updActive) [self cancelUpdates];
   [self newRunDir];
-  [self loadModel];
+  [self newModelPage];
   self.updActive = YES;
   self.updWorking = NO;
   self.updEnded = NO;
@@ -718,7 +833,6 @@ static const double kQFollowWait = 15;
       if (!QStr(m[@"error"]).length && self.checkEnded) {
         self.gotoAt = [[NSDate date] timeIntervalSince1970] + 1.2;   // "All done" for a moment
       } else {
-        self.thenUpdates = NO;
         [self setClosable:YES];
         self.checkFailed = YES;
         [self rebuild];
@@ -784,9 +898,17 @@ static const double kQFollowWait = 15;
   else { self.updActive = NO; [self setClosable:YES]; [self updateRail]; }
 }
 
+// The Mac does not go to sleep by itself while a check or the updates run (its screen may go dark).
+- (void)keepAwake {
+  BOOL run = self.checkRunning || (self.updWorking && !self.updEnded);
+  if (run && !_awake) _awake = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiated reason:@"A check or updates are running"];
+  else if (!run && _awake) { [[NSProcessInfo processInfo] endActivity:_awake]; _awake = nil; }
+}
+
 - (void)tick {
   [self readProgress];
   [self checkRunGone];
+  [self keepAwake];
   double now = [[NSDate date] timeIntervalSince1970];
   if (self.gotoAt > 0 && now >= self.gotoAt) [self finishCheckAfter];
   if (self.closePending && now - self.closeSince >= 1.0) [self finishClose];
@@ -814,35 +936,50 @@ static const double kQFollowWait = 15;
   if (day < 1 || day > 28) day = 1;
   if (wd < 1 || wd > 7) wd = 1;
   [[NSFileManager defaultManager] createDirectoryAtPath:self.dataDir withIntermediateDirectories:YES attributes:nil error:nil];
-  NSString *json = [QJSON(@{@"reminder": @(rem), @"reminderEvery": every, @"reminderDay": @(day), @"reminderWeekday": @(wd)}) stringByAppendingString:@"\n"];
-  NSString *msg;
-  BOOL ok = QWriteFile([self.dataDir stringByAppendingPathComponent:@"settings.json"], json);
-  if (ok) {
-    NSTask *t = [[NSTask alloc] init];
-    NSString *appPath = [[NSBundle mainBundle] bundlePath];
-    t.arguments = rem ? @[[self.resDir stringByAppendingPathComponent:@"qac/mac/reminder.sh"], @"on", appPath, [NSString stringWithFormat:@"%d", day], every, [NSString stringWithFormat:@"%d", wd]]
-                      : @[[self.resDir stringByAppendingPathComponent:@"qac/mac/reminder.sh"], @"off"];
-    NSMutableDictionary *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
-    NSString *ag = [self envVal:@"QAC_AGENTS_DIR"];
-    if (ag.length) env[@"QAC_AGENTS_DIR"] = ag;
-    t.environment = env;
-    t.standardOutput = [NSFileHandle fileHandleWithNullDevice];
-    t.standardError = [NSFileHandle fileHandleWithNullDevice];
-    if (QLaunch(t, @"/bin/bash")) { [t waitUntilExit]; ok = t.terminationStatus == 0; } else ok = NO;
-  }
+  NSString *file = [self.dataDir stringByAppendingPathComponent:@"settings.json"], *msg;
+  NSString *(^json)(BOOL) = ^(BOOL on) { return [QJSON(@{@"reminder": @(on), @"reminderEvery": every, @"reminderDay": @(day), @"reminderWeekday": @(wd)}) stringByAppendingString:@"\n"]; };
+  BOOL saved = QWriteFile(file, json(rem)), ok = saved && [self putReminder:rem every:every day:day weekday:wd];
+  if (saved && !ok && rem) QWriteFile(file, json(NO));   // (macOS did not take it: the switch goes back to off)
   NSString *wdName = @[@"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday", @"Sunday"][wd - 1];
-  if (!ok) msg = @"The change could not be saved. Please try again.";
-  else if (!rem) msg = @"Saved. The reminder is off.";
+  if (!ok) {
+    msg = @"The change could not be saved. Please try again.";
+    if (saved && rem) {
+      msg = @"The reminder could not be turned on. Restart your Mac, then try again.";
+      if (@available(macOS 13.0, *)) msg = @"The reminder could not be turned on. Open System Settings > General > Login Items and allow Guard & Guide, then turn it on here again.";
+    }
+  } else if (!rem) msg = @"Saved. The reminder is off.";
   else if ([every isEqualToString:@"day"]) msg = @"Saved. Every day at 10:00 AM, you will be reminded if your Mac has not been checked that day.";
   else if ([every isEqualToString:@"week"]) msg = [NSString stringWithFormat:@"Saved. Every %@ at 10:00 AM, you will be reminded if your last check is 6 days old or more.", wdName];
   else msg = [NSString stringWithFormat:@"Saved. On day %d of each month, you will be reminded if your last check is 25 days old or more.", day];
   self.saveNote = msg;
-  QSetText(self.settingsNote, msg, ok ? QC(0x067647) : QC(0x9F1F14));
+  self.saveFailed = !ok;
+  if (![self.curPage isEqualToString:@"settings"]) return;
+  [self rebuild];
+  [self announce:msg];
 }
 
-// Settings > Uninstall: the uninstaller the installer keeps in the data folder. This app asks the
-// whole question first (and Cancel changes nothing, with the app still open); the uninstaller is
-// then told the answer, so it asks nothing more, and this app closes (the uninstaller removes it).
+// The LaunchAgent written, or removed, by reminder.sh; NO when that failed.
+- (BOOL)putReminder:(BOOL)rem every:(NSString *)every day:(int)day weekday:(int)wd {
+  NSString *script = [self.resDir stringByAppendingPathComponent:@"qac/mac/reminder.sh"];
+  NSTask *t = [[NSTask alloc] init];
+  t.arguments = rem ? @[script, @"on", [[NSBundle mainBundle] bundlePath], [NSString stringWithFormat:@"%d", day], every, [NSString stringWithFormat:@"%d", wd]] : @[script, @"off"];
+  NSMutableDictionary *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
+  NSString *ag = [self envVal:@"QAC_AGENTS_DIR"];
+  if (ag.length) env[@"QAC_AGENTS_DIR"] = ag;
+  t.environment = env;
+  t.standardOutput = [NSFileHandle fileHandleWithNullDevice];
+  t.standardError = [NSFileHandle fileHandleWithNullDevice];
+  if (!QLaunch(t, @"/bin/bash")) return NO;
+  [t waitUntilExit];
+  return t.terminationStatus == 0;
+}
+
+// VoiceOver says T: a note that just appeared on the page.
+- (void)announce:(NSString *)t {
+  NSAccessibilityPostNotificationWithUserInfo(self.win, NSAccessibilityAnnouncementRequestedNotification,
+    @{NSAccessibilityAnnouncementKey: t, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh)});
+}
+
 // About's first line: "Version X.Y.Z, released D Month YYYY" (the date in English whatever
 // the Mac's language); just "Version X.Y.Z" when QAC_RELEASE_DATE is missing or not a real day.
 static NSString *QAboutVersion(NSString *day) {
@@ -878,8 +1015,8 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 }
 
 // About: the app's icon and name, its version (the app's own, never typed in) and release day, what
-// it does, that the checks stay on this Mac, that it is free and open source (the MIT License, plain
-// words, no link), and on a line of its own, a little apart, who made it
+// it does, that the checks stay on this Mac, that it sells nothing and calls no one, what it is not,
+// its licence (plain words, no link), and on a line of its own, a little apart, who made it
 // (its name only, never a link), with Close. Its own small sheet, so that every line is centred on
 // every macOS (an alert's words are not, before macOS 11). From the small "About" at the foot of
 // Settings and from the app menu. No email, phone or web address.
@@ -892,8 +1029,10 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   NSString *line = QAboutVersion(nil);
 #endif
   NSArray *texts = @[[kName stringByAppendingString:@" for Mac"], line, @"Checks this Mac, helps keep it up to date, and teaches how to stay safe online.",
-                     @"Your checks stay on this Mac. They are never sent anywhere.", @"Free and open source, under the MIT License.",
-                     @"Craft and Logic Studio"];
+                     @"Your checks stay on this Mac. They are never sent anywhere.",
+                     @"It has no ads and nothing to buy. No one from Guard & Guide will ever call you.",
+                     @"It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.",
+                     @"Free to use and share, under the MIT License.", @"Craft and Logic Studio"];
   CGFloat w = 380, iw = w - 48;
   QFlip *v = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w, 400)];
   NSImageView *icon = [NSImageView imageViewWithImage:[NSApp applicationIconImage]];
@@ -904,31 +1043,69 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   NSTextField *t1 = AboutLine(v, texts[1], QF(13, NO), QC(kQText3), NSMaxY(t0.frame) + 4, iw);
   NSTextField *t2 = AboutLine(v, texts[2], QF(14, NO), QC(kQText2), NSMaxY(t1.frame) + 16, iw);
   NSTextField *t3 = AboutLine(v, texts[3], QF(14, NO), QC(kQText2), NSMaxY(t2.frame) + 10, iw);
-  NSTextField *t4 = AboutLine(v, texts[4], QF(13, NO), QC(kQText3), NSMaxY(t3.frame) + 10, iw);
-  NSTextField *t5 = AboutLine(v, texts[5], QF(13, NO), QC(kQText4), NSMaxY(t4.frame) + 20, iw);
-  QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, NSMaxY(t5.frame) + 22);
+  NSTextField *t4 = AboutLine(v, texts[4], QF(14, NO), QC(kQText2), NSMaxY(t3.frame) + 10, iw);
+  NSTextField *t5 = AboutLine(v, texts[5], QF(14, NO), QC(kQText2), NSMaxY(t4.frame) + 10, iw);
+  NSTextField *t6 = AboutLine(v, texts[6], QF(13, NO), QC(kQText3), NSMaxY(t5.frame) + 10, iw);
+  NSTextField *t7 = AboutLine(v, texts[7], QF(13, NO), QC(kQText4), NSMaxY(t6.frame) + 20, iw);
+  self.aboutCredit = t7;
+  QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, NSMaxY(t7.frame) + 22);
   [b setFrameOrigin:NSMakePoint(floor((w - b.frame.size.width) / 2), b.frame.origin.y)];
   b.keyEquivalent = @"\r";
-  CGFloat h = NSMaxY(b.frame) + 24;
-  v.frame = NSMakeRect(0, 0, w, h);
-  QAboutPanel *p = [[QAboutPanel alloc] initWithContentRect:NSMakeRect(0, 0, w, h) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+  v.frame = NSMakeRect(0, 0, w, NSMaxY(b.frame) + 24);
+  [self openSheet:v name:[@"About " stringByAppendingString:kName] texts:texts];
+}
+- (void)aboutClose:(id)s { if (self.aboutSheet) [self.win endSheet:self.aboutSheet]; }
+// V in a small sheet of the app's own; TEXTS are its words, for a test.
+- (void)openSheet:(NSView *)v name:(NSString *)name texts:(NSArray *)texts {
+  QAboutPanel *p = [[QAboutPanel alloc] initWithContentRect:v.frame styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
   p.backgroundColor = [NSColor whiteColor];
   p.contentView = v;
-  [p setAccessibilityLabel:[@"About " stringByAppendingString:kName]];
+  [p setAccessibilityLabel:name];
   self.aboutSheet = p;
   self.aboutTexts = texts;
-  self.aboutCredit = t5;
   __weak QApp *me = self;
   [self.win beginSheet:p completionHandler:^(NSModalResponse r) { me.aboutSheet = nil; me.aboutTexts = nil; me.aboutCredit = nil; }];
 }
-- (void)aboutClose:(id)s { if (self.aboutSheet) [self.win endSheet:self.aboutSheet]; }
 
+// How the score works: from the small button under the report's score, and from the Help menu.
+- (void)scorePressed:(id)s {
+  if (!self.win || self.win.attachedSheet) return;
+  [self.win makeKeyAndOrderFront:nil];
+  NSArray *texts = @[@"How the score works", @"The score is Guard & Guide's own. It does not come from Apple.",
+                     @"Everything that could be checked counts: good counts in full, needs a look counts half, and to fix counts nothing. Security updates, virus protection and a healthy drive count most, and a serious problem with one of them keeps the score low until it is fixed. Optional steps, and things that are only good to know, never count.",
+                     @"A: 90 to 100. B: 80 to 89. C: 65 to 79. D: 50 to 64. F: below 50."];
+  CGFloat w = 520, iw = w - 64;
+  QFlip *v = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w, 400)];
+  CGFloat y = NSMaxY(QText(v, texts[0], QSignFont(22), QC(kQInk), 32, 28, iw).frame) + 14;
+  for (NSUInteger i = 1; i < texts.count - 1; i++) y = NSMaxY(QText(v, texts[i], QF(15, NO), QC(kQText2), 32, y, iw).frame) + 12;
+  NSArray *grades = [[texts.lastObject stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]] componentsSeparatedByString:@". "];
+  CGFloat cell = (iw - 6 * (grades.count - 1)) / grades.count;
+  for (NSUInteger i = 0; i < grades.count; i++) {
+    NSArray *pair = [grades[i] componentsSeparatedByString:@": "];
+    QCard *tile = QMakeCard(v, y + 4, cell, 0xEFF6F5, 0xEFF6F5);
+    tile.radius = 8;
+    tile.frame = NSMakeRect(32 + (cell + 6) * i, y + 4, cell, 64);
+    QLine(tile, pair.firstObject, QSignFont(20), QC(kQDeep), 0, 7, cell, NSTextAlignmentCenter);
+    QLine(tile, [pair.lastObject stringByReplacingOccurrencesOfString:@" to " withString:@"\u2013"], QF(14, NO), QC(kQText2), 0, 35, cell, NSTextAlignmentCenter);
+    [tile setAccessibilityLabel:grades[i]];
+  }
+  y += 74;
+  QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, y + 10);
+  [b setFrameOrigin:NSMakePoint(w - 32 - b.frame.size.width, b.frame.origin.y)];
+  b.keyEquivalent = @"\r";
+  v.frame = NSMakeRect(0, 0, w, NSMaxY(b.frame) + 28);
+  [self openSheet:v name:texts[0] texts:texts];
+}
+
+// Settings > Uninstall: the uninstaller the installer keeps in the data folder. This app asks the
+// whole question first (and Cancel changes nothing, with the app still open); the uninstaller is
+// then told the answer, so it asks nothing more, and this app closes (the uninstaller removes it).
 - (void)uninstallPressed:(id)s {
   NSString *script = [self.dataDir stringByAppendingPathComponent:@"uninstall-qac-mac.sh"];
   if (!QExists(script)) return;
   NSAlert *a = [[NSAlert alloc] init];
   a.messageText = [NSString stringWithFormat:@"Uninstall %@?", kName];
-  a.informativeText = @"This removes the app and its reminder from this Mac.\n\nDo you want to keep your past computer checks, in case you install it again later?";
+  a.informativeText = @"This removes the app and its reminder from this Mac. If other people use this Mac, the app goes for them too; their reminder and past checks stay in their own accounts.\n\nDo you want to keep your past computer checks, in case you install it again later?";
   [a addButtonWithTitle:@"Keep my checks"];
   [a addButtonWithTitle:@"Remove everything"];
   [a addButtonWithTitle:@"Cancel"];
@@ -944,9 +1121,26 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   }];
 }
 
-- (void)saveReportNow {
-  NSString *html = [self reportHTML];
-  if (!html.length) {
+- (NSSavePanel *)reportPanel:(NSDictionary *)report {
+  NSSavePanel *panel = [NSSavePanel savePanel];
+  panel.nameFieldStringValue = QReportFileName(report);
+  panel.directoryURL = [[NSFileManager defaultManager] URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
+  panel.allowedFileTypes = @[@"pdf"];
+  panel.allowsOtherFileTypes = NO;
+  panel.canCreateDirectories = YES;
+  return panel;
+}
+- (void)saveReportNow { [self saveReportForPrinting:NO]; }
+- (void)saveReportForPrinting:(BOOL)print {
+  NSDictionary *report = self.model;
+  if ([self.curPage isEqualToString:@"historydetail"]) {
+    NSArray *history = self.model[@"history"];
+    if (self.histIndex < 0 || self.histIndex >= (NSInteger)history.count) return;
+    NSString *at = QStr(history[self.histIndex][@"at"]);
+    if (!at.length) return;
+    report = [self modelWithChecksUpTo:at];
+  }
+  if (![report[@"score"] isKindOfClass:NSNumber.class]) {
     NSAlert *a = [[NSAlert alloc] init];
     a.messageText = @"There is no report to save yet";
     a.informativeText = @"Check your Mac first. The report shows what the check found.";
@@ -955,35 +1149,78 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
     return;
   }
   NSString *testTo = [self envVal:@"QAC_TEST_SAVE_TO"];
-  if (testTo.length) { QWriteFile(testTo, html); return; }
-  NSDateFormatter *f = [[NSDateFormatter alloc] init];
-  f.dateFormat = @"yyyy-MM-dd";
-  NSSavePanel *panel = [NSSavePanel savePanel];
-  panel.nameFieldStringValue = [NSString stringWithFormat:@"Computer report %@.html", [f stringFromDate:[NSDate date]]];
-  panel.directoryURL = [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"] isDirectory:YES];
-  panel.allowedFileTypes = @[@"html"];
-  panel.canCreateDirectories = YES;
+  if (testTo.length) { [QReportData(report) writeToFile:testTo atomically:YES]; return; }
+  NSSavePanel *panel = [self reportPanel:report];
+  if (print) panel.message = @"The report will open after you save it. Choose Print to print a copy.";
   [panel beginSheetModalForWindow:self.win completionHandler:^(NSModalResponse r) {
-    if (r != NSModalResponseOK || !panel.URL) return;
-    if (![html writeToURL:panel.URL atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
+    if (r != NSModalResponseOK || !panel.URL.isFileURL) return;
+    if (![panel.URL.pathExtension.lowercaseString isEqualToString:@"pdf"]) {
+      NSAlert *a = [NSAlert new];
+      a.messageText = @"Choose a file name ending in .pdf.";
+      [a runModal];
+      return;
+    }
+    if (![QReportData(report) writeToURL:panel.URL atomically:YES]) {
       NSAlert *a = [[NSAlert alloc] init];
       a.messageText = @"The report could not be saved there";
       a.informativeText = @"Please try another folder.";
       [a addButtonWithTitle:@"OK"];
+      [a beginSheetModalForWindow:self.win completionHandler:nil];
+    } else if (print && ![NSWorkspace.sharedWorkspace openURL:panel.URL]) {
+      NSAlert *a = [NSAlert new];
+      a.messageText = @"Report saved";
+      a.informativeText = [NSString stringWithFormat:@"Open %@ and choose Print.",panel.URL.path];
       [a beginSheetModalForWindow:self.win completionHandler:nil];
     }
   }];
 }
 
 // ------------------------------------------------------------------ the reminder
+// The LaunchAgent (reminder.sh) starts the app's program with --reminder: a process of its own, with no window or
+// Dock icon. It ends at once when the reminder was turned off (in case the LaunchAgent could not be removed) or
+// the Mac was checked recently (QRecentCheck); otherwise it shows the notice, over the other windows. Check now
+// goes to the app that is open, or opens it: this process never becomes the app, because launchd ends it when the
+// reminder is changed. With --check-only (tests) nothing shows: 10 when the notice would, else 0.
+- (int)remind {
+  [self findPlaces];
+  NSDictionary *st = [self settingsDict];
+  if (![st[@"reminder"] boolValue] || QRecentCheck(st[@"reminderEvery"], [self lastCheckDate], [NSDate date])) return 0;
+  if ([[[NSProcessInfo processInfo] arguments] containsObject:@"--check-only"]) return 10;
+  [NSApplication sharedApplication];
+  [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+  if ([self remindNotice]) [self openToCheck];
+  return 0;
+}
+
 - (BOOL)remindNotice {
+  NSInteger days = (NSInteger)[self daysSinceCheck];
   NSAlert *a = [[NSAlert alloc] init];
   a.messageText = @"Time to check your computer";
-  a.informativeText = @"A check takes a few minutes. Checking does not change your programs, files or settings.";
+  a.informativeText = [@"It takes a few minutes. Checking does not change your programs, files or settings.\n\n" stringByAppendingString:
+    ![self lastCheckDate] ? @"Your Mac has not been checked yet." : days <= 1 ? @"Your last check was yesterday or today." : [NSString stringWithFormat:@"Your last check was %ld days ago.", (long)days]];
   [a addButtonWithTitle:@"Check now"];
   [a addButtonWithTitle:@"Not now"];
   [NSApp activateIgnoringOtherApps:YES];
   return [a runModal] == NSAlertFirstButtonReturn;
+}
+
+- (void)openToCheck {
+  NSBundle *b = [NSBundle mainBundle];
+  for (NSRunningApplication *r in [NSRunningApplication runningApplicationsWithBundleIdentifier:b.bundleIdentifier]) {
+    if (r.processIdentifier == getpid() || ![r.bundleURL.path.stringByResolvingSymlinksInPath isEqualToString:b.bundlePath.stringByResolvingSymlinksInPath]) continue;
+    if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:r];
+    [[NSDistributedNotificationCenter defaultCenter] postNotificationName:kCheckNow object:b.bundlePath.stringByResolvingSymlinksInPath userInfo:nil deliverImmediately:YES];
+    return;
+  }
+  NSTask *t = [[NSTask alloc] init];
+  t.arguments = @[@"-n", @"-a", b.bundlePath, @"--args", @"--check"];   // (-n: this process is a copy of the app too)
+  if (QLaunch(t, @"/usr/bin/open")) [t waitUntilExit];
+}
+// ...and the app that is open:
+- (void)checkNow:(NSNotification *)n {
+  [NSApp activateIgnoringOtherApps:YES];
+  [self.win makeKeyAndOrderFront:nil];
+  if (!self.win.attachedSheet) [self startCheck:NO thenUpdates:NO];
 }
 
 // ------------------------------------------------------------------ test control
@@ -1015,7 +1252,8 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 //   answer N   press the Nth button of the question on show    winsize W H   the window's content size
 //   action NAME|update|remove|keep|ignore    choose for one program    sys macos|store on|off
 //   filter suggested|updates|all    search TEXT    savereport    savesettings DAY on|off
-//   about   open the About sheet (state: its about= and aboutcredit= lines; answer 1 closes it)
+//   about   open the About sheet (state: its about= and aboutcredit= lines; answer 1 closes it)   score   How the score works
+//   savecontact NAME|EMAIL    removecontact   (Settings > Who to ask for help; state: its contact= lines)
 //   scroll Y  (as the person scrolling: work in progress stops following until its row is back in view, or 15 s)
 //   detail N (a History entry)    open N (a Full report row, again to close)
 //   lesson ID STEP (STEP from 0, or done: finish the lesson)  lessonpick N (from 0)  lessonnext  lessonback  lessontab
@@ -1032,6 +1270,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
     [self logControl:[s hasPrefix:@"pw"] ? @"> pw (not logged)" : [@"> " stringByAppendingString:s]];
     if ([s hasPrefix:@"pw"]) { [self pwTest:s]; continue; }
     if ([s hasPrefix:@"lesson"]) { [self lessonTest:s]; continue; }
+    if ([self contactTest:s]) continue;
     if ([s hasPrefix:@"goto "]) {
       NSString *n = [s substringFromIndex:5];
       if ([n isEqualToString:@"updates"]) [self show:@"updates"];   // as the sidebar's Updates
@@ -1080,6 +1319,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
     else if ([s isEqualToString:@"uninstall"]) [self uninstallPressed:nil];
     else if ([s isEqualToString:@"savereport"]) [self saveReportNow];
     else if ([s isEqualToString:@"about"]) [self aboutPressed:nil];
+    else if ([s isEqualToString:@"score"]) [self scorePressed:nil];
     else if ([s hasPrefix:@"savesettings "]) {
       NSArray *p = [[s substringFromIndex:13] componentsSeparatedByString:@" "];
       // "savesettings DAY on|off [day|week|month [WEEKDAY]]"
@@ -1095,6 +1335,8 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
       [o appendFormat:@"win=%ld\npage=%@\nbusy=%d\ncheck=%d\nupd=%d working=%d ended=%d saved=%d dry=%d\nscreen=%@\nrun=%@\n",
         (long)self.win.windowNumber, self.curPage, [self isBusy], self.checkRunning, self.updActive, self.updWorking, self.updEnded, self.updSaved, self.updDry, self.updScreen ?: @"", self.runDir ?: @""];
       [o appendFormat:@"col=%.0f rail=%.0f\n", QW, kQRailW];
+      NSResponder *fr1 = self.win.firstResponder;
+      [o appendFormat:@"awake=%d keys=%@ %@\n", _awake != nil, fr1.className, fr1 == self.win ? @"" : [fr1 isKindOfClass:[NSButton class]] ? [(NSButton *)fr1 title] : [(NSView *)fr1 accessibilityLabel] ?: @""];
       [o appendFormat:@"score=%@\nprograms=%lu tasks=%lu\nbar=%@ | %@ | %@\n", QStr(self.model[@"score"]), (unsigned long)self.programs.count, (unsigned long)self.tasks.count,
         self.barText.stringValue, self.b1.hidden ? @"-" : self.b1.title, self.b2.hidden ? @"-" : self.b2.title];
       for (NSDictionary *k in self.tasks) [o appendFormat:@"task %@ [%@] %@\n", k[@"title"], k[@"state"], k[@"detail"] ?: @""];
@@ -1102,6 +1344,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
       if (self.updActive) [o appendFormat:@"filter=%@\n", self.filter ?: @""];
       if ([self.curPage isEqualToString:@"passwords"]) [o appendString:[self pwState]];
       if ([self.curPage isEqualToString:@"lessons"]) [o appendString:[self lessonState]];
+      [o appendString:[self contactState]];
       if (self.aboutSheet) {   // its words and button; whether the credit line is centred in the sheet
         NSRect cf = self.aboutCredit.frame;
         CGFloat sw = self.aboutSheet.contentView.bounds.size.width;
@@ -1168,12 +1411,34 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
 
-- (void)applicationDidFinishLaunching:(NSNotification *)n {
-  self.myPid = [[NSProcessInfo processInfo] processIdentifier];
+- (void)findPlaces {
   self.resDir = [[NSBundle mainBundle] resourcePath];
   self.envText = QReadFile([self.resDir stringByAppendingPathComponent:@"qac-env.txt"]) ?: @"";
   NSString *d = [self envVal:@"QAC_DATA_DIR"];
   self.dataDir = d.length ? d : [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Guard and Guide"];
+}
+
+// An earlier version was replaced from another account of this Mac: this account's checks and settings are still
+// in the folder of that version's name. The folder is taken over, and the reminder written again for this app (its
+// uninstaller goes: it is for the old app). Never through a link, and never when there is a folder already.
+- (void)takeOldData {
+  NSFileManager *fm = [NSFileManager defaultManager];
+  if ([fm attributesOfItemAtPath:self.dataDir error:nil]) return;
+  for (NSString *n in @[@"QAC Mac Guardian", @"QAC Mac Updater"]) {
+    NSString *old = [[self.dataDir stringByDeletingLastPathComponent] stringByAppendingPathComponent:n];
+    if (![[fm attributesOfItemAtPath:old error:nil].fileType isEqualToString:NSFileTypeDirectory]) continue;
+    if (![fm moveItemAtPath:old toPath:self.dataDir error:nil]) return;
+    [fm removeItemAtPath:[self.dataDir stringByAppendingPathComponent:@"uninstall-qac-mac.sh"] error:nil];
+    NSDictionary *st = [self settingsDict];
+    [self putReminder:[st[@"reminder"] boolValue] every:st[@"reminderEvery"] day:[st[@"reminderDay"] intValue] weekday:[st[@"reminderWeekday"] intValue]];
+    return;
+  }
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)n {
+  self.myPid = [[NSProcessInfo processInfo] processIdentifier];
+  [self findPlaces];
+  [self takeOldData];
   // leftover work folders of an app that was ended roughly
   NSString *tmp = NSTemporaryDirectory();
   for (NSString *x in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:tmp error:nil]) {
@@ -1190,14 +1455,9 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   self.curPage = @"home";
   self.filter = @"suggested";
   self.query = @"";
-  BOOL remind = [[[NSProcessInfo processInfo] arguments] containsObject:@"--reminder"];
-  if (remind) {
-    // Quiet when the reminder was turned off (in case the LaunchAgent could not be removed), or
-    // when the computer was checked recently (QRecentCheck).
-    NSDictionary *st = [self settingsDict];
-    if (![st[@"reminder"] boolValue] || QRecentCheck(st[@"reminderEvery"], [self lastCheckDate], [NSDate date])) { [NSApp terminate:nil]; return; }
-    if (![self remindNotice]) { [NSApp terminate:nil]; return; }
-  }
+  BOOL check = [[[NSProcessInfo processInfo] arguments] containsObject:@"--check"];   // (the reminder's Check now)
+  [[NSDistributedNotificationCenter defaultCenter] addObserver:self selector:@selector(checkNow:) name:kCheckNow object:[NSBundle mainBundle].bundlePath.stringByResolvingSymlinksInPath];
+  self.contactInfo = [self readContact];
   [self makeMenus];
   [self makeWindow];
   // The window shows at once ("Getting your report ready"); the saved checks are read and the
@@ -1207,7 +1467,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   [self.win displayIfNeeded];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
     [self loadModel];
-    if (remind) [self startCheck:NO thenUpdates:NO];
+    if (check) [self startCheck:NO thenUpdates:NO];
     // (a page opened meanwhile is drawn again, now with the report)
     else { if ([self.curPage isEqualToString:@"loading"]) self.curPage = @"home"; [self rebuild]; }
     self.timer = [NSTimer timerWithTimeInterval:0.2 target:self selector:@selector(tick) userInfo:nil repeats:YES];
@@ -1221,9 +1481,10 @@ int main(int argc, const char *argv[]) {
   // The scripts' JavaScript runner (no window): see QacJsHost.m.
   if (argc >= 2 && strcmp(argv[1], "--run-js") == 0) return QRunJsHost(argc, argv);
   @autoreleasepool {
+    QApp *d = [[QApp alloc] init];
+    if (argc >= 2 && strcmp(argv[1], "--reminder") == 0) return [d remind];
     NSApplication *app = [NSApplication sharedApplication];
     [app setActivationPolicy:NSApplicationActivationPolicyRegular];
-    QApp *d = [[QApp alloc] init];
     app.delegate = d;
     [app run];
   }

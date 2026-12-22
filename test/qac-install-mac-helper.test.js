@@ -1,8 +1,8 @@
 'use strict';
-// The Mac installer and "QAC helper.json": the app no longer has a "Need a hand?" box (2.6.3), so
-// the installer never reads or copies a helper file from beside it, an install over an earlier
-// version removes the one left in the data folder (quietly, never stopping the install), and the
-// uninstaller still removes it. Runs the real scripts in test folders with bash.
+// The Mac installer and "QAC helper.json", where versions before 2.6.3 kept who to ask for help: the
+// installer never reads or copies one from beside it, an install over an earlier version removes the
+// one left in the data folder (quietly, never stopping the install), and the uninstaller still
+// removes it. (Today's contact.json: qac-contact.test.js.) Runs the real scripts in test folders with bash.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -25,6 +25,8 @@ function sandbox() {
   fs.mkdirSync(path.join(pre, 'MacOS'), { recursive: true });
   fs.writeFileSync(path.join(pre, 'MacOS', 'Guard and Guide'), '#!/bin/bash\nexit 0\n');
   fs.writeFileSync(path.join(pre, 'Info.plist'), '<plist/>\n');
+  // On a Mac the installer looks at the app's signature.
+  if (process.platform === 'darwin') assert.equal(spawnSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', path.dirname(pre)]).status, 0);
   const data = path.join(dir, 'Support', 'Guard and Guide');
   const env = { QAC_APPS_DIR: path.join(dir, 'Applications'), QAC_AGENTS_DIR: path.join(dir, 'LaunchAgents'), QAC_DATA_DIR: data, QAC_NO_GUI: '1' };
   const run = (script, args) => spawnSync('bash', [path.join(src, 'qac', 'install', script)].concat(args || []),
@@ -108,5 +110,5 @@ test('Mac installer source: no helper file is read from beside the installer; th
   const un = fs.readFileSync(path.join(INSTALL, 'uninstall-qac-mac.sh'), 'utf8');
   // each data folder (the current one, then any under an earlier name) in turn
   assert.match(un, /DATAS=\("\$DATA"\)[\s\S]*for D in "\$\{DATAS\[@\]\}"; do/);
-  assert.match(un, /rm -f "\$D\/settings\.json" "\$D\/lessons-progress\.json" "\$D\/uninstall-qac-mac\.sh" "\$D\/QAC helper\.json"/);
+  assert.match(un, /rm -f "\$D\/settings\.json" "\$D\/lessons-progress\.json" "\$D\/contact\.json" "\$D\/uninstall-qac-mac\.sh" "\$D\/QAC helper\.json"/);
 });

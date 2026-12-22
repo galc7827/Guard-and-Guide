@@ -1,11 +1,12 @@
 # Guard & Guide, for development: builds "Install Guard and Guide <version>.exe" (into
-# apps\install) from Installer.cs, with the .NET Framework 4 compiler that Windows includes. Every
-# file it installs (tools\qac-build\windows-payload.ps1 lists them) is built into it, so the exe
-# works on its own: build the app (tools\qac-launcher\build.ps1) first. It writes built.sha256, which
-# the tests check, so a changed source or installed file cannot be left with an old program. The
-# icon is apps\brand\qac.ico (redraw it with apps\brand\make-icon.ps1).
+# apps\install) from Installer.cs and the launcher's Dialogs.cs, with the .NET Framework 4 compiler
+# that Windows includes. Every file it installs (tools\qac-build\windows-payload.ps1 lists them) is
+# built into it, so the exe works on its own: build the app (tools\qac-launcher\build.ps1) first. So is
+# "Uninstall Guard and Guide.exe": the same program built first, with no files inside. It writes
+# built.sha256, which the tests check, so a changed source or installed file cannot be left with an
+# old program. The icon is apps\brand\qac.ico (redraw it with apps\brand\make-icon.ps1).
 #   powershell -ExecutionPolicy Bypass -File tools\qac-installer\build.ps1 [-Sign]
-# -Sign: signs the installer (tools\signing\sign-windows.ps1) before built.sha256 is written, and
+# -Sign: signs the uninstaller and the installer (tools\signing\sign-windows.ps1) before built.sha256 is written, and
 # refuses to sign around an unsigned app (build that with -Sign first). For a release only, in the
 # temporary copy tools\qac-build\release-windows.ps1 makes: a signed program names its signer, so it
 # is never committed (the tests refuse it), and -Sign refuses to run in the repository itself.
@@ -37,9 +38,19 @@ if ($Sign) {
 
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-& $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$exe" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll @res (Join-Path $here 'Installer.cs')
-if ($LASTEXITCODE) { throw "csc failed ($LASTEXITCODE)." }
-if ($Sign) { & (Join-Path $repo 'tools\signing\sign-windows.ps1') -Files $exe }
+function Build-One([string]$File, [string[]]$With) {
+    & $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$File" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll /r:System.Drawing.dll @With (Join-Path $here 'Installer.cs') (Join-Path $repo 'tools\qac-launcher\Dialogs.cs')
+    if ($LASTEXITCODE) { throw "csc failed ($LASTEXITCODE)." }
+    if ($Sign) { & (Join-Path $repo 'tools\signing\sign-windows.ps1') -Files $File }
+}
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('qac-setup-' + [Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($temp)
+try {
+    $un = Join-Path $temp 'Uninstall Guard and Guide.exe'
+    Build-One $un @()
+    Build-One $exe ($res + ('/resource:' + $un + ',payload/' + [IO.Path]::GetFileName($un)))
+}
+finally { Remove-Item -LiteralPath $temp -Recurse -Force }
 # Older builds go, also those under the app's earlier name (QAC Computer Guardian, before 2.7.0).
 foreach ($old in [IO.Directory]::GetFiles((Join-Path $repo 'apps\install'), 'Install *.exe')) {
     $n = [IO.Path]::GetFileName($old)
@@ -57,6 +68,7 @@ $lines = @(
     (Get-Sha (Join-Path $here 'Installer.cs') $true) + '  tools/qac-installer/Installer.cs'
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-installer/app.manifest'
     (Get-Sha $ico $false) + '  apps/brand/qac.ico'
+    (Get-Sha (Join-Path $repo 'tools\qac-launcher\Dialogs.cs') $true) + '  tools/qac-launcher/Dialogs.cs'
     foreach ($p in $payload) { (Get-Sha $p.Repo ($p.Repo -match '\.(ps1|json)$')) + '  ' + $p.RepoRel }
     (Get-Sha $exe $false) + '  apps/install/' + $name
 )

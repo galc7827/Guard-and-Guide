@@ -1,8 +1,8 @@
 #!/bin/bash
 #
-# Guard & Guide for Mac: the reminder, a LaunchAgent that opens the app with --reminder at 10:00.
+# Guard & Guide for Mac: the reminder, a LaunchAgent that runs the app with --reminder at 10:00.
 #
-#   bash reminder.sh on APP DAY [EVERY [WEEKDAY]]   writes the LaunchAgent and loads it
+#   bash reminder.sh on APP DAY [EVERY [WEEKDAY]]   writes the LaunchAgent and loads it (1 when macOS does not take it)
 #   bash reminder.sh off                            unloads and removes it
 #   bash reminder.sh status      prints "on DAY" (monthly), "on week WEEKDAY", "on day" or "off"
 #     APP      the app, e.g. "/Applications/Guard & Guide.app" (written &amp; in the plist)
@@ -11,23 +11,26 @@
 #     WEEKDAY  1 (Monday) to 7 (Sunday), used when EVERY is week
 #
 # QAC_AGENTS_DIR is the LaunchAgents folder (default ~/Library/LaunchAgents); when it is set
-# the agent is only written or removed, never loaded (tests). The app asks the person nothing
-# here: the reminder only shows a small message when the app is opened with --reminder.
+# the agent is only written or removed, never loaded (tests). It runs the app itself, not "open",
+# so that the notice comes up also while the app is open, and macOS lists it under the app's name
+# (Login Items). The app then shows the small notice, or nothing when it was checked recently.
 
 LABEL="com.qac.macupdater.reminder"
 DIR="${QAC_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
 PLIST="$DIR/$LABEL.plist"
 UIDN=$(id -u)
 
+loaded() { launchctl print "gui/$UIDN/$LABEL" >/dev/null 2>&1; }
 load_agent() {
   [ -n "${QAC_AGENTS_DIR:-}" ] && return 0
-  launchctl bootout "gui/$UIDN/$LABEL" >/dev/null 2>&1
+  unload_agent
   launchctl bootstrap "gui/$UIDN" "$PLIST" >/dev/null 2>&1 || launchctl load -w "$PLIST" >/dev/null 2>&1
-  return 0
+  loaded
 }
 unload_agent() {
   [ -n "${QAC_AGENTS_DIR:-}" ] && return 0
   launchctl bootout "gui/$UIDN/$LABEL" >/dev/null 2>&1 || launchctl unload "$PLIST" >/dev/null 2>&1
+  for i in 1 2 3 4 5 6 7 8 9 10; do loaded || break; sleep 0.2; done   # it can take a moment to go
   return 0
 }
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
@@ -54,9 +57,10 @@ case "${1:-}" in
       printf '%s\n' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
       printf '%s\n' '<plist version="1.0">' '<dict>'
       printf '  <key>Label</key>\n  <string>%s</string>\n' "$LABEL"
-      printf '%s\n' '  <key>ProgramArguments</key>' '  <array>' '    <string>/usr/bin/open</string>' '    <string>-a</string>'
-      printf '    <string>%s</string>\n' "$(xml "$APP")"
-      printf '%s\n' '    <string>--args</string>' '    <string>--reminder</string>' '  </array>'
+      printf '%s\n' '  <key>AssociatedBundleIdentifiers</key>' '  <string>com.qac.macupdater</string>'
+      printf '%s\n' '  <key>ProgramArguments</key>' '  <array>'
+      printf '    <string>%s/Contents/MacOS/Guard and Guide</string>\n' "$(xml "$APP")"
+      printf '%s\n' '    <string>--reminder</string>' '  </array>'
       printf '%s\n' '  <key>StartCalendarInterval</key>' '  <dict>'
       # launchd's Weekday: 1 is Monday and 7 is Sunday, as here. Every day: the hour alone.
       if [ "$EVERY" = "month" ]; then printf '    <key>Day</key>\n    <integer>%s</integer>\n' "$DAY"
@@ -65,7 +69,8 @@ case "${1:-}" in
       printf '%s\n' '  <key>RunAtLoad</key>' '  <false/>' '</dict>' '</plist>'
     } > "$PLIST.tmp" || exit 1
     mv -f "$PLIST.tmp" "$PLIST" || exit 1
-    load_agent
+    # (not taken, the file stays: then it is in Login Items, where it can be allowed)
+    load_agent || exit 1
     ;;
   off)
     unload_agent

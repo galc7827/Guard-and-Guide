@@ -47,9 +47,10 @@ Replaces the page's content (same page, same sidebar item):
   disabled until an answer is picked.
 - Finishing marks the lesson done (saved at once), then shows the finish screen: a green tick in a
   circle that pops in, "Lesson complete", the lesson's `habit` in a white sign card (sign font,
-  2 px ink border, like the password page's "Time to guess" sign), and buttons **Next lesson**
+  2 px ink border), and buttons **Next lesson**
   (primary; absent after the last) and **All lessons** (secondary). After the last lesson the
-  finish screen also says `allDoneLine`.
+  finish screen also says `allDoneLine`. When it could not be saved, it says "Your progress could
+  not be saved on this computer." (on the Mac: "on this Mac.").
 
 Step kinds (`steps[].kind`):
 - `learn`: `title` (card title), `text` (paragraph), optional `points` (short lines, each with a
@@ -63,7 +64,8 @@ Step kinds (`steps[].kind`):
   and `wrong` (the explanation shown after picking). Picking one: the right choice turns green
   with a tick; if a wrong one was picked it turns red with a cross; the other buttons are
   disabled; under them the "What to do" box appears with the label "Right." or "Not quite." and
-  `right` or `wrong`. One pick; no score is kept.
+  `right` or `wrong`. One pick; no score is kept. The right answers are spread over the places
+  (never all the second one).
 - `act`: what to do if it happened: `title`, `text`, `actions` (numbered, each `title` and
   `text`), optional `phone` (shown large in the sign font, plain text, never a link) with
   `phoneLabel`.
@@ -74,6 +76,13 @@ Drawn by the app from the file (no image files): a realistic but plain mock of a
 a computer window, in greys with one accent, so it reads as "a screen" and never as a real brand.
 Size: about 360 wide (phone frames 300), height to fit. Items fade in one after another (40 ms
 apart) when the step appears.
+
+A pretend warning must never be taken for one of the app's own, so over every picture, as wide as
+its frame, a band says that it is an example (#FEF0C7, text #93370D semibold, radius 8): the file's
+`pictureLabel`, "Example of a scam. Not real.", or the scene's own `label` when the picture is not
+of a scam (the real kind of sign-in request: "Example. Not real."). A screen reader finds one thing
+named "Picture, example of a scam, not real: ..." with the picture's title (Windows; its words are
+inside) or all its words (Mac).
 
 `scene.frame`:
 - `phone`: a dark rounded phone (radius 36, 10 px bezel #1D2939), white screen; a top bar with
@@ -119,6 +128,12 @@ is saved: not the answers picked, not times. Nothing is sent anywhere.
 - Motion: only the app's existing quiet motion, off when the system asks for reduced motion and
   in pictures and tests.
 - Keyboard: Tab reaches every button; Enter/Space press them.
+- Each step is drawn anew, so the button just pressed is gone: the app puts the person where the
+  lesson goes on. Windows: the focus goes to the new title, which Narrator reads, and Next is two
+  Tabs away; on the finish screen it goes to the first button, and the habit is read out. Mac: the
+  keyboard goes to the button that goes on (on a question, the first answer until one is picked) and
+  VoiceOver to the new title. After an answer, on both, the focus goes to Next, the explanation is
+  read out, and the names of the choices end in "Right answer." and "Your answer, not right.".
 
 ## Mac words
 
@@ -176,6 +191,7 @@ say Terminal). Windows ignores it.
 - $704 million reported lost in 2025, 5 to 10 percent of fraud reported (an estimate): Competition
   Bureau, 6 Mar 2026.
 - What to do, in order; Report Cybercrime and Fraud (reportcyberandfraud.canada.ca); 1-888-495-8501,
-  Monday to Friday 10:00 to 4:45 Eastern; the CAFC and police never ask for a payment; never pay
-  an advance fee for a refund: CAFC "Victims", "Recovery" and "Report" pages (Jan 2026, Nov
-  2025). Fraud alerts with Equifax and TransUnion: Financial Consumer Agency of Canada.
+  Monday to Friday 10:00 to 4:45 Eastern, closed on holidays (checked 2026-12-22); the CAFC and
+  police never ask for a payment; never pay an advance fee for a refund: CAFC "Victims", "Recovery"
+  and "Report" pages (Jan 2026, Nov 2025). Fraud alerts with Equifax and TransUnion: Financial
+  Consumer Agency of Canada.

@@ -96,7 +96,8 @@ function New-StatusIcon([string]$State, [double]$Size = 22) {
             $arc = New-Object Windows.Shapes.Path
             $half = $track.StrokeThickness / 2
             $rr = $r - $half
-            $arc.Data = [Windows.Media.Geometry]::Parse(('M {0},{1} A {2},{2} 0 0 1 {3},{4}' -f $c, ($c - $rr), $rr, ($c + $rr), $c).Replace(',', ' ').Replace('  ', ' '))
+            # Numbers with a point, also where the PC's region writes 2,5.
+            $arc.Data = [Windows.Media.Geometry]::Parse([string]::Format([Globalization.CultureInfo]::InvariantCulture, 'M {0} {1} A {2} {2} 0 0 1 {3} {4}', $c, ($c - $rr), $rr, ($c + $rr), $c))
             $arc.Stroke = Get-Brush '#2563EB'
             $arc.StrokeThickness = $track.StrokeThickness
             $arc.StrokeStartLineCap = 'Round'

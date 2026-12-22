@@ -1,50 +1,82 @@
-# Guard & Guide (Windows): removes the app. Started by "Uninstall Guard and Guide.exe"
-# (Apps & features), as administrator, from a temporary copy so the install folder can go.
-# It removes the program, the Start menu shortcut, the Apps & features entry, the
-# reminder and the saved settings, and asks whether to keep the past checks.
+# Guard & Guide (Windows): removes the app. Started by "Uninstall Guard and Guide.exe" (the list of
+# installed apps in Windows Settings), as administrator, from a copy of these scripts in a folder of
+# its own, so the install folder can go; that copy is removed at the end. It asks once, in a window
+# like the installer's (QacInstallWindow.ps1), then removes the program, the Start menu shortcut, the
+# reminder, the saved settings and the entry in the list. The past checks are kept unless the person
+# says otherwise.
 #
-#   -KeepChecks     keep the past checks (no question)
-#   -RemoveChecks   remove the past checks too (no question)
-#   -Quiet          show no windows (tests); without -KeepChecks the checks are removed
+#   -Quiet          no window (tests); the past checks are removed too, except with -KeepChecks
+#   -KeepChecks     with -Quiet: keep the past checks
+#   -RemoveChecks   in the window, the box that keeps the past checks starts without its tick
+#   -AutoStart      development and tests: press Remove by itself and close the window when it is done
+#   -Preview <page> development: show one page of the window (ask, working, done, done-left, error)
+#   -SavePng <file> with -Preview: save the window as a picture and exit
 #
-# Exit codes: 0 removed, 2 cancelled, 3 failed (a message said why); with -Quiet a failure is 1.
-# Pure ASCII.
+# Exit codes: 0 removed, 2 cancelled, 3 failed or not all of it could be removed (the window said
+# why); with -Quiet a failure is 1. Pure ASCII.
 param(
     [switch]$KeepChecks,
     [switch]$RemoveChecks,
-    [switch]$Quiet
+    [switch]$Quiet,
+    [switch]$AutoStart,
+    [string]$Preview,
+    [string]$SavePng
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'QacInstallCommon.ps1')
-
-if ($Quiet) {
-    try {
-        $r = Invoke-QacUninstall ([bool]$KeepChecks) $null
-        foreach ($w in $r.warnings) { Write-Output ('Warning: ' + $w) }
-        Write-Output 'Removed.'
-        exit 0
-    } catch {
-        Write-Output ('Failed: ' + $_.Exception.Message)
-        exit 1
-    }
-}
-
-Add-Type -AssemblyName PresentationFramework
-$title = 'Remove Guard & Guide'
-$keep = [bool]$KeepChecks
-if (-not $KeepChecks -and -not $RemoveChecks) {
-    $q = [Windows.MessageBox]::Show("This removes Guard & Guide from this computer.`n`nDo you want to keep your past computer checks, in case you install it again later?`n`nYes: remove the program but keep my past checks.`nNo: remove everything.", $title, 'YesNoCancel', 'Question')
-    if ($q -eq 'Cancel') { exit 2 }
-    $keep = ($q -eq 'Yes')
-}
+$Source = Get-QacSourceRoot $PSScriptRoot
+$notRemoved = 'It could not be removed'
+$again = 'Restart the computer, then remove it again: open Windows Settings, then Apps, then Installed apps (on Windows 10: Apps & features).'
+$code = 1
 try {
-    $r = Invoke-QacUninstall $keep $null
-    $text = 'Guard & Guide has been removed.'
-    if ($keep) { $text += "`n`nYour past checks were kept." }
-    if ($r.warnings.Count) { $text += "`n`nA few things could not be removed:`n- " + ($r.warnings -join "`n- ") }
-    [void][Windows.MessageBox]::Show($text, $title, 'OK', 'Information')
-    exit 0
-} catch {
-    [void][Windows.MessageBox]::Show("It could not be removed.`n`n" + $_.Exception.Message, $title, 'OK', 'Warning')
-    exit 3
+    if ($Quiet) {
+        try {
+            $r = Invoke-QacUninstall ([bool]$KeepChecks) $null
+            foreach ($w in $r.warnings) { Write-Output ('Warning: ' + $w) }
+            if ($r.done) { Write-Output 'Removed.'; $code = 0 } else { Write-Output ('Not fully removed yet. ' + $again) }
+        } catch { Write-Output ('Failed: ' + $_.Exception.Message) }
+    } else {
+        . (Join-Path $PSScriptRoot 'QacInstallWindow.ps1')
+        $win.Title = 'Remove Guard & Guide'
+        (El 'HeadSub').Text = 'Version ' + $script:QacVersion
+        (El 'WelcomeTitle').Text = 'Remove Guard & Guide?'
+        (El 'WelcomeIntro').Text = 'This removes the program, its Start menu shortcut and its reminder. Your own files are not touched. Updates and programs that you installed with it stay.'
+        $ask = ($Preview -or (Test-QacHasChecks (Get-QacPaths)))
+        if ($ask) { (El 'OptionCard').Visibility = 'Visible' }
+        (El 'OptionCheck').Content = 'Keep my past checks, in case I install it again'
+        (El 'OptionCheck').IsChecked = ($ask -and -not $RemoveChecks)
+        Set-QacButtons 'Remove' 'Cancel'
+        Show-Page 'Welcome'
+
+        function Show-Removed($result) {
+            if ($result.done) {
+                Show-QacDone 'done' 'Guard & Guide has been removed' $(if ($result.keptChecks) { 'Your past checks were kept on this computer.' } else { '' }) $result.warnings
+                $state.exit = 0
+            } else {
+                (El 'WarnTitle').Text = 'What is left'
+                Show-QacDone 'attention' 'Guard & Guide is not fully removed yet' $again $result.warnings
+                $state.exit = 3
+            }
+            Set-QacButtons '' 'Close'
+        }
+
+        function Start-Remove {
+            Start-QacWork 'Removing' { Invoke-QacUninstall $a.keep $report } @{ keep = [bool](El 'OptionCheck').IsChecked } { param($result) Show-Removed $result } { param($message) Show-QacError $notRemoved $message } $again
+        }
+
+        (El 'BtnPrimary').Add_Click({ Start-Remove })
+        if ($AutoStart) { $win.Add_ContentRendered({ if ($state.page -eq 'welcome') { Start-Remove } }) }
+
+        switch ($Preview) {
+            'working' { Show-Page 'Working'; (El 'WorkTitle').Text = 'Removing'; (El 'Bar').Value = 40; (El 'WorkStep').Text = 'Removing the program'; Set-QacButtons '' '' }
+            'done' { Show-Removed @{ done = $true; keptChecks = $true; warnings = @() } }
+            'done-left' { Show-Removed @{ done = $false; warnings = @('Some of the program''s files could not be removed from C:\Program Files\Guard and Guide.') } }
+            'error' { Show-QacError $notRemoved 'Guard & Guide is open. Close it, then try again.' }
+        }
+        if ($Preview -and $SavePng) { Save-QacPicture $SavePng; $code = 0 }
+        else { [void]$win.ShowDialog(); $code = $state.exit }
+    }
+} finally {
+    Remove-QacTempCopy $Source
 }
+exit $code

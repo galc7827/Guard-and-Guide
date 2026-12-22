@@ -1,6 +1,6 @@
-# Guard & Guide, for development: builds "apps\windows\bin\Guard and Guide.exe" from
-# QacLauncher.cs, with the .NET Framework 4 compiler that Windows includes, and writes
-# built.sha256, which the tests check, so a changed source cannot be left with an old program.
+# Guard & Guide, for development: builds "apps\windows\bin\Guard and Guide.exe" from QacLauncher.cs
+# and Dialogs.cs, with the .NET Framework 4 compiler that Windows includes, and writes built.sha256,
+# which the tests check, so a changed source cannot be left with an old program.
 # The icon is apps\brand\qac.ico.
 #   powershell -ExecutionPolicy Bypass -File tools\qac-launcher\build.ps1 [-Sign]
 # -Sign: signs the program (tools\signing\sign-windows.ps1) before built.sha256 is written. For a
@@ -21,7 +21,7 @@ $ico = Join-Path $repo $icoRel
 
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-& $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$exe" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $here 'QacLauncher.cs')
+& $csc /nologo /target:winexe /platform:anycpu /optimize+ /warnaserror+ "/out:$exe" "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $here 'QacLauncher.cs') (Join-Path $here 'Dialogs.cs')
 if ($LASTEXITCODE) { throw "csc failed ($LASTEXITCODE)." }
 if ($Sign) { & (Join-Path $repo 'tools\signing\sign-windows.ps1') -Files $exe }
 
@@ -37,6 +37,7 @@ $lines = @(
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-launcher/app.manifest'
     (Get-Sha $ico $false) + '  ' + $icoRel
     (Get-Sha $exe $false) + '  apps/windows/bin/Guard and Guide.exe'
+    (Get-Sha (Join-Path $here 'Dialogs.cs') $true) + '  tools/qac-launcher/Dialogs.cs'
 )
 [IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")
 Write-Host "Built $exe"

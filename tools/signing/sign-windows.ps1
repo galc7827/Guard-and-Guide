@@ -107,7 +107,8 @@ $keepPath = $env:PSModulePath
 try {
     foreach ($n in $serviceVars) { [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
     $env:PSModulePath = $modules + ';' + (Join-Path $PSHOME 'Modules') + ';' + (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules')
-    & $signtool sign /v /fd SHA256 /tr 'http://timestamp.acs.microsoft.com' /td SHA256 /dlib $dlib /dmdf $config $targets
+    # /d: the name that Windows shows when it asks for permission.
+    & $signtool sign /v /d 'Guard & Guide' /fd SHA256 /tr 'http://timestamp.acs.microsoft.com' /td SHA256 /dlib $dlib /dmdf $config $targets
 }
 finally {
     $env:PSModulePath = $keepPath

@@ -58,7 +58,7 @@ enum { kAiCourse = 0, kAiProof = 1, kAiStudents = 2, kAiTeachers = 3 };
   NSView *col = self.col;
   CGFloat pad = 28, iw = QW - 2 * pad;
   CGFloat y = [self heading:@"Learn about AI"
-                        sub:@"A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it."
+                        sub:@"A free online course, paid for by the Government of Canada, explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it."
                           y:0];
   y += 24;
 
@@ -114,7 +114,8 @@ enum { kAiCourse = 0, kAiProof = 1, kAiStudents = 2, kAiTeachers = 3 };
   NSTextField *t3 = QText(c3, @"Is it really from the Government of Canada?", QSignFont(22), QC(kQInk), pad + 36, 24, iw - 36);
   NSTextField *x3 = QText(c3, @"Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.",
     QF(16, NO), QC(kQText2), pad, NSMaxY(t3.frame) + 12, iw);
-  CGFloat by3 = NSMaxY(x3.frame) + 20;
+  NSTextField *s3 = QText(c3, @"Guard & Guide is not part of the Government of Canada or of Amii. This page only points you to their course.", QF(16, NO), QC(kQText2), pad, NSMaxY(x3.frame) + 10, iw);
+  CGFloat by3 = NSMaxY(s3.frame) + 20;
   [self aiButton:@"See the Government of Canada page" style:1 link:kAiProof in:c3 x:pad y:by3];
   NSTextField *n3 = QText(c3, @"Opens ised-isde.canada.ca in your web browser.", QF(13, NO), QC(kQText4), pad, by3 + kQBtnH + 10, iw);
   CGFloat wb = QWhatToDo(c3, @"Good to know:", @"Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.",
@@ -167,7 +168,7 @@ enum { kAiCourse = 0, kAiProof = 1, kAiStudents = 2, kAiTeachers = 3 };
 
   // ---- at the bottom: what the buttons do, and do not do
   QMakeLineIcon(col, @"lock", kQText4, 0, y + 1, 16);
-  NSTextField *pv = QLine(col, @"The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.", QF(13, NO), QC(kQText4), 24, y, QW - 24, NSTextAlignmentLeft);
+  NSTextField *pv = QText(col, @"The web buttons only open the pages named on them. Nothing from this computer is sent anywhere.", QF(13, NO), QC(kQText4), 24, y, QW - 24);
   [self endColumn:NSMaxY(pv.frame)];
 }
 

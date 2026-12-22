@@ -14,7 +14,7 @@
 //   tasks CHOICES PLAN    the plan, checked against the choices, one task per line
 //   merge UPDATEJSON RUN  update.json with the run added (fails if UPDATEJSON is unreadable)
 //   log UPDATEJSON        update.json on one line, or null if it cannot be read
-//   appupdates APPS INDEX OSVERSION [OUTDATED]
+//   appupdates APPS INDEX OSVERSION [OUTDATED [ARCH [RULES]]]
 //                         the check's program updates (Homebrew's, then newer versions of
 //                         every other app from Homebrew's public cask index), one per line
 //
@@ -142,9 +142,12 @@ function tupleCmp(a, b) {
   for (i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
   return a.length === b.length ? 0 : (a.length < b.length ? -1 : 1);
 }
+// A build number beside a small number says nothing (16.115.26112915 and Word's 16.115.1): compared up to there.
 function newerThanInstalled(latest, installed) {
-  var have = verNums(installed), all = verNums(latest), n = have.length;
+  var have = verNums(installed), all = verNums(latest), n = have.length, i;
   if (n === 2 && all.length >= 3 && all[2] < 100) { n = 3; have = have.concat([0]); }
+  for (i = 1; i < n && i < all.length; i++) if (all[i] >= 100000 && have[i] < 1000) n = i;
+  have = have.slice(0, n);
   var want = all.slice(0, n);
   return have.length > 0 && want.length > 0 && tupleCmp(want, have) > 0;
 }
@@ -261,15 +264,16 @@ function endOf(spec) {
   var t = Date.parse(String(spec || '') + 'T23:59:59Z');
   return isNaN(t) ? null : t;
 }
-function frozenBrowser(appName, rules, osVersion, ref) {
-  var full = browserName(appName);
-  if (full === 'Safari' || !isBrowserApp(appName, full)) return false;
-  var lims = obj(obj(rules.browserLimits).macos), osv = macKey(osVersion), list = lims[full], i, lim = null, extra;
+// The last version of this browser for this macOS (its line in browserLimits), or null when the newest one runs here.
+function browserLimit(appName, rules, osVersion) {
+  var full = browserName(appName), lims = obj(obj(rules.browserLimits).macos), osv = macKey(osVersion), list = lims[full];
+  if (full === 'Safari' || !isBrowserApp(appName, full)) return null;
   if (!list && arr(rules.chromiumBrowsers).indexOf(full) >= 0) list = lims['Google Chrome'];
-  if (!isArr(list) || osv === null) return false;
-  for (i = 0; i < list.length; i++) if (isArr(list[i]) && cmpVer(osv, list[i][0]) <= 0) { lim = list[i]; break; }
+  return osv === null ? null : find(arr(list), function (x) { return isArr(x) && cmpVer(osv, x[0]) <= 0; }) || null;
+}
+function frozenBrowser(appName, rules, osVersion, ref) {
+  var lim = browserLimit(appName, rules, osVersion), extra = obj(lim && lim[3]);
   if (!lim) return false;
-  extra = obj(lim[3]);
   // Firefox ESR: still updated (to its ESR line) until the date the KB gives.
   if (extra.esr && ref !== null && endOf(extra.until) !== null && ref <= endOf(extra.until)) return false;
   return true;
@@ -314,11 +318,11 @@ function caskAppFiles(c) {
     if (apps.length) {
       var target = find(apps, function (v) { return isObj(v) && typeof v.target === 'string'; });
       var n = String(target ? target.target : (typeof apps[0] === 'string' ? apps[0] : '')).replace(/^.*\//, '');
-      if (/\.app$/i.test(n)) out.push(n);
+      if (/\.app$/i.test(n) && out.indexOf(n) < 0) out.push(n);
     }
     arr(art.uninstall).forEach(function (u) {
       arr(isObj(u) ? u['delete'] : null).forEach(function (d) {
-        if (typeof d === 'string' && /^\/Applications\/[^\/*]+\.app$/.test(d)) out.push(d.slice(14));
+        if (typeof d === 'string' && /^\/Applications\/[^\/*]+\.app$/.test(d) && out.indexOf(d.slice(14)) < 0) out.push(d.slice(14));
       });
     });
   });
@@ -374,83 +378,70 @@ function caskFloor(c) {
   var m = obj(obj(c.depends_on).macos), f = arr(m['>='])[0];
   return typeof f === 'string' && /^\d+(\.\d+)*$/.test(f) ? f : '';
 }
-// Homebrew names older macOS versions in a cask's "variations" (big_sur, arm64_monterey, ...) when
-// they need an older version of the app. The version for this Mac: { version, held }, or null
-// when there are none. A Mac older than every macOS named there gets none of them, and the newest
-// version is held back: it needs a newer macOS (calibre 9 offers nothing for macOS 10.12).
-var MACOS_NAMES = { el_capitan: '10.11', sierra: '10.12', high_sierra: '10.13', mojave: '10.14', catalina: '10.15',
-  big_sur: '11', monterey: '12', ventura: '13', sonoma: '14', sequoia: '15', tahoe: '26' };
-function macosName(v) {
-  var n = verNums(v), k;
-  if (!n.length) return '';
-  for (k in MACOS_NAMES) {
-    if (!Object.prototype.hasOwnProperty.call(MACOS_NAMES, k)) continue;
-    var m = verNums(MACOS_NAMES[k]);
-    if (m[0] === n[0] && (m.length < 2 || m[1] === n[1])) return k;
-  }
-  return '';
+// The version of a cask for this Mac: { version, blocked, unsure }. Its "version" is for Apple silicon; under
+// "variations" is what is different, by macOS, on an Intel Mac (big_sur, ...) and on an older macOS with
+// Apple silicon (arm64_big_sur, ...): often only the download, sometimes an older version. No macOS before
+// 11 is named there. A Mac older than that is blocked, as below a cask's floor, when macOS 11 already needs an
+// older version (calibre 9 on macOS 10.12); else nothing says whether the version runs there: unsure.
+var MACOS_NAMES = { '11': 'big_sur', '12': 'monterey', '13': 'ventura', '14': 'sonoma', '15': 'sequoia', '26': 'tahoe', '27': 'golden_gate' };
+function caskForMac(c, osVersion, arm) {
+  var old = cmpVer(osVersion, '11') < 0, floor = caskFloor(c), top = str(c.version).split(',')[0];
+  var own = str(obj(obj(c.variations)[(arm ? 'arm64_' : '') + MACOS_NAMES[old ? '11' : verNums(osVersion)[0]]]).version).split(',')[0];
+  if (!/^\d/.test(own)) own = top;
+  return { version: old ? top : own, blocked: (old && own !== top) || !!(floor && cmpVer(osVersion, floor) < 0), unsure: old && !floor && own === top };
 }
-function caskForMac(c, osVersion) {
-  var vars = obj(c.variations), named = {}, oldest = '', k, here;
-  for (k in vars) {
-    if (!Object.prototype.hasOwnProperty.call(vars, k)) continue;
-    var name = k.replace(/^(arm64|x86_64)_/, '');
-    if (!Object.prototype.hasOwnProperty.call(MACOS_NAMES, name)) continue;
-    if (!named[name] || k === name) named[name] = obj(vars[k]);
-    if (!oldest || cmpVer(MACOS_NAMES[name], MACOS_NAMES[oldest]) < 0) oldest = name;
-  }
-  if (!oldest || !verNums(osVersion).length) return null;
-  here = macosName(osVersion);
-  if (here && named[here]) return { version: str(named[here].version).split(',')[0], held: false };
-  if (cmpVer(osVersion, MACOS_NAMES[oldest]) < 0) return { version: str(c.version).split(',')[0], held: true };
-  return null;
+
+// The casks that may be app A, from the ones that put an app of its name in /Applications: without "@" (not a
+// beta or an old line), then the ones that quit its bundle id when uninstalled, then the ones for it alone
+// (microsoft-teams, not the Office package it is in). Firefox's ESR line, whose version has a second number
+// (153.9.0; 162.0.1 is the usual Firefox), has a cask of its own, and is never compared with another.
+function casksFor(a, list) {
+  function keep(fn) { var l = list.length > 1 ? list.filter(fn) : []; if (l.length) list = l; }
+  if (lc(a.file) === 'firefox.app' && (/esr/i.test(str(a.version)) || verNums(a.version)[1] > 0)) return list.filter(function (x) { return x.token === 'firefox@esr'; });
+  keep(function (x) { return x.token.indexOf('@') < 0; });
+  keep(function (x) { return x.quits.indexOf(lc(a.bundleId)) >= 0; });
+  keep(function (x) { return x.alone; });
+  return list;
 }
 
 // For every app instead of a fixed list: which apps
 // Homebrew's public cask index (formulae.brew.sh/api/cask.json) has a newer version of. Used by
-// the update step (choices) and the check (appupdates), so both say the same. apps: [{ file: 'Firefox.app', version, bundleId, ... }]. Returns one entry per app with
-// exactly one matching cask that is newer: { app, token, version, floor, blocked }, where blocked
-// means the newest version needs a newer macOS than osVersion. When several casks put an app of
-// that name in /Applications, ones without "@" (not a beta or old line) are preferred, then the
-// one that quits the app's bundle id when uninstalled; still more than one means no answer.
-function indexMatches(apps, index, osVersion) {
+// the update step (choices) and the check (appupdates), so both say the same. apps: [{ file: 'Firefox.app', version, bundleId, ... }]. Returns one entry per app that a
+// newer version was found for: { app, token, version, floor, blocked, unsure }, where blocked means that
+// version needs a newer macOS than osVersion, and unsure that it is not known whether it is one for
+// this app and this Mac. When more than one cask is left for an app (Zoom and Zoom for IT admins, two
+// LibreOffice lines), the lowest version counts, and it is not known which cask the app is (simple: '').
+function indexMatches(apps, index, osVersion, arm) {
   var want = {}, cand = {}, out = [];
-  arr(apps).forEach(function (a) { if (isObj(a) && a.file && a.version) want['$' + lc(a.file)] = a; });
+  arr(apps).forEach(function (a) { if (isObj(a) && a.file && a.version) { var k = '$' + lc(a.file); (want[k] = want[k] || []).push(a); } });
   arr(index).forEach(function (c) {
     if (!isObj(c) || !safeToken(c.token) || c.deprecated === true || c.disabled === true) return;
-    var v = str(c.version).split(',')[0], forMac = caskForMac(c, osVersion), floor = caskFloor(c), held = false;
-    if (forMac) {
-      held = forMac.held;
-      if (/^\d/.test(forMac.version)) v = forMac.version;
-    }
-    if (!/^\d/.test(v)) return;
-    caskAppFiles(c).forEach(function (f) {
+    var files = caskAppFiles(c), mac = caskForMac(c, osVersion, arm);
+    if (!/^\d/.test(mac.version)) return;
+    files.forEach(function (f) {
       var k = '$' + lc(f);
       if (!want[k]) return;
-      (cand[k] = cand[k] || []).push({ token: c.token, version: v, floor: floor, held: held, quits: caskQuits(c), simple: caskSimple(c) });
+      (cand[k] = cand[k] || []).push({ token: c.token, version: mac.version, floor: caskFloor(c), blocked: mac.blocked, unsure: mac.unsure, alone: files.length === 1, quits: caskQuits(c), simple: caskSimple(c) });
     });
   });
   Object.keys(cand).forEach(function (k) {
-    var a = want[k], list = cand[k], plain = list.filter(function (x) { return x.token.indexOf('@') < 0; });
-    if (plain.length) list = plain;
-    if (list.length > 1 && a.bundleId) {
-      var same = list.filter(function (x) { return x.quits.indexOf(lc(a.bundleId)) >= 0; });
-      if (same.length) list = same;
-    }
-    if (list.length !== 1) return;
-    var x = list[0];
-    // A build number (5071136) is not comparable with a version (1.0.12): no answer.
-    if ((str(x.version).indexOf('.') < 0) !== (str(a.version).indexOf('.') < 0)) return;
-    if (!newerThanInstalled(x.version, a.version)) return;
-    out.push({ app: a, token: x.token, version: clean(x.version, 60), floor: x.held ? '' : x.floor, blocked: x.held || !!(x.floor && cmpVer(osVersion, x.floor) < 0), simple: x.simple, quits: x.quits });
+    want[k].forEach(function (a) {
+      // A build number (5071136) is not comparable with a version (1.0.12): no answer.
+      var list = casksFor(a, cand[k]).filter(function (x) { return (str(x.version).indexOf('.') < 0) === (str(a.version).indexOf('.') < 0); });
+      list.sort(function (x, y) { return cmpVer(x.version, y.version); });
+      var x = find(list, function (y) { return newerThanInstalled(y.version, a.version); });
+      if (!x) return;
+      out.push({ app: a, token: x.token, version: clean(x.version, 60), floor: x.floor, blocked: x.blocked, unsure: x.unsure || x !== list[0], simple: list.length === 1 ? x.simple : '', quits: x.quits });
+    });
   });
   return out;
 }
 
-// appupdates APPS INDEX OSVERSION [OUTDATED]: the check's program updates.
+// appupdates APPS INDEX OSVERSION [OUTDATED [ARCH [RULES]]]: the check's program updates.
 // APPS is the app scan ([{name, file, version, bundleId, signer}]), INDEX Homebrew's public cask
-// index, OUTDATED what `brew outdated --json=v2` said ("-" when missing). Prints "OK", whether
-// Homebrew's answer and the index could be read (1 or 0), then one line per program:
+// index, OUTDATED what `brew outdated --json=v2` said ("-" when missing), ARCH the processor (arm64 or
+// x86_64), RULES rules.json. Prints "OK", whether Homebrew's answer and the index could be read (1 or
+// 0) and how many apps could not be compared with their newest version, then one line per program:
 //   U US kind US name US id US version US available
 // kind formula or cask (from Homebrew, which wins for what it installed) or app (from the index,
 // id = its cask name). Apple's own apps and App Store apps are left to Apple's updates. A cask
@@ -461,9 +452,10 @@ function appUpdates(argv) {
   var index = parseJson(readText(opt(argv[1]), 134217728));
   var osVersion = String(argv[2] || '');
   var outdated = parseJson(readText(opt(argv[3]), 8388608));
+  var rules = obj(parseJson(readText(opt(argv[5]))));
   var brewOk = isObj(outdated) && (isArr(outdated.formulae) || isArr(outdated.casks));
   var indexOk = isArr(index) && index.length > 0;
-  var lines = [], brewCasks = {}, brewFiles = {}, n = 0, byToken = {};
+  var lines = [], brewCasks = {}, brewFiles = {}, n = 0, unsure = 0, byToken = {};
   if (indexOk) index.forEach(function (c) { if (isObj(c) && typeof c.token === 'string') byToken['$' + c.token] = c; });
   // The scanned app a cask installed: by the cask's app files, else by its name.
   function caskApp(token) {
@@ -499,15 +491,18 @@ function appUpdates(argv) {
   if (indexOk) {
     // The apps of the casks Homebrew already listed.
     index.forEach(function (c) { if (isObj(c) && brewCasks[c.token]) caskAppFiles(c).forEach(function (f) { brewFiles['$' + lc(f)] = true; }); });
+    // (A browser with a last version for this macOS is judged by that, under the report's Web browsers.)
     var mine = apps.filter(function (a) {
       return isObj(a) && a.name && a.version && !/^com\.apple\./.test(str(a.bundleId)) && a.signer !== 'Apple' && a.signer !== 'App Store' && validName(str(a.file).replace(/\.app$/i, '')) &&
-        /\.app$/i.test(str(a.file)) && !brewFiles['$' + lc(a.file)];
+        /\.app$/i.test(str(a.file)) && !brewFiles['$' + lc(a.file)] && !browserLimit(a.name, rules, osVersion);
     });
-    var found = indexMatches(mine, index, osVersion).filter(function (m) { return !m.blocked && !brewCasks[m.token]; });
+    var found = indexMatches(mine, index, osVersion, argv[4] === 'arm64').filter(function (m) { return !m.blocked && !brewCasks[m.token]; });
+    unsure = found.filter(function (m) { return m.unsure; }).length;
+    found = found.filter(function (m) { return !m.unsure; });
     found.sort(function (a, b) { return lc(a.app.name) < lc(b.app.name) ? -1 : lc(a.app.name) > lc(b.app.name) ? 1 : 0; });
     found.slice(0, 300 - n).forEach(function (m) { line('app', m.app.name, m.token, m.app.version, m.version); });
   }
-  return ['OK', brewOk ? '1' : '0', indexOk ? '1' : '0'].join(US) + '\n' + (lines.length ? lines.join('\n') + '\n' : '');
+  return ['OK', brewOk ? '1' : '0', indexOk ? '1' : '0', String(unsure)].join(US) + '\n' + (lines.length ? lines.join('\n') + '\n' : '');
 }
 
 // ------------------------------------------------------- Microsoft AutoUpdate
@@ -838,11 +833,12 @@ function choices(argv) {
   if (indexChecked) {
     var mine = [];
     rows.forEach(function (r) {
-      if (r.source === 'app' && r.path && r.version && !r.updater && !r.caskId && !r.store && !noUpdate(r)) mine.push({ row: r, file: r.path.replace(/^.*\//, ''), version: r.version, bundleId: r.bundleId });
+      if (r.source === 'app' && r.path && r.version && !r.updater && !r.caskId && !r.store && !noUpdate(r) && !browserLimit(r.name, rules, os.version)) mine.push({ row: r, file: r.path.replace(/^.*\//, ''), version: r.version, bundleId: r.bundleId });
     });
-    indexMatches(mine, index, os.version).forEach(function (m) {
+    indexMatches(mine, index, os.version, dev.arch === 'arm64').forEach(function (m) {
       if (m.blocked) { m.app.row.how = 'The newest version (' + m.version + ') needs ' + (m.floor ? 'macOS ' + m.floor + ' or later.' : 'a newer macOS than this Mac has.'); return; }
       var row = m.app.row;
+      if (m.unsure) { row.how = 'There may be a newer version. ' + selfHow(row); return; }
       row.available = m.version;
       row.newer = true;
       // The report names it under Program updates: suggested here too, with how it is updated.
@@ -892,7 +888,8 @@ function choices(argv) {
     }
   });
   rows.forEach(function (r) {
-    if (r.source === 'app' && !r.canUpdate && !r.how && (r.newer || r.store) && !noUpdate(r)) r.how = selfHow(r);
+    // (Also a browser that was not compared with the public list: its last version for this macOS.)
+    if (r.source === 'app' && !r.canUpdate && !r.how && (r.newer || r.store || browserLimit(r.name, rules, os.version)) && !noUpdate(r)) r.how = selfHow(r);
     if (r.frozen && !r.how) r.how = 'No newer version of it runs on this version of macOS.';
     if (r.verdict === 'update' && !r.canUpdate) r.why = r.why + ' Update it from the maker\'s website.';
   });

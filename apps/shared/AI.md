@@ -36,7 +36,7 @@ proof card's text only.)
 ## The page (top to bottom; the words are exact)
 
 Heading: **Learn about AI**
-Under it: A free online course from the Government of Canada explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.
+Under it: A free online course, paid for by the Government of Canada, explains artificial intelligence (AI) in plain words: what it is, how to use it, and how to stay safe with it.
 
 ### Card 1: the course
 - Small caps label: FREE COURSE
@@ -58,6 +58,7 @@ A numbered list (the course's own chapter names, then one line in plain words):
 ### Card 3: Is it really from the Government of Canada?
 - Line icon: shield; title: Is it really from the Government of Canada?
 - Text: Yes. Innovation, Science and Economic Development Canada, a Government of Canada department, lists this course on its own website. The course is made by Amii, the Alberta Machine Intelligence Institute, with funding from the Government of Canada.
+- Then: Guard & Guide is not part of the Government of Canada or of Amii. This page only points you to their course.
 - Button: **See the Government of Canada page** (secondary)
 - Small text under it: Opens ised-isde.canada.ca in your web browser.
 - The paper "What to do" box, lead "Good to know:": Government of Canada websites almost always end in .canada.ca or .gc.ca, with a dot right before, as in www.canada.ca. Check the address at the top of your browser before you trust a page or an email that says it is from the government.

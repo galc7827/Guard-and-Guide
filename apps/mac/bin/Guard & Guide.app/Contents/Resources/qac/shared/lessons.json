@@ -2,11 +2,12 @@
   "version": 1,
   "title": "Scam safety",
   "intro": "Short, practical lessons to help you stay a step ahead of the scams AI is making more convincing. About 3 minutes each.",
-  "startLine": "Start with lesson 1. You can stop any time and pick up where you left off.",
+  "startLine": "Start with lesson 1. You can stop after any lesson and pick up where you left off.",
   "allDoneLine": "You have finished every lesson. Come back any time for a refresher, and share the habits with family and friends.",
   "habitsTitle": "Your safety habits",
   "habitsNote": "One habit from each lesson. Together they help you stay calm, check first and keep your money and accounts safe.",
   "privacyLine": "Your progress is kept only on this computer. Nothing is sent anywhere.",
+  "pictureLabel": "Example of a scam. Not real.",
   "lessons": [
     {
       "id": "ai",
@@ -61,10 +62,10 @@
           "kind": "quiz",
           "question": "An email uses your name, shows your bank's logo and has perfect spelling. Is it safe to use its link?",
           "choices": [
-            "Yes. It looks completely real.",
-            "Not by itself. I would check another way."
+            "Not by itself. I would check another way.",
+            "Yes. It looks completely real."
           ],
-          "answer": 1,
+          "answer": 0,
           "right": "Today anything can be made to look perfect. Open your bank's app or website yourself, or call the number on your card.",
           "wrong": "Looking real is no longer proof: AI makes scam emails flawless. Open your bank's app or website yourself, or call the number on your card."
         }
@@ -161,10 +162,10 @@
           "question": "Your grandson calls, crying. He needs bail money and begs you not to tell anyone. It really sounds like him. What do you do?",
           "choices": [
             "Get the money. It is his voice.",
-            "Hang up and call him on his usual number.",
-            "Stay on the line and do what the lawyer says."
+            "Stay on the line and do what the lawyer says.",
+            "Hang up and call him on his usual number."
           ],
-          "answer": 1,
+          "answer": 2,
           "right": "Calling him back on his own number, or calling his parents, shows the truth in a minute. If he is fine, it was a scam.",
           "wrong": "A voice can be copied and caller ID can be faked. Hang up, then call him on his own number or call his parents."
         }
@@ -346,10 +347,10 @@
             "question": "An email says your Apple Account will be closed today unless you sign in. What is safest?"
           },
           "choices": [
-            "Use the email's Sign in button to check.",
-            "Open the website or app myself."
+            "Open the website or app myself.",
+            "Use the email's Sign in button to check."
           ],
-          "answer": 1,
+          "answer": 0,
           "right": "If something really needs your attention, you will see it when you go there yourself.",
           "wrong": "The button can lead to a fake sign-in page that looks exactly like the real one. Go to the website or app yourself."
         }
@@ -425,10 +426,10 @@
           "kind": "quiz",
           "question": "A sticker on a parking machine says 'Scan to pay quickly'. What is safest?",
           "choices": [
-            "Scan it. It is faster.",
-            "Pay at the machine, or in the parking app I already have."
+            "Pay at the machine, or in the parking app I already have.",
+            "Scan it. It is faster."
           ],
-          "answer": 1,
+          "answer": 0,
           "right": "Stickers are easy to fake. The machine and the app you already have are the safe ways to pay.",
           "wrong": "Fake stickers like this have been found in many Canadian cities. Pay at the machine, or in the parking app you already have."
         }
@@ -641,10 +642,10 @@
             "question": "A website says: 'To verify you are human, open Terminal, press Command + V, then Return.' What do you do?"
           },
           "choices": [
-            "Follow the steps.",
-            "Close the page."
+            "Close the page.",
+            "Follow the steps."
           ],
-          "answer": 1,
+          "answer": 0,
           "right": "Honest websites do not ask you to paste anything into your computer. If you ever did, turn off the internet and ask someone you trust for help.",
           "wrong": "Those steps run a command that can install software to steal your passwords or take control of your computer. Honest websites do not ask for this. Close the page."
         }
@@ -678,6 +679,7 @@
             "Never read a code out to someone who contacted you."
           ],
           "scene": {
+            "label": "Example. Not real.",
             "frame": "phone",
             "title": "Sign-in request",
             "subtitle": "Your email account",
@@ -770,7 +772,7 @@
             }
           ],
           "phone": "1-888-495-8501",
-          "phoneLabel": "Canadian Anti-Fraud Centre, toll-free, Monday to Friday, 10 a.m. to 4:45 p.m. Eastern time"
+          "phoneLabel": "Canadian Anti-Fraud Centre, toll-free, Monday to Friday, 10 a.m. to 4:45 p.m. Eastern time, closed on holidays"
         },
         {
           "kind": "learn",
@@ -785,10 +787,10 @@
           "kind": "quiz",
           "question": "A week later, a company calls. They can recover your lost money for a $500 fee. What do you do?",
           "choices": [
-            "Pay the fee to get the money back.",
-            "Hang up. It is another scam."
+            "Hang up. It is another scam.",
+            "Pay the fee to get the money back."
           ],
-          "answer": 1,
+          "answer": 0,
           "right": "Recovery offers are a common second scam. Report the call to the Anti-Fraud Centre.",
           "wrong": "Recovery offers are a common second scam: the fee is lost too. Hang up and report the call to the Anti-Fraud Centre."
         }

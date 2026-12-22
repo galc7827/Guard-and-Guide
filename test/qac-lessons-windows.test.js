@@ -29,6 +29,7 @@ const run = (body, dataDir, env) => {
     ". '" + path.join(WIN, 'QacCommon.ps1') + "'",
     ". '" + path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1') + "'",
     ". '" + path.join(WIN, 'QacPages.ps1') + "'",
+    ". '" + path.join(WIN, 'QacPasswordPage.ps1') + "'",
     ". '" + PAGE + "'",
     // Every text on a page (a text made of runs is read whole), every button, and the names of the markers.
     'function Read-Lt($el, $list) {',
@@ -47,6 +48,8 @@ const run = (body, dataDir, env) => {
     'function Get-LtTexts($p) { $l = New-Object System.Collections.ArrayList; Read-Lt $p $l; return , $l.ToArray() }',
     'function Get-LtButton($p, [string]$id) { $l = New-Object System.Collections.ArrayList; Read-LtButtons $p $l; foreach ($b in $l) { if ([Windows.Automation.AutomationProperties]::GetAutomationId($b) -eq $id) { return $b } }; return $null }',
     'function Get-LtIds($p) { $l = New-Object System.Collections.ArrayList; Read-LtButtons $p $l; return , @($l | ForEach-Object { [Windows.Automation.AutomationProperties]::GetAutomationId($_) }) }',
+    // The names a screen reader is given: a picture's, a button's.
+    'function Get-LtPicture($p) { $l = New-Object System.Collections.ArrayList; $q = New-Object System.Collections.Queue; $q.Enqueue($p); while ($q.Count) { $e = $q.Dequeue(); if ($e -is [Windows.Controls.GroupBox]) { [void]$l.Add([Windows.Automation.AutomationProperties]::GetName($e)) }; foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$e)) { if ($ch -is [Windows.DependencyObject]) { $q.Enqueue($ch) } } }; return , $l.ToArray() }',
     'function Press-Lt($b) { $b.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }',
     body
   ].join('\n');
@@ -95,7 +98,7 @@ test('every step of every lesson builds and shows its words (and its flags, choi
         Show-QacLessonStep $li $si
         $fl = New-Object System.Collections.ArrayList; Read-LtFlags $p $fl
         $nx = Get-LtButton $p 'Lesson-next'
-        [void]$all.Add(@{ li = $li; si = $si; texts = (Get-LtTexts $p); flags = $fl.ToArray(); ids = (Get-LtIds $p); nextText = [string]$nx.Content; nextOn = [bool]$nx.IsEnabled })
+        [void]$all.Add(@{ li = $li; si = $si; texts = (Get-LtTexts $p); pictures = (Get-LtPicture $p); flags = $fl.ToArray(); ids = (Get-LtIds $p); nextText = [string]$nx.Content; nextOn = [bool]$nx.IsEnabled })
       }
     }
     ConvertTo-Json -Compress -Depth 5 -InputObject @($all.ToArray())`, dir);
@@ -129,6 +132,13 @@ test('every step of every lesson builds and shows its words (and its flags, choi
     for (const a of step.actions || []) { has(a.title); has(a.text); }
     if (step.phone) { has(step.phone); has(step.phoneLabel); }
     if (step.scene) for (const w of sceneWords(step.scene)) has(w);
+    // A picture says above it that it is an example, before any of its words, and so does its name.
+    if (step.scene) {
+      const label = step.scene.label || LESSONS.pictureLabel;
+      assert.equal(r.texts.filter((t) => t === label).length, 1, where + ': the band');
+      assert.ok(r.texts.indexOf(label) < r.texts.indexOf(step.scene.title), where + ': the band comes first in the picture');
+      assert.deepEqual(r.pictures, [(label === LESSONS.pictureLabel ? 'Picture, example of a scam, not real: ' : 'Picture, example, not real: ') + step.scene.title], where + ': its name');
+    } else assert.deepEqual(r.pictures, [], where + ': no picture');
     // A flag has its marker in the picture and its number beside its explanation.
     const flagged = (step.scene ? step.scene.items : []).filter((i) => i.flag).length;
     assert.equal(r.flags.length, flagged + (step.flags || []).length, where + ': markers in the picture and beside the explanations');
@@ -190,7 +200,8 @@ test('a quiz pick: the right answer turns green with a tick, a wrong pick red wi
     $before = @{ texts = (Get-LtTexts $p); next = [bool](Get-LtButton $p 'Lesson-next').IsEnabled; box = [string]$script:QacLs.quizBox.Visibility }
     Press-Lt (Get-LtButton $p 'Lesson-choice-${pick}')
     $after = @{ texts = (Get-LtTexts $p); next = [bool](Get-LtButton $p 'Lesson-next').IsEnabled; box = [string]$script:QacLs.quizBox.Visibility; picked = $script:QacLs.picked
-      choices = @(0..${step.choices.length - 1} | ForEach-Object { $b = Get-LtButton $p ('Lesson-choice-' + $_); @{ enabled = [bool]$b.IsEnabled; bg = [string]$b.Background; edge = [string]$b.BorderBrush; mark = $(if ($b.Tag.mark.Content) { [string][Windows.Automation.AutomationProperties]::GetName($b.Tag.mark.Content) } else { '' }) } }) }
+      choices = @(0..${step.choices.length - 1} | ForEach-Object { $b = Get-LtButton $p ('Lesson-choice-' + $_); @{ enabled = [bool]$b.IsEnabled; bg = [string]$b.Background; edge = [string]$b.BorderBrush; mark = $(if ($b.Tag.mark.Content) { [string][Windows.Automation.AutomationProperties]::GetName($b.Tag.mark.Content) } else { '' }); name = [Windows.Automation.AutomationProperties]::GetName($b) } })
+      said = [Windows.Automation.AutomationProperties]::GetName($script:QacLs.quizBox.Child); live = [string][Windows.Automation.AutomationProperties]::GetLiveSetting($script:QacLs.quizBox.Child) }
     # A second press changes nothing.
     Press-Lt (Get-LtButton $p 'Lesson-choice-${step.answer}')
     $again = $script:QacLs.picked
@@ -208,10 +219,49 @@ test('a quiz pick: the right answer turns green with a tick, a wrong pick red wi
     else assert.equal(c.mark, '');
   });
   assert.equal(wrong.again, wrongPick, 'one pick only');
+  // The same in words, for a screen reader.
+  assert.deepEqual(wrong.after.choices.map((c) => c.name), step.choices.map((c, i) => c + (i === step.answer ? ' Right answer.' : i === wrongPick ? ' Your answer, not right.' : '')));
+  assert.equal(wrong.after.said, 'Not quite. ' + step.wrong);
+  assert.equal(wrong.after.live, 'Polite', 'and it is read out');
   const right = run(body(step.answer), tmp());
   assert.ok(right.after.texts.some((t) => t.startsWith('Right.') && t.includes(step.right)), 'Right. and the file\'s explanation');
   assert.ok(!right.after.texts.some((t) => t.includes(step.wrong)));
+  assert.equal(right.after.said, 'Right. ' + step.right);
+  assert.deepEqual(right.after.choices.map((c) => c.name), step.choices.map((c, i) => c + (i === step.answer ? ' Right answer.' : '')));
   right.after.choices.forEach((c, i) => { assert.equal(c.enabled, false); assert.equal(c.mark, i === step.answer ? 'Good' : ''); });
+});
+
+test('the keyboard focus stays with the lesson: on each new title, two Tabs from Next', { skip, timeout: 180000 }, () => {
+  const lesson = LESSONS.lessons[0];
+  assert.deepEqual(lesson.steps.map((s) => s.kind), ['learn', 'learn', 'quiz']);
+  const out = run(`
+    # A window off the screen: the focus only works in one. A button stands for the sidebar.
+    $w = New-Object Windows.Window
+    $w.WindowStyle = 'None'; $w.ShowInTaskbar = $false; $w.ShowActivated = $false; $w.WindowStartupLocation = 'Manual'
+    $w.Left = -20000; $w.Top = -20000; $w.Width = 1100; $w.Height = 700
+    $all = New-Object Windows.Controls.DockPanel
+    $side = New-Object Windows.Controls.Button; $side.Content = 'Scam safety'; [void]$all.Children.Add($side)
+    $p = New-Object Windows.Controls.StackPanel; [void]$all.Children.Add($p)
+    $w.Content = $all
+    $w.Show(); [void]$side.Focus()
+    $seen = New-Object System.Collections.ArrayList
+    function Note-Focus { $e = [Windows.Input.Keyboard]::FocusedElement; [void]$seen.Add($(if ($e -is [Windows.Controls.TextBlock]) { $e.Text } elseif ($e -is [Windows.Controls.Button]) { 'button ' + $(if ($e.Content -is [string]) { $e.Content } else { [Windows.Automation.AutomationProperties]::GetName($e) }) } else { [string]$e })) }
+    function Step-Tab { [void][Windows.Input.Keyboard]::FocusedElement.MoveFocus((New-Object Windows.Input.TraversalRequest([Windows.Input.FocusNavigationDirection]::Next))) }
+    Show-QacLessonsPage $p; Note-Focus
+    Press-Lt (Get-LtButton $p 'Lessons-primary'); Note-Focus; Step-Tab; Step-Tab; Note-Focus
+    Press-Lt (Get-LtButton $p 'Lesson-next'); Note-Focus
+    Press-Lt (Get-LtButton $p 'Lesson-next'); Note-Focus; Step-Tab; Note-Focus
+    Press-Lt (Get-LtButton $p 'Lesson-choice-1'); Note-Focus
+    Press-Lt (Get-LtButton $p 'Lesson-back'); Note-Focus
+    Press-Lt (Get-LtButton $p 'Lesson-all'); Note-Focus
+    Complete-QacLesson 0; Note-Focus
+    $habit = [string][Windows.Automation.AutomationProperties]::GetLiveSetting(($p.Children[0].Children | Where-Object { $_ -is [Windows.Controls.Border] }).Child.Child)
+    Press-Lt (Get-LtButton $p 'Lesson-all'); Note-Focus
+    $w.Close()
+    ConvertTo-Json -Compress -InputObject @{ seen = $seen.ToArray(); habit = $habit }`, tmp());
+  assert.deepEqual(out.seen, ['button Scam safety', lesson.steps[0].title, 'button Next', lesson.steps[1].title, lesson.steps[2].question, 'button ' + lesson.steps[2].choices[0], 'button Finish lesson',
+    lesson.steps[1].title, LESSONS.title, 'button Next lesson', LESSONS.title], 'opened from the sidebar the focus stays there; then it goes with the page');
+  assert.equal(out.habit, 'Polite', 'the habit is read out at the end of a lesson');
 });
 
 test('finishing a lesson saves it at once (whole file, nothing else), the finish screen shows the habit, and the home then shows it done', { skip, timeout: 180000 }, () => {
@@ -366,7 +416,7 @@ test('the sidebar: Scam safety is in the Training group (after the TRAINING labe
   assert.equal(item[1], shield);
   assert.match(xaml, /<ScrollViewer x:Name="LessonsScreen" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">\s*<StackPanel x:Name="LessonsPanel" MaxWidth="1000" Margin="40,32,40,48"\/>/);
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
-  assert.match(app, /\. \(\[IO\.Path\]::Combine\(\$PSScriptRoot, 'QacAiPage\.ps1'\)\)\r?\n\. \(\[IO\.Path\]::Combine\(\$PSScriptRoot, 'QacLessonsPage\.ps1'\)\)/);
+  assert.match(app, /\. \(\[IO\.Path\]::Combine\(\$PSScriptRoot, 'QacAiPage\.ps1'\)\)\r?\n[ \t]*\. \(\[IO\.Path\]::Combine\(\$PSScriptRoot, 'QacLessonsPage\.ps1'\)\)/);
   assert.match(app, /\$S\.NavLessons\.Add_Checked\(\{ Invoke-QacNavChecked 'lessons' \}\)/);
   assert.match(app, /\$S\.NavLessons\.Add_Click\(\{ Invoke-QacNavClick 'lessons' \}\)/);
   assert.match(app, /'lessons' \{ \$S\.NavLessons\.IsChecked = \$true \}/);
@@ -376,7 +426,7 @@ test('the sidebar: Scam safety is in the Training group (after the TRAINING labe
   for (const n of ['NavLessons', 'LessonsScreen', 'LessonsPanel']) assert.ok(new RegExp("'" + n + "'").test(app), n + ' is looked up');
   assert.match(app, /\$S\.LessonsScreen, \$S\.SettingsScreen\)/, 'its scroll bar is hidden in a picture taller than the screen, like the others');
   // The preview screens.
-  assert.match(app, /passwords-empty\|ai\|lessons\|lesson\|settings\|(about\|)?dialog/);
+  assert.match(app, /passwords-empty\|ai\|lessons\|lesson\|settings\|about\|score\|dialog/);
   assert.match(app, /'lessons' \{ Show-Page 'lessons'; Show-QacLessonsPage \$S\.LessonsPanel/);
   assert.match(app, /'lesson' \{ Show-Page 'lessons'; Show-QacLessonPreview \$S\.LessonsPanel "\$env:QAC_PREVIEW_LESSON"/);
   // Leaving the page stops its moving picture.

@@ -410,45 +410,86 @@ test('helper appupdates: a Homebrew cask is named by its app, with the app\'s ow
       assert.equal(r.status, 0, r.stderr);
       return r.stdout.trim().split('\n').map((l) => l.split(US));
     };
-    assert.deepEqual(run(index), [['OK', '1', '1'], ['U', 'formula', 'git', 'git', '2.40.0', '2.47.1'], ['U', 'cask', 'Google Chrome', 'google-chrome', '120.0', '131.0'],
+    assert.deepEqual(run(index), [['OK', '1', '1', '0'], ['U', 'formula', 'git', 'git', '2.40.0', '2.47.1'], ['U', 'cask', 'Google Chrome', 'google-chrome', '120.0', '131.0'],
       ['U', 'cask', 'Slack', 'slack', '4.40', '4.41'], ['U', 'cask', 'no-index', 'no-index', '1', '2']]);
     // Offline (no public list): the app is found by its name.
-    assert.deepEqual(run('-'), [['OK', '1', '0'], ['U', 'formula', 'git', 'git', '2.40.0', '2.47.1'], ['U', 'cask', 'Google Chrome', 'google-chrome', '120.0', '131.0'],
+    assert.deepEqual(run('-'), [['OK', '1', '0', '0'], ['U', 'formula', 'git', 'git', '2.40.0', '2.47.1'], ['U', 'cask', 'Google Chrome', 'google-chrome', '120.0', '131.0'],
       ['U', 'cask', 'slack', 'slack', '4.40', '4.41'], ['U', 'cask', 'no-index', 'no-index', '1', '2']]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('helper appupdates: an app whose newer versions need a newer macOS, and a build number, are not updates', () => {
+// What the check finds with the public list only, for apps [name, version, bundle id]: the number of apps that
+// could not be compared, then [entry of the list, the version here, the newer version] for each.
+function newerFor(apps, index, osVersion, arch) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-au-'));
   try {
     const f = (name, v) => { const p = path.join(dir, name); fs.writeFileSync(p, JSON.stringify(v)); return p; };
-    const apps = f('apps.json', [
-      { name: 'calibre', file: 'calibre.app', version: '3.48.0', bundleId: 'net.kovidgoyal.calibre', signer: 'Developer ID: Kovid Goyal' },
-      { name: 'Android File Transfer', file: 'Android File Transfer.app', version: '1.0.12', bundleId: 'com.google.android.mtpviewer', signer: 'Developer ID: Google, Inc.' },
-      { name: 'VLC', file: 'VLC.app', version: '3.0.1', bundleId: 'org.videolan.vlc', signer: 'Developer ID: VideoLAN' }]);
-    // As Homebrew's public list has them (formulae.brew.sh/api/cask.json): versions for older macOS
-    // under "variations", and a cask whose version is a build number.
-    const index = f('index.json', [
-      { token: 'calibre', version: '9.20.0', depends_on: { macos: {} }, artifacts: [{ app: ['calibre.app'] }],
-        variations: { ventura: { version: '9.6.0' }, arm64_ventura: { version: '9.6.0' }, monterey: { version: '7.26.0' }, big_sur: { version: '6.29.0' }, x86_64_linux: { version: '1' } } },
-      { token: 'android-file-transfer', version: '5071136', depends_on: { macos: {} }, artifacts: [{ app: ['Android File Transfer.app'] }] },
-      { token: 'vlc', version: '3.0.21', artifacts: [{ app: ['VLC.app'] }] }]);
-    const run = (osv) => {
-      const r = spawnSync(process.execPath, [HELPER, 'appupdates', apps, index, osv, '-'], { encoding: 'utf8' });
-      assert.equal(r.status, 0, r.stderr);
-      return r.stdout.trim().split('\n').map((l) => l.split(US));
-    };
-    // macOS 10.12: calibre 9 does not run there, and no older version is listed for it.
-    assert.deepEqual(run('10.12.6'), [['OK', '0', '1'], ['U', 'app', 'VLC', 'vlc', '3.0.1', '3.0.21']]);
-    // macOS 12: the version listed for Monterey.
-    assert.deepEqual(run('12.7.6'), [['OK', '0', '1'], ['U', 'app', 'calibre', 'calibre', '3.48.0', '7.26.0'], ['U', 'app', 'VLC', 'vlc', '3.0.1', '3.0.21']]);
-    // macOS 15 (newer than every one listed): the newest.
-    assert.deepEqual(run('15.1'), [['OK', '0', '1'], ['U', 'app', 'calibre', 'calibre', '3.48.0', '9.20.0'], ['U', 'app', 'VLC', 'vlc', '3.0.1', '3.0.21']]);
+    const r = spawnSync(process.execPath, [HELPER, 'appupdates', f('apps.json', apps.map(([name, version, bundleId]) => ({ name, file: name + '.app', version, bundleId: bundleId || 'com.example.app', signer: 'Developer ID: Example' }))),
+      f('index.json', index), osVersion, '-', arch || 'arm64', path.join(ROOT, 'apps', 'core', 'collect', 'rules.json')], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const [head, ...rows] = r.stdout.trim().split('\n').map((l) => l.split(US));
+    assert.deepEqual(head.slice(0, 3), ['OK', '0', '1']);
+    return [+head[3], ...rows.map((x) => [x[3], x[4], x[5]])];
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+// An entry of the public list that puts these apps in place; more: what is different, or added.
+const entry = (token, version, files, more) => Object.assign({ token, version, artifacts: [].concat(files).map((n) => ({ app: [n + '.app'] })) }, more);
+const pkgEntry = (token, version, files, quit) => ({ token, version, artifacts: [{ pkg: [token + '.pkg'] }, { uninstall: [{ quit }] }, { uninstall: [{ delete: [].concat(files).map((n) => '/Applications/' + n + '.app') }] }] });
+
+test('helper appupdates: an app whose newer versions need a newer macOS, and a build number, are not updates', () => {
+  // As Homebrew's public list has them (formulae.brew.sh/api/cask.json): versions for older macOS
+  // under "variations" (never one from before macOS 11), and a cask whose version is a build number.
+  const v = (version) => ({ version });
+  const index = [entry('calibre', '9.20.0', 'calibre', { depends_on: { macos: {} }, variations: { ventura: v('9.6.0'), arm64_ventura: v('9.6.0'), monterey: v('7.26.0'), arm64_monterey: v('7.26.0'),
+    big_sur: v('6.29.0'), arm64_big_sur: v('6.29.0'), x86_64_linux: v('1') } }), entry('android-file-transfer', '5071136', 'Android File Transfer'), entry('vlc', '3.0.21', 'VLC'),
+  entry('zotero', '9.0', 'Zotero', { depends_on: { macos: { '>=': ['10.12'] } } })];
+  const apps = [['calibre', '3.48.0'], ['Android File Transfer', '1.0.12'], ['VLC', '3.0.1'], ['Zotero', '5.0']];
+  const VLC = ['vlc', '3.0.1', '3.0.21'], ZOTERO = ['zotero', '5.0', '9.0'];
+  // macOS 10.12: calibre 9 does not run there, and no older version is listed for it. The list says nothing
+  // about VLC on a macOS that old: not an update, and counted as not compared.
+  assert.deepEqual(newerFor(apps, index, '10.12.6', 'x86_64'), [1, ZOTERO]);
+  // macOS 12: the version listed for Monterey, on either processor. macOS 15 (newer than every one listed): the newest.
+  for (const arch of ['x86_64', 'arm64']) assert.deepEqual(newerFor(apps, index, '12.7.6', arch), [0, ['calibre', '3.48.0', '7.26.0'], VLC, ZOTERO], arch);
+  assert.deepEqual(newerFor(apps, index, '15.1'), [0, ['calibre', '3.48.0', '9.20.0'], VLC, ZOTERO]);
+});
+
+test('helper appupdates: the entry of the list for this app and this processor', () => {
+  // Blender 5 is for Apple silicon only: the list gives Intel Macs the last one for them.
+  const blender = [entry('blender', '5.0.1', 'Blender', { variations: { tahoe: { version: '4.5.5' }, sequoia: { version: '4.5.5' } } })];
+  assert.deepEqual(newerFor([['Blender', '4.5.5']], blender, '26.2', 'x86_64'), [0]);
+  assert.deepEqual(newerFor([['Blender', '4.5.5']], blender, '26.2', 'arm64'), [0, ['blender', '4.5.5', '5.0.1']]);
+  // Two entries for Zoom, of one version: which of them it is does not matter.
+  const zoom = [pkgEntry('zoom', '7.2.0.1234', 'zoom.us', 'us.zoom.xos'), pkgEntry('zoom-for-it-admins', '7.2.0.1234', 'zoom.us', 'us.zoom.xos')];
+  assert.deepEqual(newerFor([['zoom.us', '6.0.4', 'us.zoom.xos']], zoom, '26.2').slice(0, 2).map((x) => x && x[2] || x), [0, '7.2.0.1234']);
+  // Two lines of LibreOffice: an update when both are newer; not known when only one of them is.
+  const libre = [entry('libreoffice', '26.2.1', 'LibreOffice'), entry('libreoffice-still', '25.8.4', 'LibreOffice')];
+  assert.deepEqual(newerFor([['LibreOffice', '25.2.0']], libre, '26.2'), [0, ['libreoffice-still', '25.2.0', '25.8.4']]);
+  assert.deepEqual(newerFor([['LibreOffice', '25.8.4']], libre, '26.2'), [1]);
+  assert.deepEqual(newerFor([['LibreOffice', '26.2.1']], libre, '26.2'), [0]);
+  // Teams has an entry of its own, and is in the Office package, whose version is not Teams'. The build number
+  // of that package beside Word's own version says nothing.
+  const office = [pkgEntry('microsoft-office', '16.104.25120811', ['Microsoft Word', 'Microsoft Teams'], 'com.microsoft.word'), pkgEntry('microsoft-word', '16.104.25120811', 'Microsoft Word', 'com.microsoft.word'),
+    pkgEntry('microsoft-teams', '25306.805.4102.7211', 'Microsoft Teams', 'com.microsoft.teams2')];
+  assert.deepEqual(newerFor([['Microsoft Teams', '25290.302.4044.3989', 'com.microsoft.teams2'], ['Microsoft Word', '16.104.1', 'com.microsoft.Word']], office, '26.2'),
+    [0, ['microsoft-teams', '25290.302.4044.3989', '25306.805.4102.7211']]);
+  assert.deepEqual(newerFor([['Microsoft Word', '16.103.4', 'com.microsoft.Word']], office, '26.2'), [0, ['microsoft-word', '16.103.4', '16.104.25120811']]);
+  // Firefox's ESR line is compared with its own entry, the usual Firefox never with that one.
+  const firefox = [entry('firefox', '162.0.1', 'Firefox'), entry('firefox@esr', '153.9.0esr', 'Firefox')];
+  assert.deepEqual(newerFor([['Firefox', '153.8.0']], firefox, '26.2'), [0, ['firefox@esr', '153.8.0', '153.9.0esr']]);
+  assert.deepEqual(newerFor([['Firefox', '153.9.0']], firefox, '26.2'), [0]);
+  assert.deepEqual(newerFor([['Firefox', '162.0']], firefox, '26.2'), [0, ['firefox', '162.0', '162.0.1']]);
+  // Two copies of one app: each is compared.
+  assert.deepEqual(newerFor([['VLC', '3.0.1'], ['VLC', '3.0.21']], [entry('vlc', '3.0.21', 'VLC')], '26.2'), [0, ['vlc', '3.0.1', '3.0.21']]);
+  // An entry that names its app twice is one entry.
+  assert.deepEqual(newerFor([['Outline', '1.0']], [entry('outline', '1.2', ['Outline', 'Outline'])], '26.2'), [0, ['outline', '1.0', '1.2']]);
+  // A browser with a last version for this macOS (Chrome 138 on macOS 11) is judged by that one, whatever the list has.
+  const chrome = [entry('google-chrome', '159.0.7000.10', 'Google Chrome')];
+  assert.deepEqual(newerFor([['Google Chrome', '138.0.7204.1', 'com.google.Chrome']], chrome, '11.7.10', 'x86_64'), [0]);
+  assert.deepEqual(newerFor([['Google Chrome', '138.0.7204.1', 'com.google.Chrome']], chrome, '26.2'), [0, ['google-chrome', '138.0.7204.1', '159.0.7000.10']]);
 });
 
 test('helper appupdates: a third number that is a fix (162.0 to 162.0.1) is an update; a build number or a shorter version is not', () => {
@@ -464,7 +505,7 @@ test('helper appupdates: a third number that is a fix (162.0 to 162.0.1) is an u
     const outdated = f('outdated.json', { formulae: [], casks: [{ name: 'brewed', installed_versions: ['7.3'], current_version: '7.3.2' }] });
     const r = spawnSync(process.execPath, [HELPER, 'appupdates', apps, index, '26.1', outdated], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(r.stdout.trim().split('\n').map((l) => l.split(US)), [['OK', '1', '1'], ['U', 'cask', 'Brewed', 'brewed', '7.3', '7.3.2'],
+    assert.deepEqual(r.stdout.trim().split('\n').map((l) => l.split(US)), [['OK', '1', '1', '0'], ['U', 'cask', 'Brewed', 'brewed', '7.3', '7.3.2'],
       ['U', 'app', 'Firefox', 'firefox', '162.0', '162.0.1'], ['U', 'app', 'Four', 'four', '8.2', '8.2.3.1170']]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1054,10 +1095,15 @@ test('helper choices: a browser that gets no more updates on this macOS (the rep
   r = choicesFor(Object.assign({}, older, { apps: [['Brave Browser', '1.57.64', 'com.brave.Browser', 'Developer ID: Brave Software']], software: { browsers: [{ name: 'Brave', version: '1.57.64' }] },
     index: [{ token: 'brave-browser', version: '1.85.100', artifacts: [{ app: ['Brave Browser.app'], target: '/Applications/Brave Browser.app' }] }] }));
   assert.deepEqual([r.by['Brave Browser'].newer, r.by['Brave Browser'].canUpdate, r.by['Brave Browser'].how], [false, false, 'No newer version of it runs on this version of macOS.']);
-  // Firefox on 10.14 still gets its ESR line (until the date the knowledge base gives): not frozen.
+  // Firefox on 10.14 still gets its ESR line (until the date the knowledge base gives): not frozen, and updated
+  // by itself; the newest one in the list is not for this macOS.
   r = choicesFor(Object.assign({}, older, { apps: [['Firefox', '102.0', 'org.mozilla.firefox', 'Developer ID: Mozilla Corporation']], software: { browsers: [{ name: 'Mozilla Firefox', version: '102.0' }] },
-    index: [{ token: 'firefox', version: '115.18.0esr', artifacts: [{ app: ['Firefox.app'], target: '/Applications/Firefox.app' }] }] }));
-  assert.deepEqual([r.by.Firefox.newer, r.by.Firefox.available], [true, '115.18.0esr']);
+    index: [entry('firefox', '162.0.1', 'Firefox', { depends_on: { macos: { '>=': ['10.15'] } } })] }));
+  assert.deepEqual([r.by.Firefox.newer, r.by.Firefox.available, r.by.Firefox.canUpdate, r.by.Firefox.how], [false, '', false, 'It updates itself: open it and choose Check for Updates.']);
+  // Where the list does not say whether the newest version runs on this macOS, or which of its entries the app
+  // is, the page says how to find out, and offers nothing.
+  r = choicesFor(Object.assign({}, older, { apps: [['VLC', '3.0.1', 'org.videolan.vlc', 'Developer ID: VideoLAN']], index: [entry('vlc', '3.0.21', 'VLC')] }));
+  assert.deepEqual([r.by.VLC.newer, r.by.VLC.canUpdate, r.by.VLC.how], [false, false, 'There may be a newer version. It updates itself: open it and choose Check for Updates.']);
   // Another app with the word in its name is not the browser; and on a current macOS Chrome is updated.
   r = choicesFor({ apps: [['Google Chrome', '120.0', 'com.google.Chrome', G], ['Chrome Remote Desktop Host', '1.0', 'com.google.chromeremotedesktop', G]], software: { browsers: [{ name: 'Google Chrome', version: '120.0' }] },
     outdated: { formulae: [], casks: [cask2('google-chrome', 'Google Chrome', '120.0', '131.0').o] }, casks: { casks: [cask2('google-chrome', 'Google Chrome', '120.0', '131.0').c] } });

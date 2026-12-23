@@ -1073,7 +1073,8 @@ test('apps/mac: small screens, the Updates item, the report, Uninstall and click
   const main = read(path.join(SRC, 'QacMain.m'));
   const ui = read(path.join(SRC, 'QacUI.m'));
   // Small screens (docs/DESIGN.md): the window can be as small as 720 x 560; the column narrows
-  // (560 to 820) and the sidebar becomes a rail of icons under 960 wide, tighter under 700 high.
+  // (560 to 820) and the sidebar becomes a rail of icons under 960 wide, tighter under 700 high
+  // (790 when its card shows someone to ask, so that the card keeps its room).
   // While a page is wider than the room (a hand resize under way) it scrolls sideways, never cut off.
   assert.match(main, /self\.scroll\.hasHorizontalScroller = YES;/);
   assert.match(main, /CGFloat dw = MAX\(floor\(cs\.width\), QW \+ 2 \* 20\);/);
@@ -1082,7 +1083,9 @@ test('apps/mac: small screens, the Updates item, the report, Uninstall and click
   assert.match(h, /#define kQColMax 820\.0\s*#define kQColMin 560\.0\s*#define kQRailWide 248\.0\s*#define kQRailNarrow 76\.0/);
   assert.match(main, /return MAX\(kQColMin, MIN\(kQColMax, floor\(\(width - rail - sbw - 2 \* 20\) \/ 10\) \* 10\)\);/);
   const fit = between(main, '- (void)fitWindow {', '- (void)layoutContent {');
-  assert.match(fit, /CGFloat rw = s\.width < 960 \? kQRailNarrow : kQRailWide;\s*BOOL tight = s\.height < 700;/);
+  assert.match(fit, /CGFloat rw = s\.width < 960 \? kQRailNarrow : kQRailWide;\s*BOOL tight = \[self isShort:s\];/);
+  assert.match(main, /- \(BOOL\)isShort:\(NSSize\)s \{ return s\.height < \(self\.contactInfo && s\.width >= 960 \? 790 : 700\); \}/);
+  assert.match(main, /self\.railTight = \[self isShort:NSMakeSize\(w, h\)\];/, 'the same rule as the window opens');
   assert.match(fit, /if \(col != QW && !self\.win\.inLiveResize\) \{\s*QW = col;\s*if \(self\.curPage\.length\) \[self rebuild\];/, 'the page is drawn again at its new width, once a hand resize ends');
   assert.match(fit, /- \(void\)windowDidResize:\(NSNotification \*\)n \{ \[self fitWindow\]; \}\s*- \(void\)windowDidEndLiveResize:\(NSNotification \*\)n \{ \[self fitWindow\]; \}/);
   // in the rail, each page's name is its tooltip
@@ -1380,16 +1383,36 @@ test('apps/mac: the changes card names every cause of a score change, and every 
   assert.deepEqual([ol.status, /^Can upgrade to/.test(ol.detail)], ['info', true], 'the engine\'s words the tile looks for: ' + ol.detail);
 });
 
+// The top of the sidebar (docs/DESIGN.md): the logo, beside it the app's name and just below it who
+// made it, and under both, across the sidebar, what the app does. The Windows app's sizes and colours.
+test('apps/mac: the top of the sidebar: a larger logo, the name with "by ColinG" just below it, then the line on what it does', () => {
+  const rail = between(read(path.join(SRC, 'QacMain.m')), '- (void)makeRail:(CGFloat)h {', '- (void)navClicked:');
+  // the logo: 54 points, 46 in a short window, as it was in the rail of icons; under the window's buttons
+  assert.match(rail, /NSSize bs = narrow \? \[QBadge sizeFor:18\] : NSMakeSize\(tight \? 46 : 54, tight \? 46 : 54\);/);
+  assert.match(rail, /initWithFrame:NSMakeRect\(narrow \? floor\(\(kQRailW - bs\.width\) \/ 2\) : 20, 54, bs\.width, bs\.height\)\];/);
+  // the name, and who made it right under it, the two centred on the logo
+  assert.match(rail, /NSTextField \*n = QLine\(rail, kName, QF\(19, YES\), QC\(kQInk\), tx, 54, tw, NSTextAlignmentLeft\);/);
+  assert.match(rail, /NSTextField \*by = QLine\(rail, @"by ColinG", QF\(13, YES\), QC\(kQGreen\), tx, 54, tw, NSTextAlignmentLeft\);/);
+  assert.match(rail, /\[n setFrameOrigin:NSMakePoint\(tx, 54 \+ floor\(\(bs\.height - n\.frame\.size\.height - by\.frame\.size\.height\) \/ 2\)\)\];\s*\[by setFrameOrigin:NSMakePoint\(tx, NSMaxY\(n\.frame\)\)\];/);
+  // the line on what it does, under both, across the sidebar
+  assert.match(rail, /@"Helps keep this Mac up to date and teaches you to stay safe online" attributes:@\{NSFontAttributeName: QF\(12\.5, NO\), NSForegroundColorAttributeName: QC\(0x667085\)/);
+  assert.match(rail, /CGFloat gw = kQRailW - 18 - 12;/);
+  assert.match(rail, /tag\.frame = NSMakeRect\(18, 54 \+ bs\.height \+ \(tight \? 8 : 12\), gw, /);
+});
+
 test('apps/mac: clear space under the sidebar\'s name and tagline before the pages (as on Windows), still fitting a short window', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const rail = between(main, '- (void)makeRail:(CGFloat)h {', '- (void)navClicked:');
   // 18 points more than before (24) under the tagline; 6 more (14) in a window under 700 high, where
   // the list and the version must still fit in 560
-  assert.match(rail, /y = MAX\(54 \+ bs\.height, NSMaxY\(tag\.frame\)\) \+ \(tight \? 20 : 42\);/);
+  assert.match(rail, /y = NSMaxY\(tag\.frame\) \+ \(tight \? 20 : 42\);/);
   // the rail of icons (no name or tagline) is as it was
   assert.match(rail, /CGFloat y = 54 \+ bs\.height \+ \(tight \? 14 : 24\);/);
   // the version stays at the foot, whatever the height (nothing else is placed there)
   assert.match(rail, /v\.autoresizingMask = NSViewMinYMargin;\s*self\.railVersion = v;\s*\[self placeContact\];\s*\}\s*$/);
+  // Above the version the studio, with the year of this version's release day; not in the rail of icons.
+  assert.match(rail, /NSTextField \*st = narrow \? nil : QLine\(rail, QStudioLine\(QAC_RELEASE_DATE\), QF\(12, NO\), QC\(0x667085\), 22, h - 24 - 16 - 18, kQRailW - 44, NSTextAlignmentLeft\);\s*st\.autoresizingMask = NSViewMinYMargin;\s*self\.railStudio = st;/);
+  assert.match(main, /BOOL full = words\.length && !self\.railBusy\.hidden && NSMaxY\(r\) \+ 8 > NSMinY\(\(self\.railStudio \?: self\.railVersion\)\.frame\);\s*self\.railStudio\.hidden = full;\s*self\.railVersion\.hidden = full;/, 'the words of a running check take the place of both');
 });
 
 // "Need a hand?" (docs/DESIGN.md; the words, the file and what may be typed: qac-contact.test.js).
@@ -1414,7 +1437,7 @@ test('apps/mac: "Need a hand?": the card over the version, or a small sign where
   for (const s of ['f.allowsEditingTextAttributes = NO;', 'f.importsGraphics = NO;', 'f.cell.usesSingleLineMode = YES;', 'f.cell.sendsActionOnEndEditing = NO;']) assert.ok(box.includes(s), s);
   assert.match(c, /Box\(c, name, @"Name", 60, [\s\S]*Box\(c, email, @"Email address", 300, /);
   assert.match(c, /if \(self\.contactInfo\) QBtn\(c, @"Remove", 1, self, @selector\(contactRemove:\)/, 'Remove only when someone is set');
-  assert.match(between(c, '- (void)contactChanged {', '\n}\n'), /self\.contactInfo = \[self readContact\];[\s\S]*\[self placeContact\];/);
+  assert.match(between(c, '- (void)contactChanged {', '\n}\n'), /self\.contactInfo = \[self readContact\];[\s\S]*\[self placeContact\];\s*\[self fitWindow\];/, 'at once, the list tighter when the card needs the room');
   assert.match(between(c, '- (void)contactSay:', '\n}\n'), /\[self announce:t\];/, 'VoiceOver says the note');
   assert.match(between(main, '- (void)announce:', '\n}\n'), /NSAccessibilityAnnouncementRequestedNotification/);
   assert.match(h, /@interface QApp \(Contact\)/);
@@ -1425,7 +1448,7 @@ test('apps/mac: "Need a hand?": the card over the version, or a small sign where
 
 // About (2.6.3): a small "About" at the end of Settings' footer line, and the app menu's "About Guard
 // & Guide", open one sheet: its title the app's name "for Mac" (2.7.0), the app's name, its version and release day, what it does, that
-// the checks stay on this Mac, then who made it (its name only, centred on a line of its own), and
+// the checks stay on this Mac, then who made it (names only, centred on two lines of their own), and
 // Close. No email, phone or web address.
 test('apps/mac: About: a small button at the end of the Settings footer and the app menu open one sheet, with exactly its words', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
@@ -1453,13 +1476,14 @@ test('apps/mac: About: a small button at the end of the Settings footer and the 
     'Checks this Mac, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this Mac. They are never sent anywhere.',
     'It has no ads and nothing to buy. No one from Guard & Guide will ever call you.',
     'It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.',
-    'Free to use and share, under the MIT License.', 'Craft and Logic Studio'], 'its words, exactly, in this order');
+    'Free to use and share, under the MIT License.', 'Made by ColinG', 'Craft and Logic Studio'], 'its words, exactly, in this order');
   assert.match(about, /NSImageView \*icon = \[NSImageView imageViewWithImage:\[NSApp applicationIconImage\]\];/);
-  for (let k = 0; k < 8; k++) assert.match(about, new RegExp('NSTextField \\*t' + k + ' = AboutLine\\(v, texts\\[' + k + '\\],'), 'line ' + k + ' is a centred line');
+  for (let k = 0; k < 9; k++) assert.match(about, new RegExp('NSTextField \\*t' + k + ' = AboutLine\\(v, texts\\[' + k + '\\],'), 'line ' + k + ' is a centred line');
   assert.match(about, /NSTextField \*t6 = AboutLine\(v, texts\[6\], QF\(13, NO\), QC\(kQText3\), NSMaxY\(t5\.frame\) \+ 10, iw\);/, 'the licence: a secondary line under the others');
-  assert.match(about, /NSTextField \*t7 = AboutLine\(v, texts\[7\], QF\(13, NO\), QC\(kQText4\), NSMaxY\(t6\.frame\) \+ 20, iw\);/, 'the credit: a line of its own, a little apart');
-  assert.match(about, /self\.aboutCredit = t7;/);
-  assert.match(about, /QButton \*b = QBtn\(v, @"Close", 0, self, @selector\(aboutClose:\), 0, NSMaxY\(t7\.frame\) \+ 22\);\s*\[b setFrameOrigin:NSMakePoint\(floor\(\(w - b\.frame\.size\.width\) \/ 2\), b\.frame\.origin\.y\)\];\s*b\.keyEquivalent = @"\\r";/);
+  assert.match(about, /NSTextField \*t7 = AboutLine\(v, texts\[7\], QF\(14, YES\), QC\(kQText2\), NSMaxY\(t6\.frame\) \+ 20, iw\);/, 'who made it: a line of its own, a little apart, semibold');
+  assert.match(about, /NSTextField \*t8 = AboutLine\(v, texts\[8\], QF\(13, NO\), QC\(kQText4\), NSMaxY\(t7\.frame\) \+ 3, iw\);/, 'the credit: just under it');
+  assert.match(about, /self\.aboutCredit = t8;/);
+  assert.match(about, /QButton \*b = QBtn\(v, @"Close", 0, self, @selector\(aboutClose:\), 0, NSMaxY\(t8\.frame\) \+ 22\);\s*\[b setFrameOrigin:NSMakePoint\(floor\(\(w - b\.frame\.size\.width\) \/ 2\), b\.frame\.origin\.y\)\];\s*b\.keyEquivalent = @"\\r";/);
   assert.equal((about.match(/QBtn\(/g) || []).length, 1, 'one button');
   assert.match(about, /\[self openSheet:v name:/);
   assert.match(between(main, '- (void)openSheet:', '\n}\n'), /\[self\.win beginSheet:p completionHandler:/, 'a sheet on the window');
@@ -1507,6 +1531,24 @@ test('apps/mac: About\'s version line: the release day in English, or the versio
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('apps/mac: the studio line above the version has the year of the release day, or no year when the day is not good (compiled and run on a Mac)', { skip: process.platform !== 'darwin' && 'needs a Mac (clang)' }, () => {
+  const main = read(path.join(SRC, 'QacMain.m'));
+  const fn = between(main, 'static NSString *QStudioLine(NSString *day) {', '\n}\n') + '\n}\n';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-studio-'));
+  try {
+    fs.writeFileSync(path.join(dir, 's.m'), '#import <Foundation/Foundation.h>\n' + fn +
+      'int main(void) {\n  @autoreleasepool {\n' +
+      '    for (NSString *d in @[@"2026-12-23", @"2027-01-05", @"", @"soon", @"23-12-2026", @"2026-12-2"]) printf("%s\\n", QStudioLine(d).UTF8String);\n' +
+      '    printf("%s\\n%s\\n", QStudioLine(nil).UTF8String, QStudioLine((NSString *)@1).UTF8String);\n' +
+      '  }\n  return 0;\n}\n');
+    const c = spawnSync('/usr/bin/clang', ['-fobjc-arc', '-Wall', '-Werror', '-mmacosx-version-min=10.12', '-Werror=unguarded-availability', '-framework', 'Foundation', path.join(dir, 's.m'), '-o', path.join(dir, 's')], { encoding: 'utf8' });
+    assert.equal(c.status, 0, c.stderr);
+    const r = spawnSync(path.join(dir, 's'), [], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.stdout.trim().split('\n'), ['2026 Craft and Logic Studio', '2027 Craft and Logic Studio', ...Array(6).fill('Craft and Logic Studio')]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('apps/mac: work in progress follows itself (Updates, its search, the check), never against the person\'s own scrolling', () => {
   const main = read(path.join(SRC, 'QacMain.m'));
   const upd = read(path.join(SRC, 'QacUpdates.m'));
@@ -1551,6 +1593,7 @@ test('apps/mac: work in progress follows itself (Updates, its search, the check)
 test('apps/mac: the exact words of the sidebar, Privacy, How the score works, Homebrew and the Trash; the copyright line', () => {
   const main = read(path.join(SRC, 'QacMain.m')), pages = read(path.join(SRC, 'QacPages.m')), upd = read(path.join(SRC, 'QacUpdates.m'));
   for (const [src, w] of [
+    [main, 'by ColinG'],
     [main, 'Helps keep this Mac up to date and teaches you to stay safe online'],
     [pages, 'Your checks stay on this Mac and are never sent anywhere, not even to the makers of this app.'],
     [pages, 'What a check notes: this Mac\'s name, model and serial number; its macOS version, drives, battery and security settings; its accounts and when they were last used; its apps; its Wi-Fi and network settings; its backup; and, from its web browsers, only their add-ons, search engine and the websites allowed to send notifications.'],
@@ -1615,6 +1658,8 @@ const PROBE = `#undef main
 - (void)takeOldData;
 - (NSDictionary *)buildPlan;
 - (NSAlert *)confirmAlert;
+- (BOOL)isShort:(NSSize)s;
+- (void)makeRail:(CGFloat)h;
 @end
 // The words of a page, and those that do not fit in their place.
 static void Words(NSView *v, NSMutableArray *all, NSMutableArray *cut) {
@@ -1629,6 +1674,15 @@ static void Words(NSView *v, NSMutableArray *all, NSMutableArray *cut) {
     } else if ([x isKindOfClass:[NSButton class]]) [all addObject:[NSString stringWithFormat:@"[%@]", ((NSButton *)x).title]];
     Words(x, all, cut);
   }
+}
+// Where a part of the sidebar shows: a label only as far as its words go.
+static NSRect Shown(NSView *x) {
+  NSRect r = x.frame;
+  if (![x isKindOfClass:[NSTextField class]]) return r;
+  CGFloat w = MIN(r.size.width, ceil([((NSTextField *)x).cell cellSizeForBounds:NSMakeRect(0, 0, r.size.width, 100000)].width));
+  if (((NSTextField *)x).alignment == NSTextAlignmentCenter) r.origin.x += floor((r.size.width - w) / 2);
+  r.size.width = w;
+  return r;
 }
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
@@ -1690,6 +1744,26 @@ int main(int argc, const char *argv[]) {
       NSMutableArray *all = [NSMutableArray array], *cut = [NSMutableArray array];
       Words(a.col, all, cut);
       return @{@"words": all, @"cut": cut};
+    });
+    // the sidebar of a window W x H, with someone to ask or no one: its words, and what is cut or over something else
+    if (in[@"rails"]) [NSApplication sharedApplication];
+    out[@"rails"] = each(@"rails", ^id (NSDictionary *p) {
+      NSSize s = NSMakeSize([p[@"w"] doubleValue], [p[@"h"] doubleValue]);
+      a.contactInfo = p[@"ask"];
+      kQRailW = s.width < 960 ? kQRailNarrow : kQRailWide;
+      a.railTight = [a isShort:s];
+      [a makeRail:s.height];
+      NSMutableArray *all = [NSMutableArray array], *cut = [NSMutableArray array];
+      Words(a.railView, all, cut);
+      NSMutableArray<NSView *> *v = [a.railView.subviews mutableCopy];
+      [v removeObject:a.railBusy];   // (no words in it now)
+      NSRect logo = NSZeroRect;
+      for (NSUInteger i = 0; i < v.count; i++) {
+        if ([v[i] isKindOfClass:[QBadge class]]) logo = v[i].frame;
+        if (!NSContainsRect(a.railView.bounds, v[i].frame)) [cut addObject:[NSString stringWithFormat:@"outside the sidebar: %@ %@", v[i].class, NSStringFromRect(v[i].frame)]];
+        for (NSUInteger j = i + 1; j < v.count; j++) if (NSIntersectsRect(Shown(v[i]), Shown(v[j]))) [cut addObject:[NSString stringWithFormat:@"%@ %@ over %@ %@", v[i].class, NSStringFromRect(Shown(v[i])), v[j].class, NSStringFromRect(Shown(v[j]))]];
+      }
+      return @{@"words": all, @"cut": cut, @"logo": @[@(logo.origin.x), @(logo.origin.y), @(logo.size.width)], @"tight": @(a.railTight), @"ask": !a.contactView ? @"none" : a.contactView.toolTip.length ? @"sign" : @"card"};
     });
     if (in[@"controls"]) {
       [NSApplication sharedApplication];
@@ -1840,6 +1914,23 @@ test('apps/mac: what the app\'s own code answers: dates, words, the reminder\'s 
     assert.ok(on820[5].includes('Nothing needs your attention\nEverything we checked looks fine.'));
     assert.ok(on820[6].includes('Updates not checked\nNewer versions could not be looked up just now'), 'never "up to date" when nothing could be looked up');
     assert.ok(!/\bProblems?\b/.test(on820.join('\n')), 'the word is not used for a mark');
+
+    // ---- the sidebar: nothing is cut or over something else, from the smallest window to a large one
+    const some = { name: 'Pat Smith', email: 'pat.smith@example.com' };
+    const sizes = [[720, 560], [959, 820], [960, 560], [1240, 699], [1240, 700], [1240, 789], [1240, 790], [1240, 820]];
+    const studio = read(path.join(SRC, 'Qac.h')).match(/#define QAC_RELEASE_DATE @"(\d{4})-/)[1] + ' Craft and Logic Studio';
+    const rails = ask({ rails: sizes.flatMap(([w, h]) => [{ w, h }, { w, h, ask: some }]) }).rails;
+    rails.forEach((q, i) => {
+      const [w, h] = sizes[i >> 1], who = i % 2 === 1, at = w + ' x ' + h + (who ? ', someone to ask' : '');
+      assert.deepEqual(q.cut, [], at);
+      assert.equal(q.tight, h < (who && w >= 960 ? 790 : 700), at);
+      assert.deepEqual(q.logo.slice(1), [54, w < 960 ? 33 : q.tight ? 46 : 54], at + ': the logo, under the window\'s buttons');
+      assert.equal(q.ask, !who ? 'none' : w < 960 || h < 699 ? 'sign' : 'card', at);
+      if (w >= 960) assert.deepEqual(q.words.slice(0, 3), ['Guard & Guide', 'by ColinG', 'Helps keep this Mac up to date and teaches you to stay safe online'], at);
+      const v = q.words.findIndex((t) => /^(Version )?\d+\.\d+\.\d+$/.test(t));
+      assert.ok(v > 0, at + ': the version');
+      assert.deepEqual([q.words[v - 1] === studio, q.words.includes(studio)], [w >= 960, w >= 960], at + ': the studio with the version\'s year, right above the version; not in the rail of icons');
+    });
 
     // ---- the plan the update step gets
     const app = (name, action, more) => Object.assign({ key: name, name, version: '1', path: '/Applications/' + name + '.app', bundleId: 'com.example.' + name.toLowerCase(), canRemove: true, action, extras: [] }, more);

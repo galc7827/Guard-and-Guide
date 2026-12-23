@@ -140,13 +140,16 @@ body 15, secondary 13-14.
 Start: radius 12, 52 high). Secondary: white, edge #D0D5DD, ink text.
 
 **The sidebar** (about 248 wide): light grey #F0F2F5 with a 1 px #E4E7EC edge on its right. The
-logo (the app icon itself, 40 px: the same picture as the icon everywhere else) beside "Guard & Guide" (ink,
-semibold) and "Helps keep this PC (or Mac) up to date and teaches you to stay safe online"
+logo (the app icon itself, 54 px, 46 in a short window: the same picture as the icon everywhere else) beside "Guard & Guide" (ink,
+semibold, 19) and just below it "by ColinG" (teal, semibold, 13); under both, across the sidebar,
+"Helps keep this PC (or Mac) up to date and teaches you to stay safe online"
 (#667085); the pages (Home, Last report, Updates, History, Settings; then the label "TRAINING", 12
 px semibold #667085, not clickable, and Scam safety, Password strength, Learn
 about AI), their names #344054 and icons #667085; on hover ink at 5%; the open page a white plate
 with a #E4E7EC edge, its icon teal and its name ink, semibold. At the bottom "Need a hand?" (when
-someone to ask was added) and the version (#667085).
+someone to ask was added), then the year of the version's release date with
+"Craft and Logic Studio" ("2026 Craft and Logic Studio") and under it the version (both 12, #667085;
+in the rail of icons only the version's number).
 
 **"Need a hand?"** Someone to ask for help (2.8.0): a white card (radius 14, edge #E4E7EC) at the
 bottom of the sidebar, with the small label "NEED A HAND?", the person's name (15, semibold, ink) and
@@ -171,11 +174,12 @@ gets the cursor.
 the app menu's "About Guard & Guide" opens the same) with the app's icon and these words, exact,
 and one button, **Close**. The version and its release date come from the app itself (the date of the
 version's heading in CHANGELOG.md, written by tools/set-version.js), in English whatever the
-computer's language; with no date it says just "Version X.Y.Z". The last line, "Craft and Logic
-Studio", is on its own, centred: plain text, no email, phone or web address, and never a link.
-The line above it names the licence (the MIT License, in `LICENSE` at the top of the repository).
-- Windows: "Guard & Guide for Windows", "Version X.Y.Z, released D Month YYYY", "Checks this computer, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this computer. They are never sent anywhere.", "It has no ads and nothing to buy. No one from Guard & Guide will ever call you.", "It works with the protection this computer already has. It is not an antivirus, and it is not made by Microsoft.", "Free to use and share, under the MIT License.", "Craft and Logic Studio"
-- Mac: "Guard & Guide for Mac", "Version X.Y.Z, released D Month YYYY", "Checks this Mac, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this Mac. They are never sent anywhere.", "It has no ads and nothing to buy. No one from Guard & Guide will ever call you.", "It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.", "Free to use and share, under the MIT License.", "Craft and Logic Studio"
+computer's language; with no date it says just "Version X.Y.Z". The last two lines, "Made by ColinG"
+(semibold) and "Craft and Logic Studio", are on their own, centred: plain text, no email, phone or
+web address, and never a link.
+The line above them names the licence (the MIT License, in `LICENSE` at the top of the repository).
+- Windows: "Guard & Guide for Windows", "Version X.Y.Z, released D Month YYYY", "Checks this computer, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this computer. They are never sent anywhere.", "It has no ads and nothing to buy. No one from Guard & Guide will ever call you.", "It works with the protection this computer already has. It is not an antivirus, and it is not made by Microsoft.", "Free to use and share, under the MIT License.", "Made by ColinG", "Craft and Logic Studio"
+- Mac: "Guard & Guide for Mac", "Version X.Y.Z, released D Month YYYY", "Checks this Mac, helps keep it up to date, and teaches how to stay safe online.", "Your checks stay on this Mac. They are never sent anywhere.", "It has no ads and nothing to buy. No one from Guard & Guide will ever call you.", "It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.", "Free to use and share, under the MIT License.", "Made by ColinG", "Craft and Logic Studio"
 
 **Small screens.** Both apps fit every window from the smallest laptop screen up and can be made as
 narrow as 720 (half a laptop screen). Windows: from 1280 x 720 at 150% scaling. On a short screen the
@@ -193,7 +197,7 @@ Accessibility) larger, the whole page is drawn larger, as far as the window has 
   last line) puts the second under the first rather than cutting it off.
 - Mac: the window can be as small as 720 x 560. The page column is 820 wide when there is room and
   narrows to 560; the sidebar is a rail of icons when the window is less than 960 wide and its list
-  is tighter when it is less than 700 high. Tiles go fewer to a row as on Windows; in a narrow column an app's choices go under its
+  is tighter when it is less than 700 high (790 when it shows someone to ask). Tiles go fewer to a row as on Windows; in a narrow column an app's choices go under its
   name, the search box under the tabs, and a report row's detail under its title. While the window
   is resized by hand the page keeps its width (scrolling sideways if it must) and is drawn again
   when the resize ends.
@@ -326,6 +330,10 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   your report ready"), then all of them, for History ("Getting your past checks ready").
 - While updates run the PC does not go to sleep by itself, Windows asks before it shuts down or
   restarts, and the window refuses to close.
+- While updates run, and for two minutes after, a window that an installer or uninstaller opens comes to
+  the front instead of opening behind the app. It takes the keyboard only from the app, and not while the
+  person types there. Meanwhile the line under the program's name says
+  "It has a window open. If it asks you something, answer it there."
 - With the keyboard or a screen reader: a new page takes the focus with its name (unless the sidebar has
   it), a question box keeps it until it is closed (Esc is its "No") and gives it back, and what changes by
   itself is said (a check that starts or ends, a report that is ready, a saved note).

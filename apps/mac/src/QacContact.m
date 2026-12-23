@@ -257,7 +257,7 @@ static QCard *Plate(NSRect r, CGFloat radius) {
   [self.contactView removeFromSuperview];
   self.contactView = nil;
   if (!self.contactInfo || !self.railView || !self.railVersion) return;
-  CGFloat list = 0, foot = self.railVersion.frame.origin.y;
+  CGFloat list = 0, foot = (self.railStudio ?: self.railVersion).frame.origin.y;
   for (NSString *k in self.navButtons) list = MAX(list, NSMaxY([self.navButtons[k] frame]));
   QCard *v = nil;
   if (kQRailW >= kQRailWide) {
@@ -336,12 +336,14 @@ static QCard *Plate(NSRect r, CGFloat radius) {
   [self contactSay:@"Removed. The sidebar no longer shows anyone to ask." color:0x067647];
 }
 
-// The file changed: the sidebar shows it at once, and the boxes what is in it.
+// The file changed: the sidebar shows it at once (its list tighter if the card needs the room), and
+// the boxes what is in it.
 - (void)contactChanged {
   self.contactInfo = [self readContact];
   self.contactNameBox = nil;
   self.contactEmailBox = nil;
   [self placeContact];
+  [self fitWindow];
 }
 
 // ------------------------------------------------------------------ test control (runControl, QacMain.m)

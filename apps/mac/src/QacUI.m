@@ -1040,8 +1040,8 @@ static NSString *NavIcon(NSString *page) {
 @end
 
 // The badge: the app icon's own plate (AppIcon.icns, cut to the plate, without the Mac icon
-// grid's margin and shadow), so it is the very picture of the icon (40 points for a size of 22, the
-// sidebar's). Without the icon file (never in a whole app): the empty plate.
+// grid's margin and shadow), so it is the very picture of the icon. Without the icon file (never in
+// a whole app): the empty plate.
 @implementation QBadge
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)p { return nil; }

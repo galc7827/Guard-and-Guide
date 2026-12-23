@@ -1042,7 +1042,7 @@ test('open programs: left alone, tried once more, then said so; another account\
     'pending|It is open.' + again + 'It is open, so it was not updated. Quit it (it may be hidden next to the clock), then try again.|failed|ran=False',
     'pending|It is open for Sam.' + again + 'It is open for Sam, so it was not updated. Ask them to close it, then try again.|failed|ran=False',
     'pending|It is open.' + again + 'It is open, so it was not removed. Quit it (it may be hidden next to the clock), then try again.|failed|ran=False',
-    'attention|Its installer ran, but the version did not change. Open X and let it finish updating, or update it from inside the program.|ran=True']);
+    'attention|Its installer ran, but the version did not change. Try it again and answer anything it asks, or get the new version from its maker\'s website.|ran=True']);
 });
 
 test('an installer that leaves the version unchanged asks for attention with a next step, not a restart', win, () => {
@@ -1059,7 +1059,7 @@ test('an installer that leaves the version unchanged asks for attention with a n
     "  $task.state + '|' + $task.detail",
     '}']);
   assert.deepEqual(got, ['attention|EA app updates itself: open it and let it finish updating.',
-    'attention|Its installer ran, but the version did not change. Open Other Tool and let it finish updating, or update it from inside the program.']);
+    'attention|Its installer ran, but the version did not change. Try it again and answer anything it asks, or get the new version from its maker\'s website.']);
 });
 
 test('winget says there is nothing to install: up to date only when it is; an installer\'s own error is said as one', win, () => {

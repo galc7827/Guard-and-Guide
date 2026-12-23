@@ -13,7 +13,7 @@
 #   QAC_FAKE_BUILD      pretend the Windows build number (a Windows 10 PC is below 22000)
 #   QAC_FAKE_FREE_BYTES pretend the free space on the install drive
 
-$script:QacVersion = '2.8.2'
+$script:QacVersion = '2.8.3'
 # The name people see. File, folder, task and process names use $script:QacName, which has no
 # '&' (an '&' breaks command lines).
 $script:QacDisplayName = 'Guard & Guide'

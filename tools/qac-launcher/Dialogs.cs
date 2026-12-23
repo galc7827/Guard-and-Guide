@@ -26,6 +26,8 @@ internal static class Dialogs
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, int flags);
+    [DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, int[] ids, int count, int flags);
@@ -165,6 +167,10 @@ internal static class Dialogs
         f.BackColor = Color.White;
         f.AutoScaleMode = AutoScaleMode.None;
         f.StartPosition = FormStartPosition.CenterScreen;
+        // Above the other windows as it appears, and no longer: Windows opens it behind them when the
+        // person has clicked elsewhere since this program started.
+        f.TopMost = true;
+        f.Shown += delegate { f.TopMost = false; };
         try { f.Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch (Exception) { }
         return f;
     }
@@ -200,7 +206,7 @@ internal static class Dialogs
     }
 
     // A small plain window: the app's logo, a heading, some words, and one or two buttons.
-    // Corner: bottom right of the screen, like a notice, and above the other windows as it appears.
+    // Corner: bottom right of the screen, like a notice.
     internal static Form MakeDialog(string heading, string text, string yes, string no, bool corner)
     {
         Form f = MakeForm(Title);
@@ -225,8 +231,6 @@ internal static class Dialogs
         f.ClientSize = new Size(right + Px(24), y + b1.Height + Px(24));
         if (corner)
         {
-            f.TopMost = true;
-            f.Shown += delegate { f.TopMost = false; };
             f.StartPosition = FormStartPosition.Manual;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             f.Location = new Point(wa.Right - f.Width - Px(16), wa.Bottom - f.Height - Px(16));
@@ -324,6 +328,10 @@ internal static class Dialogs
                     {
                         // a moment for that window to draw its first page
                         if (++drawn < 5) { return; }
+                        // On top as it appears too (-1), and no longer (-2), also when Windows does not
+                        // let it have the keyboard. 0x4013: not moved, sized, activated or waited for.
+                        SetWindowPos(shown, new IntPtr(-1), 0, 0, 0, 0, 0x4013);
+                        SetWindowPos(shown, new IntPtr(-2), 0, 0, 0, 0, 0x4013);
                         SetForegroundWindow(shown);
                         f.Close();
                         return;

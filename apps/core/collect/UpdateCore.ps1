@@ -527,7 +527,7 @@ $WG_MESSAGES = @{
     '-1978335226' = 'Its installer reported an error. Restart the PC and try again, or update it from its maker''s website.'
     '-1978335224' = 'The download failed. Check the internet connection, then try again.'
     '-1978335216' = 'winget has no installer for this version of Windows, this kind of install or this language.'
-    '-1978335215' = 'The download did not match the file winget expected, so it was not run.'
+    '-1978335215' = 'The download was not the one expected, so it was not run. Get it from its maker''s website, or try again in a few days.'
     '-1978335187' = 'The installer failed a security check and was not run.'
     '-1978335186' = 'The download was not the expected size, so it was not run.'
     '-1978335174' = 'A policy on this PC blocks winget from doing this.'
@@ -833,11 +833,287 @@ function Get-Windows11Source {
     return $null
 }
 
+# What is asked of Windows directly, compiled once. QacCore.Front: while the updates run, it brings the
+# windows that installers and uninstallers open to the front. (Windows lets only the program the person
+# is using do that by itself; these are started from here, so their windows opened behind this app.)
+# UpdateWindow.ps1 uses it. If it does not compile, the updates run without it.
 if (-not ('QacCore.Native' -as [type])) {
+    $nativeMembers = '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);' +
+        '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
     try {
-        Add-Type -Namespace QacCore -Name Native -MemberDefinition ('[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);' +
-            '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);')
-    } catch {}
+        Add-Type -ErrorAction Stop -TypeDefinition (@'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+namespace QacCore {
+public static class Native {
+@NATIVE@
+}
+
+// What one look sees (a process, a window, all of it) and, once decided, what comes of it.
+public class FrontProcess {
+    public int Id, Parent;
+    public long Start;                 // 0: Windows does not say
+    public string Name = "";
+    public int Member;                 // 2: of the run, 1: perhaps (who started it is not known), 0: not
+    public int Step;                   // the step it came with
+    internal bool Placed;
+    internal FrontProcess Copy() { FrontProcess c = (FrontProcess)MemberwiseClone(); c.Placed = false; return c; }
+}
+public class FrontWindow {
+    public IntPtr Handle;
+    public int Process, Left, Top, Right, Bottom;
+    public bool Visible, Minimized, Cloaked, Tool, NoActivate, Topmost, Hung;
+    public bool Old, Seen;             // open before the run; brought forward already (or in front by itself)
+    public int Lifts;
+    public string Do = "";             // focus, show, lift, or nothing
+    internal FrontWindow Copy() { return (FrontWindow)MemberwiseClone(); }
+}
+public class FrontView {
+    public FrontProcess[] Processes = new FrontProcess[0];
+    public FrontWindow[] Windows = new FrontWindow[0];     // the highest on the screen first
+    public int App, Scheduler, Step, InFrontProcess;
+    public IntPtr AppWindow, InFront;
+    public long Since;
+    public bool Typing;                // the person is typing in the app
+    public int Open;                   // how many windows the installer of this step has open
+}
+
+public static class Front {
+    const int Perhaps = 1, Full = 2, MostLifts = 3;
+    const long Slack = 20000000;       // 2 seconds
+    const string Never = " explorer dwm sihost shellexperiencehost startmenuexperiencehost searchhost searchapp searchui textinputhost" +
+        " shellhost applicationframehost systemsettings lockapp logonui consent taskmgr runtimebroker conhost openconsole" +
+        " windowsterminal notepad msedge chrome firefox brave opera vivaldi iexplore ";
+    static readonly string[] InstallerNames = { "setup", "install", "unins", "update", "upgrade", "remove", ".tmp" };
+
+    public static bool Typing;         // set before a look: the person is typing in the app
+
+    static FrontView last;             // the look before; null: no run
+    static IntPtr window;
+    static int app, scheduler, step;
+    static long since;
+
+    // The run starts: what is running and open now is not its own.
+    public static void Begin(IntPtr appWindow) {
+        End();
+        try {
+            GetWindowThreadProcessId(appWindow, out app);
+            if (app == 0) { return; }
+            window = appWindow;
+            since = DateTime.UtcNow.ToFileTimeUtc();
+            scheduler = SchedulerId();
+            FrontView v = Decide(See(), null);
+            foreach (FrontWindow w in v.Windows) { w.Old = w.Visible; w.Seen = false; }
+            last = v;
+        } catch (Exception) { }
+    }
+
+    // The next program's turn.
+    public static void Step() { step++; }
+
+    public static void End() { last = null; app = scheduler = step = 0; }
+
+    // One look, about 3 times a second: brings forward what must be, and returns how many windows the
+    // installer of this step has open.
+    public static int Look() {
+        if (last == null) { return 0; }
+        try {
+            last = Decide(See(), last);
+            foreach (string what in new string[] { "lift", "show", "focus" }) {
+                // The lowest first, so their order stays.
+                for (int i = last.Windows.Length - 1; i >= 0; i--) {
+                    FrontWindow w = last.Windows[i];
+                    if (w.Do != what) { continue; }
+                    // Above every window, but not kept there; never waiting for the program it belongs to.
+                    SetWindowPos(w.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x4013);
+                    if (!w.Topmost) { SetWindowPos(w.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x4013); }
+                    if (what == "focus") { SetForegroundWindow(w.Handle); }
+                }
+            }
+            return last.Open;
+        } catch (Exception) { return 0; }
+    }
+
+    // Which processes belong to the run, and what to do with each window. It asks Windows nothing: all it
+    // goes by is what this look sees and the answer to the look before. Returns a new view.
+    public static FrontView Decide(FrontView now, FrontView before) {
+        FrontView v = new FrontView();
+        v.App = now.App; v.Scheduler = now.Scheduler; v.Step = now.Step; v.InFrontProcess = now.InFrontProcess;
+        v.AppWindow = now.AppWindow; v.InFront = now.InFront; v.Since = now.Since; v.Typing = now.Typing;
+        v.Processes = Array.ConvertAll<FrontProcess, FrontProcess>(now.Processes, delegate(FrontProcess x) { return x.Copy(); });
+        v.Windows = Array.ConvertAll<FrontWindow, FrontWindow>(now.Windows, delegate(FrontWindow x) { return x.Copy(); });
+        Dictionary<int, FrontProcess> here = new Dictionary<int, FrontProcess>(), was = new Dictionary<int, FrontProcess>();
+        Dictionary<IntPtr, FrontWindow> had = new Dictionary<IntPtr, FrontWindow>();
+        foreach (FrontProcess p in v.Processes) { here[p.Id] = p; }
+        if (before != null) {
+            foreach (FrontProcess p in before.Processes) { was[p.Id] = p; }
+            foreach (FrontWindow w in before.Windows) { had[w.Handle] = w; }
+        }
+        foreach (FrontProcess p in v.Processes) { Place(p, v, here, was); }
+
+        bool appInFront = v.AppWindow != IntPtr.Zero && v.InFront == v.AppWindow;
+        FrontWindow own = null, first = null;     // the app's window, once it is reached; the highest new one
+        foreach (FrontWindow w in v.Windows) {
+            FrontWindow k;
+            FrontProcess p;
+            w.Do = "";
+            // (One that was hidden and shows again counts as new.)
+            if (had.TryGetValue(w.Handle, out k) && k.Process == w.Process) { w.Old = k.Old; w.Seen = k.Seen && w.Visible; w.Lifts = k.Lifts; }
+            if (w.Handle == v.AppWindow) { own = w; }
+            if (w.Old || !here.TryGetValue(w.Process, out p) || p.Member == 0) { continue; }
+            if (!w.Visible || w.Cloaked || w.Tool || w.NoActivate) { continue; }
+            if (!w.Minimized && (w.Right - w.Left < 100 || w.Bottom - w.Top < 60)) { continue; }
+            bool current = p.Member == Full && p.Step == v.Step;
+            if (current) { v.Open++; }
+            if (w.Minimized || w.Hung) { continue; }
+            if (!w.Seen) {
+                w.Seen = true;
+                if (w.Process == v.InFrontProcess) { continue; }
+                w.Do = "show";
+                if (first == null) { first = w; }
+            } else if (current && w.Lifts < MostLifts && appInFront && own != null && Covers(own, w)) {
+                w.Lifts++;
+                w.Do = "lift";
+            }
+        }
+        // The keyboard goes there only from the app itself: never from what the person is typing.
+        if (first != null && appInFront && !v.Typing) { first.Do = "focus"; }
+        return v;
+    }
+
+    // Whether a process belongs to the run: once decided, it stays so.
+    static void Place(FrontProcess p, FrontView v, Dictionary<int, FrontProcess> here, Dictionary<int, FrontProcess> was) {
+        if (p.Placed) { return; }
+        p.Placed = true;
+        FrontProcess q;
+        if (was.TryGetValue(p.Id, out q) && q.Start == p.Start) { p.Member = q.Member; p.Step = q.Step; return; }
+        p.Member = 0;
+        p.Step = v.Step;
+        string name = Bare(p.Name);
+        if (p.Id == v.App || p.Start < v.Since - Slack || Never.Contains(" " + name + " ")) { return; }
+        // Who started it: by its id, which Windows gives out again, so it must be the older of the two.
+        // One that has ended since the look before still counts.
+        if (!here.TryGetValue(p.Parent, out q) || q == p || q.Start > p.Start) {
+            if (!was.TryGetValue(p.Parent, out q) || q.Start > p.Start) { q = null; }
+        }
+        if (q == null) { p.Member = name == "msiexec" || IsInstaller(name) ? Full : Perhaps; return; }
+        Place(q, v, here, was);
+        string from = Bare(q.Name);
+        if (from == "explorer") { return; }       // the person started it
+        if (q.Id == v.App || q.Id == v.Scheduler || name == "msiexec" || from == "msiexec") { p.Member = Full; }
+        else if (q.Member != 0) { p.Member = q.Member == Full || IsInstaller(name) ? Full : Perhaps; p.Step = q.Step; }
+    }
+
+    static string Bare(string name) {
+        string n = name.ToLowerInvariant();
+        return n.EndsWith(".exe", StringComparison.Ordinal) ? n.Substring(0, n.Length - 4) : n;
+    }
+
+    // (Un_A and Au_: the copies an uninstaller made with NSIS runs as.)
+    static bool IsInstaller(string name) {
+        foreach (string s in InstallerNames) { if (name.IndexOf(s, StringComparison.Ordinal) >= 0) { return true; } }
+        return name.StartsWith("un_", StringComparison.Ordinal) || name.StartsWith("au_", StringComparison.Ordinal);
+    }
+
+    // Whether half of the lower window or more is behind the upper one.
+    static bool Covers(FrontWindow upper, FrontWindow lower) {
+        long w = Math.Min(upper.Right, lower.Right) - Math.Max(upper.Left, lower.Left);
+        long h = Math.Min(upper.Bottom, lower.Bottom) - Math.Max(upper.Top, lower.Top);
+        return w > 0 && h > 0 && w * h * 2 >= (long)(lower.Right - lower.Left) * (lower.Bottom - lower.Top);
+    }
+
+    // ---- what Windows says
+
+    static FrontView See() {
+        FrontView v = new FrontView();
+        v.App = app; v.AppWindow = window; v.Scheduler = scheduler; v.Since = since; v.Step = step; v.Typing = Typing;
+        v.InFront = GetForegroundWindow();
+        GetWindowThreadProcessId(v.InFront, out v.InFrontProcess);
+        List<FrontWindow> windows = new List<FrontWindow>();
+        EnumWindows(delegate(IntPtr h, IntPtr x) {
+            FrontWindow w = new FrontWindow();
+            w.Handle = h;
+            GetWindowThreadProcessId(h, out w.Process);
+            Info i = new Info();
+            i.Size = Marshal.SizeOf(typeof(Info));
+            if (GetWindowInfo(h, ref i) && (i.Style & 0x10000000) != 0) {
+                int cloaked;
+                w.Visible = true;
+                w.Minimized = (i.Style & 0x20000000) != 0;
+                w.Topmost = (i.ExStyle & 0x8) != 0;
+                w.Tool = (i.ExStyle & 0x80) != 0;
+                w.NoActivate = (i.ExStyle & 0x8000000) != 0;
+                w.Cloaked = DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0;
+                w.Hung = IsHungAppWindow(h);
+                w.Left = i.Left; w.Top = i.Top; w.Right = i.Right; w.Bottom = i.Bottom;
+            }
+            windows.Add(w);
+            return true;
+        }, IntPtr.Zero);
+        v.Windows = windows.ToArray();
+        Dictionary<int, FrontProcess> known = new Dictionary<int, FrontProcess>();
+        if (last != null) { foreach (FrontProcess p in last.Processes) { known[p.Id] = p; } }
+        List<FrontProcess> processes = new List<FrontProcess>();
+        IntPtr all = CreateToolhelp32Snapshot(2, 0);
+        Entry e = new Entry();
+        e.Size = Marshal.SizeOf(typeof(Entry));
+        for (bool more = Process32First(all, ref e); more; more = Process32Next(all, ref e)) {
+            FrontProcess p = new FrontProcess(), k;
+            p.Id = e.Id; p.Parent = e.Parent; p.Name = e.Name;
+            processes.Add(p);
+            // When it started is asked once, not at every look.
+            if (known.TryGetValue(p.Id, out k) && k.Parent == p.Parent && k.Name == p.Name) { p.Start = k.Start; continue; }
+            IntPtr h = OpenProcess(0x1000, false, p.Id);
+            if (h == IntPtr.Zero) { continue; }
+            long ended, kernel, user;
+            GetProcessTimes(h, out p.Start, out ended, out kernel, out user);
+            CloseHandle(h);
+        }
+        CloseHandle(all);
+        if (processes.Count == 0) { throw new InvalidOperationException(); }   // look again next time
+        v.Processes = processes.ToArray();
+        return v;
+    }
+
+    // The Task Scheduler's process: it starts the programs that run as another account (Invoke-AsUser).
+    static int SchedulerId() {
+        IntPtr manager = OpenSCManager(null, null, 1), service = OpenService(manager, "Schedule", 4);
+        int[] state = new int[9];
+        int need;
+        bool ok = QueryServiceStatusEx(service, 0, state, 36, out need);
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        return ok ? state[7] : 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Info { public int Size, Left, Top, Right, Bottom, InLeft, InTop, InRight, InBottom, Style, ExStyle, Status, EdgeX, EdgeY, Kind; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Entry { public int Size, Uses, Id; public IntPtr Heap; public int Module, Threads, Parent, Priority, Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name; }
+    delegate bool Each(IntPtr h, IntPtr x);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr x);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int process);
+    [DllImport("user32.dll")] static extern bool GetWindowInfo(IntPtr h, ref Info info);
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, int flags);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out int value, int size);
+    [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(int what, int process);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")] static extern bool Process32First(IntPtr all, ref Entry e);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")] static extern bool Process32Next(IntPtr all, ref Entry e);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access, bool inherit, int process);
+    [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long start, out long end, out long kernel, out long user);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr OpenSCManager(string machine, string database, int access);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr OpenService(IntPtr manager, string name, int access);
+    [DllImport("advapi32.dll")] static extern bool QueryServiceStatusEx(IntPtr service, int level, [Out] int[] state, int size, out int need);
+    [DllImport("advapi32.dll")] static extern bool CloseServiceHandle(IntPtr h);
+}
+}
+'@.Replace('@NATIVE@', $nativeMembers))
+    } catch { try { Add-Type -Namespace QacCore -Name Native -MemberDefinition $nativeMembers } catch {} }
 }
 
 # While the updates run, the PC does not go to sleep by itself (the screen may turn off).
@@ -1894,7 +2170,7 @@ function Get-UnchangedAdvice([string]$Name) {
     if ($Name -match '(?i)^EA app|^EA Desktop|Steam|Epic Games|Battle\.net|Ubisoft|GOG GALAXY|Rockstar|Riot|Discord|Spotify|OneDrive|Adobe|Zoom|Microsoft Teams') {
         return ($Name + ' updates itself: open it and let it finish updating.')
     }
-    return ('Its installer ran, but the version did not change. Open ' + $Name + ' and let it finish updating, or update it from inside the program.')
+    return 'Its installer ran, but the version did not change. Try it again and answer anything it asks, or get the new version from its maker''s website.'
 }
 
 # Whether anyone but an administrator could change a file or put another in its place: by their

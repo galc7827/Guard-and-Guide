@@ -3,9 +3,9 @@
 
 # The name people see; file, folder and task names use 'Guard and Guide' (an '&' breaks command lines).
 $script:QacAppName = 'Guard & Guide'
-$script:QacVersion = '2.8.2'
+$script:QacVersion = '2.8.3'
 # The release date of this version (written by tools/set-version.js from CHANGELOG.md).
-$script:QacReleaseDate = '2026-12-22'
+$script:QacReleaseDate = '2026-12-23'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'Guard and Guide reminder'
 
@@ -92,6 +92,13 @@ function Get-QacVersionLine([string]$Version = $script:QacVersion, [string]$Rele
         $line += ', released ' + $d.ToString('d MMMM yyyy', [Globalization.CultureInfo]::GetCultureInfo('en-US'))
     }
     return $line
+}
+
+# The last lines of the sidebar: who publishes the app, with the year of this version's release date
+# (so the year changes by itself with a version released in a new year).
+function Get-QacStudioLine([string]$Released = $script:QacReleaseDate) {
+    if ($Released -match '^(2\d{3})-\d{2}-\d{2}$') { return $Matches[1] + ' Craft and Logic Studio' }
+    return 'Craft and Logic Studio'
 }
 
 # ------------------------------------------------------------- settings --

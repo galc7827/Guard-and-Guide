@@ -3,6 +3,15 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.8.3 - 2026-12-23
+
+- The app says who made it: "by ColinG" under a larger logo and name, and in About.
+- "Craft and Logic Studio" with the year of the version stands above the version in the sidebar.
+- Windows: a window that an installer or an uninstaller opens during the updates now comes to the
+  front, and its step says that a window is open.
+- Windows: when a program could not be updated because its download was not the one expected, or its
+  installer changed nothing, the result says what to do next.
+
 ## 2.8.2 - 2026-12-22
 
 - Password strength on Windows and Mac explains each rating without a countdown.

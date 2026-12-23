@@ -102,6 +102,16 @@ test('the messages\' buttons hold their words at every screen scale, also at 250
   assert.ok(large > small * 2.5, 'the words grow with the screen too');
 });
 
+test('a message and the "Starting" window open above the other windows, and do not stay there', { skip, timeout: 120000 }, () => {
+  const out = inside(programs().app, `foreach ($f in (Call 'Dialogs' 'MakeDialog' @('Heading', 'Words', 'OK', $null, $false)), (Call 'Dialogs' 'MakeStarting' @('Guard & Guide'))) {
+  $before = $f.TopMost
+  [Windows.Forms.Form].GetMethod('OnShown', [Reflection.BindingFlags]'NonPublic,Instance').Invoke($f, @([EventArgs]::Empty))
+  "$before " + $f.TopMost
+  $f.Dispose()
+}`).split(/\r?\n/);
+  assert.deepEqual(out, ['True False', 'True False']);
+});
+
 test('permission: it says what to look for, only a No asks again, once, and nobody is asked twice at the same time', { skip, timeout: 120000 }, () => {
   const text = inside(programs().app, "Call 'Dialogs' 'PermissionText' @('Why.')").replace(/\r/g, '');
   assert.equal(text, 'Why.\n\nWhen Windows asks, check that it says Guard & Guide, then choose Yes. If it shows another name, choose No. Nothing is changed until you press a button.');

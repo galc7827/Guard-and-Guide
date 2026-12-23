@@ -1644,7 +1644,7 @@ const sidebarLab = (body, env) => helpers(`Add-Type -AssemblyName PresentationFr
     $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
     $script:QacVersion = '9.9.9'
     $script:QS = @{ win = @{ ActualHeight = 900 } }
-    foreach ($n in 'NavList', 'NavTraining', 'NavLessons', 'NavHome', 'SidebarGrid', 'BrandRow', 'BrandText', 'NavScroll', 'Root', 'RailVersion', 'ContactCard', 'ContactName', 'ContactEmail', 'ContactMini', 'ContactNameBox', 'ContactEmailBox', 'BtnContactSave', 'BtnContactRemove', 'ContactNote') { $script:QS[$n] = $w.FindName($n) }
+    foreach ($n in 'NavList', 'NavTraining', 'NavLessons', 'NavHome', 'SidebarGrid', 'BrandRow', 'BrandText', 'BrandTag', 'BrandLogo', 'RailStudio', 'NavScroll', 'Root', 'RailVersion', 'ContactCard', 'ContactName', 'ContactEmail', 'ContactMini', 'ContactNameBox', 'ContactEmailBox', 'BtnContactSave', 'BtnContactRemove', 'ContactNote') { $script:QS[$n] = $w.FindName($n) }
     $S = $script:QS
     function Get-Brush([string]$c) { return (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($c))) }
     function Lay([double]$Wd, [double]$Ht) {
@@ -1689,6 +1689,7 @@ const ABOUT_WORDS = ['Guard & Guide for Windows', 'Version 9.9.9, released 20 De
   'It has no ads and nothing to buy. No one from Guard & Guide will ever call you.',
   'It works with the protection this computer already has. It is not an antivirus, and it is not made by Microsoft.',
   'Free to use and share, under the MIT License.',
+  'Made by ColinG',
   'Craft and Logic Studio'];
 test('Settings > About: a small button at the end of the footer line opens a box with exactly its words and one Close button (Esc closes it too)', { skip, timeout: 120000 }, () => {
   const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
@@ -1722,14 +1723,15 @@ test('Settings > About: a small button at the end of the footer line opens a box
     # Above the page and the sidebar, under the questions (so a question asked while it is open shows on top).
     $root = $w.Content; $kids = @($root.Children)
     ConvertTo-Json -Compress -Depth 4 -InputObject @{ before = $before; shown = $shown; closed = $closed; texts = @($script:texts); buttons = @($script:buttons); images = $script:images
-      foot = @($foot); credit = @([string]$w.FindName('AboutCredit').HorizontalAlignment, [string]$w.FindName('AboutCredit').TextAlignment, $w.FindName('AboutCredit').Margin.Top); span = [Windows.Controls.Grid]::GetColumnSpan($S.AboutOverlay); order = @([array]::IndexOf($kids, $S.AboutOverlay), [array]::IndexOf($kids, $S.Overlay)) }`);
+      foot = @($foot); credit = @(foreach ($n in 'AboutMaker', 'AboutCredit') { [string]$w.FindName($n).HorizontalAlignment; [string]$w.FindName($n).TextAlignment; $w.FindName($n).Margin.Top }); span = [Windows.Controls.Grid]::GetColumnSpan($S.AboutOverlay); order = @([array]::IndexOf($kids, $S.AboutOverlay), [array]::IndexOf($kids, $S.Overlay)) }`);
   assert.equal(out.before, 'Collapsed', 'closed until About is pressed');
   assert.equal(out.shown, 'Visible');
   assert.equal(out.closed, 'Collapsed', 'Close closes it');
   assert.deepEqual(out.texts, ABOUT_WORDS, 'exactly these words, in this order');
   assert.deepEqual(out.buttons, ['Close|AboutClose'], 'one button: Close');
   assert.equal(out.images, 1, 'the QAC badge');
-  assert.deepEqual(out.credit.slice(0, 2), ['Center', 'Center'], 'the credit on a line by itself, centred'); assert.ok(out.credit[2] >= 16, 'a little space above it');
+  assert.deepEqual([...out.credit.slice(0, 2), ...out.credit.slice(3, 5)], Array(4).fill('Center'), 'the maker and the studio, each on a line by itself, centred');
+  assert.ok(out.credit[2] >= 16, 'a little space above the two'); assert.ok(out.credit[5] <= 4, 'the studio right under the maker');
   assert.deepEqual(out.foot, ['text:Made to help keep your computer safe and up to date', 'button:About|About|True'], 'About, small, at the end of the footer line');
   assert.equal(out.span, 2, 'over the sidebar and the page');
   assert.ok(out.order[0] >= 0 && out.order[0] < out.order[1], 'under the questions');
@@ -1754,6 +1756,9 @@ test('Settings > About: the version line says the release date in English whatev
     $r.bad = Get-QacVersionLine '2.6.3' '2026-13-40'
     $r.words = Get-QacVersionLine '2.6.3' 'soon'
     $r.us = Get-QacVersionLine '2.6.3' '12/20/2026'
+    $r.studio = Get-QacStudioLine
+    $r.studioNext = Get-QacStudioLine '2027-01-05'
+    $r.studioNone = @('', 'soon', '12/20/2026') | ForEach-Object { Get-QacStudioLine $_ }
     ConvertTo-Json -Compress -InputObject $r`);
   const common = fs.readFileSync(path.join(WIN, 'QacCommon.ps1'), 'utf8');
   const v = common.match(/\$script:QacVersion = '([0-9.]+)'/)[1];
@@ -1763,6 +1768,11 @@ test('Settings > About: the version line says the release date in English whatev
   for (const c of ['tr-TR', 'de-DE', 'ja-JP']) assert.equal(out[c], 'Version 2.6.3, released 20 December 2026', c);
   assert.equal(out.jan, 'Version 2.6.3, released 5 January 2027', 'the day without a leading zero');
   for (const k of ['none', 'bad', 'words', 'us']) assert.equal(out[k], 'Version 2.6.3', k + ': just the version');
+  // The line above the version in the sidebar: the year of this version, not one typed in.
+  assert.equal(out.studio, d[1] + ' Craft and Logic Studio');
+  assert.equal(out.studioNext, '2027 Craft and Logic Studio', 'a version released in a new year says that year');
+  assert.deepEqual(out.studioNone, Array(3).fill('Craft and Logic Studio'), 'no good date: no year');
+  assert.match(fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8'), /\$S\.RailStudio\.Text = Get-QacStudioLine/);
 });
 
 // Following the work (2.6.3): the check page keeps the part being checked in view, with the shared

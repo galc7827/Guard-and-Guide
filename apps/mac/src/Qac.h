@@ -11,9 +11,9 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.8.2"
+#define QAC_VERSION @"2.8.3"
 // The day it was released (written here by tools/set-version.js from CHANGELOG.md).
-#define QAC_RELEASE_DATE @"2026-12-22"
+#define QAC_RELEASE_DATE @"2026-12-23"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
@@ -257,7 +257,7 @@ NSColor *QStatusColor(NSString *s);
 @property (strong) NSTextField *aboutCredit;   // its last line (who made it), centred
 @property (copy) NSString *curPage;
 @property (strong) NSMutableDictionary *navButtons;
-@property (strong) NSTextField *railBusy, *railVersion, *railTraining;
+@property (strong) NSTextField *railBusy, *railStudio, *railVersion, *railTraining;
 @property (strong) NSMutableSet *openRows;          // the Full report rows that are open
 @property BOOL railTight;   // a short window: the sidebar's list is tighter (fitWindow)
 // "Need a hand?" (QacContact.m): who to ask (name, email; nil when no one is set), its card or small
@@ -352,6 +352,7 @@ NSColor *QStatusColor(NSString *s);
 - (void)show:(NSString *)page;
 - (void)rebuild;
 - (void)layoutContent;
+- (void)fitWindow;
 - (void)endColumn:(CGFloat)y;
 - (void)setBarText:(NSString *)text main:(NSString *)b1 mainOn:(BOOL)on2 second:(NSString *)b2 secondOn:(BOOL)on3 visible:(BOOL)vis;
 - (void)hideBar;

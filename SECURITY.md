@@ -15,7 +15,7 @@ vulnerability there.
 
 ## Supported versions
 
-Security fixes are made for the newest published release. Guard &amp; Guide 2.8.2 is the current
+Security fixes are made for the newest published release. Guard &amp; Guide 2.8.3 is the current
 public installer release. Do not use an installer from a third-party site or an older release page.
 
 When a release is published, download it only from this repository's Releases page and verify the

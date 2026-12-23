@@ -458,13 +458,15 @@ $script:QacXaml = @'
         <Grid x:Name="SidebarGrid" Margin="16,24,16,22">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid x:Name="BrandRow" Margin="6,0,6,0">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <!-- The app icon itself (qac.ico), so the logo here is the same picture as everywhere else. -->
-            <Image x:Name="BrandLogo" Width="40" Height="40" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <Image x:Name="BrandLogo" Width="54" Height="54" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
             <StackPanel x:Name="BrandText" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-              <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="Guard &amp; Guide" FontSize="15" FontWeight="SemiBold" Foreground="#101828"/></Viewbox>
-              <TextBlock Text="Helps keep this PC up to date and teaches you to stay safe online" FontSize="12" Foreground="#667085" TextWrapping="Wrap" Margin="0,2,0,0"/>
+              <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="Guard &amp; Guide" FontSize="19" FontWeight="SemiBold" Foreground="#101828"/></Viewbox>
+              <TextBlock Text="by ColinG" FontSize="13" FontWeight="SemiBold" Foreground="#0F766E" Margin="0,1,0,0"/>
             </StackPanel>
+            <TextBlock x:Name="BrandTag" Grid.Row="1" Grid.ColumnSpan="2" Text="Helps keep this PC up to date and teaches you to stay safe online" FontSize="12.5" Foreground="#667085" TextWrapping="Wrap" Margin="0,12,0,0"/>
           </Grid>
           <!-- In a short window the list scrolls, so the card and the version line below always show. -->
           <ScrollViewer x:Name="NavScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
@@ -493,7 +495,10 @@ $script:QacXaml = @'
           <Border x:Name="ContactMini" Grid.Row="2" Background="White" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="12" Width="44" Height="44" HorizontalAlignment="Center" Margin="0,0,0,12" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{StaticResource RingLight}">
             <TextBlock Text="?" FontFamily="{StaticResource Sign}" FontWeight="Bold" FontSize="20" Foreground="#0F766E" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
-          <TextBlock x:Name="RailVersion" Grid.Row="3" FontSize="12" Foreground="#667085" Margin="6,0,6,0"/>
+          <StackPanel Grid.Row="3">
+            <TextBlock x:Name="RailStudio" Text="Craft and Logic Studio" FontSize="12" Foreground="#667085" Margin="6,0,6,2"/>
+            <TextBlock x:Name="RailVersion" FontSize="12" Foreground="#667085" Margin="6,0,6,0"/>
+          </StackPanel>
         </Grid>
       </Grid>
     </Border>
@@ -702,7 +707,8 @@ $script:QacXaml = @'
               <TextBlock Text="It has no ads and nothing to buy. No one from Guard &amp; Guide will ever call you." Style="{StaticResource Body}" Foreground="#344054" Margin="0,8,0,0"/>
               <TextBlock Text="It works with the protection this computer already has. It is not an antivirus, and it is not made by Microsoft." Style="{StaticResource Body}" Foreground="#344054" Margin="0,8,0,0"/>
               <TextBlock Text="Free to use and share, under the MIT License." Style="{StaticResource Body}" Foreground="#667085" Margin="0,8,0,0"/>
-              <TextBlock x:Name="AboutCredit" Text="Craft and Logic Studio" Style="{StaticResource Body}" Foreground="#667085" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,20,0,0"/>
+              <TextBlock x:Name="AboutMaker" Text="Made by ColinG" Style="{StaticResource Body}" FontWeight="SemiBold" Foreground="#344054" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,20,0,0"/>
+              <TextBlock x:Name="AboutCredit" Text="Craft and Logic Studio" Style="{StaticResource Body}" Foreground="#667085" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,2,0,0"/>
             </StackPanel>
           </ScrollViewer>
           <Button x:Name="BtnAboutClose" Grid.Row="1" Style="{StaticResource Primary}" Content="Close" HorizontalAlignment="Right" Margin="0,24,0,0" AutomationProperties.AutomationId="AboutClose"/>

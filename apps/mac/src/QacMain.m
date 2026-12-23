@@ -23,6 +23,16 @@
 static NSString *const kName = @"Guard & Guide";
 static NSString *const kCheckNow = @"com.qac.macupdater.checknow";   // the reminder's Check now, told to the app that is open
 static NSString *const kVersion = QAC_VERSION;
+
+// The line above the version at the foot of the sidebar: who publishes the app, with the year of this
+// version's release day (so it changes by itself with a version released in a new year); the name
+// alone when there is no good day.
+static NSString *QStudioLine(NSString *day) {
+  NSString *s = @"Craft and Logic Studio";
+  NSPredicate *good = [NSPredicate predicateWithFormat:@"SELF MATCHES '2[0-9]{3}-[0-9]{2}-[0-9]{2}'"];
+  if (![day isKindOfClass:[NSString class]] || ![good evaluateWithObject:day]) return s;
+  return [NSString stringWithFormat:@"%@ %@", [day substringToIndex:4], s];
+}
 CGFloat QW = kQColMax, kQRailW = kQRailWide;
 
 // The page column for a window WIDTH wide whose sidebar is RAIL wide: as wide as the room beside
@@ -117,8 +127,13 @@ static void Redraw(NSView *v) {
 }
 
 // ------------------------------------------------------------------ the window
+// Is a window of size S a short one, where the sidebar's list is tighter? A little sooner when
+// someone to ask has a card under the list (never in the rail of icons).
+- (BOOL)isShort:(NSSize)s { return s.height < (self.contactInfo && s.width >= 960 ? 790 : 700); }
+
 // The sidebar: a soft grey from the top of the window (under its buttons) to the bottom, the
-// badge (the app icon), the pages, and at the foot who to ask (QacContact.m) and the version.
+// badge (the app icon) with the app's name and who made it, the pages, and at the foot who to ask
+// (QacContact.m) and the version.
 - (void)makeRail:(CGFloat)h {
   // In a narrow window a rail of icons (each page's name in its tooltip); in a short one the list
   // is tighter, so that "Need a hand?" and the version line keep their room (docs/DESIGN.md "Small
@@ -129,27 +144,30 @@ static void Redraw(NSView *v) {
   __weak QApp *me = self;
   rail.onLayout = ^{ [me placeContact]; };
   self.railView = rail;
-  // the badge and the app's name, under the window's buttons
-  CGFloat fs = narrow ? 18 : 22;
-  NSSize bs = [QBadge sizeFor:fs];
+  // the badge, under the window's buttons
+  NSSize bs = narrow ? [QBadge sizeFor:18] : NSMakeSize(tight ? 46 : 54, tight ? 46 : 54);
   QBadge *badge = [[QBadge alloc] initWithFrame:NSMakeRect(narrow ? floor((kQRailW - bs.width) / 2) : 20, 54, bs.width, bs.height)];
-  badge.fontSize = fs;
   [rail addSubview:badge];
   CGFloat y = 54 + bs.height + (tight ? 14 : 24);
   if (!narrow) {
-  // the name, and under it the tagline in two short lines
+  // at its right the name and, just below it, who made it, the two centred on its height
   CGFloat tx = 20 + bs.width + 10, tw = kQRailW - tx - 10;
-  NSTextField *n = QLine(rail, kName, QF(15, YES), QC(kQInk), tx, 48, tw, NSTextAlignmentLeft);
+  NSTextField *n = QLine(rail, kName, QF(19, YES), QC(kQInk), tx, 54, tw, NSTextAlignmentLeft);
+  NSTextField *by = QLine(rail, @"by ColinG", QF(13, YES), QC(kQGreen), tx, 54, tw, NSTextAlignmentLeft);
+  [n setFrameOrigin:NSMakePoint(tx, 54 + floor((bs.height - n.frame.size.height - by.frame.size.height) / 2))];
+  [by setFrameOrigin:NSMakePoint(tx, NSMaxY(n.frame))];
+  // under both, across the sidebar, the tagline in two lines
+  CGFloat gw = kQRailW - 18 - 12;
   NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
   ps.lineSpacing = 1;
   NSTextField *tag = [NSTextField wrappingLabelWithString:@""];
-  tag.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Helps keep this Mac up to date and teaches you to stay safe online" attributes:@{NSFontAttributeName: QF(12, NO), NSForegroundColorAttributeName: QC(0x667085), NSParagraphStyleAttributeName: ps}];
+  tag.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Helps keep this Mac up to date and teaches you to stay safe online" attributes:@{NSFontAttributeName: QF(12.5, NO), NSForegroundColorAttributeName: QC(0x667085), NSParagraphStyleAttributeName: ps}];
   tag.selectable = NO;
-  tag.frame = NSMakeRect(tx, NSMaxY(n.frame) + 1, tw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, tw, 1000)].height));
+  tag.frame = NSMakeRect(18, 54 + bs.height + (tight ? 8 : 12), gw, ceil([tag.cell cellSizeForBounds:NSMakeRect(0, 0, gw, 1000)].height));
   [rail addSubview:tag];
-  // (clear space under the name and tagline before the first page; a little less in a short window,
-  // so that the list, "Need a hand?" and the version still fit there)
-  y = MAX(54 + bs.height, NSMaxY(tag.frame)) + (tight ? 20 : 42);
+  // (clear space under the tagline before the first page; a little less in a short window, so that
+  // the list, "Need a hand?" and the version still fit there)
+  y = NSMaxY(tag.frame) + (tight ? 20 : 42);
   }
   CGFloat bh = tight ? 36 : 44;
   self.railTraining = nil;
@@ -187,7 +205,11 @@ static void Redraw(NSView *v) {
   self.railBusy.frame = NSMakeRect(22, y + 10, kQRailW - 44, 70);
   self.railBusy.hidden = narrow;   // (no room for its words: the pages' buttons are greyed)
   [rail addSubview:self.railBusy];
-  // at the foot: the version (the number alone in the rail), and above it who to ask
+  // at the foot: the version (the number alone in the rail), above it the studio with this version's
+  // year (not in the rail), and above them who to ask
+  NSTextField *st = narrow ? nil : QLine(rail, QStudioLine(QAC_RELEASE_DATE), QF(12, NO), QC(0x667085), 22, h - 24 - 16 - 18, kQRailW - 44, NSTextAlignmentLeft);
+  st.autoresizingMask = NSViewMinYMargin;
+  self.railStudio = st;
   NSTextField *v = narrow ? QLine(rail, QAC_VERSION, QF(11, NO), QC(0x667085), 4, h - 24 - 16, kQRailW - 8, NSTextAlignmentCenter)
                           : QLine(rail, @"Version " QAC_VERSION, QF(12, NO), QC(0x667085), 22, h - 24 - 16, kQRailW - 44, NSTextAlignmentLeft);
   v.autoresizingMask = NSViewMinYMargin;
@@ -211,14 +233,16 @@ static void Redraw(NSView *v) {
   }
   self.settingsItem.enabled = !busy;
   NSString *words = !busy ? @"" : self.checkRunning || [self.curPage isEqualToString:@"checking"] ? @"Checking your Mac. The other pages are available again when it finishes." : @"Updating. The other pages are available again when it finishes.";
-  // In a short window the words take the version's place while they show; with no room at all they are left out
+  // In a short window the words take the place of the studio and the version while they show; with no room at all they are left out
   // (the page says the same).
   QSetText(self.railBusy, words, nil);
   NSRect r = self.railBusy.frame;
   r.size.height = ceil([self.railBusy.cell cellSizeForBounds:NSMakeRect(0, 0, r.size.width, 1000)].height);
   self.railBusy.frame = r;
   if (NSMaxY(r) > self.railView.bounds.size.height - 12) words = @"";
-  self.railVersion.hidden = words.length && !self.railBusy.hidden && NSMaxY(r) + 8 > NSMinY(self.railVersion.frame);
+  BOOL full = words.length && !self.railBusy.hidden && NSMaxY(r) + 8 > NSMinY((self.railStudio ?: self.railVersion).frame);
+  self.railStudio.hidden = full;
+  self.railVersion.hidden = full;
   QSetText(self.railBusy, words, nil);
   [self contactBesideBusy];
 }
@@ -299,7 +323,7 @@ static void Redraw(NSView *v) {
   // themselves to the room (fitWindow).
   self.win.contentMinSize = NSMakeSize(MIN(720, w), MIN(560, h));
   kQRailW = w < 960 ? kQRailNarrow : kQRailWide;
-  self.railTight = h < 700;
+  self.railTight = [self isShort:NSMakeSize(w, h)];
   QW = ColumnFor(w, kQRailW);
   self.win.delegate = self;
   self.win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
@@ -427,7 +451,7 @@ static void Redraw(NSView *v) {
   if (!self.win || !self.railView) return;
   NSSize s = self.win.contentView.bounds.size;
   CGFloat rw = s.width < 960 ? kQRailNarrow : kQRailWide;
-  BOOL tight = s.height < 700;
+  BOOL tight = [self isShort:s];
   if (rw != kQRailW || tight != self.railTight) {
     kQRailW = rw;
     self.railTight = tight;
@@ -1016,8 +1040,8 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 
 // About: the app's icon and name, its version (the app's own, never typed in) and release day, what
 // it does, that the checks stay on this Mac, that it sells nothing and calls no one, what it is not,
-// its licence (plain words, no link), and on a line of its own, a little apart, who made it
-// (its name only, never a link), with Close. Its own small sheet, so that every line is centred on
+// its licence (plain words, no link), and on two lines of their own, a little apart, who made it
+// (names only, never a link), with Close. Its own small sheet, so that every line is centred on
 // every macOS (an alert's words are not, before macOS 11). From the small "About" at the foot of
 // Settings and from the app menu. No email, phone or web address.
 - (void)aboutPressed:(id)s {
@@ -1032,7 +1056,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
                      @"Your checks stay on this Mac. They are never sent anywhere.",
                      @"It has no ads and nothing to buy. No one from Guard & Guide will ever call you.",
                      @"It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.",
-                     @"Free to use and share, under the MIT License.", @"Craft and Logic Studio"];
+                     @"Free to use and share, under the MIT License.", @"Made by ColinG", @"Craft and Logic Studio"];
   CGFloat w = 380, iw = w - 48;
   QFlip *v = [[QFlip alloc] initWithFrame:NSMakeRect(0, 0, w, 400)];
   NSImageView *icon = [NSImageView imageViewWithImage:[NSApp applicationIconImage]];
@@ -1046,9 +1070,10 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   NSTextField *t4 = AboutLine(v, texts[4], QF(14, NO), QC(kQText2), NSMaxY(t3.frame) + 10, iw);
   NSTextField *t5 = AboutLine(v, texts[5], QF(14, NO), QC(kQText2), NSMaxY(t4.frame) + 10, iw);
   NSTextField *t6 = AboutLine(v, texts[6], QF(13, NO), QC(kQText3), NSMaxY(t5.frame) + 10, iw);
-  NSTextField *t7 = AboutLine(v, texts[7], QF(13, NO), QC(kQText4), NSMaxY(t6.frame) + 20, iw);
-  self.aboutCredit = t7;
-  QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, NSMaxY(t7.frame) + 22);
+  NSTextField *t7 = AboutLine(v, texts[7], QF(14, YES), QC(kQText2), NSMaxY(t6.frame) + 20, iw);
+  NSTextField *t8 = AboutLine(v, texts[8], QF(13, NO), QC(kQText4), NSMaxY(t7.frame) + 3, iw);
+  self.aboutCredit = t8;
+  QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, NSMaxY(t8.frame) + 22);
   [b setFrameOrigin:NSMakePoint(floor((w - b.frame.size.width) / 2), b.frame.origin.y)];
   b.keyEquivalent = @"\r";
   v.frame = NSMakeRect(0, 0, w, NSMaxY(b.frame) + 24);

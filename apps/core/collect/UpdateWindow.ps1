@@ -1463,6 +1463,13 @@ function Update-TaskRows {
         if ($state -eq 'skipped' -and "$($t.state)" -ne 'skipped') { $txt = $(if ($t.skip -eq 'ignore') { 'Ignored: not suggested again' } else { 'Skipped' }) }
         if ($state -eq 'running' -and $t.skip) { $txt = 'Stopping...' }
         if ($r.qac) { $txt = Set-QacTaskWord $r $state $txt }
+        if ($state -eq 'running' -and (Test-WindowOpen $t)) {
+            $txt = $script:WindowOpenWords
+            $r.detail.Visibility = 'Visible'
+            # A screen reader says it once for each program.
+            if (-not $r.said -and (Get-Command Invoke-QacSay -ErrorAction SilentlyContinue)) { Invoke-QacSay $txt }
+            $r.said = $true
+        }
         if ($r.detail.Text -ne $txt) { $r.detail.Text = $txt }
         $color = '#667085'
         if ($state -eq 'failed') { $color = '#B42318' } elseif ($state -eq 'attention') { $color = '#B54708' }
@@ -1592,6 +1599,7 @@ function Start-Work {
         [void](Invoke-Plan $Tasks $Facts $Sync)
     }).AddArgument($S.corePath).AddArgument($settings).AddArgument($tasks).AddArgument($S.facts).AddArgument($sync)
     $S.ps = $ps
+    Start-FrontWatch
     $S.async = $ps.BeginInvoke()
     $timer = New-Object Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromMilliseconds(300)
@@ -1600,11 +1608,64 @@ function Start-Work {
     $timer.Start()
 }
 
+# The windows that installers and uninstallers open come to the front instead of opening behind this one
+# (QacCore.Front in UpdateCore.ps1): looked for while the work runs and for two minutes after it, as
+# Windows 11's setup shows its window only after a while. Not in a dry run. If any of it fails, the
+# updates run on without it.
+$script:WindowOpenWords = 'It has a window open. If it asks you something, answer it there.'
+
+function Start-FrontWatch {
+    Stop-FrontWatch
+    if ($global:QacCoreUpd.DryRun) { return }
+    try {
+        $h = (New-Object Windows.Interop.WindowInteropHelper([Windows.Window]::GetWindow($script:UW.win))).Handle
+        if ($h -eq [IntPtr]::Zero) { return }
+        [QacCore.Front]::Begin($h)
+        $script:UpdFront = @{ task = $null; open = 0; timer = $null }
+    } catch {}
+}
+
+function Stop-FrontWatch {
+    if ($script:UpdFront -and $script:UpdFront.timer) { $script:UpdFront.timer.Stop() }
+    $script:UpdFront = $null
+    try { [QacCore.Front]::End() } catch {}
+}
+
+function Watch-Front {
+    $F = $script:UpdFront
+    if (-not $F) { return }
+    try {
+        $now = $script:UW.tasks | Where-Object { $_.state -eq 'running' } | Select-Object -First 1
+        if (-not [object]::ReferenceEquals($now, $F.task)) { $F.task = $now; [QacCore.Front]::Step() }
+        # While the person types something in the app, the keyboard stays there.
+        $at = [Windows.Input.Keyboard]::FocusedElement
+        [QacCore.Front]::Typing = $at -is [Windows.Controls.Primitives.TextBoxBase] -or $at -is [Windows.Controls.PasswordBox]
+        $F.open = [QacCore.Front]::Look()
+    } catch { $F.open = 0 }
+}
+
+# Whether the line under a running program's name says that it has a window open. (Not when that line
+# says so already, or asks whether to close the program.)
+function Test-WindowOpen($Task) {
+    $F = $script:UpdFront
+    return ($F -and $F.open -gt 0 -and [object]::ReferenceEquals($F.task, $Task) -and $Task.kind -eq 'program' -and
+        -not $Task.canClose -and "$($Task.detail)" -notlike 'Its uninstaller is open on screen*')
+}
+
 function Watch-Work {
     $S = $script:UW
+    Watch-Front
     Update-TaskRows
     if (-not $S.sync.done -and -not $S.async.IsCompleted) { return }
     $S.timer.Stop()
+    if ($script:UpdFront) {
+        $after = New-Object Windows.Threading.DispatcherTimer
+        $after.Interval = [TimeSpan]::FromMilliseconds(300)
+        $after.Tag = [Diagnostics.Stopwatch]::StartNew()
+        $after.Add_Tick({ param($sender, $e) if ($sender.Tag.Elapsed.TotalMinutes -lt 2) { Watch-Front } else { Stop-FrontWatch } })
+        $script:UpdFront.timer = $after
+        $after.Start()
+    }
     $err = ''
     try { [void]$S.ps.EndInvoke($S.async) } catch { $err = $_.Exception.Message }
     if (-not $err -and $S.ps.Streams.Error.Count -gt 0) { $err = "$($S.ps.Streams.Error[0])" }

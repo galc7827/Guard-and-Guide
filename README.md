@@ -46,7 +46,7 @@ Two examples after a check, with made-up computers:
 
 | Windows 10 laptop: 69, up from 10 | Older Mac: 30, up from 20 |
 |---|---|
-| ![A Windows report with a score of 86](docs/screenshots/windows-report.png) | ![A Mac report with a score of 25](docs/screenshots/mac-report.png) |
+| ![A Windows report with a score of 99](docs/screenshots/windows-report.png) | ![A Mac report with a score of 25](docs/screenshots/mac-report.png) |
 
 ## Training
 
@@ -64,12 +64,12 @@ The lessons and pages are the same on Windows and Mac.
 
 ## Install
 
-**Guard &amp; Guide 2.8.2 is available from this repository's [Releases page](../../releases/tag/v2.8.2).** Do not download Guard &amp; Guide installers from third-party sites.
+**Download Guard &amp; Guide from this repository's [Releases page](../../releases/latest).** Do not download Guard &amp; Guide installers from third-party sites.
 
-Use the version, file names, publisher name, and SHA-256 checksums recorded in the release:
+Use the version, file names, and SHA-256 checksums recorded in the release:
 
-- **Windows:** before opening the installer, open **Properties** > **Digital Signatures**. Version 2.8.2 is signed by **Colin Gallagher** through Microsoft ID Verified Code Signing. Verify the same publisher when Windows asks for permission.
-- **Mac:** unzip the Mac installer and let macOS verify the notarized Developer ID app.
+- **Windows:** before opening **Install Guard and Guide 2.8.3.exe**, open its **Properties** > **Digital Signatures**, choose the signature, then **Details**. Windows must say that it is OK. When Windows asks for permission, it must show the same publisher.
+- **Mac:** unzip **Install Guard and Guide for Mac 2.8.3.zip**, open the installer and let macOS verify the notarized Developer ID app.
 
 If the publisher is unknown, the signature is missing or invalid, or your computer blocks the installer, stop. Do not bypass the warning. If the release includes a SHA-256 checksum, compare it with the downloaded file using `Get-FileHash` on Windows or `shasum -a 256` on Mac. Discard a mismatched download.
 
@@ -93,7 +93,7 @@ The programs kept in this repository (`apps/windows/bin`, `apps/mac/bin`, `apps/
 - **Mac:** run `apps/mac/build-app.sh` on a Mac with the Xcode command line tools.
 - **Both installers in one folder:** `tools\qac-build\build.ps1 -Out Release`.
 - **Tests:** `npm test` (Node.js 18 or newer). The slowest test files are split into parts that run at the same time (`tools/run-tests.js`, `tools/test-split.js`); `node --test test/<name>.test.js` still runs one file whole.
-- **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`.
+- **A new version:** add notes to `CHANGELOG.md`, run `node tools/set-version.js X.Y.Z`, rebuild, run `npm test`, merge, then tag the merge `vX.Y.Z`. After the release is published, `node tools/site-version.js <folder of the website>` puts its version, date and download links on the website.
 - **A release:** make a GitHub release for the tag with the two signed installers, which these make from the last commit (commit first) into `Release`:
   - `tools\qac-build\release-windows.ps1` makes `Install Guard and Guide X.Y.Z.exe`. Use an organization-owned Windows code-signing identity; see `tools\signing\sign-windows.ps1`.
   - `tools\qac-build\release-mac.ps1` makes `Install Guard and Guide for Mac X.Y.Z.zip` on the build Mac (ssh host `mac`). Use the organization's Developer ID identity and notarize the app; see `apps/mac/sign-release.sh`.

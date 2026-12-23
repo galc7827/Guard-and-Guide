@@ -319,8 +319,8 @@ test('the Settings footer suits anyone who shares the app: it names no street or
 // About (docs/DESIGN.md): a button at the end of Settings' footer, the same words in both apps, and
 // no email, phone or web address in it.
 const ABOUT = {
-  Windows: { files: ['apps/windows/QacWindow.xaml.ps1', 'apps/windows/QacApp.ps1', 'apps/windows/QacPages.ps1'], words: ['Guard & Guide for Windows', 'Checks this computer, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this computer. They are never sent anywhere.', 'It has no ads and nothing to buy. No one from Guard & Guide will ever call you.', 'It works with the protection this computer already has. It is not an antivirus, and it is not made by Microsoft.', 'Free to use and share, under the MIT License.', 'Craft and Logic Studio'] },
-  Mac: { files: ['apps/mac/src/QacPages.m', 'apps/mac/src/QacMain.m'], words: ['Guard & Guide for Mac', 'Checks this Mac, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this Mac. They are never sent anywhere.', 'It has no ads and nothing to buy. No one from Guard & Guide will ever call you.', 'It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.', 'Free to use and share, under the MIT License.', 'Craft and Logic Studio'] },
+  Windows: { files: ['apps/windows/QacWindow.xaml.ps1', 'apps/windows/QacApp.ps1', 'apps/windows/QacPages.ps1'], words: ['Guard & Guide for Windows', 'Checks this computer, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this computer. They are never sent anywhere.', 'It has no ads and nothing to buy. No one from Guard & Guide will ever call you.', 'It works with the protection this computer already has. It is not an antivirus, and it is not made by Microsoft.', 'Free to use and share, under the MIT License.', 'Made by ColinG', 'Craft and Logic Studio'] },
+  Mac: { files: ['apps/mac/src/QacPages.m', 'apps/mac/src/QacMain.m'], words: ['Guard & Guide for Mac', 'Checks this Mac, helps keep it up to date, and teaches how to stay safe online.', 'Your checks stay on this Mac. They are never sent anywhere.', 'It has no ads and nothing to buy. No one from Guard & Guide will ever call you.', 'It works with the protection this Mac already has. It is not an antivirus, and it is not made by Apple.', 'Free to use and share, under the MIT License.', 'Made by ColinG', 'Craft and Logic Studio'] },
 };
 test('About: docs/DESIGN.md gives its words', () => {
   assert.ok(flat.includes('**About.**'));
@@ -331,6 +331,12 @@ test('Windows: the sidebar line, Privacy and "How the score works" say the words
   const xaml = read('apps/windows/QacWindow.xaml.ps1').replace(/&amp;/g, '&');
   assert.ok(flat.includes('"Helps keep this PC (or Mac) up to date and teaches you to stay safe online"'));
   assert.ok(xaml.includes('Text="Helps keep this PC up to date and teaches you to stay safe online"'));
+  // Who made it, just below the name, and the line on what it does under both.
+  const brand = between(xaml, '<Grid x:Name="BrandRow"', '<ScrollViewer x:Name="NavScroll"');
+  assert.deepEqual([...brand.matchAll(/Text="([^"]+)"/g)].map((m) => m[1]), ['Guard & Guide', 'by ColinG', 'Helps keep this PC up to date and teaches you to stay safe online']);
+  // The last two lines of the sidebar: the studio, then the version.
+  assert.ok(flat.includes('("2026 Craft and Logic Studio") and under it the version'));
+  assert.match(xaml, /<TextBlock x:Name="RailStudio" Text="Craft and Logic Studio"[^>]*>\s*<TextBlock x:Name="RailVersion"/);
   const privacy = [...between(DESIGN, 'Privacy\'s words, exact (on Windows):', 'On the Mac:').matchAll(/^\s+- "(.+)"$/gm)].map((m) => m[1]);
   assert.equal(privacy.length, 3);
   const card = between(xaml, 'Text="Privacy"', 'Text="Uninstall"');
@@ -339,6 +345,14 @@ test('Windows: the sidebar line, Privacy and "How the score works" say the words
   assert.equal(score.length, 3);
   const pages = between(read('apps/windows/QacPages.ps1'), '$script:QacScoreWords = @(', 'function Add-QacHero').replace(/''/g, "'");
   for (const w of score) assert.ok(pages.includes("'" + w + "'"), 'the app says: ' + w);
+});
+test('Mac: the top of the sidebar says who made it just below the name, then the line of docs/DESIGN.md', () => {
+  assert.ok(flat.includes('and just below it "by ColinG"'));
+  const main = read('apps/mac/src/QacMain.m');
+  assert.ok(main.includes('static NSString *const kName = @"Guard & Guide";'));
+  const brand = between(main, '- (void)makeRail:(CGFloat)h {', '  self.railTraining = nil;');
+  assert.deepEqual([...brand.matchAll(/QLine\(rail, (?:(kName)|@"([^"]+)")|initWithString:@"([^"]+)"/g)].map((m) => m[1] || m[2] || m[3]),
+    ['kName', 'by ColinG', 'Helps keep this Mac up to date and teaches you to stay safe online']);
 });
 for (const [name, a] of Object.entries(ABOUT)) {
   test(name + ': About says the words of docs/DESIGN.md, with a Close button', () => {

@@ -1243,17 +1243,20 @@ function Remove-QacContactChoice {
 function Update-QacSidebarFit {
     $S = $script:QS
     if (-not $S -or -not $S.NavList -or -not $S.SidebarGrid) { return }
-    $tight = ($S.win.ActualHeight -gt 0 -and $S.win.ActualHeight / [Math]::Max(1.0, $S.scale) -lt 690)
+    $contact = [bool]"$($S.contactText)"
+    # Short: the list would not fit with its full spacing (sooner with the card under it).
+    $tight = ($S.win.ActualHeight -gt 0 -and $S.win.ActualHeight / [Math]::Max(1.0, $S.scale) -lt $(if ($contact) { 770 } else { 690 }))
     $lw = $(if ($S.Root) { $S.Root.ActualWidth } else { 0 })
     $rail = ($lw -gt 0 -and $lw -lt 960)
-    $contact = [bool]"$($S.contactText)"
     $key = "$tight/$rail/$contact"
     if ($S.sidebarKey -eq $key) { return }
     $S.sidebarKey = $key
     if ($S.Root) { $S.Root.ColumnDefinitions[0].Width = $(if ($rail) { '76' } else { '248' }) }
     $side = $(if ($rail) { '12' } else { '16' })
     $S.SidebarGrid.Margin = $(if ($tight) { $side + ',14,' + $side + ',10' } else { $side + ',24,' + $side + ',22' })
-    if ($S.BrandText) { $S.BrandText.Visibility = $(if ($rail) { 'Collapsed' } else { 'Visible' }) }
+    foreach ($n in 'BrandText', 'BrandTag', 'RailStudio') { if ($S[$n]) { $S[$n].Visibility = $(if ($rail) { 'Collapsed' } else { 'Visible' }) } }
+    if ($S.BrandLogo) { $S.BrandLogo.Width = $(if ($rail) { 40 } elseif ($tight) { 46 } else { 54 }); $S.BrandLogo.Height = $S.BrandLogo.Width }
+    if ($S.BrandTag) { $S.BrandTag.Margin = $(if ($tight) { '0,8,0,0' } else { '0,12,0,0' }) }
     if ($S.BrandRow) { $S.BrandRow.Margin = $(if ($rail) { '0' } else { '6,0,6,0' }); $S.BrandRow.HorizontalAlignment = $(if ($rail) { 'Center' } else { 'Stretch' }) }
     $S.ContactCard.Margin = $(if ($tight) { '0,0,0,10' } else { '0,0,0,16' })
     $S.ContactCard.Visibility = $(if ($contact -and -not $rail) { 'Visible' } else { 'Collapsed' })
@@ -1386,7 +1389,7 @@ function Initialize-QacWindow {
     # The reminder is on only when Windows has its task too (setting it up can fail when the app is installed):
     # Settings then shows it off, and turning it on sets it up.
     if ($script:QacInstalled -and $S.settings.reminder -and (Test-QacReminderTask $paths) -eq $false) { $S.settings.reminder = $false }
-    foreach ($n in @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'ContactCard', 'ContactName', 'ContactEmail', 'ContactMini', 'BrandRow', 'BrandText', 'NavScroll', 'AboutLine', 'Root', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
+    foreach ($n in @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavLessons', 'NavAi', 'NavSettings', 'NavList', 'NavTraining', 'SidebarGrid', 'PasswordScreen', 'PwPanel', 'AiScreen', 'AiPanel', 'LessonsScreen', 'LessonsPanel', 'ContactCard', 'ContactName', 'ContactEmail', 'ContactMini', 'BrandRow', 'BrandText', 'BrandTag', 'BrandLogo', 'RailStudio', 'NavScroll', 'AboutLine', 'Root', 'RailVersion', 'PageArea', 'ReportScroll', 'ReportPanel',
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
             'CheckNote', 'CheckNoteText', 'BtnCheckNote', 'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder', 'BtnAbout', 'AboutOverlay', 'AboutVersion', 'BtnAboutClose',
             'ContactNameBox', 'ContactEmailBox', 'BtnContactSave', 'BtnContactRemove', 'ContactNote',
@@ -1398,6 +1401,7 @@ function Initialize-QacWindow {
     # The sidebar logo: the icon's 128 px picture, drawn smaller (sharp at any display scaling).
     $logo = Get-QacFrame $paths.Icon 128
     if ($logo) { try { $win.FindName('BrandLogo').Source = $logo; $win.FindName('AboutLogo').Source = $logo } catch {} }
+    $S.RailStudio.Text = Get-QacStudioLine
     $S.RailVersion.Text = 'Version ' + $script:QacVersion
     Update-QacContactCard
     $win.Add_SourceInitialized({

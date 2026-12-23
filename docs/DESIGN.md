@@ -332,8 +332,9 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   restarts, and the window refuses to close.
 - While updates run, and for two minutes after, a window that an installer or uninstaller opens comes to
   the front instead of opening behind the app. It takes the keyboard only from the app, and not while the
-  person types there. Meanwhile the line under the program's name says
-  "It has a window open. If it asks you something, answer it there."
+  person types there or within 3 seconds of a key pressed there. A program that starts again after its
+  update, and a web page that an uninstaller opens, are left alone. Meanwhile the line under the program's
+  name says "It has a window open. If it asks you something, answer it there."
 - With the keyboard or a screen reader: a new page takes the focus with its name (unless the sidebar has
   it), a question box keeps it until it is closed (Esc is its "No") and gives it back, and what changes by
   itself is said (a check that starts or ends, a report that is ready, a saved note).

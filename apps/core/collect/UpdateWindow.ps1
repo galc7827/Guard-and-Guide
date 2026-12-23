@@ -1618,15 +1618,22 @@ function Start-FrontWatch {
     Stop-FrontWatch
     if ($global:QacCoreUpd.DryRun) { return }
     try {
-        $h = (New-Object Windows.Interop.WindowInteropHelper([Windows.Window]::GetWindow($script:UW.win))).Handle
+        $window = [Windows.Window]::GetWindow($script:UW.win)
+        $h = (New-Object Windows.Interop.WindowInteropHelper($window)).Handle
         if ($h -eq [IntPtr]::Zero) { return }
         [QacCore.Front]::Begin($h)
-        $script:UpdFront = @{ task = $null; open = 0; timer = $null }
+        $script:UpdFront = @{ task = $null; open = 0; timer = $null; window = $window; pressed = $null; onKey = [Windows.Input.KeyEventHandler]{ Save-FrontKey } }
+        $window.AddHandler([Windows.Input.Keyboard]::PreviewKeyDownEvent, $script:UpdFront.onKey, $true)
     } catch {}
 }
 
+# When the person last pressed a key in the app.
+function Save-FrontKey { if ($script:UpdFront) { $script:UpdFront.pressed = [Diagnostics.Stopwatch]::StartNew() } }
+
 function Stop-FrontWatch {
-    if ($script:UpdFront -and $script:UpdFront.timer) { $script:UpdFront.timer.Stop() }
+    $F = $script:UpdFront
+    if ($F -and $F.timer) { $F.timer.Stop() }
+    if ($F -and $F.window) { try { $F.window.RemoveHandler([Windows.Input.Keyboard]::PreviewKeyDownEvent, $F.onKey) } catch {} }
     $script:UpdFront = $null
     try { [QacCore.Front]::End() } catch {}
 }
@@ -1636,10 +1643,15 @@ function Watch-Front {
     if (-not $F) { return }
     try {
         $now = $script:UW.tasks | Where-Object { $_.state -eq 'running' } | Select-Object -First 1
-        if (-not [object]::ReferenceEquals($now, $F.task)) { $F.task = $now; [QacCore.Front]::Step() }
-        # While the person types something in the app, the keyboard stays there.
+        if (-not [object]::ReferenceEquals($now, $F.task)) {
+            $F.task = $now
+            [QacCore.Front]::Step([bool]($now -and $now.kind -eq 'program' -and $now.item.action -eq 'update'))
+        }
+        # While the person types something in the app, the keyboard stays there; also for 3 seconds after
+        # any key, or an Enter meant for a button here would answer the installer.
         $at = [Windows.Input.Keyboard]::FocusedElement
-        [QacCore.Front]::Typing = $at -is [Windows.Controls.Primitives.TextBoxBase] -or $at -is [Windows.Controls.PasswordBox]
+        [QacCore.Front]::Typing = $at -is [Windows.Controls.Primitives.TextBoxBase] -or $at -is [Windows.Controls.PasswordBox] -or
+            ($F.pressed -and $F.pressed.Elapsed.TotalSeconds -lt 3)
         $F.open = [QacCore.Front]::Look()
     } catch { $F.open = 0 }
 }

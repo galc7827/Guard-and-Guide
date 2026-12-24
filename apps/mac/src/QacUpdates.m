@@ -21,7 +21,7 @@ static NSArray *Badge(NSDictionary *r) {   // the words of its pill, and the pil
   NSString *k = Str(r[@"kind"]);
   if ([k isEqualToString:@"pup"]) return @[@"You may not want this", @"attention"];
   if ([k isEqualToString:@"remote"]) return @[@"Remote access", @"attention"];
-  if ([k isEqualToString:@"old"]) return [Str(r[@"verdict"]) isEqualToString:@"update"] ? @[@"Old version", @"attention"] : @[@"Outdated", @"attention"];
+  if ([k isEqualToString:@"old"]) return [Str(r[@"verdict"]) isEqualToString:@"update"] ? @[@"Old version", @"attention"] : @[@"No security fixes", @"attention"];
   if ([k isEqualToString:@"unknown"]) return @[@"Unknown maker", @"neutral"];
   if ([k isEqualToString:@"flag"]) return @[[Str(r[@"verdict"]) isEqualToString:@"remove"] ? @"Not needed" : @"Look into it", @"attention"];
   if (HasUpdate(r)) return @[@"Update available", @"ready"];
@@ -33,8 +33,7 @@ static NSString *MetaText(NSDictionary *r) {
   if (Str(r[@"available"]).length && HasUpdate(r)) [p addObject:[NSString stringWithFormat:@"%@%@", Str(r[@"version"]).length ? [NSString stringWithFormat:@"Version %@ to ", Str(r[@"version"])] : @"Version ", Str(r[@"available"])]];
   else if (Str(r[@"version"]).length) [p addObject:[@"Version " stringByAppendingString:Str(r[@"version"])]];
   if (Str(r[@"why"]).length) [p addObject:Str(r[@"why"])];
-  if (Truthy(r[@"canUpdate"])) [p addObject:[Str(r[@"updater"]) isEqualToString:@"msupdate"] ? @"with Microsoft AutoUpdate"
-    : Truthy(r[@"handover"]) ? @"with Homebrew, which then keeps it up to date" : @"with Homebrew"];
+  if (Truthy(r[@"canUpdate"])) [p addObject:[Str(r[@"updater"]) isEqualToString:@"msupdate"] ? @"with Microsoft AutoUpdate" : @"with Homebrew"];
   else if (Str(r[@"how"]).length) [p addObject:Str(r[@"how"])];
   return [p componentsJoinedByString:@" \u00B7 "];
 }
@@ -101,14 +100,8 @@ static NSString *ElapsedText(double sec) {
   } else if ([t isEqualToString:@"net"]) {
     [self netAnswer:Truthy(m[@"ok"])];
   } else if ([t isEqualToString:@"tasks"] && [m[@"tasks"] isKindOfClass:[NSArray class]] && self.D) {
-    NSArray *old = self.tasks;
     NSMutableArray *nt = [NSMutableArray array];
-    for (NSInteger i = 0; i < (NSInteger)[m[@"tasks"] count]; i++) {
-      NSDictionary *x = m[@"tasks"][i];
-      NSMutableDictionary *k = [@{@"title": Str(x[@"title"]), @"kind": Str(x[@"kind"]), @"state": @"pending", @"detail": @""} mutableCopy];
-      if (i < (NSInteger)old.count && old[i][@"key"]) k[@"key"] = old[i][@"key"];
-      [nt addObject:k];
-    }
+    for (NSDictionary *x in m[@"tasks"]) [nt addObject:[@{@"title": Str(x[@"title"]), @"kind": Str(x[@"kind"]), @"key": Str(x[@"key"]), @"state": @"pending", @"detail": @""} mutableCopy]];
     self.tasks = nt;
     self.updWorking = YES;
     self.updScreen = @"work";
@@ -123,6 +116,8 @@ static NSString *ElapsedText(double sec) {
     if ([state isEqualToString:@"running"] && ![Str(task[@"state"]) isEqualToString:@"running"]) task[@"since"] = @(now);
     task[@"news"] = @(now);
     if ([Str(m[@"stage"]) isEqualToString:@"Download"] || [Str(m[@"stage"]) isEqualToString:@"Install"]) task[@"stage"] = Str(m[@"stage"]);
+    // Homebrew is changing the app now: too late to skip it, it is left to finish.
+    if (Truthy(m[@"noSkip"])) { task[@"noSkip"] = @YES; [task removeObjectForKey:@"skipAsked"]; }
     BOOL changed = ![Str(task[@"state"]) isEqualToString:state] || ![Str(task[@"detail"]) isEqualToString:Str(m[@"detail"])] || ![Str(task[@"open"]) isEqualToString:Str(m[@"open"])];
     task[@"state"] = state;
     task[@"detail"] = Str(m[@"detail"]);
@@ -280,15 +275,18 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     NSMutableArray *mt = [NSMutableArray array];
     for (NSDictionary *p in major) [mt addObject:Str(p[@"title"])];
     // As the report says: optional while this macOS still gets security fixes; to install when the
-    // report says so (Newest system: warn, this macOS gets no more fixes). Never part of this step.
-    BOOL advised = NO;
+    // report says so (Newest system: warn, this macOS gets no more fixes, or soon will not). Never part of this step.
+    BOOL advised = NO, gone = NO;
     for (NSDictionary *sec in [self.model[@"sections"] isKindOfClass:[NSArray class]] ? self.model[@"sections"] : @[]) {
       if (![sec isKindOfClass:[NSDictionary class]] || ![sec[@"items"] isKindOfClass:[NSArray class]]) continue;
-      for (NSDictionary *it in sec[@"items"])
-        if ([it isKindOfClass:[NSDictionary class]] && [Str(it[@"id"]) isEqualToString:@"os-latest"] && [@[@"warn", @"fail"] containsObject:Str(it[@"status"])]) advised = YES;
+      for (NSDictionary *it in sec[@"items"]) {
+        if (![it isKindOfClass:[NSDictionary class]]) continue;
+        if ([Str(it[@"id"]) isEqualToString:@"os-latest"] && [@[@"warn", @"fail"] containsObject:Str(it[@"status"])]) advised = YES;
+        if ([Str(it[@"id"]) isEqualToString:@"os-support"] && [Str(it[@"status"]) isEqualToString:@"fail"]) gone = YES;
+      }
     }
     NSString *what = [NSString stringWithFormat:@"%@%@", QJoin(mt), major.count == 1 ? @" is a new version of macOS" : @" are new versions of macOS"];
-    [notes addObject:@[advised ? [what stringByAppendingString:@". This macOS no longer gets security fixes, so install it when there is time: it takes a while and restarts the Mac, so it is not part of this step."]
+    [notes addObject:@[advised ? [what stringByAppendingFormat:@". This macOS %@, so install it when there is time: it takes a while and restarts the Mac, so it is not part of this step.", gone ? @"no longer gets security fixes" : @"stops getting security fixes soon"]
                                : [what stringByAppendingString:@": optional, only if you want it."]]];
   }
   QCard *c1 = [self sysCard:y key:@"macos" title:@"macOS updates" desc:desc notes:notes];
@@ -304,8 +302,8 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   if (Truthy(D[@"brew"][@"canInstall"])) {
     NSInteger n = 0;
     for (NSDictionary *r in self.programs) if (Truthy(r[@"needsBrew"])) n++;
-    NSString *note = n > 0 ? [NSString stringWithFormat:@"With it, %@ below can be updated here, and Homebrew keeps them up to date from then on.", QPlural(n, @"app", @"apps")]
-      : @"Homebrew keeps the apps it installs up to date.";
+    NSString *note = n > 0 ? [NSString stringWithFormat:@"With it, %@ below can be updated here, now and each time you open Updates.", QPlural(n, @"app", @"apps")]
+      : @"The Updates page uses it to update the apps it installs.";
     QCard *c3 = [self sysCard:y key:@"brew" title:@"Install Homebrew"
       desc:@"Homebrew is a free program that installs and updates apps. It is made by volunteers, not by Apple or by Guard & Guide. This downloads its newest version (about 150 MB) and installs it. macOS asks for the Mac's password." notes:@[@[note]]];
     y = NSMaxY(c3.frame) + 14;
@@ -475,13 +473,19 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     NSInteger upd = 0;
     for (NSDictionary *r in self.programs) if ([r isKindOfClass:[NSDictionary class]] && HasUpdate(r)) upd++;
     if (upd) x = @"Nothing new to suggest. The apps with a newer version are under Updates.";
-    BOOL known = YES;
+    // (it says "There may be a newer version", or Homebrew gave no answer)
+    BOOL known = YES, unsure = NO, noBrew = Truthy(self.D[@"brew"][@"found"]) && !Truthy(self.D[@"brew"][@"checked"]);
+    for (NSDictionary *r in self.programs) if ([r isKindOfClass:[NSDictionary class]] && Truthy(r[@"unsure"])) unsure = YES;
     if (self.query.length) { t = @"No apps match"; x = @"Try another name, or look under All apps."; }
     else if ([self.filter isEqualToString:@"all"]) { t = @"No apps"; x = @"Your last check found no apps besides Apple's own."; }
     else if (!Truthy(self.D[@"index"][@"checked"])) {
       known = NO;
       t = @"Updates not checked";
       x = @"Newer versions could not be looked up just now, so it is not known whether your apps are up to date.";
+    } else if (!upd && (unsure || noBrew)) {
+      known = NO;
+      t = @"No newer versions found";
+      x = unsure ? @"Some apps could not be compared with their newest version: see All apps." : @"Homebrew could not be asked, so there may be updates that are not shown here.";
     } else if ([self.filter isEqualToString:@"updates"]) { t = @"Everything is up to date"; x = @"No newer versions were found for the apps on this Mac."; }
     QCard *c = QMakeCard(self.plistBox, 0, QW, 0xFFFFFF, kQLine);
     QMakeIcon(c, known ? @"pass" : @"info", 24, 24, 28);
@@ -504,6 +508,9 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     else if ([a isEqualToString:@"update"] && Truthy(r[@"canUpdate"])) [up addObject:r];
     else if ([a isEqualToString:@"remove"] && Truthy(r[@"canRemove"])) [rm addObject:r];
   }
+  // Not updated: an app that goes with another one of its Homebrew package.
+  NSArray *gone = [rm valueForKey:@"caskId"];
+  for (NSDictionary *r in [up copy]) if (Str(r[@"caskId"]).length && [gone containsObject:r[@"caskId"]]) [up removeObject:r];
   if ([self brewInstallOn]) [sys addObject:@"Homebrew"];
   if ([self.sysOn[@"store"] boolValue] && [self storeSeparate]) [sys addObject:@"App Store apps"];
   if ([self.sysOn[@"macos"] boolValue]) [sys addObject:@"macOS updates"];
@@ -525,18 +532,16 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
 
 - (NSDictionary *)buildPlan {
   NSMutableArray *progs = [NSMutableArray array];
-  for (NSDictionary *r in self.programs) {
-    if ([Str(r[@"action"]) isEqualToString:@"remove"] && Truthy(r[@"canRemove"])) {
-      if (Str(r[@"caskId"]).length) [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"caskId"]), @"action": @"remove", @"kind": @"cask", @"path": Str(r[@"path"])}];
-      else [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"bundleId"]), @"action": @"remove", @"kind": @"app", @"path": Str(r[@"path"])}];
-      // Its own uninstaller ("Uninstall Torch"), listed with it, goes too.
-      if ([r[@"extras"] isKindOfClass:[NSArray class]])
-        for (NSDictionary *x in r[@"extras"]) if ([x isKindOfClass:[NSDictionary class]] && Str(x[@"path"]).length)
-          [progs addObject:@{@"name": Str(x[@"name"]), @"id": Str(x[@"bundleId"]), @"action": @"remove", @"kind": @"app", @"path": Str(x[@"path"])}];
-    }
+  NSDictionary *sel = [self selection];
+  for (NSDictionary *r in sel[@"removals"]) {
+    if (Str(r[@"caskId"]).length) [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"caskId"]), @"action": @"remove", @"kind": @"cask", @"path": Str(r[@"path"])}];
+    else [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"bundleId"]), @"action": @"remove", @"kind": @"app", @"path": Str(r[@"path"])}];
+    // Its own uninstaller ("Uninstall Torch"), listed with it, goes too.
+    if ([r[@"extras"] isKindOfClass:[NSArray class]])
+      for (NSDictionary *x in r[@"extras"]) if ([x isKindOfClass:[NSDictionary class]] && Str(x[@"path"]).length)
+        [progs addObject:@{@"name": Str(x[@"name"]), @"id": Str(x[@"bundleId"]), @"action": @"remove", @"kind": @"app", @"path": Str(x[@"path"])}];
   }
-  for (NSDictionary *r in self.programs) {
-    if (![Str(r[@"action"]) isEqualToString:@"update"] || !Truthy(r[@"canUpdate"])) continue;
+  for (NSDictionary *r in sel[@"updates"]) {
     if ([Str(r[@"updater"]) isEqualToString:@"msupdate"]) [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"mauId"]), @"action": @"update", @"kind": @"msupdate", @"path": Str(r[@"path"])}];
     else [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"brewId"]), @"action": @"update", @"kind": Str(r[@"brewKind"]), @"path": Str(r[@"path"])}];
   }
@@ -560,12 +565,12 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   NSMutableArray *t = [NSMutableArray array];
   NSArray *ps = plan[@"programs"];
   // Homebrew is installed first, so the apps handed over to it can then be updated.
-  if ([plan[@"installHomebrew"] boolValue]) [t addObject:[@{@"title": @"Install Homebrew", @"kind": @"step", @"key": @"homebrew"} mutableCopy]];
+  if ([plan[@"installHomebrew"] boolValue]) [t addObject:[@{@"title": @"Install Homebrew", @"kind": @"step"} mutableCopy]];
   for (NSDictionary *p in ps) if ([p[@"action"] isEqualToString:@"remove"]) [t addObject:[@{@"title": [@"Remove " stringByAppendingString:p[@"name"]], @"kind": @"program"} mutableCopy]];
   for (NSDictionary *p in ps) if ([p[@"action"] isEqualToString:@"update"] && ![p[@"kind"] isEqualToString:@"msupdate"]) [t addObject:[@{@"title": [@"Update " stringByAppendingString:p[@"name"]], @"kind": @"program"} mutableCopy]];
   for (NSDictionary *p in ps) if ([p[@"action"] isEqualToString:@"update"] && [p[@"kind"] isEqualToString:@"msupdate"]) [t addObject:[@{@"title": [@"Update " stringByAppendingString:p[@"name"]], @"kind": @"program"} mutableCopy]];
-  if ([plan[@"appStore"] boolValue]) [t addObject:[@{@"title": @"Open the App Store's updates", @"kind": @"step", @"key": @"app-store"} mutableCopy]];
-  if ([plan[@"macosUpdates"] boolValue]) [t addObject:[@{@"title": [self softwareUpdateName], @"kind": @"step", @"key": @"macos-updates"} mutableCopy]];
+  if ([plan[@"appStore"] boolValue]) [t addObject:[@{@"title": @"Open the App Store's updates", @"kind": @"step"} mutableCopy]];
+  if ([plan[@"macosUpdates"] boolValue]) [t addObject:[@{@"title": [self softwareUpdateName], @"kind": @"step"} mutableCopy]];
   for (NSMutableDictionary *x in t) { x[@"state"] = @"pending"; x[@"detail"] = @""; }
   return t;
 }
@@ -604,12 +609,14 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   if (!was && self.D && !self.updWorking) return;
   NSAlert *a = [[NSAlert alloc] init];
   a.messageText = @"This Mac is not connected to the internet";
-  a.informativeText = @"Updates need the internet. Connect to Wi-Fi first (click the Wi-Fi icon at the top right of the screen), then press Check again.";
+  a.informativeText = @"Updates need the internet. Connect to Wi-Fi first (click the Wi-Fi icon at the top right of the screen), then press Check again. If websites open on this Mac, press Go on anyway.";
   [a addButtonWithTitle:@"Check again"];
   [a addButtonWithTitle:@"Cancel"];
+  [a addButtonWithTitle:@"Go on anyway"];
   [a beginSheetModalForWindow:self.win completionHandler:^(NSModalResponse r) {
     // (asked again before there is anything to choose, it is not a Start)
-    if (r == NSAlertFirstButtonReturn) { self.updStarting = self.D != nil; [self updateChooseBar]; [self writeRun:@"netcheck" text:@""]; }
+    BOOL go = r == NSAlertThirdButtonReturn;
+    if (r == NSAlertFirstButtonReturn || go) { self.updStarting = self.D != nil; [self updateChooseBar]; [self writeRun:@"netcheck" text:go ? @"go" : @""]; }
     else if (!self.D) { [self cancelUpdates]; self.curPage = @"overview"; [self loadModel]; [self rebuild]; }
   }];
 }
@@ -619,10 +626,16 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   NSMutableArray *lines = [NSMutableArray array];
   if ([self.D[@"dryRun"] boolValue] || self.updDry) [lines addObject:@"This is a dry run: each step is shown, but nothing is changed or saved."];
   if ([self brewInstallOn]) [lines addObject:@"First, download the newest Homebrew and install it. macOS asks for the Mac's password in its own window; type it there."];
-  NSMutableArray *n = [NSMutableArray array];
+  NSMutableArray *n = [NSMutableArray array], *also = [NSMutableArray array];   // (also: the other apps of a Homebrew package)
   BOOL gone = NO;
-  for (NSDictionary *r in sel[@"removals"]) { [n addObject:Str(r[@"name"])]; if (Str(r[@"caskId"]).length) gone = YES; }
-  if (n.count) [lines addObject:[NSString stringWithFormat:@"Remove %@: %@. %@", QPlural(n.count, @"program", @"programs"), QJoin(n), gone ? @"Removed apps go to the Trash, except apps that Homebrew installed: those are deleted." : @"Removed apps go to the Trash."]];
+  for (NSDictionary *r in sel[@"removals"]) {
+    [n addObject:Str(r[@"name"])];
+    if (Str(r[@"caskId"]).length) gone = YES;
+    if ([r[@"also"] isKindOfClass:[NSArray class]]) for (id x in r[@"also"]) if (![also containsObject:Str(x)]) [also addObject:Str(x)];
+  }
+  [also removeObjectsInArray:n];
+  NSString *with = also.count ? [NSString stringWithFormat:@"This also removes %@, which came with %@. ", QJoin(also), n.count > 1 ? @"them" : @"it"] : @"";
+  if (n.count) [lines addObject:[NSString stringWithFormat:@"Remove %@: %@. %@%@", QPlural(n.count, @"program", @"programs"), QJoin(n), with, gone ? @"Removed apps go to the Trash, except apps that Homebrew installed: those are deleted." : @"Removed apps go to the Trash."]];
   n = [NSMutableArray array];
   for (NSDictionary *r in sel[@"updates"]) [n addObject:Str(r[@"name"])];
   if (n.count) [lines addObject:[NSString stringWithFormat:@"Update %@: %@.", QPlural(n.count, @"program", @"programs"), QJoin(n)]];
@@ -702,7 +715,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   NSMutableDictionary *t = self.tasks[i];
   NSString *st = Str(t[@"state"]);
   if (![st isEqualToString:@"pending"] && ![st isEqualToString:@"running"]) return;
-  t[@"skipAsked"] = @YES;
+  if (!Truthy(t[@"noSkip"])) t[@"skipAsked"] = @YES;
   [self writeRun:[NSString stringWithFormat:@"skip-%ld", (long)i] text:ignore ? @"ignore\n" : @"skip\n"];
   [self rebuild];
 }
@@ -781,11 +794,13 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
     NSDictionary *end = self.endInfo ?: @{};
     NSInteger bad = 0, skipped = 0;
     BOOL opened1 = NO, opened2 = NO;   // macOS updates, App Store updates: opened for the person to finish
+    BOOL some = NO;                    // something that was chosen is done, or opened
     for (NSDictionary *t in self.tasks) {
       NSString *st = Str(t[@"state"]);
       if ([st isEqualToString:@"failed"] || [st isEqualToString:@"attention"]) bad++;
       if ([st isEqualToString:@"skipped"]) skipped++;
       BOOL o = [st isEqualToString:@"started"] || [st isEqualToString:@"done"];
+      if (o) some = YES;
       if ([Str(t[@"key"]) isEqualToString:@"macos-updates"] && o) opened1 = YES;
       if ([Str(t[@"key"]) isEqualToString:@"app-store"] && o) opened2 = YES;
     }
@@ -803,7 +818,7 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
     }
     else if (stopped) { icon = @"attention"; title = [@"Stopped" stringByAppendingString:bad ? [NSString stringWithFormat:@", with %@ to check", QPlural(bad, @"thing", @"things")] : @""];
       sub = [NSString stringWithFormat:@"%@ skipped. Open Updates again to do %@.", QPlural(skipped, @"item was", @"items were"), skipped == 1 ? @"it" : @"them"]; }
-    else if (bad) { icon = @"attention"; title = [NSString stringWithFormat:@"Done, with %@ to check", QPlural(bad, @"thing", @"things")]; sub = @"Everything else finished. The items marked below need a look; the report lists them too."; }
+    else if (bad) { icon = @"attention"; title = [NSString stringWithFormat:@"Done, with %@ to check", QPlural(bad, @"thing", @"things")]; sub = [some && !skipped && (dryEnd || !(opened1 || opened2)) ? @"Everything else finished. " : @"" stringByAppendingString:@"The items marked below need a look; your history lists them too."]; }
     else if (!dryEnd && (opened1 || opened2)) {
       // opened, not installed: they are installed only when the person finishes them there
       icon = @"attention";
@@ -811,8 +826,9 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
       sub = [skippedText stringByAppendingString:opened1 ? [NSString stringWithFormat:@"The rest has finished. The macOS updates are waiting %@: they are installed only when you finish them there.", [self macosPlace]]
                                                        : @"The rest has finished. The App Store updates are waiting on its Updates page: they are installed only when you click Update All there."];
     }
+    else if (skipped && !some) { icon = @"skipped"; title = @"Nothing was updated"; sub = @"You skipped everything you chose. Open Updates again to do it."; }
     else if (skipped) { icon = @"done"; title = [NSString stringWithFormat:@"Done, %@ skipped", QPlural(skipped, @"item", @"items")]; sub = @"Everything else you chose has finished. Open Updates again to do the rest."; }
-    else { icon = @"done"; title = @"All done"; sub = self.tasks.count ? @"Everything you chose has finished." : @"Your choices were saved. Apps you chose to ignore are not suggested again."; celebrate = self.tasks.count > 0 && !dryEnd; }
+    else { icon = @"done"; title = @"All done"; sub = self.tasks.count ? @"Everything you chose has finished." : [@"Your choices were saved." stringByAppendingString:[[self selection][@"ignores"] count] ? @" Apps you chose to ignore are not suggested again." : @""]; celebrate = self.tasks.count > 0 && !dryEnd; }
     overall = early ? @"" : [@"Finished " stringByAppendingString:Str(end[@"at"])];
     NSString *after = @"Then press Check again: the app looks at your Mac once more and shows what changed.";
     nextText = Truthy(end[@"auto"]) ? @"The app now looks at your Mac once more and shows what changed." : @"Press Check again. The app looks at your Mac once more and shows what changed.";
@@ -910,7 +926,7 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
     QMakeTile(r, [Str(t[@"kind"]) isEqualToString:@"program"] ? @"box" : @"monitor", @"grey", 22, 16, 40);
     // the status at the right (with, while it runs, a thin bar under it)
     CGFloat rightX = QW - 22;
-    BOOL canSkip = !ended && !Truthy(t[@"skipAsked"]) && [Str(t[@"kind"]) isEqualToString:@"program"] && ([st isEqualToString:@"running"] || [st isEqualToString:@"pending"]);
+    BOOL canSkip = !ended && !Truthy(t[@"skipAsked"]) && !Truthy(t[@"noSkip"]) && [Str(t[@"kind"]) isEqualToString:@"program"] && ([st isEqualToString:@"running"] || [st isEqualToString:@"pending"]);
     if (canSkip) {
       QButton *m = QBtn(r, @"Skip...", 1, self, @selector(moreClicked:), 0, 0);
       m.tag = i;

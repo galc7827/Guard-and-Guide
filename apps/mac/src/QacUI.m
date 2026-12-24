@@ -427,6 +427,8 @@ void QFinishListCard(QCard *c, CGFloat h) {
 // the keyboard, so a box being typed in keeps it.
 static BOOL ByMouse(void) { NSEventType t = NSApp.currentEvent.type; return t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseUp; }
 static BOOL PressKey(NSEvent *e) { return [@[@" ", @"\r", @"\x03"] containsObject:e.charactersIgnoringModifiers ?: @""]; }
+// Is the pointer over V? One that scrolls away from under it is not told that it left: updateTrackingAreas asks.
+static BOOL PointerOver(NSView *v) { return v.window && NSPointInRect([v convertPoint:v.window.mouseLocationOutsideOfEventStream fromView:nil], NSIntersectionRect(v.bounds, v.visibleRect)); }
 // The ring, IN from the edges B; on teal with a white line inside it.
 static void KeyRing(NSRect b, CGFloat in, CGFloat rad, BOOL onTeal) {
   NSBezierPath *ring = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(b, in, in) xRadius:rad yRadius:rad];
@@ -440,11 +442,12 @@ static void KeyRing(NSRect b, CGFloat in, CGFloat rad, BOOL onTeal) {
   [ring stroke];
 }
 
-// What VoiceOver reads of a row that is a button: the words and marks in V, each with its place in ROW.
+// What VoiceOver reads of a row that is a button: the words and marks in V, each with its place in ROW. (Never
+// ask a plain view for its label: the Mac then gives VoiceOver no name at all for the row.)
 static void RowWords(NSView *v, NSView *row, NSMutableArray *to) {
   for (NSView *x in v.subviews) {
     if (x.hidden) continue;
-    NSString *s = [x isKindOfClass:[NSTextField class]] ? ((NSTextField *)x).stringValue : x.accessibilityLabel;
+    NSString *s = [x isKindOfClass:[NSTextField class]] ? ((NSTextField *)x).stringValue : x.isAccessibilityElement ? x.accessibilityLabel : nil;
     if (s.length) { NSPoint p = [x convertPoint:NSZeroPoint toView:row]; [to addObject:@[@(p.x), @(p.y), s]]; }
     RowWords(x, row, to);
   }
@@ -468,6 +471,7 @@ static void RowWords(NSView *v, NSView *row, NSMutableArray *to) {
   if (_ta) [self removeTrackingArea:_ta];
   _ta = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect owner:self userInfo:nil];
   [self addTrackingArea:_ta];
+  if (_hover && !PointerOver(self)) { _hover = NO; [self setNeedsDisplay:YES]; }
   [super updateTrackingAreas];
 }
 - (void)mouseEntered:(NSEvent *)e { _hover = self.action != NULL; [self setNeedsDisplay:YES]; }
@@ -614,6 +618,7 @@ QCard *QMakeTile(NSView *parent, NSString *icon, NSString *kind, CGFloat x, CGFl
   if (_ta) [self removeTrackingArea:_ta];
   _ta = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect owner:self userInfo:nil];
   [self addTrackingArea:_ta];
+  if (_hover && !PointerOver(self)) { _hover = NO; [self setNeedsDisplay:YES]; }
   [super updateTrackingAreas];
 }
 - (void)mouseEntered:(NSEvent *)e { _hover = YES; [self setNeedsDisplay:YES]; }
@@ -947,6 +952,7 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
   if (_track) [self removeTrackingArea:_track];
   _track = [[NSTrackingArea alloc] initWithRect:self.bounds options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow owner:self userInfo:nil];
   [self addTrackingArea:_track];
+  if (_hover != -1 && !PointerOver(self)) { _hover = -1; [self setNeedsDisplay:YES]; }
   [super updateTrackingAreas];
 }
 - (void)mouseMoved:(NSEvent *)e {

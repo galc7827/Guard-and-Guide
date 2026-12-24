@@ -82,7 +82,8 @@ function scan() {
 }
 
 // Homebrew's answers. zoom is listed by --greedy but the app has already updated itself; the
-// pinned formula and the odd name are left out.
+// pinned formula and the odd name are left out. (Zoom has an installer package in Homebrew's real list; here
+// it stands for an app that Homebrew can remove.)
 const OUTDATED = {
   formulae: [{ name: 'git', installed_versions: ['2.40.0'], current_version: '2.47.1', pinned: false },
     { name: 'pinned-thing', installed_versions: ['1.0'], current_version: '2.0', pinned: true }],
@@ -92,7 +93,7 @@ const OUTDATED = {
 };
 const CASKS = {
   casks: [{ token: 'google-chrome', name: ['Google Chrome'], artifacts: [{ app: ['Google Chrome.app'] }] },
-    { token: 'zoom', name: ['Zoom'], artifacts: [{ pkg: ['zoomusInstallerFull.pkg'] }, { uninstall: [{ delete: ['/Applications/zoom.us.app'] }] }] }]
+    { token: 'zoom', name: ['Zoom'], artifacts: [{ app: ['zoom.us.app'] }] }]
 };
 // Homebrew's public list (formulae.brew.sh/api/cask.json), a few entries.
 const INDEX = [
@@ -155,7 +156,7 @@ function makeMac(opts) {
   const BREW = '#!/bin/bash\nD="$CK_STUB"\n' +
     'echo "$* | NONINTERACTIVE=$NONINTERACTIVE SUDO_ASKPASS=$SUDO_ASKPASS" >> "$D/brew.log"\n' +
     'case "$1" in\n  outdated) cat "$D/outdated.json" ;;\n  info) cat "$D/casks.json" ;;\n  --version) echo "Homebrew 7.0.21" ;;\n' +
-    '  upgrade|uninstall|install)\n    for a; do id="$a"; done\n    [ -f "$D/$1-$id.sh" ] && . "$D/$1-$id.sh"\n' +
+    '  fetch|upgrade|uninstall|install)\n    for a; do id="$a"; done\n    [ -f "$D/$1-$id.sh" ] && . "$D/$1-$id.sh"\n' +
     '    [ -f "$D/$1-$id.out" ] && cat "$D/$1-$id.out"\n    rc=0; [ -f "$D/$1-$id.rc" ] && rc=$(cat "$D/$1-$id.rc")\n    exit $rc ;;\n' +
     '  *) exit 1 ;;\nesac\n';
   write(path.join(stub, 'brew-stub'), BREW, 0o755);
@@ -181,14 +182,15 @@ function makeMac(opts) {
     '  [ -f "' + D + '/finder-cancel" ] && { echo "execution error: User canceled. (-128)" >&2; exit 1; }\n' +
     '  mv "$last" "$QAC_ROOT/Users/pat/.Trash/" && exit 0\nfi\nexit 1');
   S('sw_vers', 'case "$1" in -productVersion) echo "${CK_OS:-26.1}" ;; -buildVersion) echo 25B78 ;; *) echo macOS ;; esac');
-  S('scutil', 'echo "Test Mac"');
+  S('scutil', 'case "$1" in --proxy) cat "' + D + '/proxy.txt" 2>/dev/null ;; *) echo "Test Mac" ;; esac');
   S('system_profiler', 'exit 0');
   S('ioreg', 'echo \'    "IOPlatformUUID" = "ABCD1234-EF56-7890-ABCD-1234567890AB"\'');
-  S('id', 'case "$*" in -u|"-u pat") echo 501 ;; -un) echo pat ;; *) exit 1 ;; esac');
+  S('id', 'case "$*" in -u|"-u pat") echo 501 ;; -un) echo pat ;; "-G pat") echo "${CK_GROUPS:-20 12 80}" ;; *) exit 1 ;; esac');
   S('softwareupdate', 'echo "$*" >> "' + D + '/su.log"; cat "' + D + '/su.txt"');
   // The app list for the open-app check; "ps -A -o pid= -o ppid=" (used where there is no
-  // pgrep) lists the real processes from /proc.
-  S('ps', 'case "$*" in *ppid=*) awk \'/^PPid:/ { f = FILENAME; gsub(/[^0-9]/, "", f); print f, $2; nextfile }\' /proc/[0-9]*/status 2>/dev/null; exit 0 ;; esac\n' +
+  // pgrep) lists the real processes from /proc, each read by itself: one that ends meanwhile (always
+  // one, on a busy computer) is left out and does not cut the list short.
+  S('ps', 'case "$*" in *ppid=*) for d in /proc/[0-9]*; do while read -r k v; do [ "$k" = PPid: ] && { echo "${d#/proc/} $v"; break; }; done 2>/dev/null < "$d/status"; done; exit 0 ;; esac\n' +
     'cat "' + D + '/ps.txt"');
   S('open', 'echo "$*" >> "' + D + '/open.log"');
   S('curl', 'case "$*" in *"$QAC_NET_URL"*) [ -f "' + D + '/offline" ] && exit 6; echo Success; exit 0 ;;\n' +
@@ -369,6 +371,9 @@ test('helper choices: newer versions from Homebrew\'s public list, how each app 
       { title: 'Safari', version: '26.2', restart: false, major: false }
     ]);
     assert.deepEqual([c.macos.where, c.macos.source, c.appStore.apps, c.appStore.separate], ['settings', 'now', 1, true]);
+    // Apple's own App Store apps count too, though they are not listed; the ones that come with macOS do not.
+    const ap = choicesFor({ apps: [['Pages', '14.2', 'com.apple.iWork.Pages', 'App Store'], ['Safari', '26.1', 'com.apple.Safari', 'Apple']] }).c;
+    assert.deepEqual([ap.appStore.apps, ap.programs], [1, []]);
 
     // Offline, with no Homebrew and no AutoUpdate answer: every app is still listed, and the
     // macOS updates come from the last check.
@@ -482,6 +487,15 @@ test('helper appupdates: the entry of the list for this app and this processor',
   assert.deepEqual(newerFor([['Firefox', '153.8.0']], firefox, '26.2'), [0, ['firefox@esr', '153.8.0', '153.9.0esr']]);
   assert.deepEqual(newerFor([['Firefox', '153.9.0']], firefox, '26.2'), [0]);
   assert.deepEqual(newerFor([['Firefox', '162.0']], firefox, '26.2'), [0, ['firefox', '162.0', '162.0.1']]);
+  // Thunderbird has an ESR line too.
+  const thunderbird = [entry('thunderbird', '162.0', 'Thunderbird'), entry('thunderbird@esr', '153.9.0esr', 'Thunderbird')];
+  assert.deepEqual(newerFor([['Thunderbird', '153.9.0']], thunderbird, '26.2'), [0]);
+  assert.deepEqual(newerFor([['Thunderbird', '153.8.0']], thunderbird, '26.2'), [0, ['thunderbird@esr', '153.8.0', '153.9.0esr']]);
+  assert.deepEqual(newerFor([['Thunderbird', '161.0']], thunderbird, '26.2'), [0, ['thunderbird', '161.0', '162.0']]);
+  // Brave's file has Chromium's main number in front of Brave's own version; the list has only its own.
+  const brave = [entry('brave-browser', '1.101.68.0,201.68', 'Brave Browser')];
+  assert.deepEqual(newerFor([['Brave Browser', '150.1.92.141', 'com.brave.Browser']], brave, '26.2'), [0, ['brave-browser', '1.92.141', '1.101.68.0']]);
+  assert.deepEqual(newerFor([['Brave Browser', '159.1.101.68', 'com.brave.Browser']], brave, '26.2'), [0]);
   // Two copies of one app: each is compared.
   assert.deepEqual(newerFor([['VLC', '3.0.1'], ['VLC', '3.0.21']], [entry('vlc', '3.0.21', 'VLC')], '26.2'), [0, ['vlc', '3.0.1', '3.0.21']]);
   // An entry that names its app twice is one entry.
@@ -548,7 +562,7 @@ test('update-mac.sh --plan-file: runs only what was chosen and checked, and save
     // The only changing commands: Homebrew's update and removal, AutoUpdate for Word (itself
     // first), Finder for MacKeeper, and opening the App Store and Software Update.
     assert.deepEqual(mac.log('brew').map((l) => l.split(' | ')[0]).filter((l) => !/^(outdated|info) /.test(l)),
-      ['uninstall --cask zoom', 'upgrade --cask --greedy google-chrome', 'upgrade git']);
+      ['uninstall --cask zoom', 'fetch --cask google-chrome', 'upgrade --cask --greedy google-chrome', 'upgrade git']);
     assert.ok(mac.log('brew').every((l) => /NONINTERACTIVE=1 SUDO_ASKPASS=\/usr\/bin\/false$/.test(l)));
     assert.deepEqual(mac.log('mau'), ['--list', '--install --apps MSau04 MSWD2019']);
     assert.deepEqual(mac.log('finder'), [posix(path.join(mac.root, 'Applications', 'MacKeeper.app'))]);
@@ -751,13 +765,17 @@ test('update-mac.sh: a forged plan cannot add tasks, and only known tasks in the
 });
 
 test('update-mac.sh: a time limit stops the command and everything it started', { skip }, () => {
-  // Homebrew hangs, writing a heartbeat for up to 15 seconds.
-  const mac = makeMac({ setup: ({ stub }) => write(path.join(stub, 'upgrade-git.sh'), 'i=0\nwhile [ $i -lt 60 ]; do echo . >> "$CK_STUB/beat"; sleep 0.25; i=$((i + 1)); done') });
+  // Homebrew hangs, writing a heartbeat for up to a minute; with Chrome, when it had emptied the old app.
+  const mac = makeMac({ setup: ({ stub }) => {
+    write(path.join(stub, 'upgrade-git.sh'), 'i=0\nwhile [ $i -lt 240 ]; do echo . >> "$CK_STUB/beat"; sleep 0.25; i=$((i + 1)); done');
+    write(path.join(stub, 'upgrade-google-chrome.sh'), 'rm -rf "$QAC_ROOT/Applications/Google Chrome.app/Contents"\nsleep 60');
+  } });
   try {
-    const r = mac.update(['--plan-file', mac.plan({ programs: [FULL_PLAN.programs[1]] })], { QAC_TIME_LIMIT: '2' });
+    const r = mac.update(['--plan-file', mac.plan({ programs: FULL_PLAN.programs.slice(0, 2) })], { QAC_TIME_LIMIT: '4' });
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const p = readJson(path.join(mac.data, 'update.json')).runs[0].programs[0];
-    assert.deepEqual([p.name, p.result, p.message], ['git', 'failed', 'Stopped after an hour without finishing.']);
+    assert.deepEqual(readJson(path.join(mac.data, 'update.json')).runs[0].programs.map((p) => [p.name, p.result, p.message]), [
+      ['Google Chrome', 'failed', 'Stopped after an hour without finishing. The app is not there any more. Install it again from its maker\'s website.'],
+      ['git', 'failed', 'Stopped after an hour without finishing.']]);
     const beat = () => fs.statSync(path.join(mac.stub, 'beat')).size;
     const n = beat();
     pause(1500);
@@ -771,15 +789,17 @@ test('update-mac.sh: a Homebrew cask is updated or removed only when its app can
   const mac = makeMac({
     setup: ({ stub, root }) => {
       // Slack was installed with Homebrew after the check and is open; notion's app is
-      // nowhere to be found (neither brew info nor the public list knows it).
+      // nowhere to be found (neither brew info nor the public list knows it). Airfoil is closed, but the
+      // app that came with it is open.
       const o = JSON.parse(JSON.stringify(OUTDATED));
-      o.casks.push({ name: 'slack', installed_versions: ['4.40.0'], current_version: '4.41.105' }, { name: 'notion', installed_versions: ['3.0'], current_version: '4.1' });
+      o.casks.push({ name: 'slack', installed_versions: ['4.40.0'], current_version: '4.41.105' }, { name: 'notion', installed_versions: ['3.0'], current_version: '4.1' }, { name: 'airfoil', installed_versions: ['5.12.6'], current_version: '5.13.0' });
       write(path.join(stub, 'outdated.json'), JSON.stringify(o));
       const c = JSON.parse(JSON.stringify(CASKS));
-      c.casks.push({ token: 'slack', name: ['Slack'], artifacts: [{ app: ['Slack.app'] }] });
+      c.casks.push({ token: 'slack', name: ['Slack'], artifacts: [{ app: ['Slack.app'] }] }, { token: 'airfoil', name: ['Airfoil'], artifacts: [{ app: ['Airfoil.app'] }, { app: ['Airfoil Satellite.app'] }] });
       write(path.join(stub, 'casks.json'), JSON.stringify(c));
       write(path.join(root, 'Applications', 'Slack.app', 'Contents', 'Info.plist'), infoPlist('com.tinyspeck.slackmacgap', '4.40.0'));
-      write(path.join(stub, 'ps.txt'), '/sbin/launchd\n' + posix(path.join(root, 'Applications', 'Slack.app')) + '/Contents/MacOS/Slack\n');
+      for (const n of ['Airfoil', 'Airfoil Satellite']) write(path.join(root, 'Applications', n + '.app', 'Contents', 'Info.plist'), infoPlist('com.rogueamoeba.' + n.replace(' ', ''), '5.12.6'));
+      write(path.join(stub, 'ps.txt'), '/sbin/launchd\n' + ['Slack', 'Airfoil Satellite'].map((n) => posix(path.join(root, 'Applications', n + '.app')) + '/Contents/MacOS/' + n + '\n').join(''));
     }
   });
   try {
@@ -788,14 +808,15 @@ test('update-mac.sh: a Homebrew cask is updated or removed only when its app can
       { name: 'notion', id: 'notion', action: 'update', kind: 'cask' }
     ] })]);
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    const r2 = mac.update(['--plan-file', mac.plan({ programs: [{ name: 'notion', id: 'notion', action: 'remove', kind: 'cask' }] })]);
+    const r2 = mac.update(['--plan-file', mac.plan({ programs: [{ name: 'notion', id: 'notion', action: 'remove', kind: 'cask' }, { name: 'Airfoil', id: 'airfoil', action: 'remove', kind: 'cask' }] })]);
     assert.equal(r2.status, 0, r2.stderr + r2.stdout);
     assert.deepEqual(changes(mac), [], 'nothing is run on an app that is open or could not be checked');
     assert.deepEqual(readJson(path.join(mac.data, 'update.json')).runs.map((x) => x.programs.map((p) => [p.name, p.action, p.result, p.message])), [[
       ['Slack', 'update', 'failed', 'It was open, so it was skipped. Quit it, then update again.'],
       ['notion', 'update', 'failed', 'Its app was not found, so it could not be checked that it is closed.']
     ], [
-      ['notion', 'remove', 'failed', 'Its app was not found, so it could not be checked that it is closed.']
+      ['notion', 'remove', 'failed', 'Its app was not found, so it could not be checked that it is closed.'],
+      ['Airfoil', 'remove', 'failed', 'Airfoil Satellite was open, so Airfoil was not removed. Quit Airfoil Satellite, then try again.']
     ]]);
     // The page offers neither for notion, and says how to do it by hand.
     const inputs = path.join(mac.dir, 'inputs.json');
@@ -852,6 +873,11 @@ test('update-mac.sh: an ignored program is recorded, stays ignored in a later ru
     const l = mac.run('update-mac.sh', ['--data-dir', posix(data2), '--list-only']);
     assert.equal(l.status, 0, l.stderr + l.stdout);
     assert.ok(!JSON.parse(l.stdout).programs.some((p) => p.name === 'MacKeeper'), l.stdout);
+    // Set back to Keep: recorded, and suggested again from then on. (Keep says nothing of one that was not ignored.)
+    const k = mac.run('update-mac.sh', ['--data-dir', posix(data2), '--plan-file', mac.plan({ programs: ['MacKeeper', 'Firefox'].map((name) => ({ name, action: 'keep', path: '/Applications/' + name + '.app' })) })]);
+    assert.equal(k.status, 0, k.stderr + k.stdout);
+    assert.deepEqual(readJson(path.join(data2, 'update.json')).runs[1].programs.map((p) => [p.name, p.action, p.result, p.message]), [['MacKeeper', 'keep', 'done', 'Suggested again']]);
+    assert.equal(choicesFor({ apps: [['MacKeeper', '5.9.2', 'com.mackeeper.MacKeeper', 'unsigned']], runs: [readJson(path.join(data2, 'update.json')).runs] }).by.MacKeeper.suggested, true);
   } finally {
     mac.cleanup();
   }
@@ -879,6 +905,160 @@ test('update-mac.sh: a program can be skipped while it runs (and ignored), and "
     assert.deepEqual(readJson(path.join(mac.data, 'update.json')).runs[0].programs.map((p) => [p.name, p.action, p.result, p.message]), [
       ['Google Chrome', 'update', 'done', 'Updated to 131.0.2'], ['git', 'ignore', 'done', 'Ignored: not suggested again']]);
   } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh: Skip stops a download; once Homebrew changes an app, it is left to finish', { skip }, () => {
+  const press = (i, what) => 'for d in "$TMPDIR"/qac-update.*/state; do echo ' + what + ' > "$d/skip-' + i + '"; done\n';
+  const slack = '"$QAC_ROOT/Applications/Slack.app/Contents"';
+  const mac = makeMac({
+    setup: ({ stub, root }) => {
+      const o = JSON.parse(JSON.stringify(OUTDATED)), c = JSON.parse(JSON.stringify(CASKS)), s = cask2('slack', 'Slack', '4.40.0', '4.41.105');
+      o.casks.push(s.o);
+      c.casks.push(s.c);
+      write(path.join(stub, 'outdated.json'), JSON.stringify(o));
+      write(path.join(stub, 'casks.json'), JSON.stringify(c));
+      write(path.join(root, 'Applications', 'Slack.app', 'Contents', 'Info.plist'), infoPlist('com.tinyspeck.slackmacgap', '4.40.0'));
+      write(path.join(stub, 'slack-new.plist'), infoPlist('com.tinyspeck.slackmacgap', '4.41.105'));
+      // Skip is chosen when Zoom is removed already, while Chrome downloads, and while Slack is replaced
+      // (Homebrew empties the old app first, then puts the new one in its place).
+      write(path.join(stub, 'uninstall-zoom.sh'), 'rm -rf "$QAC_ROOT/Applications/zoom.us.app"\n' + press(0, 'skip') + 'sleep 2');
+      write(path.join(stub, 'fetch-google-chrome.sh'), press(1, 'skip') + 'sleep 30');
+      write(path.join(stub, 'upgrade-slack.sh'), 'rm -rf ' + slack + '\n' + press(2, 'ignore') + 'sleep 2\nmkdir -p ' + slack + ' && cp "$CK_STUB/slack-new.plist" ' + slack + '/Info.plist');
+    }
+  });
+  try {
+    fs.mkdirSync(path.join(mac.dir, 'tmp'));
+    const r = mac.update(['--plan-file', mac.plan({ programs: [FULL_PLAN.programs[4], FULL_PLAN.programs[0], { name: 'Slack', id: 'slack', action: 'update', kind: 'cask' }] })], { TMPDIR: posix(path.join(mac.dir, 'tmp')) });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.deepEqual(changes(mac), ['uninstall --cask zoom', 'fetch --cask google-chrome', 'fetch --cask slack', 'upgrade --cask --greedy slack']);
+    // What happened is said, and "do not suggest it again" counts though it came too late to skip it.
+    assert.deepEqual(readJson(path.join(mac.data, 'update.json')).runs[0].programs.map((p) => [p.name, p.action, p.result, p.message]), [
+      ['zoom.us', 'remove', 'done', 'Removed with Homebrew'], ['Google Chrome', 'update', 'skipped', 'Skipped'],
+      ['Slack', 'update', 'done', 'Updated to 4.41.105'], ['Slack', 'ignore', 'done', 'Ignored: not suggested again']]);
+    assert.match(fs.readFileSync(path.join(mac.root, 'Applications', 'Google Chrome.app', 'Contents', 'Info.plist'), 'utf8'), /120\.0\.1/, 'Chrome is as it was');
+  } finally {
+    mac.cleanup();
+  }
+});
+
+test('update-mac.sh: an app opened again during the download is not replaced; one left open is told in the words of its task', { skip }, () => {
+  const mac = makeMac({
+    setup: ({ stub, root }) => {
+      const open = (n) => posix(path.join(root, 'Applications', n + '.app')) + '/Contents/MacOS/' + n;
+      write(path.join(stub, 'ps.txt'), open('MacKeeper') + '\n');
+      write(path.join(stub, 'fetch-google-chrome.sh'), 'echo "' + open('Google Chrome') + '" > "$CK_STUB/ps.txt"');
+    }
+  });
+  try {
+    const r = mac.update(['--plan-file', mac.plan({ programs: [FULL_PLAN.programs[3], FULL_PLAN.programs[0]] })]);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.deepEqual(changes(mac), ['fetch --cask google-chrome'], 'downloaded, and nothing more');
+    assert.deepEqual(readJson(path.join(mac.data, 'update.json')).runs[0].programs.map((p) => [p.name, p.result, p.message]), [
+      ['MacKeeper', 'failed', 'It was open, so it was not removed. Quit it, then try again.'],
+      ['Google Chrome', 'failed', 'It was open, so it was skipped. Quit it, then update again.']]);
+  } finally {
+    mac.cleanup();
+  }
+});
+
+// Functions of update-mac.sh, run by themselves: BODY, with stand-ins for the macOS tools, gets ARGS.
+function shell(names, body, args) {
+  const text = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'update-mac.sh'), 'utf8').replace(/\r\n/g, '\n');
+  const fns = names.map((n) => new RegExp('^' + n + '\\(\\) \\{(?:.*\\}|\\n[\\s\\S]*?\\n\\})$', 'm').exec(text)[0]);
+  const r = spawnSync(bashPath, ['-c', fns.concat(body).join('\n'), 'bash'].concat(args || []), { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.split('\n').filter(Boolean);
+}
+
+test('update-mac.sh: an open app counts as open whatever its name in launchctl\'s list; an agent of its own is not the app', { skip }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-open-'));
+  try {
+    const app = path.join(dir, 'Google Chrome.app');
+    write(path.join(app, 'Contents', 'Info.plist'), 'x');
+    const open = { 'application.com.google.Chrome.24182441.24182447': 1, 'com.google.Chrome.6928': 1, 'com.google.Chrome.6928.7001': 1, '[0x0-0x1b01b].com.google.Chrome': 1,
+      'com.google.Chrome.agent': 0, 'com.google.Chrome.6928.agent': 0, 'com.google.Keystone.Agent': 0 };
+    assert.deepEqual(shell(['app_bundle_id', 'app_open'], [
+      'ps() { echo "  501 $APP/Contents/MacOS/Google Chrome"; }',
+      'launchctl() { printf "PID\\tStatus\\tLabel\\n-\\t0\\tcom.example.other\\n501\\t0\\t%s\\n" "$L"; }',
+      'plist() { case "$2" in *Identifier) echo com.google.Chrome ;; *) echo "Google Chrome" ;; esac; }',
+      'PLISTBUDDY=plist; APP=$1; shift',
+      'for L; do if app_open "$APP"; then echo "$L 1"; else echo "$L 0"; fi; done'
+    ], [posix(app)].concat(Object.keys(open))), Object.keys(open).map((l) => l + ' ' + open[l]));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('update-mac.sh: what went wrong with Homebrew, in plain words: 1Password is not a password request, and the advice fits the task', { skip }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-fail-'));
+  try {
+    const PASSWORD = 'It needs the Mac\'s administrator password, which this step never types.';
+    const cases = [
+      ['update', 'curl: (56) Recv failure: Connection reset by peer\nError: Download failed on Cask \'1password\' with message: https://downloads.1password.com/mac/1Password.zip', 'Could not download it. Check the internet connection, then try again.|'],
+      ['update', 'Error: 1password: SHA256 mismatch', 'The download was not what Homebrew expected, so it was not installed. Try again later.|'],
+      ['update', 'Error: 1password: no such file', 'Homebrew could not update it. Try again later.|(brew x stopped with code 1. It said: Error: 1password: no such file)'],
+      ['update', '==> Upgrading zoom\nsudo: a terminal is required to read the password', PASSWORD + '|Update it from the program itself, or ask someone you trust to help.'],
+      ['remove', 'Error: Failure while executing; it said: a password is required', PASSWORD + '|Drag it to the Trash in Finder, or ask someone you trust to help.']
+    ];
+    const args = [].concat(...cases.map(([verb, text], i) => { const f = path.join(dir, i + '.txt'); write(f, text + '\n'); return [verb, posix(f)]; }));
+    assert.deepEqual(shell(['error_line', 'brew_failure'], ['net_ok() { :; }', 'while [ $# -gt 0 ]; do brew_failure "$2" "$1" x 1; echo "$FAIL_MSG|$FAIL_DETAIL"; shift 2; done'], args), cases.map((c) => c[2]));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('update-mac.sh: on a network with a web proxy, curl and Homebrew are told of it (as the check does)', { skip }, () => {
+  const net = (f) => /^net_page\(\)[\s\S]*?^net_ok\(\) \{\n[\s\S]*?^\}$/m.exec(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', f), 'utf8').replace(/\r\n/g, '\n'))[0];
+  assert.equal(net('update-mac.sh'), net('assess-mac.sh'));
+  assert.deepEqual(shell(['net_page', 'web_proxy', 'net_ok'], [
+    'unset http_proxy https_proxy',
+    'curl() { [ "$http_proxy" = http://proxy.example.com:8080 ] && echo Success; }',
+    'scutil() { printf "<dictionary> {\\n  HTTPEnable : 1\\n  HTTPPort : 8080\\n  HTTPProxy : proxy.example.com\\n  HTTPSEnable : %s\\n  HTTPSPort : 8443\\n  HTTPSProxy : proxy.example.com\\n}\\n" "$ON"; }',
+    'for ON in 0 1; do net_ok; echo "$? $(env | grep "_proxy=" | grep "^http" | sort | tr "\\n" " ")"; done'
+  ]), ['0 http_proxy=http://proxy.example.com:8080 ', '0 http_proxy=http://proxy.example.com:8080 ']);
+});
+
+test('update-mac.sh: Check again forgets the web proxy of another network, and Go on anyway goes on where the internet cannot be tried', { skip }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-net-'));
+  try {
+    // PROXY: the one in the network settings; WAY: the way out of this network (none: directly).
+    const looks = (own) => shell(['web_proxy', 'net_ok', 'net_again'], [
+      'STATE="$1"; unset http_proxy https_proxy; ' + (own ? 'export http_proxy=' + own + '; ' : '') + 'OWN_PROXY="$http_proxy"',
+      'net_page() { [ "${http_proxy:-}" = "$WAY" ]; }',
+      'scutil() { [ -z "$PROXY" ] || printf "HTTPEnable : 1\nHTTPPort : 8080\nHTTPProxy : %s\n" "$PROXY"; }',
+      'look() { printf %s "$1" > "$STATE/netcheck"; net_again; echo "$? ${http_proxy:-none}$([ -e "$STATE/netcheck" ] && echo " still asked")"; }',
+      'PROXY=proxy.example.com WAY=http://proxy.example.com:8080; look',
+      'PROXY= WAY=; look',
+      'PROXY= WAY=http://only-a-proxy-file-knows.example.com; look; look go; look'
+    ], [posix(dir)]);
+    assert.deepEqual(looks(), ['0 http://proxy.example.com:8080', '0 none', '1 none', '0 none', '0 none']);
+    // One that was set before the app is not touched.
+    assert.equal(looks('http://mine.example.com')[2], '1 http://proxy.example.com:8080');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('update-mac.sh: without internet it waits; Go on anyway goes on, and Start then goes on too', { skip }, async () => {
+  const mac = makeMac({ setup: ({ stub }) => write(path.join(stub, 'offline'), '') });
+  fs.mkdirSync(mac.runDir, { recursive: true });
+  const net = () => mac.progress().filter((l) => l.t === 'net').map((l) => l.ok);
+  const press = async (word, n) => { write(path.join(mac.runDir, 'netcheck'), word); await waitFor(() => net().length === n, 30000, 'an answer to "' + word + '"'); };
+  const run = mac.start();
+  try {
+    await waitFor(() => net().length === 1, 30000, 'the first answer');
+    await press('', 2);
+    await press('go', 3);
+    assert.deepEqual(net(), [false, false, true]);
+    await waitFor(() => mac.progress().some((l) => l.t === 'choices'), 60000, 'the choices');
+    await press('', 4);
+    assert.equal(net()[3], true);
+    write(path.join(mac.runDir, 'plan.json'), JSON.stringify({ programs: [] }));
+    assert.equal(await run.done, 0);
+  } finally {
+    run.proc.kill();
     mac.cleanup();
   }
 });
@@ -958,9 +1138,11 @@ test('helper choices: Update is ticked only for what the report says to update; 
     const c = JSON.parse(text);
     const by = Object.fromEntries(c.programs.map((p) => [p.name, p]));
     const row = (n) => [by[n].kind, by[n].verdict, by[n].canUpdate, by[n].action];
-    // The same verdicts as the report.
+    // The same verdicts as the report (whose "keep", an old Office that still works, is "remove" here: no update),
+    // and the same reasons, as sentences.
     const report = Engine.appReview(Engine.prepare(JSON.parse(fs.readFileSync(path.join(mac.data, 'scan.json'), 'utf8'))));
-    assert.deepEqual(c.programs.filter((p) => p.kind).map((p) => [p.name, p.kind, p.verdict]).sort(), report.map((x) => [x.name, x.kind, x.verdict]).sort());
+    const said = (why) => why[0].toUpperCase() + why.slice(1).replace(/\.$/, '') + '.';
+    assert.deepEqual(c.programs.filter((p) => p.kind).map((p) => [p.name, p.kind, p.verdict, p.why]).sort(), report.map((x) => [x.name, x.kind, x.verdict === 'keep' ? 'remove' : x.verdict, said(x.why)]).sort());
     // Asked about (a remote tool, an unknown developer): it can be updated, but Keep until the person chooses.
     assert.deepEqual(row('TeamViewer'), ['remote', 'ask', true, 'keep']);
     assert.deepEqual([...row('Pat\'s Tool & Co'), by['Pat\'s Tool & Co'].handover], ['unknown', 'ask', true, 'keep', true]);
@@ -1035,15 +1217,35 @@ test('helper choices: Office 2011 beside a current Office is matched by the app 
     index: [{ token: 'microsoft-excel', version: '16.92', artifacts: [{ app: ['Microsoft Excel.app'], target: '/Applications/Microsoft Excel.app' }] }]
   });
   assert.equal(c.programs.length, 4, 'four apps, four rows');
-  // The current ones: their own versions and their updates, never "Outdated" or a retired app's Remove.
+  // The current ones: their own versions and their updates, never "No security fixes" or a retired app's Remove.
   for (const [n, id] of [['Microsoft Excel', 'XCEL2019'], ['Microsoft Word', 'MSWD2019']]) {
     assert.deepEqual([by[n].path, by[n].version, by[n].kind, by[n].verdict, by[n].canUpdate, by[n].mauId, by[n].action], ['/Applications/' + n + '.app', '16.90', null, null, true, id, 'update'], n);
   }
-  // The 2011 copies: Outdated, their own path and version, Keep, never an update.
+  // The 2011 copies: No security fixes, their own path and version, Keep, never an update.
   for (const n of ['Microsoft Excel (2011)', 'Microsoft Word (2011)']) {
     assert.deepEqual([by[n].version, by[n].kind, by[n].verdict, by[n].canUpdate, by[n].newer, by[n].mauId, by[n].action, by[n].canRemove], ['14.7.7', 'old', 'remove', false, false, null, 'keep', true], n);
     assert.match(by[n].path, /^\/Applications\/Microsoft Office 2011\/Microsoft (Excel|Word)\.app$/);
   }
+  // Beside Office 2016 (retired too): each copy its own reason. The last updates AutoUpdate has for Office 2016
+  // are there to choose, not ticked; Office 2011 never gets them.
+  const pair = [['Microsoft Word', '16.16.10', 'com.microsoft.Word', MS], ['Microsoft Word', '14.7.7', 'com.microsoft.Word', MS, '/Applications/Microsoft Office 2011']];
+  for (const apps of [pair, pair.slice().reverse()]) {
+    const both = choicesFor({ apps, os: '10.14.6', mau: ESC + '[2KUpdates available:\n\tMSWD15\tMicrosoft Word\t16.16.27.20101200\n' }).by;
+    const row = (n) => [both[n].version, both[n].kind, both[n].verdict, both[n].canUpdate, both[n].mauId, both[n].available, both[n].action];
+    assert.deepEqual(row('Microsoft Word'), ['16.16.10', 'old', 'remove', true, 'MSWD15', '16.16.27.20101200', 'keep']);
+    assert.match(both['Microsoft Word'].why, /^Support ended in October 2020, /);
+    assert.deepEqual(row('Microsoft Word (2011)'), ['14.7.7', 'old', 'remove', false, null, '', 'keep']);
+    assert.match(both['Microsoft Word (2011)'].why, /^Support ended in 2017, /);
+  }
+  // Beside a current Office, whichever is listed first: each id goes to its own copy, and never an older version to a newer one.
+  const last = ['16.16.10', 'MSWD15', '16.16.27.20101200', 'keep'], cur = ['16.90', 'MSWD2019', '16.92.24120731', 'update'];
+  const rowsOf = (versions, listed) => choicesFor({ os: '10.14.6', apps: versions.map((v, i) => ['Microsoft Word', v, 'com.microsoft.Word', MS, i ? '/Applications/Microsoft Office' : null]),
+    mau: ESC + '[2KUpdates available:\n' + listed.map((x) => '\t' + x[1] + '\tMicrosoft Word\t' + x[2] + '\n').join('') }).c.programs.map((p) => [p.version, p.mauId, p.available, p.canUpdate && p.action]).sort();
+  for (const versions of [['16.16.10', '16.90'], ['16.90', '16.16.10']]) {
+    for (const listed of [[cur], [last], [cur, last]]) assert.deepEqual(rowsOf(versions, listed), [last, cur].map((x) => (listed.includes(x) ? x : [x[0], null, '', false])), versions + ': ' + listed.map((x) => x[1]));
+  }
+  // (a Microsoft 365 left at such a version, the only copy: the current one can be chosen)
+  assert.deepEqual(rowsOf(['16.16.10'], [cur]), [['16.16.10', 'MSWD2019', '16.92.24120731', 'keep']]);
 });
 
 test('helper choices: an app the report says to remove (unwanted, not needed) is never offered Update nor said to update itself', () => {
@@ -1065,6 +1267,73 @@ test('helper choices: an app the report says to remove (unwanted, not needed) is
   // Asked about (uTorrent): its update can still be chosen, as Keep; an ordinary app: Update.
   assert.deepEqual([by.uTorrent.verdict, by.uTorrent.canUpdate, by.uTorrent.action], ['ask', true, 'keep']);
   assert.deepEqual([by.AppCleaner.verdict, by.AppCleaner.canUpdate, by.AppCleaner.action], [null, true, 'update']);
+});
+
+test('helper choices: a new main version that may have to be bought is not ticked, and says so', () => {
+  const ccc = (version) => ({ apps: [['Carbon Copy Cloner', version, 'com.bombich.ccc', 'Developer ID: Bombich Software, Inc.']] });
+  const list = [{ token: 'carbon-copy-cloner', version: '7.2.3,8321', artifacts: [{ app: ['Carbon Copy Cloner.app'], target: '/Applications/Carbon Copy Cloner.app' }] }];
+  const brew = cask2('carbon-copy-cloner', 'Carbon Copy Cloner', '6.1.11', '7.2.3');
+  const row = (o) => { const p = choicesFor(o).by['Carbon Copy Cloner']; return [p.canUpdate, p.available, p.action, p.why]; };
+  const WHY = 'Version 7 is a new main version and may need a new licence. Check with its maker first.';
+  // Taken over by Homebrew, or its own already.
+  assert.deepEqual(row(Object.assign(ccc('6.1.11'), { index: list, inp: { brew_can: true } })), [true, '7.2.3', 'keep', WHY]);
+  assert.deepEqual(row(Object.assign(ccc('6.1.11'), { outdated: { formulae: [], casks: [brew.o] }, casks: { casks: [brew.c] } })), [true, '7.2.3', 'keep', WHY]);
+  assert.deepEqual(row(Object.assign(ccc('7.1.0'), { index: list, inp: { brew_can: true } })), [true, '7.2.3', 'update', '']);
+  const dash = choicesFor({ apps: [['Dash', '7.3.5', 'com.kapeli.dashdoc', 'Developer ID: Kapeli']], index: [{ token: 'dash', version: '8.2.0', artifacts: [{ app: ['Dash.app'], target: '/Applications/Dash.app' }] }], inp: { brew_can: true } }).by.Dash;
+  assert.deepEqual([dash.canUpdate, dash.action, dash.why], [true, 'keep', WHY.replace('7', '8')]);
+});
+
+test('helper: Homebrew removes all the apps of a cask together, so each of them says which go with it, and one task removes them', () => {
+  const { c, by } = choicesFor({
+    apps: [['Airfoil', '5.12.6', 'com.rogueamoeba.Airfoil', 'Developer ID: Rogue Amoeba'], ['Airfoil Satellite', '5.12.6', 'com.rogueamoeba.AirfoilSatellite', 'Developer ID: Rogue Amoeba'], ['VLC', '3.0.21', 'org.videolan.vlc', 'Developer ID: VideoLAN']],
+    outdated: { formulae: [], casks: [{ name: 'airfoil', installed_versions: ['5.12.6'], current_version: '5.13.0' }] },
+    casks: { casks: [{ token: 'airfoil', name: ['Airfoil'], artifacts: [{ app: ['Airfoil.app'] }, { app: ['Airfoil Satellite.app'] }] }, cask2('vlc', 'VLC').c] }
+  });
+  assert.deepEqual(['Airfoil', 'Airfoil Satellite', 'VLC'].map((n) => [by[n].caskId, by[n].also, by[n].why, by[n].canUpdate]), [
+    ['airfoil', ['Airfoil Satellite'], 'Removing it also removes Airfoil Satellite, which came with it.', true],
+    ['airfoil', ['Airfoil'], 'Removing it also removes Airfoil, which came with it.', false],
+    ['vlc', [], '', false]]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-tasks-'));
+  try {
+    const f = (n, v) => { const p = path.join(dir, n); write(p, JSON.stringify(v)); return p; };
+    const p = (name, action) => ({ name, id: 'airfoil', action, kind: 'cask', path: '/Applications/' + name + '.app' });
+    const r = spawnSync(process.execPath, [HELPER, 'tasks', f('c.json', c), f('p.json', { programs: [p('Airfoil Satellite', 'remove'), p('Airfoil', 'remove'), p('Airfoil', 'update')] })], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.stdout.split('\n').filter(Boolean).map((l) => l.split(US)), [['P', 'remove', 'cask', 'Airfoil Satellite', 'airfoil', '/Applications/Airfoil Satellite.app', '5.12.6', '',
+      'Remove Airfoil Satellite and Airfoil', '', '/Applications/Airfoil Satellite.app\x1e/Applications/Airfoil.app']]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('helper choices: the apps in a folder that Homebrew installs go together, like the apps of a cask; those of an installer package are apps of their own', () => {
+  // SketchUp, as `brew info` names it: its newest folder. Homebrew replaces and deletes the whole folder.
+  const APPS3 = ['LayOut', 'SketchUp', 'Style Builder'], T = 'Developer ID: Trimble Inc.';
+  const rowsFor = (folder) => choicesFor({
+    apps: APPS3.map((n) => [n, '27.0.300', 'com.sketchup.' + n.replace(' ', ''), T, folder]).concat([['LayOut', '24.0.500', 'com.sketchup.LayOut', T]]),
+    outdated: { formulae: [], casks: [{ name: 'sketchup', installed_versions: ['2027.0.300.211'], current_version: '2027.1.100.90' }] },
+    casks: { casks: [{ token: 'sketchup', name: ['SketchUp'], artifacts: [{ suite: ['SketchUp 2027'], target: '/Applications/SketchUp 2027' }] }] }
+  }).c.programs;
+  const inside = '/Applications/SketchUp 2027/', at = (rows, p) => rows.find((r) => r.path === p);
+  let rows = rowsFor('/Applications/SketchUp 2027');
+  for (const n of APPS3) {
+    const r = at(rows, inside + n + '.app'), others = APPS3.filter((x) => x !== n);
+    assert.deepEqual([r.caskId, r.also.slice().sort(), r.why], ['sketchup', others, 'Removing it also removes ' + r.also.join(' and ') + ', which came with it.'], n);
+    assert.deepEqual(r.waits.slice().sort(), APPS3.map((x) => inside + x + '.app'), n + ': waits until all of them are closed');
+    assert.equal(r.canUpdate, n === 'SketchUp', n);
+  }
+  assert.deepEqual([at(rows, '/Applications/LayOut.app').caskId, at(rows, '/Applications/LayOut.app').also], [null, []], 'one of the same name elsewhere is not a part of it');
+  // The folder of an older version: Homebrew would delete that one, and nothing says which apps are in it.
+  rows = rowsFor('/Applications/SketchUp 2026');
+  assert.deepEqual(rows.filter((r) => r.path).map((r) => [r.caskId, r.also, r.canRemove, r.canUpdate]), [0, 1, 2, 3].map(() => [null, [], true, false]));
+  assert.deepEqual(rows.filter((r) => !r.path).map((r) => [r.name, r.canRemove, r.canUpdate]), [['SketchUp', false, false]]);
+  // Office: Homebrew needs the Mac's password for it, which is never typed here. Each app goes to the Trash on its own.
+  const OFFICE = ['Microsoft Excel', 'Microsoft PowerPoint'];
+  const { by } = choicesFor({ apps: OFFICE.map((n) => [n, '16.100.1', 'com.microsoft.' + n.slice(10), MS]),
+    outdated: { formulae: [], casks: [{ name: 'microsoft-office', installed_versions: ['16.100.25081015'], current_version: '16.118.26121439' }] },
+    casks: { casks: [Object.assign({ name: ['Microsoft Office'] }, pkgEntry('microsoft-office', '16.118.26121439', OFFICE, 'com.microsoft.autoupdate2'))] } });
+  assert.deepEqual(OFFICE.map((n) => [by[n].caskId, by[n].also, by[n].why, by[n].canRemove, by[n].canUpdate, by[n].waits.length]), OFFICE.map(() => [null, [], '', true, false, 1]));
+  assert.deepEqual([by['Microsoft Excel'].available, by['Microsoft Excel'].how], ['16.118.26121439', 'Microsoft AutoUpdate keeps it current: open it and choose Help > Check for Updates.']);
 });
 
 test('helper choices: Microsoft AutoUpdate\'s old Teams id is never given to the new Teams, and the new Teams id passes over an old Teams', () => {
@@ -1092,9 +1361,20 @@ test('helper choices: a browser that gets no more updates on this macOS (the rep
   const ch = r.by['Google Chrome'];
   assert.deepEqual([ch.canUpdate, ch.newer, ch.available, ch.brewId, ch.action, ch.how], [false, false, '', null, 'keep', 'No newer version of it runs on this version of macOS.']);
   // Brave follows Chrome's limits; its cask names no macOS floor.
-  r = choicesFor(Object.assign({}, older, { apps: [['Brave Browser', '1.57.64', 'com.brave.Browser', 'Developer ID: Brave Software']], software: { browsers: [{ name: 'Brave', version: '1.57.64' }] },
-    index: [{ token: 'brave-browser', version: '1.85.100', artifacts: [{ app: ['Brave Browser.app'], target: '/Applications/Brave Browser.app' }] }] }));
-  assert.deepEqual([r.by['Brave Browser'].newer, r.by['Brave Browser'].canUpdate, r.by['Brave Browser'].how], [false, false, 'No newer version of it runs on this version of macOS.']);
+  const BRAVE = 'Developer ID: Brave Software', brave = [{ token: 'brave-browser', version: '1.101.68.0,201.68', artifacts: [{ app: ['Brave Browser.app'], target: '/Applications/Brave Browser.app' }] }];
+  r = choicesFor(Object.assign({}, older, { apps: [['Brave Browser', '116.1.57.64', 'com.brave.Browser', BRAVE]], software: { browsers: [{ name: 'Brave', version: '116.1.57.64' }] }, index: brave }));
+  assert.deepEqual([r.by['Brave Browser'].version, r.by['Brave Browser'].newer, r.by['Brave Browser'].canUpdate, r.by['Brave Browser'].how], ['1.57.64', false, false, 'No newer version of it runs on this version of macOS.']);
+  // One that is behind its last version for this macOS can still get that one; Opera's own numbers say nothing about it.
+  r = choicesFor(Object.assign({}, older, { apps: [['Google Chrome', '110.0.5481.177', 'com.google.Chrome', G], ['Brave Browser', '110.1.48.171', 'com.brave.Browser', BRAVE], ['Opera', '96.0.4693.31', 'com.operasoftware.Opera', 'Developer ID: Opera Software AS']] }));
+  const STILL = 'A newer version still runs on this version of macOS: open it and choose Check for Updates.';
+  assert.deepEqual(['Google Chrome', 'Brave Browser', 'Opera'].map((n) => [r.by[n].how, r.by[n].newer, r.by[n].suggested, r.by[n].canUpdate, !!r.by[n].unsure]),
+    [[STILL, true, true, false, false], [STILL, true, true, false, false], ['Its newest versions do not run on this version of macOS.', false, false, false, true]]);
+  // On a current macOS Brave is updated: its own version against the one that Homebrew lists.
+  for (const [how, o] of [['the public list', { index: brave, inp: { brew_can: true } }],
+    ['Homebrew', { outdated: { formulae: [], casks: [{ name: 'brave-browser', installed_versions: ['1.92.141.0'], current_version: '1.101.68.0,201.68' }] }, casks: { casks: [Object.assign({ name: ['Brave'] }, brave[0])] } }]]) {
+    const b = choicesFor(Object.assign({ apps: [['Brave Browser', '150.1.92.141', 'com.brave.Browser', BRAVE]] }, o)).by['Brave Browser'];
+    assert.deepEqual([b.version, b.available, b.canUpdate, b.action], ['1.92.141', '1.101.68.0', true, 'update'], how);
+  }
   // Firefox on 10.14 still gets its ESR line (until the date the knowledge base gives): not frozen, and updated
   // by itself; the newest one in the list is not for this macOS.
   r = choicesFor(Object.assign({}, older, { apps: [['Firefox', '102.0', 'org.mozilla.firefox', 'Developer ID: Mozilla Corporation']], software: { browsers: [{ name: 'Mozilla Firefox', version: '102.0' }] },
@@ -1103,7 +1383,7 @@ test('helper choices: a browser that gets no more updates on this macOS (the rep
   // Where the list does not say whether the newest version runs on this macOS, or which of its entries the app
   // is, the page says how to find out, and offers nothing.
   r = choicesFor(Object.assign({}, older, { apps: [['VLC', '3.0.1', 'org.videolan.vlc', 'Developer ID: VideoLAN']], index: [entry('vlc', '3.0.21', 'VLC')] }));
-  assert.deepEqual([r.by.VLC.newer, r.by.VLC.canUpdate, r.by.VLC.how], [false, false, 'There may be a newer version. It updates itself: open it and choose Check for Updates.']);
+  assert.deepEqual([r.by.VLC.newer, r.by.VLC.canUpdate, r.by.VLC.unsure, r.by.VLC.how], [false, false, true, 'There may be a newer version. It updates itself: open it and choose Check for Updates.']);
   // Another app with the word in its name is not the browser; and on a current macOS Chrome is updated.
   r = choicesFor({ apps: [['Google Chrome', '120.0', 'com.google.Chrome', G], ['Chrome Remote Desktop Host', '1.0', 'com.google.chromeremotedesktop', G]], software: { browsers: [{ name: 'Google Chrome', version: '120.0' }] },
     outdated: { formulae: [], casks: [cask2('google-chrome', 'Google Chrome', '120.0', '131.0').o] }, casks: { casks: [cask2('google-chrome', 'Google Chrome', '120.0', '131.0').c] } });
@@ -1135,6 +1415,9 @@ test('helper choices: an app with a newer version that cannot be updated here is
     assert.deepEqual([by[n].newer, by[n].canUpdate, by[n].suggested, by[n].action, by[n].how], [true, false, true, 'keep', 'It updates itself: open it and choose Check for Updates.'], n);
   }
   assert.equal(c.programs.filter((p) => p.suggested).length, 2, 'the Suggested tab is not empty beside "Updates 2"');
+  // Homebrew installed it, but did not answer in time: compared with the public list, as any other app.
+  const vlc = choicesFor({ apps: [['VLC', '3.0.18', 'org.videolan.vlc', 'Developer ID: VideoLAN']], casks: { casks: [cask2('vlc', 'VLC').c] }, index: idx, inp: { brew: 'timeout' } }).by.VLC;
+  assert.deepEqual([vlc.caskId, vlc.newer, vlc.available, vlc.canUpdate], ['vlc', true, '3.0.21', false]);
 });
 
 test('helper choices: a flagged program found only as a part that starts with the Mac says what can be done', () => {
@@ -1142,6 +1425,7 @@ test('helper choices: a flagged program found only as a part that starts with th
   for (const n of ['TeamViewer', 'MacKeeper']) {
     assert.equal(by[n].source, 'none', n);
     assert.match(by[n].why, /Only a part of it that starts with the Mac was found, not the app itself, so it cannot be removed here\. Ask someone who knows Macs to remove it\.$/, n);
+    assert.doesNotMatch(by[n].why, /uninstall it/, n);
     assert.deepEqual([by[n].canUpdate, by[n].canRemove], [false, false], n);
   }
 });
@@ -1349,7 +1633,7 @@ test('update-mac.sh: when chosen, the newest Homebrew is downloaded, checked, in
     assert.equal(choices.brew.canInstall, true);
     const ffRow = choices.programs.find((r) => r.name === 'Firefox');
     assert.deepEqual([ffRow.canUpdate, ffRow.handover, ffRow.needsBrew], [true, true, true]);
-    assert.deepEqual(mac.progress().filter((l) => l.t === 'tasks').map((l) => l.tasks.map((x) => [x.title, x.kind])), [[['Install Homebrew', 'step'], ['Update Firefox', 'program']]]);
+    assert.deepEqual(mac.progress().filter((l) => l.t === 'tasks').map((l) => l.tasks), [[{ title: 'Install Homebrew', kind: 'step', key: 'homebrew' }, { title: 'Update Firefox', kind: 'program' }]]);
     // Downloaded now, from Homebrew's newest release, over HTTPS only.
     const net = mac.log('net');
     assert.equal(net.length, 1);
@@ -1357,18 +1641,21 @@ test('update-mac.sh: when chosen, the newest Homebrew is downloaded, checked, in
     // Checked before the password is asked, and again as root on a copy, which is installed.
     assert.equal(mac.log('pkg').filter((l) => /^pkgutil --check-signature /.test(l)).length, 2);
     assert.equal(mac.log('pkg').filter((l) => /^spctl -a -vv -t install /.test(l)).length, 2);
-    assert.deepEqual(mac.log('admin'), ['Guard & Guide wants to install Homebrew, a free tool that keeps apps up to date.']);
+    assert.deepEqual(mac.log('admin'), ['Guard & Guide wants to install Homebrew, a free tool that installs and updates apps.']);
     assert.deepEqual(mac.log('installer').map((l) => l.replace(/qac-homebrew\.[^/]+/, 'X')), ['-pkg ' + posix(mac.stub) + '/vartmp/X/Homebrew.pkg -target /']);
     assert.deepEqual(fs.readdirSync(path.join(mac.stub, 'vartmp')), [], 'the copy is removed');
     // Then Firefox: the old one to the Trash, the newest from Homebrew, which can never ask for a password.
-    assert.deepEqual(mac.log('brew').map((l) => l.split(' | ')[0]), ['--version', 'install --cask firefox']);
+    assert.deepEqual(mac.log('brew').map((l) => l.split(' | ')[0]), ['--version', 'fetch --cask firefox', 'install --cask firefox']);
+    // It can be skipped while it downloads, not once the app is being changed.
+    const said = mac.progress().filter((l) => l.t === 'task' && l.i === 1 && l.state === 'running' && l.detail).map((l) => l.detail + (l.noSkip ? ' (no Skip)' : ''));
+    assert.deepEqual(said.filter((x, i) => said.indexOf(x) === i), ['Downloading version 133.0...', 'Moving the old version to the Trash... (no Skip)', 'Homebrew is installing version 133.0... (no Skip)']);
     assert.ok(mac.log('brew').every((l) => /NONINTERACTIVE=1 SUDO_ASKPASS=\/usr\/bin\/false$/.test(l)));
     assert.equal(firefox(), '133.0');
     assert.ok(fs.existsSync(path.join(mac.root, 'Users', 'pat', '.Trash', 'Firefox.app')), 'the old version is in the Trash');
     const r = run();
-    assert.deepEqual(r.steps.map((s) => [s.key, s.state, s.message]), [['homebrew', 'done', 'Installed Homebrew 7.0.21. It keeps the apps it installs up to date.']]);
+    assert.deepEqual(r.steps.map((s) => [s.key, s.state, s.message]), [['homebrew', 'done', 'Installed Homebrew 7.0.21. The Updates page uses it to update your apps.']]);
     assert.deepEqual(r.programs.map((p) => [p.name, p.id, p.action, p.result]), [['Firefox', 'firefox', 'update', 'done']]);
-    assert.match(r.programs[0].message, /^Updated to 133\.0 with Homebrew, which keeps it up to date from now on\./);
+    assert.equal(r.programs[0].message, 'Updated to 133.0 with Homebrew. The old version is in the Trash.');
   } finally {
     mac.cleanup();
   }
@@ -1398,24 +1685,26 @@ test('update-mac.sh: a package that is not Homebrew\'s, or a cancelled password 
   }
 });
 
-test('update-mac.sh: when Homebrew cannot install the new version, the old one is put back', { skip }, async () => {
-  const { mac, code, run, firefox } = await brewRun({
-    setup: (stub) => {
-      fs.rmSync(path.join(stub, 'install-firefox.sh'));
-      write(path.join(stub, 'install-firefox.out'), '==> Downloading https://download.mozilla.org/firefox.dmg\nError: Download failed on Cask \'firefox\'\n');
-      write(path.join(stub, 'install-firefox.rc'), '1');
+test('update-mac.sh: when Homebrew cannot install the new version, the old one is put back; it is not touched before the new one is downloaded', { skip }, async () => {
+  for (const [verb, back] of [['fetch', ''], ['install', ' The old version was put back.']]) {
+    const { mac, code, run, firefox } = await brewRun({
+      setup: (stub) => {
+        fs.rmSync(path.join(stub, 'install-firefox.sh'));
+        write(path.join(stub, verb + '-firefox.out'), '==> Downloading https://download.mozilla.org/firefox.dmg\nError: Download failed on Cask \'firefox\'\n');
+        write(path.join(stub, verb + '-firefox.rc'), '1');
+      }
+    });
+    try {
+      assert.equal(code, 0);
+      assert.equal(firefox(), '120.0', 'the old version is in Applications');
+      assert.equal(fs.existsSync(path.join(mac.root, 'Users', 'pat', '.Trash', 'Firefox.app')), false);
+      const r = run();
+      assert.deepEqual(r.steps.map((s) => [s.key, s.state]), [['homebrew', 'done']]);
+      assert.deepEqual(r.programs.map((p) => [p.name, p.result, p.message]),
+        [['Firefox', 'failed', 'Could not download it. Check the internet connection, then try again.' + back]]);
+    } finally {
+      mac.cleanup();
     }
-  });
-  try {
-    assert.equal(code, 0);
-    assert.equal(firefox(), '120.0', 'the old version is back in Applications');
-    assert.equal(fs.existsSync(path.join(mac.root, 'Users', 'pat', '.Trash', 'Firefox.app')), false);
-    const r = run();
-    assert.deepEqual(r.steps.map((s) => [s.key, s.state]), [['homebrew', 'done']]);
-    assert.deepEqual(r.programs.map((p) => [p.name, p.result, p.message]),
-      [['Firefox', 'failed', 'Could not download it. Check the internet connection, then try again. The old version was put back.']]);
-  } finally {
-    mac.cleanup();
   }
 });
 
@@ -1429,7 +1718,7 @@ test('update-mac.sh: when Homebrew\'s app of that name is a different app, it is
   try {
     assert.equal(code, 0);
     assert.equal(firefox(), '120.0', 'the person\'s own Firefox is back');
-    assert.deepEqual(mac.log('brew').map((l) => l.split(' | ')[0]), ['--version', 'install --cask firefox', 'uninstall --cask firefox']);
+    assert.deepEqual(mac.log('brew').map((l) => l.split(' | ')[0]), ['--version', 'fetch --cask firefox', 'install --cask firefox', 'uninstall --cask firefox']);
     assert.equal(fs.existsSync(path.join(mac.root, 'Users', 'pat', '.Trash', 'Firefox.app')), false);
     const r = run();
     assert.deepEqual(r.programs.map((p) => [p.name, p.result, p.message]),
@@ -1454,10 +1743,11 @@ test('update-mac.sh: stopped while Homebrew downloads, the password is not asked
   }
 });
 
-test('update-mac.sh: Homebrew is offered only on Apple silicon with macOS 15 or later, and never where it is already', { skip }, async () => {
+test('update-mac.sh: Homebrew is offered only on Apple silicon with macOS 15 or later, to an administrator, and never where it is already', { skip }, async () => {
   for (const [why, env, state, can] of [
     ['an Intel Mac', { CK_ARM64: '0' }, 'none', false],
     ['macOS 14', { CK_OS: '14.7.1' }, 'none', false],
+    ['an account that is not an administrator', { CK_GROUPS: '20 12 61' }, 'none', false],
     ['Apple silicon on macOS 15', { CK_OS: '15.0' }, 'absent', true]
   ]) {
     const { mac, choices, code } = await brewRun({ env, plan: { programs: [] } });
@@ -1470,12 +1760,18 @@ test('update-mac.sh: Homebrew is offered only on Apple silicon with macOS 15 or 
       mac.cleanup();
     }
   }
-  // Homebrew already here: it is asked for updates, not offered.
+  // Homebrew already here: for someone who is not an administrator it counts as not there, as it could not change
+  // an app. An app (Chrome, which Homebrew installed) says how it updates itself, and goes to the Trash.
   const mac = makeMac();
   try {
-    const r = mac.update(['--list-only']);
+    const r = mac.update(['--list-only'], { CK_GROUPS: '20 12 61' });
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(JSON.parse(r.stdout).facts.brew, true);
+    const out = JSON.parse(r.stdout);
+    assert.deepEqual([out.facts.brew, mac.log('brew')], [false, []]);
+    for (const n of ['Firefox', 'Google Chrome']) {
+      const p = out.programs.find((x) => x.name === n);
+      assert.deepEqual([p.newer, p.canUpdate, p.caskId, p.canRemove, p.how], [true, false, null, true, 'It updates itself: open it and choose Check for Updates.'], n);
+    }
   } finally {
     mac.cleanup();
   }

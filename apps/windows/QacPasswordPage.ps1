@@ -48,6 +48,8 @@ $script:QacPwHabitIcons = @{
 }
 # The examples' levels, once the checker has given them (they never change).
 $script:QacPwExampleLevels = $null
+# True when the checker's word lists cannot be read: then the page says so and rates nothing.
+$script:QacPwBroken = $false
 
 function Get-QacColor([string]$Hex) { return [Windows.Media.ColorConverter]::ConvertFromString($Hex) }
 
@@ -59,9 +61,10 @@ function Get-QacPasswordNow {
     return [string]$P.box.Password
 }
 
-# Narrator is only told of a text that changes by itself with WPF's newer accessibility features
-# (.NET 4.7.1), which are off in a PowerShell program unless asked for before the first window.
-try { [AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures', $false) } catch {}
+# Narrator is only told of a text that changes by itself, and not given what is hidden, with WPF's newer
+# accessibility features (.NET 4.7.1 to 4.8), which are off in a PowerShell program unless asked for before
+# the first window.
+try { foreach ($n in '', '.2', '.3') { [AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures' + $n, $false) } } catch {}
 
 # A text that changes by itself, under the name Narrator knows it by. Say: Narrator reads it out now
 # (otherwise when the person goes to it). The lessons use it too.
@@ -215,6 +218,12 @@ function Update-QacPwFound {
         $count = [ordered]@{}
         foreach ($f in @($list)) { $h = "$($f.hidden)"; if ($count.Contains($h)) { $count[$h]++ } else { $count[$h] = 1 } }
         foreach ($h in $count.Keys) { if ($count[$h] -gt 1) { [void]$lines.Add($h + ' (' + $count[$h] + ' times)') } else { [void]$lines.Add($h) } }
+    }
+    # Under "How to improve it" a bare list (a year) would read as something to add.
+    if (@($list).Count -gt 0) {
+        $t = New-QacWrapText 'Easy to guess:' 15 '#344054' 'SemiBold'
+        $t.Margin = '0,0,0,10'
+        [void]$P.foundList.Children.Add($t)
     }
     $i = 0
     foreach ($txt in $lines) {
@@ -408,7 +417,14 @@ function Watch-QacPwWork {
     } catch { $res.Clear() }
     try { $job.ps.Dispose() } catch {}
     $P = $script:QacPw
-    if ($job.gen -eq -1) { if ($res.Count -gt 0) { Set-QacPwExampleLevels $res } }
+    if ($job.gen -eq -1) {
+        Set-QacPwExampleLevels $res
+        # The second runspace could not check them: check them here instead.
+        if (-not $script:QacPwExampleLevels) {
+            try { Set-QacPwExampleLevelsNow }
+            catch { $script:QacPwBroken = $true; if ($P -and $P.panel) { Show-QacPasswordPage $P.panel }; return }
+        }
+    }
     elseif ($P -and $P.panel -and $job.gen -eq $P.gen) {
         $r = $null
         if ($res.Count -gt 0) { $r = $res[$res.Count - 1] }
@@ -597,6 +613,13 @@ function Show-QacPasswordPage($Panel) {
     [void]$ng.Children.Add($nt)
     $note.Child = $ng
     [void]$Panel.Children.Add($note)
+    if ($script:QacPwBroken) {
+        $s = New-QacWrapText 'The password checker could not be opened. Reinstalling Guard & Guide puts it back.' 16 '#475467'
+        $s.Margin = '0,20,0,20'
+        [void]$Panel.Children.Add($s)
+        Set-QacSaid $s $s.Text
+        return
+    }
 
     $choices = New-Object Windows.Controls.WrapPanel
     $choices.Margin = '0,14,0,-8'

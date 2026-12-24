@@ -14,16 +14,22 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // A Microsoft Office of these years, not a small part of one or a maker's other Office.
+  const office = (year) => '^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b' + year + '\\b';
+  // A program of Microsoft Office sold on its own, of a year that gets no more fixes (not a viewer, a runtime or a part of one).
+  const officeApp = (app) => ({ name: 'Older Microsoft ' + app, re: '^microsoft ' + app.toLowerCase() + '\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b', keep: true, why: 'this version gets no more security fixes. It still works; a newer one is safer' });
+
   return {
-    dataDate: '2026-12-13',
+    dataDate: '2026-12-23',
 
     // ---------------------------------------------------------------- macOS
-    // end = last month Apple shipped security fixes (or expected end).
+    // end = last month Apple shipped security fixes (or expected end). safari = the month of its last
+    // Safari, when that was earlier (https://support.apple.com/en-us/100100).
     macos: [
       { v: '10.6', name: 'Snow Leopard', end: '2013-09' },
-      { v: '10.7', name: 'Lion', end: '2014-10' },
+      { v: '10.7', name: 'Lion', end: '2014-09' },
       { v: '10.8', name: 'Mountain Lion', end: '2015-08' },
-      { v: '10.9', name: 'Mavericks', end: '2016-12' },
+      { v: '10.9', name: 'Mavericks', end: '2016-07' },
       { v: '10.10', name: 'Yosemite', end: '2017-07' },
       { v: '10.11', name: 'El Capitan', end: '2018-07' },
       { v: '10.12', name: 'Sierra', end: '2019-09' },
@@ -33,7 +39,7 @@
       { v: '11', name: 'Big Sur', end: '2023-09' },
       { v: '12', name: 'Monterey', end: '2024-07' },
       { v: '13', name: 'Ventura', end: '2025-08' },
-      { v: '14', name: 'Sonoma', end: '2026-08' },
+      { v: '14', name: 'Sonoma', end: '2026-12', safari: '2026-08' },
       { v: '15', name: 'Sequoia', end: '2027-09', approx: true },
       // Apple has said Intel Macs on Tahoe will get security updates for at least three years.
       { v: '26', name: 'Tahoe', end: '2028-09', approx: true },
@@ -41,7 +47,8 @@
     ],
     macCurrent: '27',
 
-    // Model identifier -> [marketing name, newest macOS it officially runs].
+    // Model identifier -> [marketing name, newest macOS it officially runs, a note, a newer macOS
+    // it runs only with what the note says].
     // Apple silicon models (M1 and later) are detected separately and run the current macOS.
     macModels: {
       'MacBookPro3,1': ['MacBook Pro (Mid/Late 2007)', '10.11'],
@@ -146,39 +153,42 @@
 
       'MacPro3,1': ['Mac Pro (Early 2008)', '10.11'],
       'MacPro4,1': ['Mac Pro (Early 2009)', '10.11'],
-      'MacPro5,1': ['Mac Pro (Mid 2010/Mid 2012)', '10.13', 'Can run macOS Mojave (10.14) if fitted with a Metal-capable graphics card.'],
+      'MacPro5,1': ['Mac Pro (Mid 2010/Mid 2012)', '10.13', 'Can run macOS Mojave (10.14) if fitted with a Metal-capable graphics card.', '10.14'],
       'MacPro6,1': ['Mac Pro (Late 2013)', '12'],
       'MacPro7,1': ['Mac Pro (2019)', '26']
     },
 
     // -------------------------------------------------------------- Windows
-    // end = consumer (Home/Pro) end; entEnd = Enterprise/Education; esuEnd = paid/free extended updates.
+    // end = consumer (Home/Pro) end; entEnd = Enterprise/Education; iotLtscEnd = IoT Enterprise LTSC;
+    // esuEnd = extended updates, signed up at home; esuYears = the end of each year a company buys. The last
+    // update (build and month): lastFree = without them, lastYear1 = with only the first year's licence.
     windows: [
       { build: 2600, product: 'Windows XP', version: '', end: '2014-04-08' },
       { build: 6002, product: 'Windows Vista', version: '', end: '2017-04-11' },
-      { build: 7600, product: 'Windows 7', version: '', end: '2020-01-14' },
+      { build: 7600, product: 'Windows 7', version: '', end: '2013-04-09' },
       { build: 7601, product: 'Windows 7', version: 'SP1', end: '2020-01-14' },
       { build: 9200, product: 'Windows 8', version: '', end: '2016-01-12' },
       { build: 9600, product: 'Windows 8.1', version: '', end: '2023-01-10' },
-      { build: 10240, product: 'Windows 10', version: '1507', end: '2017-05-09' },
+      { build: 10240, product: 'Windows 10', version: '1507', end: '2017-05-09', ltscEnd: '2025-10-14' },
       { build: 10586, product: 'Windows 10', version: '1511', end: '2017-10-10' },
-      { build: 14393, product: 'Windows 10', version: '1607', end: '2018-04-10', ltscEnd: '2026-10-13' },
-      { build: 15063, product: 'Windows 10', version: '1703', end: '2018-10-09' },
-      { build: 16299, product: 'Windows 10', version: '1709', end: '2019-04-09' },
-      { build: 17134, product: 'Windows 10', version: '1803', end: '2019-11-12' },
-      { build: 17763, product: 'Windows 10', version: '1809', end: '2020-11-10', ltscEnd: '2029-01-09' },
+      { build: 14393, product: 'Windows 10', version: '1607', end: '2018-04-10', entEnd: '2019-04-09', ltscEnd: '2026-10-13' },
+      { build: 15063, product: 'Windows 10', version: '1703', end: '2018-10-09', entEnd: '2019-10-08' },
+      { build: 16299, product: 'Windows 10', version: '1709', end: '2019-04-09', entEnd: '2020-10-13' },
+      { build: 17134, product: 'Windows 10', version: '1803', end: '2019-11-12', entEnd: '2021-05-11' },
+      { build: 17763, product: 'Windows 10', version: '1809', end: '2020-11-10', entEnd: '2021-05-11', ltscEnd: '2029-01-09' },
       { build: 18362, product: 'Windows 10', version: '1903', end: '2020-12-08' },
       { build: 18363, product: 'Windows 10', version: '1909', end: '2021-05-11', entEnd: '2022-05-10' },
       { build: 19041, product: 'Windows 10', version: '2004', end: '2021-12-14' },
       { build: 19042, product: 'Windows 10', version: '20H2', end: '2022-05-10', entEnd: '2023-05-09' },
       { build: 19043, product: 'Windows 10', version: '21H1', end: '2022-12-13' },
-      { build: 19044, product: 'Windows 10', version: '21H2', end: '2023-06-13', entEnd: '2024-06-11', ltscEnd: '2027-01-12' },
+      { build: 19044, product: 'Windows 10', version: '21H2', end: '2023-06-13', entEnd: '2024-06-11', ltscEnd: '2027-01-12', iotLtscEnd: '2032-01-13' },
       // Consumer ESU was extended in June 2026 to 2027-10-12 (enrolled PCs).
-      { build: 19045, product: 'Windows 10', version: '22H2', end: '2025-10-14', esuEnd: '2027-10-12' },
+      { build: 19045, product: 'Windows 10', version: '22H2', end: '2025-10-14', esuEnd: '2027-10-12', esuYears: ['2026-10-13', '2027-10-12', '2028-10-10'],
+        lastFree: { ubr: 6466, month: '2025-11' }, lastYear1: { ubr: 7811, month: '2026-10' } },
       { build: 22000, product: 'Windows 11', version: '21H2', end: '2023-10-10', entEnd: '2024-10-08' },
       { build: 22621, product: 'Windows 11', version: '22H2', end: '2024-10-08', entEnd: '2025-10-14' },
       { build: 22631, product: 'Windows 11', version: '23H2', end: '2025-11-11', entEnd: '2026-11-10' },
-      { build: 26100, product: 'Windows 11', version: '24H2', end: '2026-10-13', entEnd: '2027-10-12', ltscEnd: '2029-10-09' },
+      { build: 26100, product: 'Windows 11', version: '24H2', end: '2026-10-13', entEnd: '2027-10-12', ltscEnd: '2029-10-09', iotLtscEnd: '2034-10-10' },
       { build: 26200, product: 'Windows 11', version: '25H2', end: '2027-10-12', entEnd: '2028-10-10' },
       { build: 26300, product: 'Windows 11', version: '26H2', end: '2028-10-10', entEnd: '2029-10-09' },
       { build: 28000, product: 'Windows 11', version: '26H1', end: '2028-03-14', entEnd: '2029-03-13' }
@@ -214,13 +224,17 @@
       'Opera': { version: 140, date: '2026-12-13', days: 35 },
       'Vivaldi': { version: 7, date: '2026-12-13', days: 365, skip: true }
     },
+    // Firefox ESR: each line and the day its fixes end (Mozilla's release calendar, whattrainisitnow.com). One
+    // older than these, or between them, has ended.
+    firefoxEsr: [[140, '2026-10-13'], [153, '2027-09-21']],
 
     // ------------------------------------------------- Software to flag
-    // Remote-control tools: legitimate, but a favorite of tech-support scammers.
+    // Remote-control tools: legitimate, but a favorite of tech-support scammers. Not Hamachi (a private
+    // network) or Splashtop Wired XDisplay (a second screen).
     remoteTools: [
-      ['TeamViewer', 'teamviewer'], ['AnyDesk', 'anydesk'], ['LogMeIn', 'logmein'],
-      ['GoTo Resolve / GoToAssist', 'goto ?resolve|gotoassist|goto ?opener'], ['UltraViewer', 'ultraviewer'],
-      ['ScreenConnect', 'screenconnect|connectwise control'], ['Splashtop', 'splashtop'], ['RustDesk', 'rustdesk'],
+      ['TeamViewer', 'teamviewer'], ['AnyDesk', 'anydesk'], ['LogMeIn', 'logmein(?!.hamachi)'],
+      ['GoTo Resolve / GoToAssist', 'goto ?resolve|gotoassist'], ['UltraViewer', 'ultraviewer'],
+      ['ScreenConnect', 'screenconnect|connectwise control'], ['Splashtop', 'splashtop(?!.wired)'], ['RustDesk', 'rustdesk'],
       ['Supremo', '^supremo'], ['Ammyy Admin', 'ammyy'], ['RemotePC', 'remotepc'], ['Zoho Assist', 'zoho assist'],
       ['Chrome Remote Desktop', 'chrome remote desktop'], ['VNC', 'realvnc|tightvnc|ultravnc|tigervnc|vnc (server|viewer|connect)'],
       ['AeroAdmin', 'aeroadmin'], ['DWService', 'dwagent|dwservice'], ['HopToDesk', 'hoptodesk'],
@@ -229,7 +243,7 @@
       ['Remote Utilities', 'remote utilities'], ['Microsoft Quick Assist', 'quick assist']
     ],
 
-    // Potentially unwanted programs: "cleaners", fake optimizers, adware browsers.
+    // Programs many people do not want: cleaners, optimizers, toolbars, browsers that show ads.
     pups: [
       ['MacKeeper', 'mackeeper'], ['Advanced Mac Cleaner', 'advanced mac cleaner'], ['Mac Auto Fixer', 'mac auto fixer'],
       ['Mac Cleanup Pro', 'mac cleanup pro'], ['Smart Mac Booster', 'smart mac booster'], ['MacBooster', 'macbooster'],
@@ -252,14 +266,14 @@
     // 'remove': suggest removing it. 'ask': ask the person; remove it if nobody uses it.
     // Programs with no listed maker (Windows) or not signed by a known developer (Mac) are
     // flagged 'ask' as well, in the engine.
-    // Dell Optimizer is Dell's own settings app (power, sound), not a speed-up program.
+    // Not the makers' own tools (Dell Optimizer: power and sound; HP Connection Optimizer: the network).
     appFlags: [
-      ['Cleaner or speed-up program', '^(?!dell optimizer\\b).*?(ccleaner|\\b(cleaner|clean ?up|optimi[sz]er|booster|speed ?up|tune ?up|fixer|registry|pc repair)\\b)', 'remove', 'a "cleaner" or "speed-up" program. The computer does not need one, and most show scary warnings to sell upgrades'],
-      ['Driver updater', 'driver ?(updater|booster|fix|support|easy|genius|reviver|tonic|max|talent|hub)', 'remove', 'a driver updater. Windows Update already does this, and these often install the wrong drivers'],
-      ['Toolbar or search changer', 'toolbar|search ?(protect|manager|assistant|bar|helper)|new ?tab', 'remove', 'changes the web browser\'s search or home page to show ads'],
+      ['Cleaner or speed-up program', '^(?!(dell (precision )?optimizer|hp connection optimizer|razer cortex|registry explorer)\\b).*?(ccleaner|\\b(cleaner|clean ?up|optimi[sz]er|booster|speed ?up|tune ?up|fixer|registry|pc repair)\\b)', 'remove', 'a cleaner or speed-up program. The computer already does this by itself, and some of them push paid upgrades'],
+      ['Driver updater', 'driver ?(updater|booster|fix|support|easy|genius|reviver|tonic|max|talent)', 'remove', 'a driver updater from another company. Windows Update and your PC maker\'s own program already do this'],
+      ['Toolbar or search changer', '^(?!everythingtoolbar\\b).*?(toolbar|search ?(protect|manager|assistant|bar|helper)|new ?tab)', 'remove', 'changes the web browser\'s search or home page to show ads'],
       ['Shopping add-on', 'coupon|shopping ?(assistant|helper)|price ?(comparison|checker|alert)|deals? ?finder', 'remove', 'shows ads and tracks shopping'],
       ['Crypto miner', '\\bminer\\b|nicehash|xmrig|crypto ?tab', 'remove', 'uses the computer to make cryptocurrency, which slows it down and wears it out'],
-      ['Free VPN', 'free ?vpn|betternet|urban ?vpn|touch ?vpn|hotspot shield', 'ask', 'free VPN services often sell what you do online'],
+      ['Free VPN', 'free ?vpn|betternet|urban ?vpn|touch ?vpn|hotspot shield', 'ask', 'some free VPN services sell what you do online'],
       ['File-sharing (torrent) program', 'torrent|vuze|frostwire|limewire|bitcomet', 'ask', 'file-sharing programs often come with adware, and files from them can carry viruses'],
       ['Mac cleaner', 'cleanmymac|^onyx$', 'ask', 'not needed: macOS keeps itself tidy'],
       ['Extra that came with the computer', 'wildtangent|booking\\.com|amazon assistant|dropbox (promotion|offer)', 'ask', 'a trial or extra that came with the computer and is not needed']
@@ -283,8 +297,10 @@
     // Well-known websites whose notifications people usually want (mail, chat, calendar, social).
     notifyKnown: '(^|\\.)(google\\.com|whatsapp\\.com|facebook\\.com|messenger\\.com|instagram\\.com|live\\.com|outlook\\.com|office\\.com|microsoft\\.com|cloud\\.microsoft|slack\\.com|discord\\.com|zoom\\.us|linkedin\\.com|x\\.com|twitter\\.com|youtube\\.com|icloud\\.com|yahoo\\.com|proton\\.me|telegram\\.org|signal\\.org|skype\\.com)$',
 
-    // Unsupported or vulnerable software. minVersion: flag only versions below it. update: a free
-    // update fixes it (otherwise it should be removed or replaced).
+    // Unsupported or vulnerable software. minVersion: flag only versions below it (and from fromVersion
+    // on). update: a free update fixes it (otherwise it should be removed or replaced). keep: it was paid
+    // for and still works, so the advice is to replace it in time, never to remove it (worksBelow: only on
+    // a macOS older than that one).
     oldSoftware: [
       { name: 'Adobe Flash Player', re: 'flash player', why: 'discontinued in 2020 and no longer safe' },
       { name: 'QuickTime for Windows', re: '^quicktime', platform: 'windows', why: 'abandoned by Apple in 2016 with unfixed security holes' },
@@ -292,38 +308,47 @@
       { name: 'Adobe Shockwave Player', re: 'shockwave', why: 'discontinued in 2019' },
       { name: 'Old Java runtime', re: '^java(\\(tm\\))? ?(6|7)\\b|^j2se', why: 'Java 6 and 7 stopped getting fixes years ago' },
       { name: 'Python 2', re: '^python 2\\.', why: 'support ended in January 2020' },
-      { name: 'Skype (classic)', re: '^skype( version| \\d|$)', why: 'Microsoft shut Skype down in May 2025' },
+      { name: 'Skype (classic)', re: '^skype(\\(tm\\)|\\u2122)?( version| \\d|$)', why: 'Microsoft shut Skype down in May 2025' },
       // The old Teams (1.x) and the installer that put it on each new account: Microsoft retired it
       // in 2025 and took its downloads away, so it cannot be updated. The new Teams (version 24 and
       // later) is a separate app.
       { name: 'Teams Machine-Wide Installer', re: '^teams machine-wide installer$', why: 'Microsoft retired the old Teams in 2025. This only installs the old Teams; the new Teams does not need it' },
       { name: 'Microsoft Teams classic', re: '^microsoft teams( classic)?$', minVersion: '2', why: 'Microsoft retired the old Teams in 2025. The new Teams is a separate app' },
-      // Office: it still works and the person paid for it, so the words say so. (Never update: a newer
-      // Office is a purchase or a subscription, not a free update. Nothing is set to Remove for the person.)
-      { name: 'Microsoft Office 2007', re: 'office.*2007', why: 'support ended in October 2017, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
-      { name: 'Microsoft Office 2010', re: 'office.*2010', why: 'support ended in October 2020, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
-      { name: 'Microsoft Office 2013', re: 'office.*2013', why: 'support ended in April 2023, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
-      { name: 'Microsoft Office 2016', re: 'office.*2016', why: 'support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
-      { name: 'Microsoft Office 2019', re: 'office.*2019', why: 'support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
-      { name: 'Microsoft Office 2021', re: 'office.*2021', why: 'support ended in October 2026, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
-      { name: 'Microsoft Office 2011 for Mac', re: '^microsoft (word|excel|powerpoint|outlook)$', platform: 'macos', minVersion: '15', why: 'support ended in 2017, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
-      { name: 'Adobe Reader (old)', re: '^adobe (acrobat )?reader (9|x|xi)\\b', why: 'no longer supported; replace with the current Acrobat Reader' },
-      { name: 'WinRAR (old version)', re: '^winrar', minVersion: '7.13', update: true, why: 'older versions have security holes that are actively exploited' },
-      { name: '7-Zip (old version)', re: '^7-zip', minVersion: '25.01', update: true, why: 'older versions have known security holes' }
+      // Office: never update (a newer Office is a purchase or a subscription, not a free update).
+      { name: 'Microsoft Office 2003 or older', re: office('(97|2000|xp|2003)'), keep: true, why: 'support ended years ago, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2007', re: office('2007'), keep: true, why: 'support ended in October 2017, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2010', re: office('2010'), keep: true, why: 'support ended in October 2020, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2013', re: office('2013'), keep: true, why: 'support ended in April 2023, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2016', re: office('2016'), keep: true, why: 'support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2019', re: office('2019'), keep: true, why: 'support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2021', re: office('2021'), keep: true, why: 'support ended in October 2026, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer' },
+      { name: 'Microsoft Office 2011 for Mac', re: '^microsoft (word|excel|powerpoint|outlook)$', platform: 'macos', minVersion: '15', keep: true, worksBelow: '10.15', why: 'support ended in 2017, so it gets no more security fixes. It opens only on macOS 10.14 and older; a newer Office or Microsoft 365 is safer' },
+      // (Since July 2026 Microsoft lets it only open and print on some Macs: never "it still works".)
+      { name: 'Microsoft Office 2016 for Mac', re: '^microsoft (word|excel|powerpoint|outlook)$', platform: 'macos', fromVersion: '15', minVersion: '16.17', keep: true, why: 'support ended in October 2020, so it gets no more security fixes; a newer Office or Microsoft 365 is safer' },
+      ...['Visio', 'Project', 'Word', 'Excel', 'PowerPoint', 'Outlook', 'Access'].map(officeApp),
+      { name: 'Microsoft Publisher', re: '^microsoft publisher\\b(?!.*\\bmui\\b)', keep: true, why: 'Microsoft ended Publisher in October 2026, so it gets no more security fixes. It still works; before you stop using it, save your files as PDF or Word' },
+      { name: 'Adobe Reader (old)', re: '^adobe reader$|^adobe (acrobat )?reader ([5-9]|1[01]|xi?|2015|2017|2020)\\b', why: 'no longer supported; replace it with the current Acrobat Reader, which is free' },
+      { name: 'Adobe Acrobat (old)', re: '^adobe acrobat ([5-9]|xi?|2015|2017|2020)\\b', keep: true, why: 'support has ended, so it gets no more security fixes. It still works; a newer Acrobat, or the free Acrobat Reader, is safer' },
+      // On a Mac the name has no version: "Adobe Acrobat Pro" is XI (2012) or older, "Adobe Acrobat" below 21 is 2020 or older.
+      { name: 'Adobe Acrobat XI or older', re: '^adobe acrobat pro$', platform: 'macos', minVersion: '12', keep: true, worksBelow: '10.15', why: 'support has ended, so it gets no more security fixes. It opens only on macOS 10.14 and older; a newer Acrobat, or the free Acrobat Reader, is safer' },
+      { name: 'Adobe Acrobat 2020 or older', re: '^adobe acrobat$', platform: 'macos', minVersion: '21', keep: true, why: 'support has ended, so it gets no more security fixes; a newer Acrobat, or the free Acrobat Reader, is safer' },
+      { name: 'WinRAR (old version)', re: '^winrar', minVersion: '7.30', update: true, why: 'older versions have known security holes' },
+      { name: '7-Zip (old version)', re: '^7-zip', minVersion: '26.06', update: true, why: 'older versions have known security holes' }
     ],
 
-    // Backup software that counts as "backup present".
+    // Backup software that counts as "backup present" (Seagate's may be called only "Toolkit").
     backupApps: [
-      'backblaze', 'carbonite', 'crashplan', 'idrive', 'acronis', 'macrium', 'veeam', 'easeus todo backup', 'aomei backupper',
+      'backblaze', 'carbonite', 'crashplan', '\\bidrive', 'acronis', 'macrium', 'veeam', 'easeus todo backup', 'aomei backupper',
       'paragon backup', 'carbon copy cloner', 'superduper', '^arq', 'chronosync', 'synology drive', 'synology active backup',
-      'google drive', 'dropbox', 'pcloud', 'sync.com'
+      'google drive', 'dropbox', 'pcloud', 'sync.com', 'duplicati', 'cobian', 'syncback', 'hasleo backup', 'wd backup', '^(seagate )?toolkit$',
+      'novabackup', 'urbackup', 'shadowmaker', 'genie timeline'
     ],
 
     // Plain-language explanation of each check, shown under its name in the app.
     checkHelp: {
-      'os-support': 'The maker still sends fixes for security holes. Without them, the computer gets less safe every month.',
+      'os-support': 'Security fixes close holes that criminals use. A system that no longer gets them becomes less safe every month.',
       'os-latest': 'Whether a newer version of the system can be installed on this computer.',
-      'updates-pending': 'Updates that have downloaded but are not installed yet.',
+      'updates-pending': 'Updates that are ready for this computer but not installed yet.',
       'updates-recent': 'When the last update went in. Regular updates keep the computer safe.',
       'updates-auto': 'Whether the computer installs updates by itself.',
       'mac-parts': 'Parts of macOS that other programs rely on. One that is the wrong version can stop programs from working.',
@@ -340,19 +365,19 @@
       tpm: 'A security chip that protects passwords and keys. Windows 11 needs it.',
       uac: 'Asks before programs make big changes to the computer.',
       smb1: 'An old, unsafe way of sharing files that viruses have used to spread.',
-      'auto-login': 'Whether a password is needed to get into the computer.',
+      'auto-login': 'Whether the computer signs in by itself, without asking for a password.',
       password: 'Whether the sign-in password is hard to guess. It was checked by hand and is not written down anywhere.',
       guest: 'Lets anyone use the computer without a password.',
       'remote-services': 'Settings that let other computers connect to this one.',
-      'remote-tools': 'Apps that let someone control the computer from far away. Scammers use them.',
+      'remote-tools': 'Apps that let someone control the computer from far away.',
       accounts: 'The people who can sign in to this computer.',
       admins: 'Accounts that can change anything on the computer. Unused ones are a risk.',
       findmy: 'Helps find the Mac if it is lost. On newer Macs it also stops a thief from erasing and reusing it.',
       browsers: 'The programs you use to go on the internet. They need the latest fixes most of all.',
-      pups: 'Programs that slow the computer down, show ads or push paid upgrades.',
+      pups: 'Programs that many people do not want: they may show ads, change browser settings or push paid upgrades.',
       'unusual-apps': 'Programs that are unusual on a home computer and worth asking about.',
-      'old-software': 'Programs that no longer get security fixes.',
-      'disk-health': 'Whether the drive that holds all the files is working properly.',
+      'old-software': 'Old programs, or old versions, with security holes that are not fixed.',
+      'disk-health': 'Whether the drives in this computer work well or show signs of failing.',
       'disk-space': 'Room left for files and updates. A full drive makes the computer slow.',
       'storage-type': 'Solid-state drives (SSDs) are much faster than old spinning hard drives.',
       memory: 'Memory (RAM) lets the computer do several things at once. Too little makes it slow.',
@@ -407,10 +432,11 @@
       admins: 'Unused administrator accounts',
       browsers: { fail: 'Web browsers are out of date', warn: 'A web browser is out of date' },
       'browsers/frozen': { fail: 'Web browsers can no longer be updated', warn: 'A web browser can no longer be updated' },
-      pups: 'Unwanted programs found',
+      pups: 'Programs you may not want',
       'unusual-apps': 'Unusual programs to ask about',
-      'old-software': 'Outdated, unsafe software found',
-      'old-software/update': 'Programs need an update to fix security holes',
+      'old-software': 'Programs that no longer get security fixes',
+      'old-software/update': 'Old versions that need an update',
+      'old-software/mixed': 'Old programs to update or replace',
       'app-updates': 'Programs can be updated',
       'browser-addons': 'Browser extensions to check',
       'browser-notifications': 'Unfamiliar websites can show notifications',
@@ -435,17 +461,22 @@
     // "id/variant" as in qacProblems.
     qacActions: {
       'os-support': 'Move to a version that still gets security fixes, or plan to replace the computer. If you are not sure, ask someone who knows computers.',
-      'os-support/last': 'No macOS that Apple supports on this Mac still gets security fixes, so plan to replace it, and keep your files backed up until then. If you are not sure, ask someone who knows Macs.',
+      'os-support/last': { fail: 'No macOS that Apple supports on this Mac still gets security fixes, so plan to replace it, and keep your files backed up until then. If you are not sure, ask someone who knows Macs.',
+        warn: 'Apple has no newer macOS for this Mac. Plan to replace it around the date shown, and keep your files backed up until then. If you are not sure, ask someone who knows Macs.' },
       'os-support/esu': 'The extended security fixes end on the date shown. Before then, move to a newer system if this computer can run one, or plan to replace the computer. If you are not sure, ask someone who knows computers.',
+      'os-support/enroll': 'Sign up for Microsoft\'s extended security fixes, which run until October 12, 2027: Start, then Settings, then Update & Security, then Windows Update, then Enroll now (if it is not there, install the waiting updates first). It is free if you sign in with a Microsoft account and let Windows back up your settings to it. Or move to Windows 11, if this PC can run it. If your work or school looks after this PC, ask them instead.',
       'os-latest': { windows: 'Install the newest Windows this computer can run (Start, then Settings, then Windows Update; Windows 10: Settings, then Update & Security, then Windows Update).', mac: 'Install the newest macOS this Mac can run (Apple menu, then System Settings, then General, then Software Update; older macOS: System Preferences, then Software Update).',
         macOld: 'Install the newer macOS named above. Apple\'s web page "How to download and install macOS" has the link (the App Store or a download). If you are not sure, ask someone who knows Macs.' },
+      'os-latest/ltsc': 'Windows Update does not offer Windows 11 on this long-term version of Windows 10. It takes the Windows 11 setup and a product key: ask someone who knows computers.',
       'os-latest/fixable': 'Windows 11 needs a change to the computer\'s startup (BIOS) settings first, so Windows Update does not offer it yet. Ask someone who knows computers to make the change.',
       'updates-pending': { windows: 'Install the waiting updates (Start, then Settings, then Windows Update; Windows 10: Settings, then Update & Security, then Windows Update), then restart if it asks.', mac: 'Install the waiting updates (Apple menu, then System Settings, then General, then Software Update; older macOS: System Preferences, then Software Update), then restart if it asks.',
         macOld: 'Install the waiting updates: open the App Store app, click Updates, then Update All. Restart if it asks.' },
-      'updates-recent': { windows: 'Run the updater: no Windows updates have been installed for a long time.', mac: 'Run the updater: no macOS updates have been installed for a long time.' },
+      'updates-recent': { windows: 'Open Updates in this app and press Start: no Windows updates have been installed for a long time.', mac: 'Open Updates in this app and press Start: no macOS updates have been installed for a long time.' },
+      'updates-recent/esu': 'Extended security fixes come out every month, but none have come to this PC for a while. Check that it is still signed up: Start, then Settings, then Update & Security, then Windows Update. If Enroll now is there, sign up again with the same Microsoft account.',
       'updates-auto': { windows: 'Turn automatic updates back on (Start, then Settings, then Windows Update; Windows 10: Settings, then Update & Security, then Windows Update) so the computer keeps itself safe. If Windows Update says some settings are managed, or will not start, ask someone who knows computers.', mac: 'Turn automatic updates back on (Apple menu, then System Settings, then General, then Software Update; older macOS: System Preferences, then Software Update) so the Mac keeps itself safe.',
         macOld: 'Turn automatic updates back on (Apple menu, then System Preferences, then App Store, then tick "Automatically check for updates" and the boxes under it) so the Mac keeps itself safe.' },
       'updates-auto/paused': { windows: 'Automatic updates are paused. To get them now, choose Resume updates (Start, then Settings, then Windows Update; Windows 10: Settings, then Update & Security, then Windows Update). They also come back by themselves on the day shown.' },
+      'updates-auto/notify': { windows: 'Windows waits for you to install each update. Open Updates in this app once a month and press Start, or ask someone who knows computers to let Windows install updates by itself.' },
       'mac-parts': 'Install the newest macOS this Mac can run. If that does not fix it, ask someone who knows Macs to reinstall macOS from Recovery (this keeps your files).',
       'mac-parts/newest': 'This Mac already has the newest macOS it can run. Ask someone who knows Macs to reinstall macOS from Recovery (this keeps your files).',
       reboot: { windows: 'Restart the computer so the updates can finish.', mac: 'Restart the Mac so the updates can finish.' },
@@ -453,13 +484,13 @@
       antivirus: { windows: { fail: 'Turn on virus protection. Windows Security (Microsoft Defender) is free and built in: open Start and type Windows Security.',
         warn: 'Let your virus protection update: open it and look for Update. If it has run out, renew it or uninstall it; Windows Security (Microsoft Defender) then takes over for free.' }, mac: 'Apple\'s built-in protection (XProtect) updates by itself. Keep automatic updates on and keep macOS up to date. A free scanner such as Malwarebytes is an optional extra.' },
       // A Mac that no macOS with security fixes can run: Apple no longer updates XProtect for it.
-      'antivirus/last': { mac: 'Apple no longer updates the built-in protection (XProtect) for this macOS, and this Mac cannot run a newer one (see "System no longer gets security fixes"). Until the Mac is replaced, a free scanner that still works on this macOS, such as Malwarebytes, can help.' },
+      'antivirus/last': { mac: 'Apple no longer updates the built-in protection (XProtect) for this macOS, and this Mac cannot run one that still gets security fixes (see "System no longer gets security fixes"). Until the Mac is replaced, a free scanner that still works on this macOS, such as Malwarebytes, can help.' },
       'antivirus/defender': { windows: 'Let Microsoft Defender update: open Start, type Windows Security, then Virus & threat protection, then Protection updates, then Check for updates.' },
       'defender-extras': 'Turn on what is off: open Start and type Windows Security. Tamper protection is under Virus & threat protection, then Manage settings. Blocking unwanted apps is under App & browser control, then Reputation-based protection settings, then Potentially unwanted app blocking.',
       smartscreen: 'Turn the warnings back on: open Start and type Windows Security, then App & browser control, then Reputation-based protection settings, then turn on Check apps and files.',
       firewall: { windows: 'Turn the firewall on: open Start, type Windows Security, then Firewall and network protection.', mac: 'Turn the firewall on: Apple menu, then System Settings (or System Preferences), then Network (or Security & Privacy), then Firewall.' },
       encryption: { windows: 'Turn on drive encryption so your files stay private if the computer is lost or stolen: Start, then Settings, then Privacy & security (Windows 11) or Update & Security (Windows 10), then Device encryption, or BitLocker in Control Panel. Keep the recovery key somewhere safe.', mac: 'Turn on FileVault (Apple menu, then System Settings or System Preferences, then Privacy & Security or Security & Privacy, then FileVault) so your files stay private if the Mac is lost or stolen. Keep the recovery key somewhere safe.' },
-      'encryption/suspended': { windows: 'Turn drive encryption back on: open Start, type Manage BitLocker and open it, then choose Resume protection beside the drive. Windows pauses it for some updates and usually turns it back on after a restart.', mac: 'Turn FileVault back on: restart the Mac. If it is still paused, open the Apple menu, then System Settings or System Preferences, then Privacy & Security or Security & Privacy, then FileVault.' },
+      'encryption/suspended': { windows: 'Turn drive encryption back on: restart the PC, which is usually enough (Windows pauses it for some updates). If it is still paused, open Start, type Manage BitLocker and open it, then choose Resume protection beside the drive. On Windows Home, look in Settings, then Privacy & security (Windows 11) or Update & Security (Windows 10), then Device encryption.', mac: 'Turn FileVault back on: restart the Mac. If it is still paused, open the Apple menu, then System Settings or System Preferences, then Privacy & Security or Security & Privacy, then FileVault.' },
       'encryption/home': { windows: 'If this PC has Device Encryption, turn it on so your files stay private if the computer is lost or stolen: Start, then Settings, then Privacy & security (Windows 11) or Update & Security (Windows 10), then Device encryption. If there is no such page, this PC cannot encrypt its drive, and that is fine. Keep the recovery key somewhere safe.' },
       'secure-boot': 'Turn on Secure Boot in the computer\'s startup (BIOS) settings. If you are not sure how, ask someone who knows computers.',
       'secure-boot/legacy': 'This computer starts in an older way (legacy BIOS). Do not change its startup settings yourself: the drive has to be converted first, or Windows will not start. Ask someone who knows computers.',
@@ -473,9 +504,9 @@
       'auto-login/stored': { windows: 'The computer asks for a password, but an old copy of it is still saved where other programs can read it. Ask someone who knows computers to remove it (the DefaultPassword value under Winlogon in the registry), then change the password.' },
       guest: { windows: 'Turn off the guest account: press Start, type Computer Management and open it, then Local Users and Groups, then Users. Double-click Guest, tick "Account is disabled", then OK. If Local Users and Groups is not there, ask someone who knows computers.', mac: 'Turn off the guest user (Apple menu, then System Settings or System Preferences, then Users & Groups).' },
       'remote-services': { windows: 'Turn off remote access unless you use it (Start, then Settings, then System, then Remote Desktop).', mac: 'Turn off remote access unless you use it (Apple menu, then System Settings, then General, then Sharing; older macOS: System Preferences, then Sharing).' },
-      'remote-tools': { windows: 'If you do not use these remote-control programs, uninstall them (Start, then Settings, then Apps). Scammers use them to take over computers.', mac: 'If you do not use these remote-control apps, drag them to the Trash from the Applications folder. Scammers use them to take over computers.' },
-      'remote-tools/leftover': { windows: 'These remote-control programs are not installed, but part of them still starts with the computer. If you do not use them, turn them off in Task Manager (right-click the taskbar, then Task Manager, then Startup apps), and ask someone who knows computers to remove what is left. Scammers use them to take over computers.', mac: 'These remote-control apps are not in the Applications folder, but part of them still starts with the Mac. If you do not use them, ask someone who knows Macs to remove what is left. Scammers use them to take over computers.' },
-      'remote-tools/mixed-leftover': { windows: 'If you do not use these remote-control programs, uninstall them (Start, then Settings, then Apps); for the ones marked "not installed", turn them off in Task Manager (Startup apps) and ask someone who knows computers to remove what is left. Scammers use them to take over computers.', mac: 'If you do not use these remote-control apps, drag them to the Trash from the Applications folder; for the ones marked "not installed", ask someone who knows Macs to remove what is left. Scammers use them to take over computers.' },
+      'remote-tools': { windows: 'Helpers and IT companies use programs like this, and so do scammers. If you do not know who put them there, uninstall them (Start, then Settings, then Apps).', mac: 'Helpers and IT companies use programs like this, and so do scammers. If you do not know who put them there, drag them to the Trash from the Applications folder.' },
+      'remote-tools/leftover': { windows: 'These programs are not installed, but part of them still starts with the computer. Helpers and IT companies use programs like this, and so do scammers. If you do not know who put them there, turn them off in Task Manager (right-click the taskbar, then Task Manager, then Startup apps), and ask someone who knows computers to remove what is left.', mac: 'These apps are not in the Applications folder, but part of them still starts with the Mac. Helpers and IT companies use programs like this, and so do scammers. If you do not know who put them there, ask someone who knows Macs to remove what is left.' },
+      'remote-tools/mixed-leftover': { windows: 'Helpers and IT companies use programs like this, and so do scammers. If you do not know who put them there, uninstall them (Start, then Settings, then Apps); for the ones marked "not installed", turn them off in Task Manager (Startup apps) and ask someone who knows computers to remove what is left.', mac: 'Helpers and IT companies use programs like this, and so do scammers. If you do not know who put them there, drag them to the Trash from the Applications folder; for the ones marked "not installed", ask someone who knows Macs to remove what is left.' },
       accounts: '',
       admins: { windows: 'Remove or downgrade administrator accounts that nobody uses (Start, then Settings, then Accounts, then Other users; Family & other users on Windows 10).', mac: 'Remove or downgrade administrator accounts that nobody uses (Apple menu, then System Settings or System Preferences, then Users & Groups).' },
       'admins/builtin': { windows: 'Remove or downgrade administrator accounts that nobody uses (Start, then Settings, then Accounts, then Other users; Family & other users on Windows 10). The built-in Administrator account cannot be removed: ask someone who knows computers to turn it off.' },
@@ -485,34 +516,37 @@
       'browsers/frozen': { windows: 'A browser marked "no longer updated" gets no more fixes on this version of Windows. Move to a newer Windows if this computer can run one. Until then, use a browser that is still updated here, if there is one, and do not use the old one for banking or shopping. Update any other browser from its menu, then Help or About.',
         mac: 'A browser marked "no longer updated" gets no more fixes on this version of macOS. Move to a newer macOS if this Mac can run one. Until then, use a browser that is still updated here, if there is one, and do not use the old one for banking or shopping. Update any other browser from its menu, then About.' },
       // A Mac that no macOS with security fixes can run (os-support "last"): no newer macOS to move to.
-      'browsers/frozen-last': { mac: 'A browser marked "no longer updated" gets no more fixes on this version of macOS, and this Mac cannot run a newer one. Use a browser that is still updated here, if there is one, and do not use the old one for banking or shopping. Update any other browser from its menu, then About.' },
-      'browsers/mixed-last': { mac: 'Update the browsers marked "update available" or "out of date" (open each one, then its menu, then About). A browser marked "no longer updated" gets no more fixes on this version of macOS, and this Mac cannot run a newer one: do not use it for banking or shopping.' },
+      'browsers/frozen-last': { mac: 'A browser marked "no longer updated" gets no more fixes on this version of macOS, and this Mac cannot run one that still gets security fixes. Use a browser that is still updated here, if there is one, and do not use the old one for banking or shopping. Update any other browser from its menu, then About.' },
+      'browsers/mixed-last': { mac: 'Update the browsers marked "update available" or "out of date" (open each one, then its menu, then About). A browser marked "no longer updated" gets no more fixes on this version of macOS, and this Mac cannot run one that still gets security fixes: do not use it for banking or shopping.' },
       // Some browsers can be updated (or are out of date) and some can no longer be updated here.
       'browsers/mixed': { windows: 'Update the browsers marked "update available" or "out of date" (open each one, then its menu, then Help or About). A browser marked "no longer updated" gets no more fixes on this version of Windows: do not use it for banking or shopping, and move to a newer Windows if this computer can run one.',
         mac: 'Update the browsers marked "update available" or "out of date" (open each one, then its menu, then About). A browser marked "no longer updated" gets no more fixes on this version of macOS: do not use it for banking or shopping, and move to a newer macOS if this Mac can run one.' },
-      pups: { windows: 'Uninstall these unwanted programs (Start, then Settings, then Apps).', mac: 'Remove these unwanted apps: drag them to the Trash from the Applications folder.' },
+      pups: { windows: 'If you do not use these programs, uninstall them (Start, then Settings, then Apps).', mac: 'If you do not use these apps, drag them to the Trash from the Applications folder.' },
       // Not installed: only something that starts with the computer is left (or, mixed, some of them).
-      'pups/leftover': { windows: 'These unwanted programs are not installed, but part of them still starts with the computer: turn it off in Task Manager (right-click the taskbar, then Task Manager, then Startup apps), and ask someone who knows computers to remove what is left.', mac: 'These unwanted apps are not in the Applications folder, but part of them still starts with the Mac: ask someone who knows Macs to remove what is left.' },
-      'pups/mixed-leftover': { windows: 'Uninstall these unwanted programs (Start, then Settings, then Apps). For the ones marked "not installed", turn off what starts with the computer in Task Manager (Startup apps), and ask someone who knows computers to remove what is left.', mac: 'Remove these unwanted apps: drag them to the Trash from the Applications folder. For the ones marked "not installed", ask someone who knows Macs to remove what is left.' },
+      'pups/leftover': { windows: 'These programs are not installed, but part of them still starts with the computer. If you do not use them, turn them off in Task Manager (right-click the taskbar, then Task Manager, then Startup apps), and ask someone who knows computers to remove what is left.', mac: 'These apps are not in the Applications folder, but part of them still starts with the Mac. If you do not use them, ask someone who knows Macs to remove what is left.' },
+      'pups/mixed-leftover': { windows: 'If you do not use these programs, uninstall them (Start, then Settings, then Apps); for the ones marked "not installed", turn them off in Task Manager (Startup apps) and ask someone who knows computers to remove what is left.', mac: 'If you do not use these apps, drag them to the Trash from the Applications folder; for the ones marked "not installed", ask someone who knows Macs to remove what is left.' },
       'unusual-apps': { windows: 'If nobody knows what these programs are or uses them, uninstall them (Start, then Settings, then Apps).', mac: 'If nobody knows what these apps are or uses them, drag them to the Trash from the Applications folder.' },
       'old-software': { windows: 'Uninstall these programs, or replace them with a newer version that still gets security fixes.', mac: 'Drag these apps to the Trash, or replace them with a newer version that still gets security fixes.' },
+      // Every one was paid for and still works (KB oldSoftware keep), or some are. (Mac: some may only open and print.)
+      'old-software/keep': { windows: 'These programs still work, but get no more security fixes. Plan to move to a newer version (for Office: a newer Office or Microsoft 365), and keep them until then.', mac: 'These apps get no more security fixes. Plan to move to a newer version (for Office: a newer Office or Microsoft 365), and keep them until then if they still work.' },
+      'old-software/keep-some': { windows: 'Uninstall these programs, or replace them with a newer version that still gets security fixes. Anything you paid for that still works (such as an old Microsoft Office) can stay until then.', mac: 'Drag these apps to the Trash, or replace them with a newer version that still gets security fixes. Anything you paid for that still works (such as an old Microsoft Office) can stay until then.' },
       // Every one of them is an old version that a free update fixes (KB oldSoftware update), or some are.
-      'old-software/update': { windows: 'Update these programs to their newest version: older versions have security holes. The updater can do it for you, or open each program and look for updates.', mac: 'Update these apps to their newest version: older versions have security holes. Open each app and look for updates, or get the newest version from its maker\'s website.' },
-      'old-software/mixed': { windows: 'Update the ones marked "old version" to their newest version (the updater can do it for you). Uninstall the others, or replace them with a newer version that still gets security fixes.', mac: 'Update the ones marked "old version" to their newest version (open each app and look for updates). Drag the others to the Trash, or replace them with a newer version that still gets security fixes.' },
-      // The update list (winget) does not have each one: the updater cannot do it for you.
+      'old-software/update': { windows: 'Update these programs to their newest version: older versions have security holes. The Updates page in this app can do it for you, or open each program and look for updates.', mac: 'Update these apps to their newest version: older versions have security holes. Open each app and look for updates, or get the newest version from its maker\'s website.' },
+      'old-software/mixed': { windows: 'Update the ones marked "old version" to their newest version (the Updates page in this app can do it for you). Uninstall the others, or replace them with a newer version that still gets security fixes. Anything you paid for that still works (such as an old Microsoft Office) can stay until then.', mac: 'Update the ones marked "old version" to their newest version (open each app and look for updates). Drag the others to the Trash, or replace them with a newer version that still gets security fixes. Anything you paid for that still works (such as an old Microsoft Office) can stay until then.' },
+      // The update list (winget) does not have each one: the Updates page cannot do it for you.
       'old-software/update-manual': { windows: 'Update these programs to their newest version: older versions have security holes. Open each program and look for updates, or get the newest version from its maker\'s website.', mac: 'Update these apps to their newest version: older versions have security holes. Open each app and look for updates, or get the newest version from its maker\'s website.' },
-      'old-software/mixed-manual': { windows: 'Update the ones marked "old version" to their newest version (open each program and look for updates, or get it from its maker\'s website). Uninstall the others, or replace them with a newer version that still gets security fixes.', mac: 'Update the ones marked "old version" to their newest version (open each app and look for updates). Drag the others to the Trash, or replace them with a newer version that still gets security fixes.' },
+      'old-software/mixed-manual': { windows: 'Update the ones marked "old version" to their newest version (open each program and look for updates, or get it from its maker\'s website). Uninstall the others, or replace them with a newer version that still gets security fixes. Anything you paid for that still works (such as an old Microsoft Office) can stay until then.', mac: 'Update the ones marked "old version" to their newest version (open each app and look for updates). Drag the others to the Trash, or replace them with a newer version that still gets security fixes. Anything you paid for that still works (such as an old Microsoft Office) can stay until then.' },
       // Only browser plug-ins.
       'old-software/plugin': { windows: 'Remove these browser plug-ins: uninstall them (Start, then Settings, then Apps), or ask someone who knows computers.', mac: 'Remove these browser plug-ins: ask someone who knows Macs to delete them from the Internet Plug-Ins folder (in Library).' },
-      'app-updates': { windows: 'Update these programs. The updater can do it for you.', mac: 'Update these apps (the App Store, or inside each app under its menu, then Check for Updates).' },
+      'app-updates': { windows: 'Update these programs. The Updates page in this app can do it for you.', mac: 'Update these apps (the App Store, or inside each app under its menu, then Check for Updates).' },
       // Some are installed only for one person's account; Homebrew's command-line tools have no menu.
-      'app-updates/user': { windows: 'Update these programs. The updater can do it for you. A program installed only for another person\'s account can be updated when that person signs in and runs the updater.' },
-      'app-updates/tools': { mac: 'Update these with the updater: they are command-line tools that Homebrew keeps up to date.' },
-      'app-updates/mixed-tools': { mac: 'Update these apps (the App Store, or inside each app under its menu, then Check for Updates). The command-line tools among them are updated with the updater, which uses Homebrew.' },
+      'app-updates/user': { windows: 'Update these programs. The Updates page in this app can do it for you. A program installed only for another person\'s account can be updated when that person signs in and opens this app.' },
+      'app-updates/tools': { mac: 'The Updates page in this app can update these: they are command-line tools that Homebrew installed.' },
+      'app-updates/mixed-tools': { mac: 'Update these apps (the App Store, or inside each app under its menu, then Check for Updates). The Updates page in this app can update the command-line tools among them, with Homebrew.' },
       'browser-addons': 'Remove browser extensions that you do not use or do not recognise.',
       'browser-notifications': 'Remove the websites you do not recognise from the allowed notifications list in your browser\'s settings.',
       'browser-search': 'Set the browser\'s search engine back to a well-known one such as Google or Bing.',
-      'web-redirect': 'Remove the programs or browser extensions that send your internet traffic somewhere else, then check again.',
+      'web-redirect': { windows: 'If there is a proxy that you or your work did not set up, turn it off (Start, then Settings, then Network & internet, then Proxy), and uninstall programs you do not know. If it says "hosts file", ask someone who knows computers to look at that file. Then check again.', mac: 'If there is a proxy that you or your work did not set up, turn it off (Apple menu, then System Settings, then Network, then your connection, then Details, then Proxies; older macOS: System Preferences, then Network, then Advanced, then Proxies), and remove apps you do not know. If it says "hosts file", ask someone who knows Macs to look at that file. Then check again.' },
       'wifi-security': 'Set a good password (WPA2 or WPA3) on your Wi-Fi in the router\'s settings. If this is not your own Wi-Fi, do not use it for banking or shopping.',
       'wifi-signal': 'Move the router somewhere central and high, or use the computer closer to it.',
       dns: 'Set the internet address lookup (DNS) back to automatic unless someone set it on purpose.',
@@ -523,7 +557,7 @@
       memory: 'More memory (RAM) would make the computer faster, if it can take more.',
       battery: 'Replace the battery soon, or keep the computer plugged in.',
       'battery/service': { windows: 'Windows says the battery needs service. Have it checked or replaced, and keep the computer plugged in until then.', mac: 'macOS says the battery needs service. Have it checked or replaced (an Apple Store or a repair shop), and keep the Mac plugged in until then.' },
-      'backup/stale': 'Connect the backup drive so Time Machine can back up again, then choose Back Up Now (Apple menu, then System Settings, then General, then Time Machine; older macOS: System Preferences, then Time Machine). If the drive is lost or broken, set up Time Machine with a new one.',
+      'backup/stale': { windows: 'Check that File History is still saving your files: connect its drive, open Start, type Control Panel and open it, then System and Security, then File History, then Run now. If the drive is lost or broken, set File History up with a new one.', mac: 'Connect the backup drive so Time Machine can back up again, then choose Back Up Now (Apple menu, then System Settings, then General, then Time Machine; older macOS: System Preferences, then Time Machine). If the drive is lost or broken, set up Time Machine with a new one.' },
       backup: { windows: 'Set up a backup (File History, or an online service such as OneDrive) and check it runs.', mac: 'Set up Time Machine with an external drive (Apple menu, then System Settings, then General, then Time Machine; older macOS: System Preferences, then Time Machine), or a full online backup service, and check it runs.' },
       gatekeeper: 'Turn the Mac\'s app safety check (Gatekeeper) back on (Apple menu, then System Settings or System Preferences, then Privacy & Security or Security & Privacy).',
       sip: 'Turn System Integrity Protection back on (from Recovery mode). Ask someone who knows Macs if unsure.',

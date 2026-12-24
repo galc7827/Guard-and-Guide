@@ -84,9 +84,9 @@ function Get-OfficeUpdateActivity {
 }
 
 # Click-to-Run stamps Updates\UpdateDetectionLastRunTime each time it checks
-# for a newer build. A check that ran after our request and started no update
-# within two minutes means Office is already current, so setup need not wait
-# the full 15 minutes. Without that stamp the full wait still applies.
+# for a newer build. A check that ran after our request, found no newer version
+# and left Office idle for two minutes means it is already current, so nobody
+# need wait the full 15 minutes. Without that stamp the full wait still applies.
 function Get-OfficeDetectionTime {
     $updates = Get-ItemProperty -LiteralPath ($officeClickToRunPath + '\Updates') -ErrorAction SilentlyContinue
     $value = [string]$updates.UpdateDetectionLastRunTime
@@ -95,13 +95,16 @@ function Get-OfficeDetectionTime {
     return 0L
 }
 
-function Test-OfficeUpdateStarted {
+# 'update' once Office moves to another version, 'busy' while it runs anything
+# (a plain check too), or $null.
+function Get-OfficeWork {
     param([string]$BeforeVersion)
     $clickToRun = Get-ItemProperty -LiteralPath $officeClickToRunPath -ErrorAction SilentlyContinue
     $updates = Get-ItemProperty -LiteralPath ($officeClickToRunPath + '\Updates') -ErrorAction SilentlyContinue
     $target = [string]$updates.UpdateToVersion
-    $hasTarget = $target.Length -le 32 -and $target -match '\A[0-9]+(?:\.[0-9]+){3}\z' -and $target -ne $BeforeVersion
-    return ($hasTarget -or -not [string]::IsNullOrWhiteSpace([string]$clickToRun.ExecutingScenario))
+    if ($target.Length -le 32 -and $target -match '\A[0-9]+(?:\.[0-9]+){3}\z' -and $target -ne $BeforeVersion) { return 'update' }
+    if (-not [string]::IsNullOrWhiteSpace([string]$clickToRun.ExecutingScenario)) { return 'busy' }
+    return $null
 }
 
 # Office apps that are open hold up its update: with forceappshutdown=false (nobody's work is
@@ -186,33 +189,41 @@ if ($null -eq $officeClient) {
 }
 
 try { $officeName = Get-OfficeProductName } catch { $officeName = 'Microsoft Office' }
-$officeArguments = @('/update', 'user', 'displaylevel=false', 'forceappshutdown=false')
 $beforeVersion = Get-OfficeVersion
-try { Clear-OfficeDoneFlag } catch {}
 $detectionBefore = 0L
 try { $detectionBefore = Get-OfficeDetectionTime } catch {}
 Write-Output "$officeName version $beforeVersion was detected."
 Write-StepProgress -State 'running' -Progress $null -Message "Asking $officeName to check for updates."
-$process = Start-Process -FilePath $officeClient -ArgumentList $officeArguments -WindowStyle Hidden -Wait -PassThru
-if ($null -eq $process -or $process.ExitCode -ne 0) {
-    $exitCode = if ($null -eq $process) { 'unavailable' } else { [string]$process.ExitCode }
-    Write-Output "$officeName Click-to-Run update request failed with exit code $exitCode."
+# Started directly: a program without administrator rights can change what Windows' file types start.
+$process = New-Object Diagnostics.Process
+$process.StartInfo.FileName = $officeClient
+$process.StartInfo.Arguments = '/update user displaylevel=false forceappshutdown=false'
+$process.StartInfo.UseShellExecute = $false
+$process.StartInfo.CreateNoWindow = $true
+[void]$process.Start()
+# It only hands the request over. One that takes longer than this is left alone:
+# the version below tells whether Office was updated.
+if ($process.WaitForExit(300000) -and $process.ExitCode -ne 0) {
+    Write-Output "$officeName Click-to-Run update request failed with exit code $($process.ExitCode)."
     Write-StepProgress -State 'attention' -Progress 1 -Message 'Office could not start its update. Close all Office apps (including Outlook), check the internet connection, then run the updates again.'
     exit 1
 }
 
 Write-StepProgress -State 'monitoring' -Progress $null -Message 'Office is checking for updates. This can take up to 15 minutes.'
-$monitorStarted = [DateTime]::UtcNow
-$afterVersion = $beforeVersion
 $lastActivity = ''
-$lastReported = [DateTime]::MinValue
 $updateStarted = $false
-$detectionSeenAt = $null
+$checkedAt = $null
+# The passes are counted, not the clock: it can be set, and it goes on while the
+# PC sleeps. $quiet is how long Office has been idle.
+$elapsed = 0
+$quiet = 0
+$reported = 0
 # A large update on a slow link can take longer than 15 minutes; while
 # Click-to-Run shows one in progress, keep watching for up to 45.
 $monitorLimitSeconds = 900
-while (([DateTime]::UtcNow - $monitorStarted).TotalSeconds -lt $monitorLimitSeconds) {
+while ($elapsed -lt $monitorLimitSeconds) {
     Start-Sleep -Seconds 10
+    $elapsed += 10
     $afterVersion = Get-OfficeVersion
     if ($afterVersion -ne 'unknown' -and $beforeVersion -ne 'unknown' -and $afterVersion -ne $beforeVersion) {
         $restartRequired = Get-RestartRequired
@@ -220,22 +231,28 @@ while (([DateTime]::UtcNow - $monitorStarted).TotalSeconds -lt $monitorLimitSeco
         Write-StepProgress -State 'done' -Progress 1 -RestartRequired $restartRequired -Message "$officeName installed version changed from $beforeVersion to $afterVersion. $restartSummary"
         exit 0
     }
-    try { if (Test-OfficeUpdateStarted -BeforeVersion $beforeVersion) { $updateStarted = $true } } catch { $updateStarted = $true }
+    $work = 'busy'
+    try { $work = Get-OfficeWork -BeforeVersion $beforeVersion } catch {}
+    if ($work -eq 'update') { $updateStarted = $true }
+    if ($null -eq $work) { $quiet += 10 } else { $quiet = 0 }
     # Without a known starting version success cannot be proven, so no extension.
-    if ($updateStarted -and $beforeVersion -ne 'unknown') { $monitorLimitSeconds = 2700 }
-    if (-not $updateStarted -and $null -eq $detectionSeenAt -and $detectionBefore -gt 0) {
+    if ($beforeVersion -ne 'unknown') {
+        if ($updateStarted) { $monitorLimitSeconds = 2700 }
+        # Office works without naming a version yet: never stop in the middle of that.
+        elseif ($work -eq 'busy') { $monitorLimitSeconds = [math]::Min(2700, [math]::Max($monitorLimitSeconds, $elapsed + 180)) }
+    }
+    if ($null -eq $checkedAt) {
         $detectionNow = 0L
         try { $detectionNow = Get-OfficeDetectionTime } catch {}
-        if ($detectionNow -gt $detectionBefore) { $detectionSeenAt = [DateTime]::UtcNow }
+        if ($detectionNow -gt $detectionBefore) { $checkedAt = [DateTime]::UtcNow; $quiet = 0 }
     }
-    if (-not $updateStarted -and $null -ne $detectionSeenAt -and ([DateTime]::UtcNow - $detectionSeenAt).TotalSeconds -ge 120 -and $beforeVersion -ne 'unknown') {
+    if (-not $updateStarted -and $null -ne $checkedAt -and $quiet -ge 120 -and $beforeVersion -ne 'unknown') {
         $restartRequired = Get-RestartRequired
         Write-StepProgress -State 'done' -Progress 1 -RestartRequired $restartRequired -Message "$officeName $beforeVersion is already up to date; Click-to-Run checked and found no newer version."
         exit 0
     }
     $activity = 'Office is still working on its update.'
-    $elapsed = [int]([DateTime]::UtcNow - $monitorStarted).TotalSeconds
-    try { $activity = Get-OfficeUpdateActivity -BeforeVersion $beforeVersion -ElapsedSeconds $elapsed -CheckedAt $detectionSeenAt -LimitSeconds $monitorLimitSeconds } catch {}
+    try { $activity = Get-OfficeUpdateActivity -BeforeVersion $beforeVersion -ElapsedSeconds $elapsed -CheckedAt $checkedAt -LimitSeconds $monitorLimitSeconds } catch {}
     # Once Office has an update to install, open Office apps hold it up: ask for them to be closed.
     $openApps = @()
     if ($updateStarted) { try { $openApps = @(Get-OpenOfficeApps) } catch {} }
@@ -244,10 +261,10 @@ while (([DateTime]::UtcNow - $monitorStarted).TotalSeconds -lt $monitorLimitSeco
         $activity = Get-OfficeAppsOpenText -Names $openApps -MinutesLeft $left
     }
     # Report what Office is doing as it changes, and at least every 30 seconds.
-    if ($activity -ne $lastActivity -or ([DateTime]::UtcNow - $lastReported).TotalSeconds -ge 30) {
+    if ($activity -ne $lastActivity -or $elapsed - $reported -ge 30) {
         Write-StepProgress -State 'monitoring' -Progress $null -Message $activity
         $lastActivity = $activity
-        $lastReported = [DateTime]::UtcNow
+        $reported = $elapsed
     }
 }
 
@@ -266,5 +283,5 @@ if ($openApps.Count -gt 0) {
 } elseif ($updateStarted) {
     Write-StepProgress -State 'attention' -Progress 1 -RestartRequired $restartRequired -Message ('Office did not finish updating within {0} minutes. Restart the PC, then run the updates again.' -f [int]($monitorLimitSeconds / 60))
 } else {
-    Write-StepProgress -State 'attention' -Progress 1 -RestartRequired $restartRequired -Message 'Office did not start its update within 15 minutes. Close all Office apps (including Outlook), then run the updates again.'
+    Write-StepProgress -State 'attention' -Progress 1 -RestartRequired $restartRequired -Message ('Office did not start its update within {0} minutes. Close all Office apps (including Outlook), then run the updates again.' -f [int]($monitorLimitSeconds / 60))
 }

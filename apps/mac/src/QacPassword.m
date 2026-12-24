@@ -345,6 +345,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
     f.textColor = QC(kQInk);
     f.placeholderAttributedString = [[NSAttributedString alloc] initWithString:[self pwWord:@"placeholder" or:@"Type a password"]
                                                                     attributes:@{NSFontAttributeName: QF(17, NO), NSForegroundColorAttributeName: QC(kQFaint)}];
+    [f.cell setAccessibilityLabel:[self pwWord:@"placeholder" or:@"Type a password"]];   // (its name for VoiceOver, which reads the cell)
     f.bezeled = NO;
     f.bordered = NO;
     f.drawsBackground = NO;
@@ -612,6 +613,8 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
     }
     // Nothing to name, yet not strong: suggest a practical next step.
     if (!found.count) [lines addObject:@"Try a longer, randomly generated password."];
+    // Under "How to improve it" a bare list (a year) would read as something to add.
+    else fy = NSMaxY(QText(fb, @"Easy to guess:", QF(15, YES), QC(kQInk), 0, fy, fw).frame) + 12;
     NSInteger shownN = lines.count > 4 ? 3 : (NSInteger)lines.count;
     for (NSInteger i = 0; i < shownN; i++) {
       NSString *t = lines[i];
@@ -657,7 +660,7 @@ static QCard *LevelPill(NSView *parent, NSString *text, unsigned color, CGFloat 
   NSString *t = [self pwText];
   NSText *ed = [[self pwField] currentEditor];
   NSUInteger at = ed ? NSMaxRange(ed.selectedRange) : 0;
-  [self.win makeFirstResponder:nil];
+  if (ed) [self.win makeFirstResponder:nil];   // (the keyboard stays on the button when it is there)
   NSTextField *was = [self pwField];
   was.stringValue = @"";
   if (self.pwEditor) self.pwEditor.string = @"";

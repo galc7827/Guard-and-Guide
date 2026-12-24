@@ -1,4 +1,4 @@
-# Guard & Guide, for development: builds "Install Guard and Guide <version>.exe" (into
+# Guard & Guide, for development: builds "Install Guard and Guide <version> (not signed).exe" (into
 # apps\install) from Installer.cs and the launcher's Dialogs.cs, with the .NET Framework 4 compiler
 # that Windows includes. Every file it installs (tools\qac-build\windows-payload.ps1 lists them) is
 # built into it, so the exe works on its own: build the app (tools\qac-launcher\build.ps1) first. So is
@@ -15,11 +15,12 @@ $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $here)
 if ($Sign -and (Test-Path -LiteralPath (Join-Path $repo '.git'))) { throw '-Sign is only for the copy tools\qac-build\release-windows.ps1 makes (a signed program is never committed): run that.' }
-# Its name carries the version (VERSION), such as "Install Guard and Guide 2.7.0.exe", so a
-# copy says which one it is. Installers of other versions in apps\install are removed once it is built.
+# Its name carries the version (VERSION), so a copy says which one it is. The one people download has the
+# plain name, "Install Guard and Guide 2.7.0.exe"; without -Sign it ends with "(not signed)", so the two
+# are never mistaken. Any other installer in apps\install is removed once it is built.
 $version = ([IO.File]::ReadAllText((Join-Path $repo 'VERSION'))).Trim()
 if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'VERSION is not a version such as 2.4.0.' }
-$name = 'Install Guard and Guide ' + $version + '.exe'
+$name = 'Install Guard and Guide ' + $version + $(if (-not $Sign) { ' (not signed)' }) + '.exe'
 $exe = Join-Path $repo ('apps\install\' + $name)
 $ico = Join-Path $repo 'apps\brand\qac.ico'
 if (-not (Test-Path $ico)) { throw 'apps\brand\qac.ico is missing: run apps\brand\make-icon.ps1 first.' }
@@ -54,7 +55,7 @@ finally { Remove-Item -LiteralPath $temp -Recurse -Force }
 # Older builds go, also those under the app's earlier name (QAC Computer Guardian, before 2.7.0).
 foreach ($old in [IO.Directory]::GetFiles((Join-Path $repo 'apps\install'), 'Install *.exe')) {
     $n = [IO.Path]::GetFileName($old)
-    if ($n -ne $name -and $n -match '^Install (Guard and Guide|QAC Computer Guardian)( [0-9.]+)?\.exe$') { Remove-Item -LiteralPath $old -Force }
+    if ($n -ne $name -and $n -match '^Install (Guard and Guide|QAC Computer Guardian)( [0-9.]+)?( \(not signed\))?\.exe$') { Remove-Item -LiteralPath $old -Force }
 }
 
 # Text files are hashed without carriage returns, so line endings do not matter.
@@ -69,7 +70,7 @@ $lines = @(
     (Get-Sha (Join-Path $here 'app.manifest') $true) + '  tools/qac-installer/app.manifest'
     (Get-Sha $ico $false) + '  apps/brand/qac.ico'
     (Get-Sha (Join-Path $repo 'tools\qac-launcher\Dialogs.cs') $true) + '  tools/qac-launcher/Dialogs.cs'
-    foreach ($p in $payload) { (Get-Sha $p.Repo ($p.Repo -match '\.(ps1|json)$')) + '  ' + $p.RepoRel }
+    foreach ($p in $payload) { (Get-Sha $p.Repo ($p.Repo -match '\.(ps1|json)$|\\LICENSE$')) + '  ' + $p.RepoRel }
     (Get-Sha $exe $false) + '  apps/install/' + $name
 )
 [IO.File]::WriteAllText((Join-Path $here 'built.sha256'), ($lines -join "`n") + "`n")

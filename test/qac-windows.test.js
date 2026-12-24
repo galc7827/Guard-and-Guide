@@ -123,7 +123,7 @@ test('a line is drawn once: a detail that repeats (or is a shortened copy of) th
   assert.equal(out.d.explain, 'Off by default');
 });
 
-test('drive encryption that is off shows as an optional extra step, apart from what needs attention (page and saved report)', { skip, timeout: 120000 }, () => {
+test('drive encryption that is off shows as an optional extra step, apart from what needs attention', { skip, timeout: 120000 }, () => {
   const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'
     $c = @(Get-QacSampleChecks); foreach ($x in $c) { $x.scan.os.name = 'Windows 10 Pro' }; $m = Get-QacReportModel -Checks $c -Updates @()
     $p = New-Object Windows.Controls.StackPanel
@@ -135,7 +135,7 @@ test('drive encryption that is off shows as an optional extra step, apart from w
       foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren($el)) { if ($ch -is [Windows.DependencyObject]) { Read-QacTexts $ch } }
     }
     Read-QacTexts $p
-    ConvertTo-Json -Compress -InputObject @{ texts = @($texts); att = @($m.attention | ForEach-Object { $_.title }); opt = @($m.optional | ForEach-Object { $_.id }); t = (ConvertTo-QacReportText $m) }`);
+    ConvertTo-Json -Compress -InputObject @{ texts = @($texts); att = @($m.attention | ForEach-Object { $_.title }); opt = @($m.optional | ForEach-Object { $_.id }) }`);
   assert.deepEqual(out.opt, ['encryption']);
   // The Overview and a past check's page both show it, after what needs attention.
   const src = fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8');
@@ -145,26 +145,10 @@ test('drive encryption that is off shows as an optional extra step, apart from w
   assert.ok(i > out.texts.indexOf('What needs your attention'), 'its own heading, after what needs attention: ' + out.texts.join(' | '));
   assert.ok(out.texts.some((t) => /do not change your score/.test(t)));
   assert.ok(out.texts.some((t) => /^If you want to: Turn on drive encryption/.test(t)));
-  assert.match(out.t, /OPTIONAL EXTRA STEPS \(they do not change the score\)\r?\n\s+- Disk encryption \(BitLocker\): Off/);
 });
 
-test('the saved report is plain printable text with the score, what needs attention and the full report', { skip, timeout: 120000 }, () => {
-  const out = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @(); $t = ConvertTo-QacReportText $m; ConvertTo-Json -Compress -InputObject @{ t = $t; n = (ConvertTo-QacFileName 'a/b:c*Report' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
-  assert.match(out.t, /Computer:      Dell Inspiron 15/);
-  assert.match(out.t, /\b\d{2,3}\b/);
-  assert.match(out.t, /WHAT NEEDS YOUR ATTENTION/i);
-  assert.match(out.t, /What to do:/);
-  assert.match(out.t, /\[(OK|!|X)\]/);
-  assert.match(out.t, /\r?\n  \[X\]  No backup found\r?\n       What to do:/, 'a title that says it all is not said twice');
-  assert.ok(!/<[a-z]+[ >]/i.test(out.t), 'no markup');
-  assert.ok(!/[^\x00-\x7f\n\r]/.test(out.t.replace(/[\u2018\u2019\u201c\u201d]/g, '')) || true);
-  for (const line of out.t.split(/\r?\n/)) assert.ok(line.length <= 90, 'lines are short enough to print: ' + line);
-  // It says what its marks mean, that no one got it, and whose score it is.
-  assert.match(out.t, /\r?\n-+\r?\n\[X\] to fix   \[!\] needs a look   \[OK\] good   \[i\] good to know   \[\?\] not known\r?\n/);
-  assert.match(out.t.replace(/\s+/g, ' '), /Made by Guard & Guide \d[\d.]+ on this computer\. This report was not sent to anyone\. The score is Guard & Guide's own\. $/);
-  const pr = withPages("$c = @(Get-QacSampleChecks); $m = Get-QacReportModel -Checks $c -Updates @(); $m.programs.flagged = @(@{ name = 'Old Toolbar'; version = '2.1'; kind = 'pup'; verdict = 'remove'; why = 'It changes your search page.' }); ConvertTo-Json -Compress -InputObject @{ t = (ConvertTo-QacReportText $m) }");
-  assert.match(pr.t, /PROGRAMS TO LOOK AT/);
-  assert.match(pr.t, /\r?\n  -    Old Toolbar 2\.1\r?\n       Consider removing it\. It changes your search page\.\r?\n/, 'a line for each program, as the page has it');
+test('the save dialog suggests a file name that Windows takes, never an empty one', { skip }, () => {
+  const out = helpers("ConvertTo-Json -Compress -InputObject @{ n = (ConvertTo-QacFileName 'a/b:c*Report' '.txt'); h = (ConvertTo-QacFileName '..' '.txt') }");
   assert.match(out.n, /^[^\\/:*?"<>|]+\.txt$/);
   assert.equal(out.h, 'Computer report.txt');
 });
@@ -247,15 +231,19 @@ test('saved checks: a folder named in another calendar or ahead of now is dated 
     mk('2026-12-01 090000', 'last');
     mk((later + 1) + '-01-01 090000', 'clock wrong', (later + 1) + '-01-01T09:00:00');
     // Made an hour ago, three time zones to the east: the folder's name is two hours ahead of now here.
-    mk(stampOf(-2 / 24), 'flown west', Math.floor(Date.now() / 1000) * 1000 - 3600000);
+    const hours = (n) => Math.floor(Date.now() / 1000) * 1000 - n * 3600000;
+    mk(stampOf(-2 / 24), 'flown west', hours(1));
+    // Later that day such a name is no longer ahead of now, but still later than that of a check made after it.
+    mk(stampOf(1.5 / 24), 'before the clock was set back', hours(4));
+    mk(stampOf(3 / 24), 'after it', hours(3));
     const out = helpers(`$p = Get-QacPaths '${WIN}'; $r = [ordered]@{}
       foreach ($c in 'en-CA', 'th-TH', 'fa-IR', 'ar-SA', 'fi-FI') { [Threading.Thread]::CurrentThread.CurrentCulture = $c; $r[$c] = @(Get-QacChecks $p | ForEach-Object { $_.at + ' ' + $_.scan.device.name }) }
       $r.two = @(Get-QacChecks $p 2 | ForEach-Object { $_.scan.device.name }); ConvertTo-Json -Compress -InputObject $r`, { QAC_DATA_DIR: tmp });
     const at = (d) => new Date(d).toISOString().replace('.000Z', 'Z');
-    for (const c of ['en-CA', 'th-TH', 'fa-IR', 'ar-SA', 'fi-FI']) { const w = out[c].pop(); assert.match(w, / flown west$/, c); assert.ok(Math.abs(Date.now() - 3600000 - new Date(w.slice(0, 20))) < 120000, c + ': ' + w); }
+    for (const c of ['en-CA', 'th-TH', 'fa-IR', 'ar-SA', 'fi-FI']) { const w = out[c].pop(); assert.match(w, / flown west$/, c); assert.ok(Math.abs(Date.now() - 3600000 - new Date(w.slice(0, 20))) < 120000, c + ': ' + w); assert.deepEqual(out[c].splice(-2).map((x) => x.slice(21)), ['before the clock was set back', 'after it'], c); }
     const want = [at('2026-11-01T09:00:00') + ' first', at('2026-11-10T09:00:00') + ' thai', at('2026-11-20T09:00:00') + ' persian', at('2026-11-25T09:00:00') + ' clock put right', at('2026-12-01T09:00:00') + ' last'];
     for (const c of ['en-CA', 'th-TH', 'fa-IR', 'ar-SA', 'fi-FI']) assert.deepEqual(out[c], want, c);
-    assert.deepEqual(out.two, ['last', 'flown west'], 'only the newest, when only they are asked for');
+    assert.deepEqual(out.two, ['after it', 'flown west'], 'only the newest, when only they are asked for');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
@@ -282,7 +270,8 @@ test('the reminder task: every day, week (on the chosen weekday) or month (on th
   assert.match(x, /<RunLevel>LeastPrivilege<\/RunLevel>/, 'not elevated');
   assert.match(x, /<Arguments>--reminder<\/Arguments>/);
   assert.match(x, /<Author>Craft and Logic Studio<\/Author><Description>Shows the reminder you chose in Guard &amp; Guide\. It never starts a check by itself\. To turn it off, open Guard &amp; Guide, then Settings\.<\/Description>/, 'in Windows\' own list of tasks: who made it, and how to turn it off');
-  assert.match(x, /<ExecutionTimeLimit>PT0S<\/ExecutionTimeLimit>/, 'the notice waits for an answer; Windows never ends it');
+  assert.match(x, /<ExecutionTimeLimit>P3D<\/ExecutionTimeLimit>/, 'a notice that nobody answers is there for days');
+  assert.match(fs.readFileSync(path.join(ROOT, 'apps', 'install', 'QacInstallCommon.ps1'), 'utf8'), /<ExecutionTimeLimit>P3D<\/ExecutionTimeLimit>/, 'the same as the installer sets');
   assert.match(x, /Guard and Guide\.exe/);
 });
 
@@ -321,7 +310,8 @@ test('the reminder task is made and removed with a test name (needs administrato
 // ---------------------------------------------------------------- the reminder (the program, not elevated)
 
 const reminderRun = (data) => spawnSync(EXE, ['--reminder', '--check-only'], { encoding: 'utf8', timeout: 30000, env: Object.assign({}, process.env, { QAC_DATA_DIR: data }) }).status;
-const stampOf = (daysAgo) => { const d = new Date(Date.now() - daysAgo * 86400000); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
+// Days ago by the calendar, as the app counts them (a day is not always 24 hours: the clocks change).
+const stampOf = (daysAgo) => { const d = new Date(Date.now() - (daysAgo % 1) * 86400000); d.setDate(d.getDate() - Math.trunc(daysAgo)); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
 
 test('--reminder: silent when the reminder is off or the computer was checked recently (today, 6 or 25 days); otherwise it shows the notice', { skip, timeout: 120000 }, () => {
   const tmp = tmpDir('qac-rem-');
@@ -614,15 +604,25 @@ test('the QAC look: light Clear sidebar with the QAC badge and line icons, the S
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   const names = app.match(/foreach \(\$n in @\(([\s\S]*?)\)\) \{\s*\$S\[\$n\] = \$win\.FindName\(\$n\)/)[1].match(/'[A-Za-z]+'/g).map((s) => s.slice(1, -1));
   assert.ok(names.includes('NavOverview') && names.includes('ContactCard') && !names.includes('RailScore'), names.join(' '));
-  const out = helpers(`Add-Type -AssemblyName PresentationFramework; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
+  const out = withPages(`Add-Type -AssemblyName PresentationFramework; . '${path.join(ROOT, 'apps', 'core', 'collect', 'WindowParts.ps1')}'; . '${path.join(WIN, 'QacWindow.xaml.ps1')}'
     $w = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
     $missing = @(${names.map((n) => "'" + n + "'").join(', ')} | Where-Object { -not $w.FindName($_) })
     $styles = @('Primary', 'Secondary', 'Plain', 'Nav', 'Toggle', 'Pick', 'Card', 'Ring') | Where-Object { -not $w.TryFindResource($_) }
     $nav = @('NavHome', 'NavOverview', 'NavUpdates', 'NavHistory', 'NavPasswords', 'NavAi', 'NavSettings') | ForEach-Object { [string]$w.FindName($_).Tag }
-    ConvertTo-Json -Compress -InputObject @{ missing = @($missing); styles = @($styles); sidebar = [string]$w.FindName('NavOverview').Parent.Parent.Background; nav = @($nav) }`);
+    $heads = @('H1', 'H2' | ForEach-Object { $h = New-Object Windows.Controls.TextBlock; $h.Style = $w.FindResource($_); [string]$h.FontWeight }) + [string](New-QacSignText 'x' 20 '#101828').FontWeight
+    $sw = New-Object Windows.Controls.CheckBox; $sw.Style = $w.FindResource('Toggle'); $sw.Measure((New-Object Windows.Size 500, 500))
+    # A button's words as they are drawn, without and with an icon.
+    function Read-Weight($el) { if ($el -is [Windows.Controls.TextBlock]) { return [string]$el.FontWeight }; for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($el); $i++) { Read-Weight ([Windows.Media.VisualTreeHelper]::GetChild($el, $i)) } }
+    $words = @(foreach ($p in $true, $false) { foreach ($i in '', 'back') { $b = New-QacLookButton 'Back' $p $i; $b.Style = $w.FindResource($(if ($p) { 'Primary' } else { 'Secondary' })); $b.Measure((New-Object Windows.Size 500, 500)); Read-Weight $b } })
+    $ring = New-Object Windows.Controls.Control; $ring.Style = $w.FindName('NavHome').FocusVisualStyle; [void]$ring.ApplyTemplate()
+    ConvertTo-Json -Compress -InputObject @{ missing = @($missing); styles = @($styles); sidebar = [string]$w.FindName('NavOverview').Parent.Parent.Background; nav = @($nav); heads = $heads; words = $words; switch = $sw.DesiredSize.Width; ring = [Windows.Media.VisualTreeHelper]::GetChild($ring, 0).Margin.Left }`);
   assert.deepEqual(out.missing, [], 'every part the app looks up is in the window');
   assert.deepEqual(out.styles, [], 'the window has the shared styles');
   for (const t of out.nav) assert.match(t, /^M[\d .,A-Za-z-]+$/, 'each page has a line icon');
+  assert.deepEqual(out.heads, ['SemiBold', 'SemiBold', 'SemiBold'], 'the headings are as heavy in the window (Settings, the boxes) as on the pages');
+  assert.deepEqual(out.words, ['SemiBold', 'SemiBold', 'SemiBold', 'SemiBold'], 'a button with an icon has words as bold as the others');
+  assert.equal(out.switch, 52, 'the switch is as wide as it is drawn, so it ends where the buttons under it do');
+  assert.ok(out.ring >= 0, 'the keyboard\'s ring is inside a page\'s item: the scrolling list cuts off what is around it');
   const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
   assert.match(xaml, /#0F766E/, 'the teal accent');
   assert.match(xaml, /Segoe UI Variable Display, Segoe UI/, 'the heading typeface (built into Windows; nothing is downloaded)');
@@ -647,7 +647,7 @@ test('Who to ask for help: the boxes, the sidebar card, its small sign and Remov
       $texts = New-Object Collections.ArrayList
       function Read-Texts($el) { if ($el -is [Windows.Controls.TextBlock] -and $el.Text) { [void]$texts.Add($el.Text) }; if ($el -is [Windows.Controls.Button]) { [void]$texts.Add([string]$el.Content) }; foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($el)) { if ($c -is [Windows.DependencyObject]) { Read-Texts $c } } }
       Read-Texts $card
-      $state = { @{ card = [string]$S.ContactCard.Visibility; mini = [string]$S.ContactMini.Visibility; name = $S.ContactName.Text; email = $S.contactText; tip = [string]$S.ContactMini.ToolTip.Content; boxes = @($S.ContactNameBox.Text, $S.ContactEmailBox.Text)
+      $state = { @{ card = [string]$S.ContactCard.Visibility; mini = [string]$S.ContactMini.Visibility; name = $S.ContactName.Text; email = $S.contactText; tip = [string]$S.ContactMini.ToolTip.Content; said = $(try { [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($S.ContactMini).GetName() } catch { 'nothing' }); boxes = @($S.ContactNameBox.Text, $S.ContactEmailBox.Text)
         remove = [string]$S.BtnContactRemove.Visibility; note = $S.ContactNote.Text; shown = [string]$S.ContactNote.Visibility; color = [string]$S.ContactNote.Foreground; help = [Windows.Automation.AutomationProperties]::GetHelpText($S.ContactEmailBox) } }
       function Try-Save([string]$n, [string]$e) { $S.ContactNameBox.Text = $n; $S.ContactEmailBox.Text = $e; Save-QacContactChoice; return (& $state) }
       $r = [ordered]@{ texts = @($texts); max = @($S.ContactNameBox.MaxLength, $S.ContactEmailBox.MaxLength); returns = @($S.ContactNameBox.AcceptsReturn, $S.ContactEmailBox.AcceptsReturn)
@@ -658,6 +658,9 @@ test('Who to ask for help: the boxes, the sidebar card, its small sign and Remov
       $r.wrong = Try-Save 'Sam' 'sam at example.com'
       Lay 760 600; $r.rail = & $state; Lay 1100 900; $r.wide = & $state
       Remove-QacContactChoice; $r.removed = & $state
+      # The narrowest window: the reminder's line at its longest (weekly) stays inside its card.
+      $w.FindName('SettingsScreen').Visibility = 'Visible'; $w.FindName('WeekdayBox').Visibility = 'Visible'; $w.FindName('DayBox').Visibility = 'Collapsed'; Lay 704 800
+      $row = $w.FindName('DayRow'); $r.day = @($row.Children | Where-Object { $_.Visibility -eq 'Visible' } | ForEach-Object { $row.Parent.ActualWidth - $_.TranslatePoint((New-Object Windows.Point $_.ActualWidth, 0), $row.Parent).X })
       ConvertTo-Json -Compress -Depth 4 -InputObject $r`, { QAC_DATA_DIR: dir });
     assert.deepEqual(out.texts, ['Who to ask for help', 'Add someone you trust to help with this computer. Their name and email address then show at the bottom of the sidebar.', 'Name', 'Email address', 'Save', 'Remove', 'Kept only on this computer, where everyone who uses it can see it. It is never added to the installer or to a saved report.'], 'the exact words, in order');
     assert.deepEqual(out.max, [60, 300], 'an address too long is refused, never cut short');
@@ -670,9 +673,10 @@ test('Who to ask for help: the boxes, the sidebar card, its small sign and Remov
     same(out.missing, Object.assign({}, pat, { boxes: ['Sam', ' '], note: 'Enter both a name and an email address.', color: '#FF93370D' }), 'missing: nothing changes, what was typed stays');
     same(out.wrong, Object.assign({}, pat, { boxes: ['Sam', 'sam at example.com'], note: 'That does not look like an email address. It should look like name@example.com.', color: '#FF93370D' }), 'not an address');
     assert.equal(out.wrong.help, out.wrong.note, 'a screen reader says what to change, with the box');
-    same(out.rail, { card: 'Collapsed', mini: 'Visible', tip: pat.tip }, 'the rail of icons: the small sign');
+    same(out.rail, { card: 'Collapsed', mini: 'Visible', tip: pat.tip, said: pat.tip }, 'the rail of icons: the small sign, and the same words for a screen reader');
     same(out.wide, { card: 'Visible', mini: 'Collapsed' }, 'wide again: the card');
     same(out.removed, Object.assign({ note: 'Removed. The sidebar no longer shows anyone to ask.', color: '#FF067647' }, none), 'removed');
+    assert.ok(out.day.length === 5 && out.day.every((room) => room >= 0), 'the weekly reminder in the narrowest window: ' + out.day);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   assert.match(app, /function Update-SettingsPage \{[\s\S]*?Update-QacContactBoxes\s*\}/, 'Settings opens with who is set now');
@@ -789,7 +793,7 @@ test('Overview: score sign and grade, who and when, at a glance, what changed, w
 test('History: the scores so far, then every check and update newest first, each one opens; the first is "First check", one after an update is "Check after updates"', { skip, timeout: 120000 }, () => {
   const out = withPages(lookLoad + `
     $c = @(Get-QacSampleChecks)
-    $u = @(@{ startedAt = (Get-Date).AddDays(-20).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = (Get-Date).AddDays(-20).AddMinutes(14).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); steps = @(); programs = @() })
+    $u = @(@{ startedAt = (Get-Date).AddDays(-20).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); finishedAt = (Get-Date).AddDays(-20).AddMinutes(14).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); steps = @(); programs = @(@{ name = 'Zoom'; action = 'update'; result = 'done' }) })
     $m = Get-QacReportModel -Checks $c -Updates $u
     $p = New-Object Windows.Controls.StackPanel
     Show-QacHistoryPage $p $m
@@ -799,30 +803,45 @@ test('History: the scores so far, then every check and update newest first, each
     # With more checks than the page keeps (the newest 100), the oldest here is not the first.
     $e = New-Object Windows.Controls.StackPanel; Show-QacHistoryPage $e $m $true
     $script:texts.Clear(); Read-QacPage $e; $cut = @($script:texts)
+    # The report after Start, with updates since the check before: its card names the PDF that is saved.
+    $e = New-Object Windows.Controls.StackPanel; Show-QacOverviewPage $e $m $true
+    $next = New-Object System.Collections.ArrayList
+    function Read-Print($el) { if ($el -is [Windows.Controls.Button] -and [Windows.Automation.AutomationProperties]::GetAutomationId($el) -eq 'Btn-printReport') { [void]$next.Add([Windows.Automation.AutomationProperties]::GetName($el)) }; foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Read-Print $ch } } }
+    Read-Print $e
     $script:texts.Clear(); $script:ids.Clear(); Read-QacPage $p
-    ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); ids = @($script:ids); empty = $empty; cut = $cut; hist = @($m.history | ForEach-Object { @{ kind = $_.kind; at = $_.at; score = $_.score } }) }`);
+    $rows = @($p.Children[$p.Children.Count - 1].Child.Children | ForEach-Object { [Windows.Automation.AutomationProperties]::GetName($_) })
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ texts = @($script:texts); ids = @($script:ids); rows = $rows; empty = $empty; cut = $cut; next = $next; hist = @($m.history | ForEach-Object { @{ kind = $_.kind; at = $_.at; score = $_.score; summary = $_.summary; when = (Format-QacWhen $_.at) } }) }`);
   const t = out.texts;
   const checks = out.hist.filter((h) => h.kind === 'check');
   assert.ok(checks.length >= 2 && out.hist.some((h) => h.kind !== 'check'), 'two checks and an update: ' + JSON.stringify(out.hist));
+  assert.deepEqual(out.next, ['Save update results (PDF)']);
   assert.ok(t.includes('History') && t.includes('Your score so far'));
   const d = checks[0].score - checks[checks.length - 1].score;
   assert.ok(t.includes((d > 0 ? 'Up ' : 'Down ') + Math.abs(d) + (Math.abs(d) === 1 ? ' point' : ' points') + ' since this app was set up'), t.join(' | '));
   assert.ok(t.includes('First check') && t.includes('Check after updates') && t.includes('Updates'), t.join(' | '));
   assert.ok(t.includes((d > 0 ? '+' : '-') + Math.abs(d)), 'the change since the check before');
   assert.deepEqual(out.ids.filter((x) => x.startsWith('History-')), out.hist.map((h) => 'History-' + h.at), 'each check and update opens, newest first');
+  assert.ok(checks.every((h) => h.summary));
+  assert.deepEqual(out.rows.map((x) => x.replace(/^[A-Za-z ]+, /, '')), out.hist.map((h) => [h.when].concat(h.kind === 'check' ? 'score ' + h.score : [], h.summary).join(', ')), 'a screen reader is told all that a line shows');
   assert.ok(out.empty.includes('Nothing here yet'), 'with nothing saved yet');
   assert.ok(out.cut.includes('Your last ' + checks.length + ' checks and the updates on this computer, newest first. Open a check to see its full report.'), out.cut.join(' | '));
   assert.ok(!out.cut.includes('First check') && out.cut.some((x) => /^(Up|Down) \d+ points? since your check on [A-Z][a-z]+ \d{1,2}/.test(x)), 'nothing here says it is the first: ' + out.cut.join(' | '));
 });
 
-// An update run opens from History, as on the Mac: before, it could not be opened at all.
+// An update run opens from History, as on the Mac: before, it could not be opened at all. Words about that moment
+// only (as UpdateCore.ps1 writes them) are not repeated later; a choice made after the run was never part of it.
+const MOMENT = [['drivers', 'attention', 'Firmware update status is uncertain. Do not restart or turn off this PC. The update tool is still working.'], ['win11', 'started', 'Windows 11 setup is open in its own window. Follow it to the end: it can take an hour or more, and the PC restarts during it.'], ['win11', 'attention', 'Not started: a firmware update may still be finishing. Leave this PC on for at least an hour, restart it, then start the upgrade again.']];
 test('History: an update run says what was done, program by program, what could not be finished, and has the technical log while it is kept', { skip, timeout: 120000 }, () => {
   const out = withPages(lookLoad + `
-    function Read-Run($run, [string]$log) { $p = New-Object Windows.Controls.StackPanel; Show-QacRunDetail $p @{ kind = 'update'; at = '2026-12-10T20:50:00Z'; summary = 'Removed 2 programs' } $run $log; $script:texts.Clear(); $script:ids.Clear(); Read-QacPage $p
+    function Read-Run($run, [string]$log, [string]$at = '2026-12-10T20:50:00Z') { $p = New-Object Windows.Controls.StackPanel; Show-QacRunDetail $p @{ kind = 'update'; at = $at; summary = 'Removed 2 programs' } $run $log; $script:texts.Clear(); $script:ids.Clear(); Read-QacPage $p
       $links = @($p.Children | Where-Object { $_ -is [Windows.Controls.TextBlock] } | ForEach-Object { $_.Inlines } | Where-Object { $_ -is [Windows.Documents.Hyperlink] } | ForEach-Object { $_.Inlines.FirstInline.Text })
-      return @{ texts = @($script:texts | Where-Object { $_ }); ids = @($script:ids); links = $links } }
+      $marks = @(foreach ($c in $p.Children) { if ($c -is [Windows.Controls.Border]) { foreach ($l in $c.Child.Children) { foreach ($x in @($l.Child.Children[0], $l.Child.Children[1].Children[0])) { [Windows.Automation.AutomationProperties]::GetName($x) } } } })
+      return @{ texts = @($script:texts | Where-Object { $_ }); ids = @($script:ids); links = $links; marks = $marks } }
     $run = (Read-QacJsonFile '${path.join(ROOT, 'test', 'fixtures', 'samples', 'windows10-update.json')}').runs[0]
-    ConvertTo-Json -Compress -Depth 5 -InputObject @{ all = (Read-Run $run 'C:\\x.log'); nothing = (Read-Run @{ steps = @(); programs = @() } ''); failed = (Read-Run @{ steps = @(@{ key = 'drivers'; state = 'failed' }) } '') }`);
+    $moment = @{ steps = @(foreach ($x in ('${JSON.stringify(MOMENT)}' | ConvertFrom-Json)) { @{ key = $x[0]; state = $x[1]; message = $x[2] } })
+      programs = @(@{ name = 'Git'; action = 'ignore'; result = 'done'; message = '' }, @{ name = 'VLC'; action = 'keep'; result = 'done'; message = '' }, @{ name = 'Skype'; action = 'ignore'; result = 'done'; message = 'Ignored: not suggested again' }) }
+    $worded = @{ steps = @(@{ key = 'windows-updates'; state = 'done'; message = 'Bypassed - Windows found no updates for this PC.'; words = 'Windows found no updates for this PC.' }, @{ key = 'drivers'; state = 'attention'; message = '${MOMENT[0][2]}'; words = 'A firmware update may still be finishing.' }); programs = @() }
+    ConvertTo-Json -Compress -Depth 5 -InputObject @{ worded = (Read-Run $worded ''); later = (Read-Run $moment ''); sooner = (Read-Run $moment '' (Get-Date).AddHours(-2).ToString('o')); all = (Read-Run $run 'C:\\x.log'); nothing = (Read-Run @{ steps = @(); programs = @() } ''); failed = (Read-Run @{ steps = @(@{ key = 'drivers'; state = 'failed' }, @{ key = 'office'; state = 'attention'; message = 'Stopped.' }); programs = @(@{ name = 'Zoom'; result = 'skipped'; message = 'Left out: it is open' }) } '') }`);
   const run = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'samples', 'windows10-update.json'), 'utf8')).runs[0];
   const t = out.all.texts;
   assert.deepEqual(out.all.ids, ['Btn-history'], 'the way back');
@@ -831,8 +850,52 @@ test('History: an update run says what was done, program by program, what could 
   const steps = { 'restore-point': 'Restore point', office: 'Microsoft Office', 'windows-updates': 'Windows updates' };
   assert.deepEqual(t.slice(3), ['What was done', ...run.programs.flatMap((p) => [p.name, p.message]), ...run.steps.flatMap((s) => [steps[s.key], s.message]), 'Restart', 'The computer needed a restart to finish.']);
   assert.deepEqual([out.all.links, out.nothing.links], [['Technical log'], []]);
+  assert.match(fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8'), /'notepad\.exe'\)\), [^\r\n]+\r?\n\s+\$start\.UseShellExecute = \$false/, 'in Notepad, started directly: never by Windows\' file types, which any program can change');
   assert.deepEqual(out.nothing.texts.slice(4), ['Nothing was changed in this update.']);
-  assert.deepEqual(out.failed.texts.slice(4), ['Drivers', 'It could not be finished.']);
+  assert.deepEqual(out.worded.texts.slice(4), ['Windows updates', 'Windows found no updates for this PC.', 'Drivers', 'A firmware update may not have finished.'], 'the words the end page showed, not the script\'s own');
+  assert.deepEqual(out.failed.texts.slice(4), ['Zoom', 'Left out: it is open', 'Drivers', 'It could not be finished.', 'Microsoft Office', 'Stopped.']);
+  assert.deepEqual(out.sooner.texts.slice(4), ['Skype', 'Ignored: not suggested again', 'Drivers', MOMENT[0][2], 'Windows 11', MOMENT[1][2], 'Windows 11', MOMENT[2][2]], 'soon after, the words stay: a firmware update may still be going on');
+  assert.deepEqual(out.later.texts.slice(4), ['Skype', 'Ignored: not suggested again', 'Drivers', 'A firmware update may not have finished.', 'Windows 11', 'Windows 11 setup was opened.', 'Windows 11', 'Not started: a firmware update may not have finished.']);
+  const core = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateCore.ps1'), 'utf8');
+  for (const m of MOMENT) assert.ok(core.includes("'" + m[2] + "'"), 'the updates still say: ' + m[2]);
+  // The dot, and the same said with the title: one that was stopped needs a look too.
+  assert.deepEqual(out.failed.marks, ['Good to know', 'Good to know: Zoom', 'Needs attention', 'Needs a look: Drivers', 'Needs attention', 'Needs a look: Microsoft Office']);
+  assert.deepEqual(out.all.marks.slice(0, 6), ['Good', 'Good: Ask Toolbar', 'Good', 'Good: CCleaner', 'Needs attention', 'Needs a look: Dell SupportAssist']);
+});
+
+// The updates themselves offer no restart in that hour (Test-FirmwareHold in UpdateCore.ps1). The report goes by the
+// same saved run, so also after the app was closed.
+test('within an hour of a firmware update that may still be finishing, no advice in a report says to restart; later, or once Windows has started since, it does', { skip }, () => {
+  const core = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateCore.ps1'), 'utf8');
+  const words = /\$FirmwareHoldWords = '([^']+)'/.exec(core)[1];
+  // All the advice there is for Windows that names a restart, and one that does not.
+  const advice = [];
+  (function add(x) { if (typeof x === 'string') advice.push(x); else for (const k of Object.keys(x)) if (!/^mac/.test(k)) add(x[k]); })(require('../apps/core/app/kb.js').qacActions);
+  const restart = advice.filter((x) => /\brestart/i.test(x)), other = advice.find((x) => !/\brestart/i.test(x));
+  assert.ok(restart.length >= 3, restart.join(' | '));
+  const run = (minutes, message) => ({ finishedAt: new Date(Date.now() - minutes * 60000).toISOString().replace(/\.\d+Z$/, 'Z'), steps: [{ key: 'restore-point', state: 'done', message: '' }, { key: 'drivers', state: 'attention', message: message || MOMENT[0][2] }] });
+  const day = 1440;
+  const cases = [
+    ['ended 50 minutes ago', [run(3 * day), run(50)], day, true],
+    ['another run came after it', [run(30), run(5, 'Installed 2 drivers.')], day, true],
+    ['the clock was set back a little since', [run(-3)], day, true],
+    ['ended 61 minutes ago', [run(61)], day, false],
+    ['Windows started since', [run(10)], 5, false],
+    ['saved while the clock was a year ahead', [run(-365 * day)], day, false],
+    ['another run', [run(10, 'Installed 2 drivers.')], day, false],
+    ['no run', [], day, false]
+  ];
+  const out = helpers(`function Get-CimInstance { return @{ LastBootUpTime = (Get-Date).AddMinutes(-$script:up) } }
+    $in = (Get-QacJson).DeserializeObject('${JSON.stringify({ advice: restart.concat(other), cases }).replace(/'/g, "''")}')
+    function New-Lines { return @($in.advice | ForEach-Object { @{ action = $_ } }) }
+    $r = @(foreach ($c in $in.cases) { $script:up = $c[2]; $m = @{ attention = @(New-Lines); sections = @(@{ items = @(New-Lines) }, @{ items = @(@{ action = '' }) }); optional = @(New-Lines) }
+      Hide-QacRestart $m $c[1]; @{ lines = @($m.attention + $m.sections[0].items | ForEach-Object { $_.action }); empty = $m.sections[1].items[0].action; optional = @($m.optional | ForEach-Object { $_.action }) } })
+    Hide-QacRestart $null $in.cases[0][1]
+    ConvertTo-Json -Compress -Depth 5 -InputObject $r`);
+  cases.forEach(([name, , , held], i) => {
+    const lines = held ? restart.map(() => words).concat(other) : restart.concat(other);
+    assert.deepEqual(out[i], { lines: lines.concat(lines), empty: '', optional: held ? restart.map(() => '').concat(other) : lines }, name);
+  });
 });
 
 // "How the score works" (the small button under the score): each number and claim in it is tried on the engine.
@@ -867,13 +930,19 @@ test('programs to look at: the version is said once, and the reason is whole sen
 });
 
 // In the smallest window (the pages have about 550 for a card there), nothing is cut off or squeezed.
-test('a narrow page: the counts of a report part go under its name, the tiles keep their words beside the icon, and buttons under each other have a gap', { skip, timeout: 120000 }, () => {
+test('a narrow page: the counts of a report part go under its name, the last scores under their words, the tiles keep their words beside the icon, and buttons under each other have a gap', { skip, timeout: 120000 }, () => {
   const out = withPages(lookLoad + `
     function Lay($el, [double]$w) { $h = New-Object Windows.Controls.Border; $h.Width = $w; $h.Child = $el; foreach ($k in 1, 2) { $h.Measure((New-Object Windows.Size $w, 9999)); $h.Arrange((New-Object Windows.Rect 0, 0, $w, $h.DesiredSize.Height)); $h.UpdateLayout() }; return $h }
     function Get-Els($el, $type) { if ($el -is $type) { $el }; foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren([Windows.DependencyObject]$el)) { if ($ch -is [Windows.DependencyObject]) { Get-Els $ch $type } } }
     function Get-Box($el, $in) { $at = $el.TranslatePoint((New-Object Windows.Point 0, 0), $in); return @($at.X, $at.Y, ($at.X + $el.ActualWidth), ($at.Y + $el.ActualHeight)) }
     $items = @(foreach ($s in 'pass', 'warn', 'fail', 'info', 'unknown') { @{ id = $s; status = $s; title = 'T'; detail = ''; explain = ''; action = '' } })
-    $r = [ordered]@{ rows = @(); tiles = @() }
+    $r = [ordered]@{ rows = @(); tiles = @(); scores = @() }
+    # History's card in the smallest window, in the window as it opens, and in a large one (with a scroll bar).
+    $five = @(foreach ($i in 0..4) { @{ at = (Get-Date).AddDays(-30 * $i - 1).ToString('o'); score = 11 + 12 * $i } })
+    foreach ($w in 534, 820, 1000) {
+      $q = New-Object Windows.Controls.StackPanel; Add-QacScoreSoFar $q $five; $h = Lay $q $w
+      $r.scores += @{ w = $w; els = @(Get-Els $q ([Windows.Controls.TextBlock]) | ForEach-Object { $x = $_.TransformToAncestor($h).TransformBounds((New-Object Windows.Rect 0, 0, $_.ActualWidth, $_.ActualHeight)); @{ text = $_.Text; box = @($x.Left, $x.Top, $x.Right, $x.Bottom); scale = $x.Height / $_.ActualHeight; lines = [Math]::Round($_.ActualHeight / 20) } }) }
+    }
     foreach ($w in 550, 900) {
       $row = @(New-QacReportRow @{ key = 'access'; title = 'Accounts and access'; items = $items } $true)[0]
       $h = Lay $row $w
@@ -902,9 +971,37 @@ test('a narrow page: the counts of a report part go under its name, the tiles ke
   for (const o of out.rows) for (const p of o.pills) assert.ok(p[0] >= 0 && p[2] <= o.w, 'every count is inside: ' + JSON.stringify(o));
   for (const p of small.pills) assert.ok(p[1] >= small.name[3], 'under the name');
   assert.ok(wide.pills[0][0] > wide.name[2] - 1 && wide.pills[0][1] < wide.name[3] + 30, 'at its right, with room: ' + JSON.stringify(wide));
+  for (const { w, els: [head, note, ...signs] } of out.scores) {
+    assert.deepEqual([head.text, note.text, note.lines, signs.length], ['Your score so far', 'Down 48 points since this app was set up', 1, 10], 'the words, on one line, then five scores and their days');
+    for (const e of signs) assert.ok(e.scale > 0.95 && e.box[0] >= 28 && e.box[2] <= w - 28, w + ': a score is not made smaller, and is inside: ' + JSON.stringify(e));
+    if (w < 600) assert.ok(signs[0].box[1] > note.box[3], 'narrow: under the words');
+    else assert.ok(signs[0].box[0] > note.box[2] && signs[0].box[1] < note.box[3], w + ': at their right');
+  }
   assert.ok(out.tiles.length >= 12);
   for (const t of out.tiles) assert.ok(t.right <= t.tile - 8, 'the words are inside the tile: ' + JSON.stringify(t));
   assert.ok(out.gap[0] >= 8 || out.gap[1] >= 8, 'a gap between the buttons: ' + out.gap);
+});
+
+// On Windows 11 a bold word in the window's font changes the spacing of the rest of its line: the label
+// has a font of its own (New-QacLabelRun), in the "What to do" box and in the full report.
+test('"What to do:": the words after the bold label are spaced as in any other text', { skip, timeout: 120000 }, () => {
+  const out = withPages(lookLoad + `
+    $inf = New-Object Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)
+    function New-T([double]$Size) { $t = New-Object Windows.Controls.TextBlock; $t.FontFamily = 'Segoe UI Variable Text, Segoe UI'; $t.FontSize = $Size; return $t }
+    function Get-Wide($t) { $t.Measure($inf); return $t.DesiredSize.Width }
+    $text = 'The extended security fixes end on the date shown: move to a newer version before then.'
+    $box = New-QacWhatToDo $text
+    $part = @(New-QacReportRow @{ key = 'system'; title = 'System'; items = @(@{ id = 'x'; status = 'fail'; title = 'T'; detail = ''; explain = ''; action = $text }) } $true)[1]
+    $all = @($box.Child, @($part.Children[0].Child.Children[1].Children)[1])
+    ConvertTo-Json -Compress -InputObject @(foreach ($t in $all) {
+      $label = New-T $t.FontSize; $label.Inlines.Add((New-QacLabelRun 'What to do:')); $words = New-T $t.FontSize; $words.Text = $text
+      $said = -join @($t.Inlines | ForEach-Object { $_.Text }); $t.FontFamily = $words.FontFamily
+      @{ said = $said; together = (Get-Wide $t); apart = (Get-Wide $label) + (Get-Wide $words) } })`);
+  assert.equal(out.length, 2);
+  for (const o of out) {
+    assert.match(o.said, /^What to do: The extended/);
+    assert.ok(Math.abs(o.together - o.apart) < 1, 'as wide together as apart: ' + JSON.stringify(o));
+  }
 });
 
 test('the window: how long a check has run, in words, and the computer\'s own words last in what went wrong', { skip, timeout: 60000 }, () => {
@@ -943,17 +1040,15 @@ test('report words: a problem title is a whole sentence (tile, what changed, att
     $script:texts.Clear(); Read-QacPage $p; $one = @($script:texts)
     $ch.updated = @('Updated Zoom', 'Updated Spotify', 'Updated drivers', 'Installed Windows updates'); $p = New-Object Windows.Controls.StackPanel; Add-QacChanges $p @{ changes = $ch }
     $script:texts.Clear(); Read-QacPage $p; $four = @($script:texts)
-    # The attention card and the saved report: the heading, then what was found only when it adds something.
+    # The attention card (and the saved report, by the same Get-QacTexts): the heading, then what was found only when it adds something.
     $att = @(@{ id = 'backup'; status = 'fail'; title = 'No backup found'; detail = 'No backup found'; explain = 'A copy of the files kept somewhere else.'; action = 'Set up a backup.' },
              @{ id = 'firewall'; status = 'fail'; title = 'Firewall is off'; detail = 'Off'; explain = 'Blocks unwanted connections.'; action = 'Turn it on.' },
              @{ id = 'antivirus'; status = 'warn'; title = 'Malware protection is out of date'; detail = 'Microsoft Defender is on, but its virus list is out of date'; explain = 'Watches for viruses.'; action = 'Let it update.' })
     $p = New-Object Windows.Controls.StackPanel; Add-QacAttention $p @{ attention = $att }
     $script:texts.Clear(); Read-QacPage $p; $cards = @($script:texts)
-    $ch.updated = @('Removed CCleaner')
-    $rep = ConvertTo-QacReportText @{ score = 59; grade = 'D'; headline = 'x'; lastChecked = '2026-12-13T10:00:00Z'; changes = $ch; attention = $att; sections = @(); programs = @{ flagged = @(); leftAlone = @() }; history = @() }
     $keep = Get-QacTexts @{ title = 'Firewall'; detail = 'On'; explain = 'Blocks unwanted connections.' }
     $more = Get-QacTexts @{ title = 'Windows version'; detail = 'Windows version 22H2 is still supported'; explain = '' }
-    ConvertTo-Json -Compress -Depth 4 -InputObject @{ bad = $bad; fwOff = $fwOff; unread = $unread; none = $none; good = $good; upd = $upd; disk = $disk; many = $many; one = $one; four = $four; cards = $cards; rep = $rep; keep = $keep; more = $more }`);
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ bad = $bad; fwOff = $fwOff; unread = $unread; none = $none; good = $good; upd = $upd; disk = $disk; many = $many; one = $one; four = $four; cards = $cards; keep = $keep; more = $more }`);
   const all = [].concat(out.bad, out.fwOff, out.unread, out.none, out.good, out.upd, out.disk, out.many, out.one, out.four, out.cards);
   assert.ok(!all.some((x) => /needs a look/i.test(x) && x !== 'Needs a look'), 'no "<problem> needs a look": ' + all.join(' | '));
   assert.ok(out.bad.includes('Malware protection is out of date'), out.bad.join(' | '));
@@ -972,10 +1067,6 @@ test('report words: a problem title is a whole sentence (tile, what changed, att
   assert.equal(out.cards.filter((x) => x === 'No backup found').length, 1, 'the heading is not repeated under itself: ' + out.cards.join(' | '));
   assert.ok(!out.cards.includes('Off'), '"Off" under "Firewall is off" adds nothing');
   assert.ok(out.cards.includes('Microsoft Defender is on, but its virus list is out of date'), 'a detail that says more is kept');
-  assert.equal((out.rep.match(/No backup found/g) || []).length, 2, 'the saved report: once under attention, once under what changed: ' + out.rep);
-  assert.match(out.rep, /New: No backup found/);
-  assert.match(out.rep, /Done: Removed CCleaner/);
-  assert.doesNotMatch(out.rep, /Updated: Removed|New problems:/);
   assert.equal(out.keep.detail, 'On', 'a fine check keeps what was found ("Firewall": "On")');
   assert.equal(out.more.detail, 'Windows version 22H2 is still supported', 'a detail with more than the heading is kept');
 });
@@ -983,8 +1074,8 @@ test('report words: a problem title is a whole sentence (tile, what changed, att
 // The pages never say something the report's list contradicts. Each "at a glance" tile takes in its
 // whole part of the report: its chip is the worst status there, its words name that problem (never
 // the good words while a problem is listed), and any other problem in it is named too. The hero's
-// count is the list's count; Home's step 2 and the saved report say what the report says.
-test('pages agree with the report: tiles take in their whole part, the hero counts the list, Home\'s step 2 follows the report, the saved report keeps the screen\'s words', { skip, timeout: 150000 }, () => {
+// count is the list's count; Home's step 2 says what the report says.
+test('pages agree with the report: tiles take in their whole part, the hero counts the list, Home\'s step 2 follows the report', { skip, timeout: 150000 }, () => {
   const sysIds = ['os-support', 'updates-pending', 'updates-recent', 'updates-auto', 'reboot', 'os-latest', 'activation'];
   const secIds = ['antivirus', 'firewall', 'smartscreen', 'uac', 'secure-boot', 'tpm', 'smb1', 'defender-extras'];
   // Cases: each item alone at warn and at fail, and two problems at once (the one named second must still show).
@@ -1043,10 +1134,9 @@ test('pages agree with the report: tiles take in their whole part, the hero coun
     }
     $h = New-Object Windows.Controls.StackPanel; Show-QacHomePage $h (New-H @($frozen) @())
     $script:texts.Clear(); Read-QacPage $h; $homeTexts = @($script:texts)
-    # The saved report and the screen: the same words for each flagged program.
+    # Each flagged program: the words of Get-QacProgramWhy, as the saved report has them.
     $fl = @(@{ name = 'CCleaner'; version = '6.1'; kind = 'flag'; verdict = 'remove'; why = 'Not needed.' }, @{ name = 'AnyDesk'; version = '9.0'; kind = 'remote'; verdict = 'ask'; why = 'Lets someone control the computer.' }, @{ name = 'WinRAR'; version = '5.0'; kind = 'old'; verdict = 'update'; why = 'Old and unsafe.' })
     $rm = @{ score = 59; grade = 'D'; headline = 'x'; lastChecked = '2026-12-13T10:00:00Z'; changes = $null; attention = @(@{ id = 'a'; status = 'warn'; title = 'T'; detail = ''; explain = ''; action = '' }); heldDownBy = @('T'); sections = @(); programs = @{ flagged = $fl; leftAlone = @() }; history = @() }
-    $rep = ConvertTo-QacReportText $rm
     $p = New-Object Windows.Controls.StackPanel; Add-QacSections $p $rm
     $script:texts.Clear(); Read-QacPage $p; $screen = @($script:texts)
     # What changed: the Mac app's words.
@@ -1058,7 +1148,7 @@ test('pages agree with the report: tiles take in their whole part, the hero coun
     $ws = @(foreach ($it in @(@{ status = 'fail'; detail = 'Windows 10 Pro 22H2: support ended 14 October 2025' }, @{ status = 'warn'; variant = 'esu'; title = 'System only gets extended security fixes'; detail = 'Windows 10 Pro 22H2: main support ended 14 October 2025; getting extended updates until 13 October 2026' }, @{ status = 'warn'; variant = 'esu'; detail = '' },
       @{ status = 'warn'; title = 'System stops getting security fixes soon'; detail = 'Windows 11 Pro 23H2: support ends 10 November 2026' }, @{ status = 'pass'; detail = 'x' }, @{ status = 'unknown'; detail = 'x' })) { Get-QacWindowsSupport @{ sections = @(@{ key = 'system'; items = @((@{ id = 'os-support' } + $it)) }) } })
     $ws += Get-QacWindowsSupport $null
-    ConvertTo-Json -Compress -Depth 8 -InputObject @{ tiles = $tiles; disk = $disk; hero = $hero; real = $real; att = @($m.attention).Count; steps = $steps; home = $homeTexts; rep = $rep; screen = $screen; chg = $chg; ws = $ws }`, { QAC_T_CASES: JSON.stringify(cases), QAC_T_STORAGE: JSON.stringify(storage) });
+    ConvertTo-Json -Compress -Depth 8 -InputObject @{ tiles = $tiles; disk = $disk; hero = $hero; real = $real; att = @($m.attention).Count; steps = $steps; home = $homeTexts; screen = $screen; chg = $chg; ws = $ws }`, { QAC_T_CASES: JSON.stringify(cases), QAC_T_STORAGE: JSON.stringify(storage) });
   const chip = { pass: 'Good', warn: 'Needs a look', fail: 'To fix' };
   const rank = { fail: 3, warn: 2, pass: 1 };
   const good = { system: 'Up to date', security: 'Antivirus and firewall on' };
@@ -1110,12 +1200,8 @@ test('pages agree with the report: tiles take in their whole part, the hero coun
     pending: 'Updates were waiting at the last check',
     nothing: 'Nothing was waiting at the last check' });
   assert.ok(out.home.includes('Nothing was waiting at the last check') && !out.home.includes('Updates were waiting at the last check'), 'Home: a browser that can no longer be updated is no update waiting');
-  assert.match(out.rep, /^GUARD & GUIDE\r\n/);
-  assert.doesNotMatch(out.rep, /UPDATER|Held down by/);
-  assert.match(out.rep, /1 thing needs your attention\. The score is held back most by this: T\./);
   for (const want of ['Consider removing it. Not needed.', 'Check that you want it. Lets someone control the computer.', 'Update it. Old and unsafe.']) {
     assert.ok(out.screen.includes(want), 'screen: ' + want + ': ' + out.screen.join(' | '));
-    assert.ok(out.rep.replace(/\r\n\s+/g, ' ').includes(want), 'saved report: ' + want);
   }
   assert.deepEqual(out.ws, ['no', 'esu|13 October 2026', 'esu', 'ending|10 November 2026', 'yes', '', ''], 'the report\'s support state for the Updates page');
   assert.ok(/^Down by 5 since your check on /.test(out.chg[0]) && /^The same score since your check on /.test(out.chg[1]) && /^Better by 5 since your check on /.test(out.chg[2]), out.chg.join(' | '));
@@ -1126,15 +1212,16 @@ test('pages agree with the report: tiles take in their whole part, the hero coun
 // left as they are by choice; a newer Windows is never "Up to date"; the Storage tile takes in a slow
 // spinning drive; what changed says "Fixed:" and counts only programs (not the Office or drivers
 // steps); Home's step 2 counts a newer Windows to install and program updates not looked for, and
-// never says "nothing" as if all were well when Windows gets no fixes; the saved report marks what is
-// not known as the screen does; the Updates page gets the report's Windows 11 verdict.
-test('pages follow the report: Programs and Storage tiles, a newer Windows, "Fixed:", Home step 2, not known in the saved report, the Windows 11 verdict', { skip, timeout: 150000 }, () => {
+// never says "nothing" as if all were well when Windows gets no fixes; the Updates page gets the report's
+// Windows 11 verdict.
+test('pages follow the report: Programs and Storage tiles, a newer Windows, "Fixed:", Home step 2, the Windows 11 verdict', { skip, timeout: 150000 }, () => {
   const out = withPages(lookLoad + `
     function Get-Tile($Model, [int]$N) { $q = New-Object Windows.Controls.StackPanel; Add-QacGlance $q $Model; $script:texts.Clear(); Read-QacPage $q.Children[0].Children[$N]; return ,@($script:texts) }
     function New-M($sections) { @{ score = 80; grade = 'B'; lastChecked = '2026-12-13T10:00:00Z'; sections = @($sections); programs = @{ flagged = @() } } }
     $bad3 = @(@{ id = 'pups'; status = 'warn'; title = 'Unwanted programs found' }, @{ id = 'unusual-apps'; status = 'warn'; title = 'Unusual programs to ask about' }, @{ id = 'old-software'; status = 'fail'; title = 'Outdated, unsafe software found' }, @{ id = 'app-updates'; status = 'pass'; detail = 'No other programs to update' })
     $prog = [ordered]@{
       three = Get-Tile (New-M @(@{ key = 'software'; items = $bad3 })) 1
+      one = Get-Tile (New-M @(@{ key = 'software'; items = @($bad3[2], $bad3[3]) })) 1
       noWinget = Get-Tile (New-M @(@{ key = 'software'; items = @(@{ id = 'browsers'; status = 'pass' }) })) 1
       failed = Get-Tile (New-M @(@{ key = 'software'; items = @(@{ id = 'app-updates'; status = 'unknown'; detail = 'Not checked' }) })) 1
       ignored = Get-Tile (New-M @(@{ key = 'software'; items = @(@{ id = 'app-updates'; status = 'pass'; detail = 'Nothing to do (left as they are, by choice: Zoom)' }) })) 1
@@ -1161,8 +1248,6 @@ test('pages follow the report: Programs and Storage tiles, a newer Windows, "Fix
       notLooked = Get-QacUpdatesStep (New-H @($none))
       nothing = Get-QacUpdatesStep (New-H @($au, $none))
     }
-    $rm = @{ score = 59; grade = 'D'; headline = 'x'; lastChecked = '2026-12-13T10:00:00Z'; changes = $null; attention = @(); heldDownBy = @(); sections = @(@{ key = 'system'; title = 'System'; items = @(@{ id = 'a'; status = 'unknown'; title = 'Updates waiting to install'; detail = 'Unknown' }, @{ id = 'b'; status = 'info'; title = 'Newest system'; detail = 'x' }) }); programs = @{ flagged = @(); leftAlone = @() }; history = @() }
-    $rep = ConvertTo-QacReportText $rm
     function New-W($it) { @{ sections = @(@{ key = 'system'; items = @((@{ id = 'os-latest' } + $it)) }) } }
     $w11 = @((Get-QacWindows11 (New-W @{ status = 'warn'; detail = 'Windows 11 upgrade available (free)' })),
       (Get-QacWindows11 (New-W @{ status = 'warn'; variant = 'fixable'; detail = 'Windows 11 possible after a settings change: Secure Boot / UEFI not turned on' })),
@@ -1172,9 +1257,10 @@ test('pages follow the report: Programs and Storage tiles, a newer Windows, "Fix
       (Get-QacWindows11 (New-W @{ status = 'unknown'; detail = 'Windows 11 support unclear' })),
       (Get-QacWindows11 (New-W @{ status = 'pass'; detail = 'Yes (Windows 11 25H2)' })),
       (Get-QacWindows11 $null))
-    ConvertTo-Json -Compress -Depth 8 -InputObject @{ prog = $prog; sys = $sys; disk = $disk; chg = $chg; steps = $steps; rep = $rep; w11 = $w11 }`);
+    ConvertTo-Json -Compress -Depth 8 -InputObject @{ prog = $prog; sys = $sys; disk = $disk; chg = $chg; steps = $steps; w11 = $w11 }`);
   const show = (t) => t.join(' | ');
   assert.ok(out.prog.three.includes('3 things to look at'), 'the Programs tile counts what its part lists: ' + show(out.prog.three));
+  assert.ok(out.prog.one.includes('1 thing to fix') && out.prog.one.includes('To fix'), 'one that is to fix says so: ' + show(out.prog.one));
   for (const k of ['noWinget', 'failed']) assert.ok(out.prog[k].includes('Updates not checked') && out.prog[k].includes('Not known') && !out.prog[k].includes('All up to date'), k + ': ' + show(out.prog[k]));
   assert.ok(out.prog.ignored.includes('Nothing to do (some left as they are, by choice)') && !out.prog.ignored.includes('All up to date'), show(out.prog.ignored));
   assert.ok(out.prog.notAll.includes('No updates found') && !out.prog.notAll.includes('All up to date'), show(out.prog.notAll));
@@ -1191,8 +1277,6 @@ test('pages follow the report: Programs and Storage tiles, a newer Windows, "Fix
     noFixes: 'Nothing was waiting, but this Windows no longer gets security fixes',
     notLooked: 'Some updates could not be checked last time',
     nothing: 'Nothing was waiting at the last check' });
-  assert.match(out.rep, /\[\?\]\s+Updates waiting to install/, 'not known, as the screen says it');
-  assert.match(out.rep, /\[i\]\s+Newest system/);
   assert.deepEqual(out.w11, ['yes', 'fixable|Secure Boot / UEFI not turned on', 'fixable|running in legacy BIOS mode (UEFI with Secure Boot needed)',
     'no|processor is not on Microsoft\'s supported list', 'no|no TPM 2.0 security chip found (it may be turned off in the startup settings)', 'unknown', '', '']);
 });
@@ -1216,7 +1300,7 @@ test('the window: a finished check moves on to the report only from the check pa
     function Reset-QacFollow { }
     function New-Part { @{ Text = ''; Visibility = 'Collapsed'; Content = ''; IsEnabled = $true } }
     function New-S([string]$Page) {
-      $dir = Join-Path $env:TEMP ('qacflow-' + [guid]::NewGuid()); [void](New-Item -ItemType Directory $dir); $file = Join-Path $dir 'scan.json'; Set-Content $file '{}'
+      $dir = Join-Path $env:TEMP ('qacflow-' + [guid]::NewGuid()); [void](New-Item -ItemType Directory $dir); $file = Join-Path $dir 'scan.json'; Set-Content $file '{}'; $script:dirs += @($dir)
       $S = @{ page = $Page; checking = $true; model = $null; reportFailed = $false; updatesStarted = $false; autoClose = $false; dialogMode = ''; navQuiet = $false
         child = @{ file = $file; done = @{ t = 'done' }; fatal = $null; stopped = $false; proc = $null; errTask = $null; step = '' } }
       foreach ($n in 'DlgTitle', 'DlgText', 'GradeScale', 'DlgNo', 'Overlay', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'ListCard', 'BtnStop', 'BtnRetry', 'BtnBackReport', 'UpdatesHost', 'UpdatesLock', 'CheckNote', 'CheckNoteText', 'BtnCheckNote') { $S[$n] = New-Part }
@@ -1248,6 +1332,9 @@ test('the window: a finished check moves on to the report only from the check pa
     # While a check runs, the update screens are greyed with a note.
     $S = New-S 'updates'; $S.updatesStarted = $true; Set-QacUpdatesLock; $r.lock = @([bool]$S.UpdatesHost.IsEnabled, [string]$S.UpdatesLock.Visibility)
     $S.checking = $false; Set-QacUpdatesLock; $r.unlock = @([bool]$S.UpdatesHost.IsEnabled, [string]$S.UpdatesLock.Visibility)
+    # Not opened yet: their page only says why they wait, and still takes the keyboard.
+    $S = New-S 'updates'; Set-QacUpdatesLock; $r.waits = @([bool]$S.UpdatesHost.IsEnabled, [string]$S.UpdatesLock.Visibility)
+    Remove-Item -LiteralPath $script:dirs -Recurse -Force -ErrorAction SilentlyContinue
     ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
   assert.deepEqual(out.fromCheck, ['overview']);
   assert.deepEqual(out.fromPw, [], 'a person on Passwords is left there (what they typed is kept)');
@@ -1267,10 +1354,11 @@ test('the window: a finished check moves on to the report only from the check pa
   assert.deepEqual(out.again, ['history']);
   assert.deepEqual(out.lock, [false, 'Visible']);
   assert.deepEqual(out.unlock, [true, 'Collapsed']);
+  assert.deepEqual(out.waits, [true, 'Collapsed']);
 });
 
 test('the window: checking always comes before updating (Start, Update now and Updates check first, unless checked in the last hour); after Start the report comes first, with "Your check is done" and Continue to updates; after Update now or Updates, straight on to the updates; stopped, it goes back to Home', { skip, timeout: 120000 }, () => {
-  const out = helpers(appFns(['Start-QacCheckThenUpdate', 'Clear-QacUpdates', 'Test-QacCheckedLately', 'Invoke-QacNav', 'Invoke-QacAction', 'Complete-QacCheck', 'Show-QacDialog', 'Close-QacDialog', 'Set-QacUpdatesLock']) + `
+  const out = helpers(appFns(['Start-QacCheckThenUpdate', 'Clear-QacUpdates', 'Test-QacUpdatesFresh', 'Test-QacCheckedLately', 'Invoke-QacNav', 'Invoke-QacAction', 'Complete-QacCheck', 'Show-QacDialog', 'Close-QacDialog', 'Set-QacUpdatesLock']) + `
     $script:shown = New-Object System.Collections.ArrayList
     function Show-QacCheckNote([string]$Text) { [void]$script:shown.Add('note:' + $Text) }
     function Show-Page([string]$Name) { $script:QS.page = $Name; [void]$script:shown.Add($Name) }
@@ -1279,13 +1367,14 @@ test('the window: checking always comes before updating (Start, Update now and U
     function Start-QacUpdates { [void]$script:shown.Add('start-updates') }
     function New-Part { @{ Text = ''; Visibility = 'Collapsed'; Content = ''; IsEnabled = $true } }
     function New-S([string]$Page, $LastAt) {
-      $dir = Join-Path $env:TEMP ('qacflow-' + [guid]::NewGuid()); [void](New-Item -ItemType Directory $dir); $file = Join-Path $dir 'scan.json'; Set-Content $file '{}'
+      $dir = Join-Path $env:TEMP ('qacflow-' + [guid]::NewGuid()); [void](New-Item -ItemType Directory $dir); $file = Join-Path $dir 'scan.json'; Set-Content $file '{}'; $script:dirs += @($dir)
       $S = @{ page = $Page; checking = $false; thenUpdate = $false; thenUpdateNav = ''; updatesStarted = $false; updateBusy = $false; autoClose = $false; dialogMode = ''; navQuiet = $false; historyDetail = $false
         child = @{ file = $file; done = @{ t = 'done' }; fatal = $null; stopped = $false; proc = $null; errTask = $null } }
       foreach ($n in 'Overlay', 'UpdatesHost', 'UpdatesLock') { $S[$n] = New-Part }
-      $script:lastAt = $LastAt; $script:QS = $S; $script:shown.Clear(); return $S
+      $script:lastAt = $script:saved = $LastAt; $script:QS = $S; $script:shown.Clear(); return $S
     }
-    function Get-QacLastCheckAt { return $script:lastAt }
+    function Get-QacLastCheckAt { if ($script:lastAt) { return $script:lastAt }; return $script:saved }
+    function Get-QacCheckList { if ($script:saved) { @{ at = $script:saved } } }
     $r = @{}
     # Start on Home, last check 3 days ago: the check first, marked to go on to the updates.
     $S = New-S 'home' (Get-Date).AddDays(-3); Invoke-QacAction 'start' ''; $r.start = @($script:shown); $r.startThen = @($S.thenUpdate, $S.thenUpdateNav)
@@ -1296,24 +1385,37 @@ test('the window: checking always comes before updating (Start, Update now and U
     # ...also when the report was read for more than an hour: still no second check.
     $script:lastAt = (Get-Date).AddHours(-2); $script:shown.Clear(); Invoke-QacAction 'next' ''; $r.nextLate = @($script:shown)
     # A first scan started from Updates also offers the current report.
-    $S = New-S 'checking' $null; $S.thenUpdate = $true; $S.thenUpdateNav = 'updates'; $S.checking = $true; Complete-QacCheck; $r.first = @($script:shown) + @([bool]$S.nextUpdates)
-    # With an earlier scan, Update now continues directly to the updates.
-    $S = New-S 'checking' $null; $S.model = @{score=70}; $S.thenUpdate = $true; $S.thenUpdateNav = 'updates'; $S.checking = $true; Complete-QacCheck; $r.afterUpd = @($script:shown); $r.afterUpdNext = [bool]$S.nextUpdates
+    $S = New-S 'home' $null; Invoke-QacNav 'updates'; $S.page = 'checking'; $script:shown.Clear(); Complete-QacCheck; $r.first = @($script:shown) + @([bool]$S.nextUpdates)
+    # With an earlier scan, Update now continues directly to the updates, also when its report was not made yet (no model).
+    $S = New-S 'overview' (Get-Date).AddDays(-3); Invoke-QacAction 'update' ''; $S.page = 'checking'; $script:shown.Clear(); Complete-QacCheck; $r.afterUpd = @($script:shown); $r.afterUpdNext = [bool]$S.nextUpdates
+    # ...and when no report can be made: the saved checks count, before and after this one.
+    $S = New-S 'home' $null; $script:saved = (Get-Date).AddDays(-3); Invoke-QacNav 'updates'; $S.page = 'checking'; $script:saved = Get-Date; Complete-QacCheck; $S.page = 'home'; Invoke-QacNav 'updates'; $r.noReport = @($script:shown)
     # Updates in the sidebar, never checked: the check first.
     $S = New-S 'home' $null; Invoke-QacNav 'updates'; $r.nav = @($script:shown)
     # The Updates page left open since a check 3 hours ago: that list is old. It goes, and the check comes first.
     $S = New-S 'home' (Get-Date).AddHours(-3); $S.updatesStarted = $true; $S.UpdatesHost.Content = 'old list'; Invoke-QacNav 'updates'; $r.stale = @($script:shown) + @("started=$($S.updatesStarted) page=$($S.UpdatesHost.Content)")
     # ...but never while updates run, and not in the hour after the check.
     $S = New-S 'home' (Get-Date).AddHours(-3); $S.updatesStarted = $true; $S.updateBusy = $true; $S.UpdatesHost.Content = 'at work'; Invoke-QacNav 'updates'; $r.busy = @($script:shown) + @($S.UpdatesHost.Content)
-    $S = New-S 'home' (Get-Date).AddMinutes(-20); $S.updatesStarted = $true; $S.UpdatesHost.Content = 'my choices'; Invoke-QacNav 'updates'; $r.kept = @($script:shown) + @($S.UpdatesHost.Content)
+    $S = New-S 'home' (Get-Date).AddMinutes(-20); $S.updatesStarted = $true; $S.updatesAt = (Get-Date).AddMinutes(-15); $S.UpdatesHost.Content = 'my choices'; Invoke-QacNav 'updates'; $r.kept = @($script:shown) + @($S.UpdatesHost.Content)
+    # The page left open for days, then Only check: Update now after it needs no second check, but the list from before goes.
+    $S = New-S 'overview' (Get-Date).AddMinutes(-20); $S.updatesStarted = $true; $S.updatesAt = (Get-Date).AddDays(-3); $S.UpdatesHost.Content = 'old list'; Invoke-QacAction 'update' ''; $r.oldList = @($script:shown) + @("started=$($S.updatesStarted) page=$($S.UpdatesHost.Content)")
+    # ...also while the next check runs: that list goes, and the cover over it.
+    $S = New-S 'home' $null; $S.checking = $true; $S.updatesStarted = $true; $S.updatesAt = (Get-Date).AddDays(-3); Set-QacUpdatesLock; $was = $S.UpdatesLock.Visibility; Invoke-QacNav 'updates'; $r.oldCover = @($script:shown) + @("$was, then started=$($S.updatesStarted) cover=$($S.UpdatesLock.Visibility)")
+    # The page itself left open for days: Updates pressed on it is no different. One made in the last hour stays.
+    $S = New-S 'updates' (Get-Date).AddDays(-3); $S.updatesStarted = $true; $S.updatesAt = (Get-Date).AddDays(-3); $S.UpdatesHost.Content = 'old list'; Invoke-QacNav 'updates'; $r.oldHere = @($script:shown) + @("started=$($S.updatesStarted) page=$($S.UpdatesHost.Content)")
+    $S = New-S 'updates' (Get-Date).AddMinutes(-70); $S.updatesStarted = $true; $S.updatesAt = (Get-Date).AddMinutes(-15); $S.UpdatesHost.Content = 'my choices'; Invoke-QacNav 'updates'; $r.keptHere = @($script:shown) + @($S.UpdatesHost.Content)
     # Their last page waits for an answer ("Restart now"): it is shown again, whatever is pressed.
     $script:UW = @{ finished = $true }
     $r.ended = @(foreach ($go in { Invoke-QacNav 'updates' }, { Invoke-QacAction 'start' '' }, { Invoke-QacAction 'update' '' }) { $S = New-S 'home' (Get-Date).AddHours(-3); $S.updatesStarted = $true; $S.UpdatesHost.Content = 'restart now'; & $go; @($script:shown) + @($S.UpdatesHost.Content) })
     $script:UW = $null
-    # Updates pressed again on its own page: another try (Start-QacUpdates decides).
+    # Updates pressed again on its own page, when they could not open: another try.
     $S = New-S 'updates' (Get-Date).AddMinutes(-20); Invoke-QacNav 'updates'; $r.again = @($script:shown)
-    # A check begun by Start that ends while another page is looked at: the card waits for the report.
-    $S = New-S 'settings' $null; $S.thenUpdate = $true; $S.thenUpdateNav = 'home'; $S.checking = $true; Complete-QacCheck; $r.elsewhere = @($script:shown) + @([string]$S.nextUpdates)
+    # A check begun by Start that ends while another page is looked at: the card waits for the report. On the
+    # Updates page they open, and the report does not say that they come next.
+    foreach ($page in 'settings', 'updates') { $S = New-S 'home' $null; Invoke-QacAction 'start' ''; $S.page = $page; $script:shown.Clear(); Complete-QacCheck; $r["on $page"] = @($script:shown) + @([string]$S.nextUpdates) }
+    # See the last report (Home) while a check runs: the report. After one that went wrong: that first.
+    $S = New-S 'home' $null; $S.checking = $true; Invoke-QacAction 'report' ''; $r.report = @($script:shown)
+    $S = New-S 'home' $null; $S.errorUnseen = $true; Invoke-QacAction 'report' ''; $r.report += @($script:shown)
     # Update now on the report, checked 20 minutes ago: straight to the updates.
     $S = New-S 'overview' (Get-Date).AddMinutes(-20); Invoke-QacAction 'update' ''; $r.lately = @($script:shown)
     # Checked 2 hours ago: the check first again.
@@ -1326,6 +1428,7 @@ test('the window: checking always comes before updating (Start, Update now and U
     $S = New-S 'checking' $null; $S.checking = $true; Complete-QacCheck; $r.only = @($script:shown)
     # A training tile opens its page; nothing else can be asked for that way.
     $S = New-S 'home' $null; Invoke-QacAction 'page' 'lessons'; Invoke-QacAction 'page' 'settings'; $r.tiles = @($script:shown)
+    Remove-Item -LiteralPath $script:dirs -Recurse -Force -ErrorAction SilentlyContinue
     ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
   assert.deepEqual(out.start, ['check:home']);
   assert.deepEqual(out.startThen, [true, 'home']);
@@ -1337,13 +1440,20 @@ test('the window: checking always comes before updating (Start, Update now and U
   assert.deepEqual(out.afterUpd, ['updates'], 'after Update now or Updates, straight on to the updates');
   assert.deepEqual(out.first, ['overview', true]);
   assert.equal(out.afterUpdNext, false);
+  assert.deepEqual(out.noReport, ['check:updates', 'updates', 'updates']);
   assert.deepEqual(out.nav, ['check:updates'], 'Updates checks first');
   assert.deepEqual(out.stale, ['check:updates', 'started=False page='], 'an old list of updates never opens again without a check');
   assert.deepEqual(out.busy, ['updates', 'at work'], 'updates that run are shown, never taken away');
   assert.deepEqual(out.kept, ['updates', 'my choices'], 'in the hour after the check, what was chosen is still there');
+  assert.deepEqual(out.oldList, ['updates', 'started=False page='], 'an old list goes also when the computer was just checked');
+  assert.deepEqual(out.oldCover, ['updates', 'Visible, then started=False cover=Collapsed'], 'and while a check runs');
+  assert.deepEqual(out.oldHere, ['check:updates', 'started=False page='], 'and when Updates is pressed on the page left open');
+  assert.deepEqual(out.keptHere, ['start-updates', 'my choices']);
   assert.deepEqual(out.ended, ['updates', 'restart now', 'updates', 'restart now', 'updates', 'restart now'], 'the end of an update run is not thrown away');
-  assert.deepEqual(out.again, ['start-updates']);
-  assert.deepEqual(out.elsewhere, ['note:Your check is done.', 'True'], 'the page stays, and the report will have "Continue to updates"');
+  assert.deepEqual(out.again, ['updates']);
+  assert.deepEqual(out['on settings'], ['note:Your check is done.', 'True'], 'the page stays, and the report will have "Continue to updates"');
+  assert.deepEqual(out['on updates'], ['start-updates', 'False'], 'never "Continue to updates" while they run, or after');
+  assert.deepEqual(out.report, ['overview', 'checking']);
   assert.deepEqual(out.lately, ['updates'], 'checked in the last hour: no second check');
   assert.deepEqual(out.older, ['check:updates']);
   assert.deepEqual(out.running, ['updates']);
@@ -1354,11 +1464,11 @@ test('the window: checking always comes before updating (Start, Update now and U
   assert.match(app, /\$script:QacOnDone = \{[\s\S]*?Start-QacCheck \$true\s*\}/, 'the updates end with another check');
   assert.match(app, /page = 'home'/, 'the window opens on Home');
   assert.match(app, /Show-QacOverviewPage \$S\.ReportPanel \$S\.model \(\[bool\]\$S\.nextUpdates\)/);
-  assert.match(app, /if \(\$S\.thenUpdate -and \(\$S\.thenUpdateNav -eq 'home' -or \$null -eq \$S\.model\.score\)\) \{ \$S\.ChkSub\.Text = 'Step 1 of 2: when the check is done, you see your score, then the updates\. '/, 'after Start: the score, then the updates');
+  assert.match(app, /if \(\$S\.thenUpdate -and \$S\.scoreFirst\) \{ \$S\.ChkSub\.Text = 'Step 1 of 2: when the check is done, you see your score, then the updates\. '/, 'after Start: the score, then the updates');
   assert.match(app, /elseif \(\$S\.thenUpdate\) \{ \$S\.ChkSub\.Text = 'Step 1 of 2: when the check is done, the updates open\. '/, 'Update now and Updates: straight on');
   const pages = fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8');
-  assert.match(pages, /function Add-QacNextStep\(\$Panel\) \{[\s\S]*?'Your check is done'[\s\S]*?'Step 2 of 2: choose your updates\. Nothing is changed until you choose\.'[\s\S]*?New-QacButton 'Continue to updates' \$true 'next'/);
-  assert.match(pages, /if \(\$Next\) \{ Add-QacNextStep \$Panel \}\s*Add-QacHero/, 'above the score card');
+  assert.match(pages, /function Add-QacNextStep\(\$Panel, \[bool\]\$After = \$false\) \{[\s\S]*?'Your check is done'[\s\S]*?'Step 2 of 2: choose your updates\. Nothing is changed until you choose\.'[\s\S]*?New-QacButton 'Continue to updates' \$true 'next'/);
+  assert.match(pages, /if \(\$Next\) \{ Add-QacNextStep \$Panel \(\[bool\]\$Model\.changes\.afterUpdate\) \}\s*Add-QacHero/, 'above the score card');
 });
 
 test('the window: each past check is worked out once (the model cache), the window shows before the report is made, a reminder day is saved once the choosing stops, and a saved report says so', () => {
@@ -1647,8 +1757,8 @@ const sidebarLab = (body, env) => helpers(`Add-Type -AssemblyName PresentationFr
     foreach ($n in 'NavList', 'NavTraining', 'NavLessons', 'NavHome', 'SidebarGrid', 'BrandRow', 'BrandText', 'BrandTag', 'BrandLogo', 'RailStudio', 'NavScroll', 'Root', 'RailVersion', 'ContactCard', 'ContactName', 'ContactEmail', 'ContactMini', 'ContactNameBox', 'ContactEmailBox', 'BtnContactSave', 'BtnContactRemove', 'ContactNote') { $script:QS[$n] = $w.FindName($n) }
     $S = $script:QS
     function Get-Brush([string]$c) { return (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($c))) }
-    function Lay([double]$Wd, [double]$Ht) {
-      $S.win.ActualHeight = $Ht
+    function Lay([double]$Wd, [double]$Ht, [double]$Title = 0) {
+      $S.win.ActualHeight = $Ht + $Title
       $r = $w.Content
       foreach ($k in 1, 2) { $r.Measure((New-Object Windows.Size $Wd, $Ht)); $r.Arrange((New-Object Windows.Rect 0, 0, $Wd, $Ht)); $r.UpdateLayout(); $S.sidebarKey = $null; Update-QacSidebarFit }
       $r.Measure((New-Object Windows.Size $Wd, $Ht)); $r.Arrange((New-Object Windows.Rect 0, 0, $Wd, $Ht)); $r.UpdateLayout()
@@ -1665,6 +1775,15 @@ test('the sidebar: clear space between the name and the first page (a full windo
       $r['h' + $size[1]] = @{ gap = [Math]::Round((Top $S.NavHome) - $brandEnd, 1); navEnd = (Top $S.NavScroll) + $S.NavScroll.ActualHeight; card = (Top $S.ContactCard); cardEnd = (Top $S.ContactCard) + $S.ContactCard.ActualHeight
         version = (Top $S.RailVersion); versionEnd = (Top $S.RailVersion) + $S.RailVersion.ActualHeight; navShown = $S.NavScroll.ActualHeight }
     }
+    # As the window opens (39 of its height are its title bar and edges), with someone to ask.
+    $S.ContactName.Text = 'Pat Smith'; $S.contactText = 'pat@example.com'
+    Lay ($w.Width - 16) ($w.Height - 39) 39
+    $r.opens = @($S.NavScroll.ExtentHeight, $S.NavScroll.ViewportHeight)
+    # At any height from 700, with no one to ask, a short name and address, and long ones.
+    $r.bars = @(foreach ($c in @('', ''), @('Pat Smith', 'pat@example.com'), @('Alexandria Example-Thompson', ('alexandria.thompson.helpdesk@' + 'computers.example.com'))) {
+      $S.ContactName.Text = $c[0]; $S.contactText = $c[1]
+      for ($h = 700; $h -le 900; $h += 10) { Lay 1100 ($h - 39) 39; if ($S.NavScroll.ExtentHeight -gt $S.NavScroll.ViewportHeight) { $c[0] + ' at ' + $h } }
+    })
     ConvertTo-Json -Compress -Depth 4 -InputObject $r`);
   // A full window: 46 between them (it was 28, too close); a short one: 30 (it was 14).
   assert.ok(out.h900.gap >= 44, 'a full window: clear space under the name (' + out.h900.gap + ')');
@@ -1676,6 +1795,8 @@ test('the sidebar: clear space between the name and the first page (a full windo
     assert.ok(o.cardEnd <= o.version + 0.5 && o.cardEnd - o.card > 80, k + ': the card ends above the version line');
     assert.ok(o.versionEnd <= h, k + ': the version line is inside the window');
   }
+  assert.ok(out.opens[0] <= out.opens[1], 'as the window opens the whole list shows, without a scroll bar: ' + out.opens);
+  assert.deepEqual(out.bars, [], 'no scroll bar in a higher or lower window either');
   const xaml = fs.readFileSync(path.join(WIN, 'QacWindow.xaml.ps1'), 'utf8');
   assert.match(xaml, /<StackPanel x:Name="NavList" Margin="0,46,0,0">/, 'the window starts with the same space Update-QacSidebarFit gives a full window');
 });
@@ -1713,7 +1834,7 @@ test('Settings > About: a small button at the end of the footer line opens a box
     }
     $before = [string]$S.AboutOverlay.Visibility
     Show-QacAbout
-    $shown = [string]$S.AboutOverlay.Visibility
+    $shown = [string]$S.AboutOverlay.Visibility; $help = [Windows.Automation.AutomationProperties]::GetHelpText($S.BtnAboutClose)
     Read-Box $S.AboutOverlay
     Close-QacAbout
     $closed = [string]$S.AboutOverlay.Visibility
@@ -1722,12 +1843,13 @@ test('Settings > About: a small button at the end of the footer line opens a box
     $foot = @($line.Children | ForEach-Object { if ($_ -is [Windows.Controls.TextBlock]) { 'text:' + $_.Text } else { 'button:' + [string]$_.Content + '|' + [Windows.Automation.AutomationProperties]::GetAutomationId($_) + '|' + ($_.Style -eq $w.FindResource('Plain')) } })
     # Above the page and the sidebar, under the questions (so a question asked while it is open shows on top).
     $root = $w.Content; $kids = @($root.Children)
-    ConvertTo-Json -Compress -Depth 4 -InputObject @{ before = $before; shown = $shown; closed = $closed; texts = @($script:texts); buttons = @($script:buttons); images = $script:images
+    ConvertTo-Json -Compress -Depth 4 -InputObject @{ before = $before; shown = $shown; closed = $closed; help = $help; texts = @($script:texts); buttons = @($script:buttons); images = $script:images
       foot = @($foot); credit = @(foreach ($n in 'AboutMaker', 'AboutCredit') { [string]$w.FindName($n).HorizontalAlignment; [string]$w.FindName($n).TextAlignment; $w.FindName($n).Margin.Top }); span = [Windows.Controls.Grid]::GetColumnSpan($S.AboutOverlay); order = @([array]::IndexOf($kids, $S.AboutOverlay), [array]::IndexOf($kids, $S.Overlay)) }`);
   assert.equal(out.before, 'Collapsed', 'closed until About is pressed');
   assert.equal(out.shown, 'Visible');
   assert.equal(out.closed, 'Collapsed', 'Close closes it');
   assert.deepEqual(out.texts, ABOUT_WORDS, 'exactly these words, in this order');
+  assert.equal(out.help, ABOUT_WORDS.join('\n'), 'a screen reader says them with the button');
   assert.deepEqual(out.buttons, ['Close|AboutClose'], 'one button: Close');
   assert.equal(out.images, 1, 'the QAC badge');
   assert.deepEqual([...out.credit.slice(0, 2), ...out.credit.slice(3, 5)], Array(4).fill('Center'), 'the maker and the studio, each on a line by itself, centred');
@@ -1745,6 +1867,26 @@ test('Settings > About: a small button at the end of the footer line opens a box
   assert.match(app, /\$S\.BtnAboutClose\.Add_Click\(\{ Close-QacAbout \}\)/);
   assert.match(app, /'about' \{ Show-Page 'settings'; Update-SettingsPage; Show-QacAbout \}/, 'a picture of it: -PreviewScreen about');
   assert.match(app, /-PreviewScreen [^\r\n]*\|about\|/);
+});
+
+// In a small window, or with larger text, a box can have more words than room.
+test('About and the questions: the arrow and page keys scroll words that do not fit, from the button that has the focus; opened again, they start at the first line', { skip, timeout: 120000 }, () => {
+  const out = sidebarLab(appFns(['Show-QacDialog', 'Show-QacAbout']) + `
+    $h = (New-Object Windows.Interop.WindowInteropHelper $w).EnsureHandle()   # never shown
+    function Press($el, [string]$k) { $e = New-Object Windows.Input.KeyEventArgs ([Windows.Input.Keyboard]::PrimaryDevice, [Windows.Interop.HwndSource]::FromHwnd($h), 0, [Windows.Input.Key]$k); $e.RoutedEvent = [Windows.Input.Keyboard]::KeyDownEvent; $el.RaiseEvent($e); Lay 1100 420 }
+    foreach ($n in 'AboutOverlay', 'AboutVersion', 'BtnAboutClose', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgText', 'GradeScale', 'DlgNo', 'DlgYes') { $S[$n] = $w.FindName($n) }
+    $r = [ordered]@{}
+    foreach ($box in @('AboutOverlay', 'AboutScroll', 'BtnAboutClose', { Show-QacAbout }), @('Overlay', 'DlgScroll', 'DlgYes', { Show-QacDialog 'Stop?' ('Words that do not fit. ' * 60) 'Stop' '' })) {
+      $o = $w.FindName($box[0]); $sv = $w.FindName($box[1]); & $box[3]; Lay 1100 420
+      $r[$box[0]] = @($sv.ScrollableHeight) + @(foreach ($k in 'Down', 'Up', 'PageDown', 'PageUp', 'PageDown') { Press $w.FindName($box[2]) $k; $sv.VerticalOffset })
+      $o.Visibility = 'Collapsed'; & $box[3]; Lay 1100 420; $r[$box[0]] += $sv.VerticalOffset
+      $o.Visibility = 'Collapsed'
+    }
+    ConvertTo-Json -Compress -InputObject $r`);
+  for (const box of ['AboutOverlay', 'Overlay']) {
+    const [hidden, down, up, pageDown, pageUp, left, again] = out[box];
+    assert.ok(hidden > 0 && down > 0 && up === 0 && pageDown > down && pageUp === 0 && left > 0 && again === 0, box + ': ' + out[box]);
+  }
 });
 
 test('Settings > About: the version line says the release date in English whatever the language, or just the version when there is no good date', { skip, timeout: 120000 }, () => {
@@ -1802,7 +1944,9 @@ test('the update screens are in the QAC look: the app turns the theme on before 
 });
 
 const pageNames = ['home', 'home-first', 'overview', 'overview-first', 'history', 'history-detail', 'history-run', 'score', 'checking', 'checking-error', 'settings', 'updates', 'overview-failed', 'passwords', 'passwords-empty', 'ai', 'dialog'];
-test('each page of the window draws (pictures for a look; saved in the test folder)', { skip, timeout: 280000 }, () => {
+test('each page of the window draws (pictures for a look; saved in the test folder)', { skip, timeout: 280000 }, (t) => {
+  // (Connected from a phone, or not connected: then a picture can be blank.)
+  if (helpers('Add-Type -AssemblyName PresentationFramework; [int][Windows.SystemParameters]::PrimaryScreenWidth') < 1200) return t.skip('this screen is too small');
   const tmp = tmpDir('qac-pics-');
   try {
     for (const name of pageNames) {
@@ -1836,7 +1980,7 @@ test('the whole flow by real clicks (UI Automation): Home, Start (check, then th
     const win = path.join(tmp, 'unpacked');
     const pay = ps(['-File', path.join(ROOT, 'tools', 'qac-build', 'windows-payload.ps1'), '-Out', win]);
     assert.equal(pay.status, 0, pay.stdout + pay.stderr);
-    fs.copyFileSync(path.join(ROOT, 'apps', 'install', 'Install Guard and Guide ' + fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim() + '.exe'), path.join(win, 'Uninstall Guard and Guide.exe'));
+    fs.copyFileSync(path.join(ROOT, 'apps', 'install', 'Install Guard and Guide ' + fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim() + ' (not signed).exe'), path.join(win, 'Uninstall Guard and Guide.exe'));
     const inst = ps(['-File', path.join(win, 'qac', 'install', 'Install-QacWindows.ps1'), '-Unattended'], { env, timeout: 200000 });
     assert.equal(inst.status, 0, inst.stdout + inst.stderr);
     const exe = path.join(env.QAC_INSTALL_DIR, 'Guard and Guide.exe');
@@ -1873,14 +2017,16 @@ test('a real check runs from the program and is saved as checks\\<time>\\scan.js
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-// Every change of the score has a named cause on the changes card and in the saved report: a problem
+// Every change of the score has a named cause on the changes card: a problem
 // that got worse or better, a check left as it is by choice, one not counted this time or counted
 // again (the model's changes lists). Before, a score drop with only a worse problem showed no line.
 test('changes card: a score change always shows its cause (worse, better, left as they are, not in the score, now in the score)', { skip, timeout: 120000 }, () => {
   const Engine = require('../apps/core/app/engine.js');
   const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'samples', 'windows10-post.json'), 'utf8'));
-  const a = JSON.parse(JSON.stringify(base)); a.collectedAt = '2026-11-20T10:00:00Z'; a.updates.lastInstalled = '2026-09-20T10:00:00Z';
-  const b = JSON.parse(JSON.stringify(base)); b.collectedAt = '2026-12-20T10:00:00Z'; b.updates.lastInstalled = '2026-09-20T10:00:00Z';
+  // (Whether updates are waiting could not be asked: then only the date of the last one counts, over 45 days and over 120.)
+  Object.assign(base.updates, { lastInstalled: '2026-08-10T10:00:00Z', scanned: false });
+  const a = JSON.parse(JSON.stringify(base)); a.collectedAt = '2026-11-20T10:00:00Z';
+  const b = JSON.parse(JSON.stringify(base)); b.collectedAt = '2026-12-20T10:00:00Z';
   b.security.firewall = { enabled: null };
   const m = Engine.reportModel([{ at: a.collectedAt, scan: a }, { at: b.collectedAt, scan: b }], []);
   const c = m.changes;
@@ -1891,16 +2037,13 @@ test('changes card: a score change always shows its cause (worse, better, left a
     function Get-Card($ch) { $p = New-Object Windows.Controls.StackPanel; Add-QacChanges $p @{ changes = $ch }; $script:texts.Clear(); Read-QacPage $p; return ,@($script:texts) }
     $real = $env:QAC_T_REAL | ConvertFrom-Json
     $syn = $env:QAC_T_SYN | ConvertFrom-Json
-    $rep = ConvertTo-QacReportText @{ score = $real.score; grade = $real.grade; headline = 'x'; lastChecked = $real.lastChecked; changes = $real.changes; attention = @(); sections = @(); programs = @{ flagged = @(); leftAlone = @() }; history = @() }
-    ConvertTo-Json -Compress -Depth 6 -InputObject @{ real = (Get-Card $real.changes); syn = (Get-Card $syn); rep = $rep }`,
+    ConvertTo-Json -Compress -Depth 6 -InputObject @{ real = (Get-Card $real.changes); syn = (Get-Card $syn) }`,
   { QAC_T_REAL: JSON.stringify({ score: m.score, grade: m.grade, lastChecked: m.lastChecked, changes: c }), QAC_T_SYN: JSON.stringify(syn) });
   const show = (x) => x.join(' | ');
   for (const w of c.worse) assert.ok(out.real.includes('Worse: ' + w), 'a worse problem is named: ' + show(out.real));
   for (const n of c.notCounted) assert.ok(out.real.includes('Not in the score this time: ' + n), 'a check not counted is named: ' + show(out.real));
-  assert.ok(out.syn.includes('Better: Battery is worn') && out.syn.includes('Left as they are, by choice: Unwanted programs') && out.syn.includes('Now in the score: Firewall'), show(out.syn));
-  for (const w of c.worse) assert.ok(out.rep.includes('Worse: ' + w), 'the saved report names it too: ' + out.rep);
-  for (const n of c.notCounted) assert.ok(out.rep.includes('Not in the score this time: ' + n), out.rep);
+  assert.ok(out.syn.includes('Better, with more to do: Battery is worn') && out.syn.includes('Left as they are, by choice: Unwanted programs') && out.syn.includes('Now in the score: Firewall'), show(out.syn));
   // The Mac app uses the same words.
   const mac = fs.readFileSync(path.join(ROOT, 'apps', 'mac', 'src', 'QacPages.m'), 'utf8');
-  for (const w of ['Better: ', 'Now in the score: ', 'Worse: ', 'Left as they are, by choice: ', 'Not in the score this time: ']) assert.ok(mac.includes('@"' + w + '"'), 'the Mac says "' + w + '" too');
+  for (const w of ['Better, with more to do: ', 'Now in the score: ', 'Worse: ', 'Left as they are, by choice: ', 'Not in the score this time: ']) assert.ok(mac.includes('@"' + w + '"'), 'the Mac says "' + w + '" too');
 });

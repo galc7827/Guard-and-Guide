@@ -20,7 +20,7 @@ APP_NAME="Guard & Guide.app"
 OLD_NAMES=("QAC Mac Guardian" "QAC Mac Updater")
 BUNDLE_ID="com.qac.macupdater"
 LABEL="com.qac.macupdater.reminder"
-VERSION="2.8.3"
+VERSION="2.8.4"
 
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 SRC=$(cd "$HERE/../.." 2>/dev/null && pwd)
@@ -109,9 +109,10 @@ plist_value() {
   printf '%s' "$V"
 }
 
-# is_ours APP: true when APP is a real folder (not a link) and this app, by its bundle id.
+# is_ours APP: true when APP is a real folder (not a link) and this app, by its bundle id. What another
+# account installed may be closed to this one (as releases up to 2.8.3 are): then its name has to do.
 is_ours() {
-  [ -d "$1" ] && [ ! -L "$1" ] && [ "$(plist_value "$1" CFBundleIdentifier)" = "$BUNDLE_ID" ]
+  [ -d "$1" ] && [ ! -L "$1" ] && { [ ! -x "$1" ] || [ "$(plist_value "$1" CFBundleIdentifier)" = "$BUNDLE_ID" ]; }
 }
 
 # The app under an earlier name that is in Applications (the newest name first), if any.
@@ -184,21 +185,27 @@ Version $VERSION. Made by Craft and Logic Studio." "Cancel|$GO" "$GO") || exit 2
 
 # A reminder that waits for an answer closes (it is a process of the LaunchAgent; the app is not).
 [ -z "$QAC_AGENTS_DIR" ] && /bin/launchctl kill SIGTERM "gui/$(id -u)/$LABEL" > /dev/null 2>&1 && sleep 1
-# Close the app first if it is open (also under an earlier name).
+# open_in here|elsewhere APP: true when APP is open in this account, or in another one on this Mac (ps shows
+# the programs of every account).
+open_in() {
+  ps -axww -o uid= -o command= 2> /dev/null | IN="$1" PROGRAM="$2/Contents/MacOS/" ME=$(id -u) LC_ALL=C awk '
+    index($0, ENVIRON["PROGRAM"]) && ($1 == ENVIRON["ME"]) == (ENVIRON["IN"] == "here") { YES = 1 } END { exit !YES }'
+}
+# Close the app first if it is open (also under an earlier name). In another account this person can neither
+# see nor close it.
 for A in "$APP" "${OLD_APPS[@]}"; do
-  if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
+  open_in elsewhere "$A" && fail "$(basename "$A" .app) is open in another account on this Mac. Close it there, or restart the Mac, then open the installer again."
+  if open_in here "$A"; then
     /usr/bin/osascript - "$A" > /dev/null 2>&1 <<'OSA'
 on run argv
   tell application (item 1 of argv) to quit
 end run
 OSA
     for i in 1 2 3 4 5 6 7 8 9 10; do
-      /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1 || break
+      open_in here "$A" || break
       sleep 1
     done
-    if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
-      fail "$(basename "$A" .app) is open. Close it, then open the installer again."
-    fi
+    open_in here "$A" && fail "$(basename "$A" .app) is open. Close it, then open the installer again."
   fi
 done
 # The app: the prebuilt copy inside the installer, copied as it is so that its signature stays intact.
@@ -221,7 +228,10 @@ cannot_put() {
 }
 if command -v ditto > /dev/null 2>&1; then ditto "$PRE" "$NEW"; else cp -R "$PRE" "$NEW"; fi
 if [ $? -ne 0 ] || [ ! -d "$NEW" ]; then cannot_put; fi
-# A copy made on Windows has no permissions: the program file and the scripts inside must be able to run.
+# Every account on this Mac may open the app, and only this one may change it (a release is put together on
+# Windows, and its folders are closed to all but their owner). The program file and the scripts inside must
+# be able to run.
+chmod -R u=rwX,go=rX "$NEW"
 for X in "$NEW"/Contents/MacOS/*; do
   [ -f "$X" ] && chmod 755 "$X"
 done
@@ -237,6 +247,8 @@ fi
 if /usr/sbin/spctl --assess --type execute "$NEW" > /dev/null 2>&1; then
   /usr/bin/xattr -dr com.apple.quarantine "$NEW" > /dev/null 2>&1
 fi
+# An app that was locked (in the Finder, under Get Info) can be neither moved nor removed: unlock it.
+/usr/bin/chflags -R nouchg "$APP" "${OLD_APPS[@]}" 2> /dev/null
 # Swap in the new app, but keep the old one until the new one is really in place.
 if [ -e "$APP" ] && ! mv "$APP" "$OLD"; then
   rm -rf "$NEW"
@@ -302,6 +314,8 @@ REMINDER="$APP/Contents/Resources/qac/mac/reminder.sh"
 if [ "$(setting reminder)" = "false" ]; then
   /bin/bash "$REMINDER" off > /dev/null 2>&1
 elif ! /bin/bash "$REMINDER" on "$APP" "$DAY" "$(setting reminderEvery)" "$WDAY" > /dev/null 2>&1; then
+  # (macOS did not take it: it is off, and Settings shows it so)
+  sed 's/\("reminder" *: *\)true/\1false/' "$DATA/settings.json" > "$DATA/settings.tmp" && mv -f "$DATA/settings.tmp" "$DATA/settings.json"
   [ -n "$WARN" ] && WARN="$WARN
 
 "

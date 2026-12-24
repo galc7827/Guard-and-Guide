@@ -184,9 +184,9 @@ test('update step: a dry run of a plan says what it would run and saves nothing'
     const out = r.stdout;
     const order = ['Make a restore point', 'Remove CCleaner', 'Remove Wave Browser', 'Update Git', 'Install Windows updates'].map((s) => out.indexOf('  ' + s));
     assert.ok(order.every((i) => i > 0) && order.join() === order.slice().sort((a, b) => a - b).join(), 'tasks run in a safe order:\n' + out);
-    assert.match(out, /winget uninstall --id "Piriform\.CCleaner" --exact --silent --disable-interactivity/, 'winget knows CCleaner (it lists an update)');
+    assert.match(out, /winget uninstall --id "Piriform\.CCleaner" --exact --silent --disable-interactivity --scope machine\n/, 'winget knows CCleaner (it lists an update); as administrator, never by an entry that one account can change');
     assert.ok(!/Evil|calc/.test(out), 'nothing from the plan is run');
-    assert.match(out, /Remove jq\s+Dry run: would run winget uninstall --product-code "jqlang\.jq_Microsoft\.Winget\.Source_8wekyb3d8bbwe" --silent --disable-interactivity --accept-source-agreements\n/, 'a winget portable program: quietly, by its id');
+    assert.match(out, /Remove jq\s+Dry run: would run winget uninstall --product-code "jqlang\.jq_Microsoft\.Winget\.Source_8wekyb3d8bbwe" --silent --disable-interactivity --accept-source-agreements --scope machine\n/, 'a winget portable program: quietly, by its id');
     assert.match(out, /Remove Odd Portable\s+Dry run: would open its uninstaller on screen/, 'anything else after the id is not taken for a winget command');
     assert.match(out, /would run setup\.exe --uninstall --channel=stable --force-uninstall/, 'Chromium-style uninstaller, silently');
     assert.match(out, /would run msiexec\.exe \/x \{12345678-1234-1234-1234-123456789ABC\} \/qn \/norestart/, 'Windows Installer product, silently');
@@ -399,21 +399,24 @@ function core(lines, env) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 const LOST = 'This PC lost its internet connection. Connect it and run the update step again.';
+const CLOCK = 'The date or time on this PC looks wrong. Set it in Settings, under Time & language, then run the updates again.';
 const win = { skip: !onWindows && 'Windows only', timeout: 150000 };
 const RUN = "$U.Run = @{ id = 'r'; steps = @(); programs = @(); restartNeeded = $false; finishedAt = '' }";
 
 test('internet: checked with Windows\' test page, and connection error codes are said in words', win, () => {
   assert.deepEqual(core(['Test-Internet', "$env:QAC_NET_URL = '" + OFFLINE + "'", 'Test-Internet']), ['True', 'False']);
-  const codes = ['0x8024402C', '0x80072EE7', '0x80072EFD', '0x80072EE2', '0x80072F8F', '0x80240438', '0x80244010', '0x80244016', '0x80244017', '0x8024401C', '0x80244022', '-2147012889'];
-  const got = core(codes.map((c) => '(Get-ExitMeaning ([int]' + (c[0] === '-' ? c : "'" + c + "'") + ')).message'));
-  assert.deepEqual(got, codes.map(() => LOST));
+  const codes = ['0x8024402C', '0x80072EE7', '0x80072EFD', '0x80072EE2', '0x80240438', '0x8024401C', '-2147012889'];
+  // An answer of Microsoft's server, and a wrong clock, are no lost connection.
+  const server = ['0x80244010', '0x80244016', '0x80244017', '0x80244022'];
+  const got = core(codes.concat(server, '0x80072F8F').map((c) => '(Get-ExitMeaning ([int]' + (c[0] === '-' ? c : "'" + c + "'") + ')).message'));
+  assert.deepEqual(got, codes.map(() => LOST).concat(server.map((c) => 'It did not finish (code ' + c + ').'), CLOCK));
   // The Windows Update script says the same.
   const wu = path.join(ROOT, 'apps', 'core', 'collect', 'update', 'windows_update.ps1');
   const said = core(["$ast = [Management.Automation.Language.Parser]::ParseFile('" + wu + "', [ref]$null, [ref]$null)",
     "$fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-WuaCause' }, $true)",
     'Invoke-Expression $fn.Extent.Text',
-    "Get-WuaCause ([int]'0x80072EE7')"]);
-  assert.deepEqual(said, [LOST]);
+    "'0x80072EE7', '0x8024001F', '0x80246005', '0x80072F8F', '" + server.join("', '") + "' | ForEach-Object { '[' + (Get-WuaCause ([int]$_)) + ']' }"]);
+  assert.deepEqual(said, [LOST, LOST, LOST, CLOCK].concat(server.map(() => '')).map((x) => '[' + x + ']'));
 });
 
 // The Windows Update script, run whole with Windows Update stood in for: what it searches for, installs
@@ -496,6 +499,7 @@ test('Windows Update: only what Windows recommends is installed, drivers only wh
     "Run 'restart' @(" + long + "'0x80240016'))",
     "Run 'unknown' @(" + long + "'0x80070643'))",
     "$global:searchError = '0x80070422'; Run 'off' @(U 'One')",
+    "$global:searchError = '0x80240016'; Run 'restart first' @(U 'One')",
     "$global:searchError = '0x80072EE7'; Run 'offline' @(U 'One'); $global:searchError = ''",
     // A download that never ends, with the PC awake: the time awake counts, not the clock on the wall.
     "$global:stuck = $true; $global:aborted = $false; Run 'stuck' @(U 'One'); $global:stuck = $false; 'aborted=' + $global:aborted",
@@ -522,6 +526,7 @@ test('Windows Update: only what Windows recommends is installed, drivers only wh
   assert.deepEqual([got.restart.message, got.restart.restart], ['No update was installed. 2026-12 Cumulative Update for Windows...: Windows needs a restart first. Restart the PC, then run the updates again.', true]);
   assert.equal(got.unknown.message, 'No update was installed. 2026-12 Cumulative Update for Windows...: It did not install. Restart the PC, then run the updates again.');
   assert.equal(got.off.message, 'Windows Update could not check for updates. The Windows Update service is switched off on this PC. Ask someone you trust to switch it on, then run the updates again.');
+  assert.deepEqual([got['restart first'].message, got['restart first'].restart], ['Windows Update could not check for updates. Windows needs a restart first. Restart the PC, then run the updates again.', true]);
   assert.equal(got.offline.message, LOST);
   assert.match(got.stuck.message, /^No update was installed\. Windows Update took too long and was stopped\./);
   assert.ok(lines.includes('aborted=True'));
@@ -547,10 +552,12 @@ test('progress: winget\'s output gives the stage and how far the download is; ne
 });
 
 // Sets a task's skip, as a click in the window does, as soon as "ping -n <N>" is running (the stand-in
-// for a download or an installer), or for 0 two seconds from now.
-const SKIP_SOON = "function Skip-Soon($Task, [int]$N) { $k = [powershell]::Create(); [void]$k.AddScript({ param($t, $n)\r\n" +
-  "    if ($n -eq 0) { Start-Sleep -Seconds 2 } else { while (@(Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object { $_.CommandLine -match ('-n ' + $n + ' ') }).Count -eq 0) { Start-Sleep -Milliseconds 200 } }\r\n" +
-  "    $t.skip = 'skip' }).AddArgument($Task).AddArgument($N); [void]$k.BeginInvoke() }\r\n" +
+// for a download or an installer), with $Gone once it has ended again, or for 0 two seconds from now.
+const SKIP_SOON = "function Skip-Soon($Task, [int]$N, [bool]$Gone) { $k = [powershell]::Create(); [void]$k.AddScript({ param($t, $n, $gone)\r\n" +
+  "    $runs = { @(Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object { $_.CommandLine -match ('-n ' + $n + ' ') }).Count -gt 0 }\r\n" +
+  "    if ($n -eq 0) { Start-Sleep -Seconds 2 } else { while (-not (& $runs)) { Start-Sleep -Milliseconds 200 } }\r\n" +
+  "    while ($gone -and (& $runs)) { Start-Sleep -Milliseconds 200 }\r\n" +
+  "    $t.skip = 'skip' }).AddArgument($Task).AddArgument($N).AddArgument($Gone); [void]$k.BeginInvoke() }\r\n" +
   "function Left([int]$N) { Start-Sleep -Seconds 1; @(Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object { $_.CommandLine -match ('-n ' + $N + ' ') }).Count }\r\n" +
   "$ping = Join-Path $env:SystemRoot 'System32\\PING.EXE'; $cmd = Join-Path $env:SystemRoot 'System32\\cmd.exe'\r\n" +
   "function T { @{ stage = 'Download'; skip = ''; newsAt = $null } }";
@@ -593,13 +600,15 @@ test('skip and time limit for a program of one account: winget is stopped with i
     '$env:ProgramData = $dir',
     "function Register-ScheduledTask { param($TaskName, $Description, $Action, $Principal, $Settings, $ErrorAction) $script:task = $Action; 'limit=' + $Settings.ExecutionTimeLimit + ' ' + $Description | Out-File (Join-Path $dir 'task.txt') }",
     'function Start-ScheduledTask { param($TaskName, $ErrorAction) $script:proc = Start-Process $script:task.Execute $script:task.Arguments -PassThru; [void]$script:proc.Handle; $script:at = Get-Date }',
-    "function Get-ScheduledTaskInfo { param($TaskName, $ErrorAction) @{ LastRunTime = $script:at; LastTaskResult = $(if ($script:proc.HasExited) { $script:proc.ExitCode } else { 267009 }) } }",
-    "function Get-ScheduledTask { param($TaskName, $ErrorAction) @{ State = $(if ($script:proc.HasExited) { 'Ready' } else { 'Running' }) } }",
+    '$slow = 0; function Ended { $script:proc.HasExited -and [DateTime]::Now -ge $script:proc.ExitTime.AddSeconds($script:slow) }',
+    "function Get-ScheduledTaskInfo { param($TaskName, $ErrorAction) @{ LastRunTime = $script:at; LastTaskResult = $(if (Ended) { $script:proc.ExitCode } else { 267009 }) } }",
+    "function Get-ScheduledTask { param($TaskName, $ErrorAction) @{ State = $(if (Ended) { 'Ready' } else { 'Running' }) } }",
     'function Unregister-ScheduledTask { [CmdletBinding(SupportsShouldProcess)] param($TaskName) }; function Stop-ScheduledTask { param($TaskName, $ErrorAction) Stop-Process -Id $script:proc.Id -Force -ErrorAction $ErrorAction }',
     "foreach ($c in 'Register', 'Start', 'Get', 'Unregister', 'Stop') { if ((Get-Command ($c + '-ScheduledTask')).Source) { throw 'a real task command' } }",
     "$t = T; Skip-Soon $t 81; $r = Invoke-AsUser $ping '-n 81 127.0.0.1' 120 '' $t",
     "'download: skipped={0} left={1}' -f $r.skipped, (Left 81)",
-    "$t = T; Skip-Soon $t 12; $r = Invoke-AsUser $cmd '/c ping -n 12 127.0.0.1 & exit 5' 120 '' $t",
+    // (Skipped when its installer has ended and it only finishes up itself, on a busy PC: the task still runs 12 seconds after its program ended.)
+    "$slow = 12; $t = T; Skip-Soon $t 11 $true; $r = Invoke-AsUser (Join-Path $PSHOME 'powershell.exe') '-NoProfile -Command \"ping -n 11 127.0.0.1; Start-Sleep 6; exit 5\"' 120 '' $t; $slow = 0",
     "'installer: skipped={0} code={1}' -f $r.skipped, $r.code",
     "$r = Invoke-AsUser $cmd '/c ping -n 82 127.0.0.1' 15 '' (T)",
     "'limit: timedOut={0} code=[{1}] left={2}' -f $r.timedOut, $r.code, (Left 82)",
@@ -608,7 +617,7 @@ test('skip and time limit for a program of one account: winget is stopped with i
     "$t = T; Skip-Soon $t 0; $r = Invoke-AsUser (Join-Path $env:SystemRoot 'System32\\wscript.exe') ('//B \"' + (Join-Path $dir 'wait.vbs') + '\"') 120 '' $t",
     "'on screen: skipped={0} open={1}' -f $r.skipped, (-not $script:proc.HasExited)",
     'Stop-Process -Id $script:proc.Id -Force',
-    "'folders left: ' + @(Get-ChildItem $dir -Directory -Filter 'QacCore-*').Count",
+    "'folders left: ' + @(Get-ChildItem $dir -Directory -Filter 'GuardAndGuide-update-*').Count",
     "Get-Content (Join-Path $dir 'task.txt')"]);
   assert.deepEqual(got, ['download: skipped=True left=0', 'installer: skipped=False code=5', 'limit: timedOut=True code=[] left=0', 'on screen: skipped=True open=True', 'folders left: 0',
     'limit=PT0S One update, started by Guard & Guide. It is removed when the update is done.']);
@@ -616,7 +625,7 @@ test('skip and time limit for a program of one account: winget is stopped with i
 
 test('time limits and sleep: the hours a PC slept do not count, and it stays awake while the updates run', win, () => {
   // Windows' own calls stood in for: a processor that lacks everything, and the awake requests noted.
-  const r = psFile("Add-Type -TypeDefinition 'namespace QacCore { public static class Native { public static string Asked = \"\"; public static bool IsProcessorFeaturePresent(uint f) { return false; } public static uint SetThreadExecutionState(uint f) { Asked += f.ToString(\"X\") + \" \"; return 1; } } }'\r\n" +
+  const r = psFile("Add-Type -TypeDefinition 'namespace QacCore { public static class Native { public static string Asked = \"\"; public static bool IsProcessorFeaturePresent(uint f) { return false; } public static uint SetThreadExecutionState(uint f) { Asked += f.ToString(\"X\") + \" \"; return 1; } public static void StayAwakeFor(int m) { Asked += \"for \" + m; } } }'\r\n" +
     coreInit(os.tmpdir()) + ['$U.DataDir = $null; $U.SignedIn = @{}',
     // The clock jumps three hours ahead a moment after the start, as after a sleep.
     '$script:looks = 0',
@@ -628,10 +637,11 @@ test('time limits and sleep: the hours a PC slept do not count, and it stays awa
     "function New-VerifiedRestorePoint($D) { @{ ok = $true; message = 'Made during ' + [QacCore.Native]::Asked; help = '' } }",
     "$tasks = Get-PlanTasks @{ restorePoint = $true } @{}; [void](Invoke-Plan $tasks @{} $null)",
     "$tasks[0].detail; 'after: ' + [QacCore.Native]::Asked.Trim()",
+    "function Test-FirmwareHold { $true }; [QacCore.Native]::Asked = ''; [void](Invoke-Plan $tasks @{} $null); 'firmware: ' + [QacCore.Native]::Asked",
     "'processor: {0} {1}' -f (Test-Sse42 17763), (Test-Sse42 19045)"].join('\r\n'));
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['timedOut=False code=0 later=True', 'Made during 80000001', 'after: 80000001 80000000',
-    'processor: True False'], 'a Windows 10 before version 2004 cannot say what its processor has, so nothing is held against it');
+    'firmware: 80000001 80000000 for 60', 'processor: True False'], 'a Windows 10 before version 2004 cannot say what its processor has, so nothing is held against it');
 });
 
 test('skip menu: the two choices for a program, one for a system step', win, () => {
@@ -644,15 +654,28 @@ test('skip menu: the two choices for a program, one for a system step', win, () 
 test('program check: a failed check is never "up to date"; parts of Windows are not offered for removal', win, () => {
   const got = core([
     "Set-Content -Path (Join-Path $dir 'bad.cmd') -Value '@echo Failed when searching source; results will not be included: winget', '@exit /b 0' -Encoding ascii",
+    "Set-Content -Path (Join-Path $dir 'shut.cmd') -Value \"@echo Failed when opening source(s); try the 'source reset' command if the problem persists.\", '@exit /b -1978335212' -Encoding ascii",
+    "Set-Content -Path (Join-Path $dir 'de.cmd') -Value '@echo Fehler beim Durchsuchen der Quelle. Ergebnisse werden nicht einbezogen: winget', '@exit /b 0' -Encoding ascii",
     "Set-Content -Path (Join-Path $dir 'err.cmd') -Value '@exit /b 1' -Encoding ascii",
     "Set-Content -Path (Join-Path $dir 'none.cmd') -Value '@echo No installed package found matching input criteria.', '@exit /b 0' -Encoding ascii",
-    "foreach ($n in 'bad', 'err', 'none') { $U.Winget = Join-Path $dir ($n + '.cmd'); [string](Get-WingetUpdates).ok }",
+    "foreach ($n in 'bad', 'shut', 'de', 'err', 'none') { $U.Winget = Join-Path $dir ($n + '.cmd'); [string](Get-WingetUpdates).ok }",
     "$apps = @(@{ name = 'Microsoft Windows Application Compatibility Fix Database'; publisher = ''; canRemove = $true; scope = 'machine' },",
     "  @{ name = 'Some Fix'; publisher = ''; canRemove = $true; scope = 'machine'; system = (Test-SystemPart '%windir%\\System32\\sdbinst.exe -u \"x.sdb\"' '{1}.sdb') })",
     "foreach ($r in (Get-Choices $apps @() (Get-ProgramReview $apps))) { '{0}|{1}|{2}|{3}|{4}' -f $r.name, $r.canRemove, $r.suggested, $r.system, $r.lock }"]);
-  assert.deepEqual(got, ['False', 'False', 'True',
+  assert.deepEqual(got, ['False', 'False', 'False', 'False', 'True',
     'Microsoft Windows Application Compatibility Fix Database|False|False|True|Windows and other programs need it.',
     'Some Fix|False|False|True|Windows and other programs need it.']);
+});
+
+test('a winget from before 1.4 does not know --disable-interactivity: it lists and installs updates without it', win, () => {
+  const got = core([
+    "$U.Winget = Join-Path $dir 'old.cmd'",
+    "Set-Content $U.Winget '@echo off', ('echo %*>>\"' + $dir + '\\asked.txt\"'), 'set \"a=%*\"', 'if not \"%a:--disable-interactivity=%\"==\"%a%\" exit /b -1978335230', 'echo Name  Id       Version  Available', 'echo ----------------------------------', 'echo Git   Git.Git  2.55     2.56' -Encoding ascii",
+    "$r = Get-WingetUpdates; '{0}|{1}|{2}' -f $r.ok, $r.list[0].id, $r.list[0].available",
+    "'code ' + (Invoke-Winget @{ stage = 'Download'; skip = ''; newsAt = $null } 'upgrade --id Git.Git --silent --disable-interactivity' @{ asUser = $false } 60).code",
+    "Get-Content (Join-Path $dir 'asked.txt')"]);
+  const list = 'upgrade --source winget --accept-source-agreements', update = 'upgrade --id Git.Git --silent', quiet = ' --disable-interactivity';
+  assert.deepEqual(got, ['True|Git.Git|2.56', 'code 0', list + quiet, list, update + quiet, update]);
 });
 
 // The old Teams: Microsoft took its downloads away, but winget's catalog still lists 1.8, so its
@@ -709,6 +732,16 @@ test('the Updates page\'s ticks follow the report: Update only for what it says 
   assert.deepEqual(by['WinRAR 5.00 (64-bit)'], { kind: 'old', verdict: 'update', canUpdate: 'True', action: 'update' }, 'old software an update fixes: ticked, as the report says "update"');
   assert.deepEqual(by['Teams Machine-Wide Installer'], { kind: 'old', verdict: 'remove', canUpdate: 'False', action: 'keep' }, 'retired: never offered an update');
   assert.deepEqual(by.Git, { kind: '', verdict: '', canUpdate: 'True', action: 'update' });
+});
+
+// Every program a rule finds is marked, as in the report, not only the first.
+test('the Updates page marks every program of a kind the report asks about', win, () => {
+  const names = ['IObit Malware Fighter 11', 'IObit Uninstaller 13', 'PDF Hub', 'PDF Spark', 'TeamViewer', 'TeamViewer Host', 'Git'];
+  const got = core(["$apps = @(" + names.map((n) => "@{ name = '" + n + "'; publisher = 'x'; version = '1.0'; canRemove = $true; scope = 'machine' }").join(', ') + ")",
+    "$upd = @(@{ name = 'IObit Uninstaller 13'; id = 'IObit.Uninstaller'; version = '1.0'; available = '2.0' }, @{ name = 'TeamViewer Host'; id = 'TeamViewer.TeamViewer.Host'; version = '1.0'; available = '2.0' })",
+    "foreach ($r in (Get-Choices $apps $upd (Get-ProgramReview $apps))) { '{0}|{1}|{2}|{3}' -f $r.name, $r.kind, $r.verdict, $r.action }"]);
+  assert.deepEqual(got.sort(), ['Git|||keep', 'IObit Malware Fighter 11|pup|remove|keep', 'IObit Uninstaller 13|pup|remove|keep', 'PDF Hub|pup|remove|keep', 'PDF Spark|pup|remove|keep',
+    'TeamViewer Host|remote|ask|keep', 'TeamViewer|remote|ask|keep'].sort());
 });
 
 // The Updates page and the report agree on a program winget names differently: a name winget cut
@@ -796,7 +829,7 @@ test('Updates page system steps follow the report: Windows updates words, a reti
   const uw = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1'), 'utf8');
   assert.match(uw, /\$wuDesc = 'Security fixes and other updates Microsoft recommends for this PC\.'/);
   assert.match(uw, /if \(\$Facts\.support -eq 'no'\) \{ \$wuDesc = 'Updates and drivers from Microsoft\. This Windows no longer gets security fixes\.' \}/, 'no security fixes promised by a Windows that gets none');
-  assert.match(uw, /if \(\$Facts\.office -and \$Facts\.officeRetired\) \{[^}]*'Microsoft Office' 'This version no longer gets security fixes, so there is nothing to update\.[^']*' \$false \$true/, 'a retired Office\'s step starts off and says why');
+  assert.match(uw, /if \(\$Facts\.office -and \$Facts\.officeRetired\) \{[^}]*'Microsoft Office' 'This version no longer gets security fixes, so there is nothing to update\. It still works: keep it until you move to a newer Office or Microsoft 365\.' \$false \$true/, 'a retired Office\'s step starts off and says why; nobody is told to remove what they paid for');
   assert.match(uw, /\$facts\.officeRetired = Test-OfficeRetired \$rows/);
   const run = fs.readFileSync(UPDATE, 'utf8');
   assert.match(run, /\$facts\.officeRetired = Test-OfficeRetired \$rows/);
@@ -930,18 +963,19 @@ test('ignore: what an earlier run ignored is preselected, and not suggested', wi
 test('"Don\'t suggest it again" and "Suggest it again" are kept at once, before any run and after one; a dry run keeps nothing', win, () => {
   const got = core([
     "function State { (@((Get-IgnoredPrograms).Keys) | Sort-Object) -join ',' }",
-    "function Saved { $j = Get-Content (Join-Path $dir 'update.json') -Raw | ConvertFrom-Json; ($j.runs | ForEach-Object { '' + $_.id + ':' + $_.dryRun + ':' + (@($_.programs | ForEach-Object { $_.name + '=' + $_.action }) -join ',') }) -join ' ; ' }",
+    "function Saved { $j = Get-Content (Join-Path $dir 'update.json') -Raw | ConvertFrom-Json; ($j.runs | ForEach-Object { ('' + $_.id -replace '^[0-9a-f]{32}', 'run') + ':' + $_.dryRun + ':' + $(if ($_.id -eq 'choices') { $_.startedAt }) + ':' + (@($_.programs | ForEach-Object { $_.name + '=' + $_.action }) -join ',') }) -join ' ; ' }; $U.CheckedAt = '2026-12-10T10:00:00Z'",
     "$git = @{ name = 'Git'; id = 'Git.Git' }; $vlc = @{ name = 'VLC'; id = '' }",
     "$U.DryRun = $true; Save-Choice $git 'ignore'; 'dry: ' + [IO.File]::Exists((Join-Path $dir 'update.json')); $U.DryRun = $false",
     "Save-Choice $git 'ignore'; Save-Choice $vlc 'ignore'; 'both: ' + (State)",
     "Save-Choice $git 'keep'; 'one: ' + (State); Saved",
-    // The first run takes them over, so the report knows them too.
+    // A run is saved after them, and a choice made after it is an entry of its own again: the report counts each from the check it was made on.
     "function New-VerifiedRestorePoint($D) { @{ ok = $true; message = 'Made a restore point'; help = '' } }; function Remove-StaleTasks {}; $U.SignedIn = @{}",
     "[void](Invoke-Plan (Get-PlanTasks @{ restorePoint = $true } @{}) @{} $null)",
-    "'run: ' + (State); (Saved) -replace '^[0-9a-f]{32}', 'run'",
-    "Save-Choice $git 'ignore'; Save-Choice $vlc 'keep'; 'after: ' + (State); (Saved) -replace '^[0-9a-f]{32}', 'run'"]);
-  assert.deepEqual(got, ['dry: False', 'both: git,git.git,vlc', 'one: vlc', 'choices:True:Git=ignore,VLC=ignore,Git=keep',
-    'run: vlc', 'run:False:Git=ignore,VLC=ignore,Git=keep', 'after: git,git.git', 'run:False:Git=ignore,VLC=ignore,Git=keep,Git=ignore,VLC=keep']);
+    "'run: ' + (State); Saved",
+    "Save-Choice $git 'ignore'; Save-Choice $vlc 'keep'; 'after: ' + (State); Saved"]);
+  const first = 'choices:True:2026-12-10T10:00:00Z:Git=ignore,VLC=ignore,Git=keep';
+  assert.deepEqual(got, ['dry: False', 'both: git,git.git,vlc', 'one: vlc', first,
+    'run: vlc', first + ' ; run:False::', 'after: git,git.git', first + ' ; run:False:: ; choices:True:2026-12-10T10:00:00Z:Git=ignore,VLC=keep']);
 });
 
 test('dates in update.json and the log are the same whatever the PC\'s calendar and time format', win, () => {
@@ -979,22 +1013,58 @@ test('an uninstaller other people could change is never run as administrator, al
     "Set-Content -Path (Join-Path $dir 'w.cmd') -Value ('@echo x>>\"' + $dir + '\\ran.txt\"'), '@exit /b 0' -Encoding ascii",
     "$U.Winget = Join-Path $dir 'w.cmd'; Copy-Item (Join-Path $env:SystemRoot 'System32\\where.exe') (Join-Path $dir 'uninstall.exe')",
     "'windows: ' + (Test-OpenToOthers (Join-Path $env:SystemRoot 'System32\\rundll32.exe')); 'own folder: ' + (Test-OpenToOthers (Join-Path $dir 'uninstall.exe'))",
-    "function Read-UninstallEntry($P) { @{ UninstallString = $script:line; QuietUninstallString = ''; InstallLocation = ''; DisplayIcon = ''; DisplayVersion = '1' } }",
+    "function Read-UninstallEntry($P) { @{ UninstallString = $script:line; QuietUninstallString = $script:quiet; InstallLocation = ''; DisplayIcon = ''; DisplayVersion = '1' } }",
     "function Invoke-Watched { throw 'it ran' }; function Wait-InstallerIdle($a, $b) {}",
     RUN,
-    "foreach ($x in @(('\"' + $dir + '\\uninstall.exe\" /S'), ('rundll32.exe \"' + $dir + '\\uninstall.exe\",Uninstall'), ('cmd.exe /c ' + $dir + '\\uninstall.exe'))) {",
-    "  $script:line = $x; $task = @((Get-PlanTasks @{ programs = @(@{ name = 'X'; id = 'x.y'; action = 'remove'; scope = 'machine'; key = 'k' }) } @{}) | Where-Object { $_.kind -ne 'restore' })[0]",
+    "$env:QAC_OPEN = $dir; [void](New-Item -ItemType Directory (Join-Path $dir 'a b')); Copy-Item (Join-Path $dir 'uninstall.exe') (Join-Path $dir 'a b\\un.exe'); 'un2.bat', 'lib.dll' | ForEach-Object { Set-Content (Join-Path $dir $_) 'x' }",
+    "foreach ($x in @(('\"' + $dir + '\\uninstall.exe\" /S'), ('rundll32.exe \"' + $dir + '\\uninstall.exe\",Uninstall'), ('cmd.exe /c ' + $dir + '\\uninstall.exe'),",
+    // Named in another way: a variable, other slashes, right behind a switch, spaces without quotes, inside a command, without .exe.
+    "    'cmd.exe /c %QAC_OPEN%\\uninstall.exe', ('cmd.exe /c \"' + $dir.Replace('\\', '/') + '/uninstall.exe /S\"'), ('rundll32.exe -f' + $dir + '\\uninstall.exe'), ('rundll32.exe ' + $dir + '\\a b\\un.exe,Uninstall'), ('powershell.exe -Command \"& ''' + $dir + '\\uninstall.exe''\"'), ($dir + '\\uninstall /S'),",
+    // winget would run its quiet command.
+    "    'rundll32.exe|\"%QAC_OPEN%\\uninstall.exe\" /S',",
+    // Without its folder (Windows then looks for it in others), without another ending, or not there now.
+    "    'toolremover.exe /S', 'rundll32.exe|toolremover /quiet', ('cmd.exe /c \"' + $dir + '\\un2\"'), ('rundll32.exe \"' + $dir + '\\lib\",Uninstall'), ('\"' + $dir + '\\gone\\uninstall.exe\" /S'))) {",
+    "  $script:line, $script:quiet = $x.Split('|'); $task = @((Get-PlanTasks @{ programs = @(@{ name = 'X'; id = 'x.y'; action = 'remove'; scope = 'machine'; key = 'k' }) } @{}) | Where-Object { $_.kind -ne 'restore' })[0]",
     "  Invoke-ProgramAction $task; $task.state + '|' + $task.detail",
     '}',
-    "'winget ran: ' + [IO.File]::Exists((Join-Path $dir 'ran.txt'))"]);
-  const no = 'failed|Its uninstaller is in a folder anyone on this PC can change, so this app does not run it. Remove it in Settings > Apps.';
-  assert.deepEqual(got, ['windows: False', 'own folder: True', no, no, no, 'winget ran: False']);
+    // An update may run the old version's uninstaller too.
+    "$task = @((Get-PlanTasks @{ programs = @(@{ name = 'X'; id = 'x.y'; action = 'update'; scope = 'machine'; key = 'k'; available = '2' }) } @{}) | Where-Object { $_.kind -ne 'restore' })[0]; Invoke-ProgramAction $task; $task.state + '|' + $task.detail",
+    "'winget ran: ' + [IO.File]::Exists((Join-Path $dir 'ran.txt'))",
+    // Windows' own programs, one that is gone from where only administrators can put it back, and winget's command, which this app starts from winget's own folder.
+    "foreach ($x in 'MsiExec.exe /X{12345678-1234-1234-1234-123456789ABC}', ('\"' + $env:ProgramFiles + '\\No Such Program\\uninstall.exe\" /S'), ('\"' + $env:SystemRoot + '\\System32\\where.exe\" steam://uninstall/1'), 'winget uninstall --product-code x.y') { Test-OpenUninstaller @{ UninstallString = $x } }",
+    "$U.Winget = $null; 'no winget: ' + (Test-OpenUninstaller @{ UninstallString = $x })"]);
+  const no = 'failed|Anyone on this PC could change its uninstaller, so this app does not run it. Remove it in Settings > Apps.';
+  assert.deepEqual(got, ['windows: False', 'own folder: True'].concat(Array(15).fill(no),
+    'attention|Anyone on this PC could change its uninstaller, which an update may run, so this app does not update it. Update it from inside the program, or from its maker\'s website.',
+    'winget ran: False', Array(4).fill('False'), 'no winget: True'));
+});
+
+// A made-up program without a window: it writes down where it was started and with what.
+const NOTES = "Add-Type -OutputType WindowsApplication -OutputAssembly $exe -TypeDefinition 'static class P { static void Main(string[] a) { System.IO.File.WriteAllText(System.Reflection.Assembly.GetExecutingAssembly().Location + \".txt\", string.Join(\"|\", a) + \"|\" + System.Environment.CurrentDirectory); } }'";
+
+test('an uninstaller on screen and Windows 11 setup are started directly: a program without administrator rights can change what Windows\' file types start', win, () => {
+  const got = core(["$exe = Join-Path $dir 'setup.exe'", NOTES,
+    "function Said { for ($i = 0; $i -lt 100 -and -not (Test-Path ($exe + '.txt')); $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 200; [IO.File]::ReadAllText($exe + '.txt').Replace($dir, 'DIR'); Remove-Item ($exe + '.txt') }",
+    "function Read-UninstallEntry($P) { @{ UninstallString = '\"' + $exe + '\" /remove \"a b\"'; QuietUninstallString = ''; InstallLocation = ''; DisplayIcon = ''; DisplayVersion = '1' } }",
+    'function Test-OpenToOthers($File) { $false }; function Wait-InstallerIdle($a, $b) {}; Set-Location $dir; [Environment]::CurrentDirectory = $dir',
+    RUN,
+    "$task = @((Get-PlanTasks @{ programs = @(@{ name = 'X'; action = 'remove'; scope = 'machine'; key = 'k' }) } @{}) | Where-Object { $_.kind -ne 'restore' })[0]",
+    "Invoke-ProgramAction $task; $task.state + '|' + $task.detail; Said",
+    "[Environment]::CurrentDirectory = $env:SystemRoot",
+    "foreach ($skip in $true, $false) { $t = @{ kind = 'win11'; title = 'x'; state = 'running'; detail = '' }; Start-Windows11Setup $t @{ kind = 'folder'; path = $dir; label = 'x' } $skip; $t.state + '|' + $t.opened; Said }"]);
+  assert.deepEqual(got, ['done|Removed', '/remove|a b|DIR', 'done|True', '/product|server|DIR', 'done|True', '|DIR']);
+  const update = path.join(path.dirname(CORE), 'update');
+  for (const f of [CORE].concat(fs.readdirSync(update).map((n) => path.join(update, n)))) {
+    const src = fs.readFileSync(f, 'utf8');
+    assert.doesNotMatch(src, /UseShellExecute = \$true|Start-Process/, f);
+    assert.equal((src.match(/UseShellExecute = \$false/g) || []).length, (src.match(/\[(System\.)?Diagnostics\.Process\]::Start\(|New-Object (System\.)?Diagnostics\.Process\r?\n/g) || []).length, f + ': every start');
+  }
 });
 
 test('open programs: only the program\'s own processes count, and "Close it for me" closes them', win, () => {
   const got = core([
     "$mk = { param($id, $n, $s) [pscustomobject]@{ ProcessId = $id; Name = $n; SessionId = $s; ExecutablePath = 'C:\\Apps\\EA\\' + $n } }",
-    "$all = @((& $mk 11 'EADesktop.exe' 1), (& $mk 12 'EABackgroundService.exe' 0), (& $mk 13 'EACefSubProcess.exe' 1), (& $mk 14 'EALocalHostSvc.exe' 1), (& $mk 15 'Link2EA.exe' 0))",
+    "$all = @((& $mk 11 'EADesktop.exe' 1), (& $mk 12 'EABackgroundService.exe' 0), (& $mk 13 'EACefSubProcess.exe' 1), (& $mk 14 'EALocalHostSvc.exe' 1), (& $mk 15 'Link2EA.exe' 0), (& $mk 16 'msedgewebview2.exe' 1))",
     "@(Select-AppProcesses $all 'C:\\Apps\\EA' @{ 12 = $true } | ForEach-Object { $_.Name }) -join ','",
     // A real program in its own folder, with a helper beside it.
     "$app = Join-Path $dir 'app'; [void](New-Item -ItemType Directory $app)",
@@ -1013,15 +1083,33 @@ test('open programs: only the program\'s own processes count, and "Close it for 
   assert.deepEqual(got, ['EADesktop.exe', '[]', 'True False True Closing My app...']);
 });
 
+// A stand-in for the Start menu, in the test's folder, and a shortcut in it. (Its program need not exist, only its folder.)
+const MENU = "$env:ProgramData = $dir; $chat = $env:ProgramFiles + '\\WindowsPowerShell\\Modules'\r\n" +
+  "function Add-Shortcut([string]$Name, [string]$Target, [string]$Data = $dir) { $m = $Data + '\\Microsoft\\Windows\\Start Menu\\Programs\\Chat'; [void][IO.Directory]::CreateDirectory($m)\r\n" +
+  "    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($m + '\\' + $Name + '.lnk'); $s.TargetPath = $Target; $s.Save() }";
+
+test('a program whose uninstall entry names no folder is found by its Start menu shortcut, also one of a single account', win, () => {
+  const got = core([MENU,
+    "function Get-ItemProperty($LiteralPath) { if ($LiteralPath -match 'ProfileList') { @{ ProfileImagePath = Join-Path $dir 'pat' } } else { [pscustomobject]@{ DisplayName = $script:name; UninstallString = 'MsiExec.exe /X{12345678-1234-1234-1234-123456789ABC}' } } }",
+    // The longest name first: the shorter one leads into Windows' own folder, which is never a program's.
+    "Add-Shortcut 'Chat' (Join-Path $env:SystemRoot 'System32\\chat.exe'); Add-Shortcut 'Chat App' ($chat + '\\chat.exe'); Add-Shortcut 'Notes' (($env:ProgramFiles + '\\WindowsPowerShell\\notes.exe')) (Join-Path $dir 'pat\\AppData\\Roaming')",
+    "foreach ($sid in $null, 'S-1-5-21-1-2-3-1001') { foreach ($name in 'Chat App (64-bit)', 'Chat Apple', 'Notes 2') {",
+    "  $key = $(if ($sid) { 'Registry::HKEY_USERS\\' + $sid } else { 'HKLM:' }) + '\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\x'",
+    "  $name + ' [' + \"$(Get-ProgramFolder (Read-UninstallEntry @{ key = $key; sid = $sid }))\".Replace($env:ProgramFiles, 'PF') + ']' } }"]);
+  assert.deepEqual(got, ['Chat App (64-bit) [PF\\WindowsPowerShell\\Modules]', 'Chat Apple []', 'Notes 2 []', 'Chat App (64-bit) []', 'Chat Apple []', 'Notes 2 [PF\\WindowsPowerShell]']);
+});
+
 test('open programs: left alone, tried once more, then said so; another account\'s is never closed; browsers that update beside the running copy are not waited for', win, () => {
   const got = core([
     "Set-Content -Path (Join-Path $dir 'w.cmd') -Value ('@echo x>>\"' + $dir + '\\ran.txt\"'), '@exit /b 0' -Encoding ascii",
     "$U.Winget = Join-Path $dir 'w.cmd'; $U.VersionWaitSec = 0",
-    "function Read-UninstallEntry($P) { @{ DisplayVersion = $script:v; InstallLocation = ''; DisplayIcon = ''; UninstallString = '' } }",
-    "function Get-ProgramFolder($E) { 'C:\\Apps\\X' }; function Get-ProcessUser($Id) { 'Sam' }; function Wait-InstallerIdle($a, $b) {}",
+    // Its folder is known from its Start menu shortcut; the last one's from its entry, directly on the drive.
+    MENU, "Add-Shortcut 'Chat App' ($chat + '\\x.exe'); $where = ''",
+    "function Read-UninstallEntry($P) { @{ DisplayVersion = $script:v; InstallLocation = $script:where; DisplayIcon = ''; UninstallString = 'MsiExec.exe /X{12345678-1234-1234-1234-123456789ABC}'; DisplayName = 'Chat App (64-bit)' } }",
+    "function Get-ProcessUser($Id) { 'Sam' }; function Wait-InstallerIdle($a, $b) {}",
     // The two minutes have passed.
     'function Get-AwakeSeconds($Clock) { 500 }',
-    'function Get-AppProcesses($Folder) { $script:open }',
+    'function Get-AppProcesses($Folder) { if ($Folder -eq $chat) { $script:open } }',
     'function Close-AppProcesses($Folder) { throw "closed" }',
     '$here = [Diagnostics.Process]::GetCurrentProcess().SessionId',
     RUN,
@@ -1036,13 +1124,25 @@ test('open programs: left alone, tried once more, then said so; another account\
     "Attempt 'update' 'x.exe' $here",
     "Attempt 'update' 'x.exe' 99",
     "Attempt 'remove' 'chrome.exe' $here",
-    "Attempt 'update' 'chrome.exe' 99"]);
+    "Attempt 'update' 'chrome.exe' 99",
+    "Remove-Item (Join-Path $dir 'ran.txt'); $chat = $env:SystemDrive + '\\System Volume Information'; $where = $chat.Replace('\\', '/') + '/'; Attempt 'update' 'x.exe' $here"]);
   const again = ' It is tried again after the other programs. > attention|';
   assert.deepEqual(got, [
     'pending|It is open.' + again + 'It is open, so it was not updated. Quit it (it may be hidden next to the clock), then try again.|failed|ran=False',
     'pending|It is open for Sam.' + again + 'It is open for Sam, so it was not updated. Ask them to close it, then try again.|failed|ran=False',
     'pending|It is open.' + again + 'It is open, so it was not removed. Quit it (it may be hidden next to the clock), then try again.|failed|ran=False',
-    'attention|Its installer ran, but the version did not change. Try it again and answer anything it asks, or get the new version from its maker\'s website.|ran=True']);
+    'attention|Its installer ran, but the version did not change. Try it again and answer anything it asks, or get the new version from its maker\'s website.|ran=True',
+    'pending|It is open.' + again + 'It is open, so it was not updated. Quit it (it may be hidden next to the clock), then try again.|failed|ran=False']);
+});
+
+test('while a program waits for its second try, its line does not also tell the person to try again; an unexpected error says what to do first', win, () => {
+  const got = core([RUN, '$U.RestoreOk = $true',
+    "foreach ($m in $NetLostWords, $WG_MESSAGES['-1978335226'], $WG_MESSAGES['-1978335224'], 'It is open for J. Smith.') { $t = @{ kind = 'program'; state = 'running' }; $rec = @{}; [void](Request-Retry $t $rec 1 $m); $t.state + '|' + $t.detail; $rec.message -eq $m }",
+    "function Invoke-ProgramAction($Task) { $Task.rec = @{}; throw (New-Object Exception 'Outer', (New-Object Exception 'Out of memory')) }",
+    "$t = @{ kind = 'program'; title = 'Update X'; state = 'pending'; skip = '' }; Invoke-PlanTask $t @{}; $t.state + '|' + $t.detail; $t.rec.message -eq $t.detail"]);
+  const again = ' It is tried again after the other programs.';
+  assert.deepEqual(got, ['pending|This PC lost its internet connection.' + again, 'True', 'pending|Its installer reported an error.' + again, 'True', 'pending|The download failed.' + again, 'True',
+    'pending|It is open for J. Smith.' + again, 'True', 'failed|Something unexpected went wrong, so it was stopped. Run the updates again. Technical details: Out of memory', 'True']);
 });
 
 test('an installer that leaves the version unchanged asks for attention with a next step, not a restart', win, () => {
@@ -1060,6 +1160,23 @@ test('an installer that leaves the version unchanged asks for attention with a n
     '}']);
   assert.deepEqual(got, ['attention|EA app updates itself: open it and let it finish updating.',
     'attention|Its installer ran, but the version did not change. Try it again and answer anything it asks, or get the new version from its maker\'s website.']);
+});
+
+test('the window helper is told the folder of a program that is updated, never a whole drive or Windows\' own', win, () => {
+  const got = core([
+    "Set-Content -Path (Join-Path $dir 'w.cmd') -Value '@exit /b 0' -Encoding ascii",
+    "$U.Winget = Join-Path $dir 'w.cmd'; $U.VersionWaitSec = 0",
+    "function Read-UninstallEntry($P) { @{ DisplayVersion = '1'; InstallLocation = $script:x[0]; DisplayIcon = ''; UninstallString = $script:x[1] } }",
+    'function Get-InstalledPrograms { @() }; function Get-AppProcesses($Folder) { @() }; function Wait-InstallerIdle($a, $b) {}',
+    RUN,
+    // A folder directly on the drive that every PC has; with other slashes; from its uninstaller; none.
+    "$one = $env:SystemDrive + '\\System Volume Information'",
+    "foreach ($x in @(('\"' + $one + '\\\"'), ''), @($one.Replace('\\', '/'), ''), @('D:\\', ('\"' + $env:ProgramFiles + '\\WindowsPowerShell\\Modules\\unins000.exe\"')), @(($env:SystemDrive + '\\Users\\'), 'MsiExec.exe /X{12345678-1234-1234-1234-123456789ABC}')) {",
+    "  $task = @((Get-PlanTasks @{ programs = @(@{ name = 'X'; id = 'x.y'; action = 'update'; scope = 'machine'; key = 'k'; available = '2' }) } @{}) | Where-Object { $_.kind -ne 'restore' })[0]",
+    '  [QacCore.Front]::End(); Invoke-ProgramAction $task',
+    "  '[' + [QacCore.Front].GetField('homes', 'NonPublic,Static').GetValue($null).Replace($env:ProgramFiles.ToLowerInvariant(), 'PF').Replace($one.ToLowerInvariant(), 'ONE') + ']'",
+    '}']);
+  assert.deepEqual(got, ['[ONE\\|]', '[ONE\\|]', '[PF\\windowspowershell\\modules\\|]', '[]']);
 });
 
 test('winget says there is nothing to install: up to date only when it is; an installer\'s own error is said as one', win, () => {
@@ -1108,22 +1225,66 @@ test('Windows 11: the same answer as the app\'s engine, and an unsupported PC is
     ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, false], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', false, '', 8, 250, false],
     ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '1.2', 8, 250, false], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 2, 32, true],
     ['AMD Ryzen 5 1600 Six-Core Processor', true, '2.0', 16, 500, false], ['AMD Ryzen 7 5800X', true, '2.0', 16, 500, false],
-    ['Intel(R) Xeon(R) CPU E5-1650', true, '2.0', 16, 500, false], ['Intel(R) Core(TM)2 Duo CPU E8400', true, '2.0', 8, 500, false]];
-  const want = cases.map(([cpu, present, version, ramGB, diskSizeGB, legacy]) => E.win11Eligibility({
-    win11: { indicators: [] }, security: { tpm: { present, version } }, device: { cpu, ramGB, firmwareMode: legacy ? 'Legacy BIOS' : 'UEFI' }, storage: { system: { diskSizeGB } } }).verdict);
-  const got = core(cases.map(([cpu, present, version, ram, disk, legacy]) => "(Get-Win11Eligibility '" + cpu + "' $" + present + " '" + version + "' " + ram + ' ' + disk + ' $' + legacy + ' @()).verdict'));
-  assert.deepEqual(got, want);
+    ['Intel(R) Xeon(R) CPU E5-1650', true, '2.0', 16, 500, false], ['Intel(R) Core(TM)2 Duo CPU E8400', true, '2.0', 8, 500, false],
+    // Celerons and Pentiums that Windows 11 supports; Windows' own answers, one for each release: the newest release counts.
+    ['Intel(R) Celeron(R) CPU 4205U @ 1.80GHz', true, '2.0', 4, 128, false, 'GE25H2=Green'], ['Intel(R) Pentium(R) CPU 5405U @ 2.30GHz', true, '2.0', 8, 128, false, 'GE25H2=Green'],
+    ['Intel(R) Celeron(R) CPU 4205U @ 1.80GHz', true, '2.0', 4, 128, false],
+    ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, false, 'NI23H2=Red:CpuFms', 'GE25H2=Green'], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, false, 'NI23H2=Green', 'GE25H2=Red:Memory'],
+    ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, false, 'UNV=Red:CpuFms', 'GE25H2=Green'],
+    // One from before the security chip (TPM) was turned on; and one that is still so.
+    ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, false, 'NI23H2=Red:TpmVersion'], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '1.2', 8, 250, false, 'NI23H2=Red:TpmVersion'],
+    // The same for Secure Boot, off and on now.
+    ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, false, 'NI23H2=Red:UefiSecureBoot'], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', true, '2.0', 8, 250, 'secure', 'NI23H2=Red:UefiSecureBoot'],
+    // No security chip found: turned off on a processor Windows 11 supports, unless Windows says otherwise.
+    ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', false, '', 8, 250, false, 'NI23H2=Red:TpmVersion'], ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', false, '', 8, 250, false, 'GE25H2=Red:Tpm,CpuFms'],
+    ['Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz', false, '', 16, 500, false]];
+  const parts = (x) => x.split(/[=:]/).concat('None');
+  // The verdict, then the reasons.
+  const said = (e) => [e.verdict].concat(e.blockers, e.fixable).join('; ');
+  const want = cases.map(([cpu, present, version, ramGB, diskSizeGB, boot, ...own]) => said(E.win11Eligibility({
+    win11: { indicators: own.map(parts).map(([key, upgEx, redReason]) => ({ key, upgEx, redReason })) }, security: { tpm: { present, version }, secureBoot: boot === 'secure' }, device: { cpu, ramGB, firmwareMode: boot === true ? 'Legacy BIOS' : 'UEFI' }, storage: { system: { diskSizeGB } } })));
+  const ask = ([cpu, present, version, ram, disk, boot, ...own]) => "$e = Get-Win11Eligibility '" + cpu + "' $" + present + " '" + version + "' " + ram + ' ' + disk + ' $' + (boot === true) +
+    ' @(' + own.map(parts).map(([key, upgEx, red]) => "@{ key = '" + key + "'; upgEx = '" + upgEx + "'; redReason = '" + red + "' }").join(', ') + ') $' + (boot === 'secure') + "; (@($e.verdict) + $e.reasons) -join '; '";
+  const answers = core(cases.map(ask)), got = answers.map((x) => x.split(';')[0]);
+  assert.deepEqual(answers, want);
+  assert.equal(answers.filter((x) => x === 'no; no TPM 2.0 security chip found (it may be turned off in the startup settings)').length, 2);
   assert.equal(got[0], 'no', 'the 7th-generation laptop');
+  assert.deepEqual(got.slice(9), ['yes', 'yes', 'unknown', 'yes', 'no', 'no', 'yes', 'no', 'fixable', 'yes', 'no', 'no', 'no']);
+  // The finer points of Microsoft's list of processors, a drive sold as 64 GB, and Windows' own "ready" before both.
+  const good = ['Intel(R) Core(TM) i7-7820X CPU @ 3.60GHz', 'Intel(R) Core(TM) i9-7900X CPU @ 3.30GHz', 'AMD Ryzen 7 2700X Eight-Core Processor', 'Snapdragon (TM) 850 @ 2.96 GHz'];
+  const bad = ['Intel(R) Core(TM) i7-7700K CPU @ 4.20GHz', 'AMD Ryzen 5 2400G with Radeon Vega Graphics', 'AMD Ryzen 5 2500U with Radeon Vega Mobile Gfx', 'AMD Ryzen 7 2800H with Radeon Vega Mobile Gfx', 'Snapdragon (TM) 835 @ 2.21 GHz'];
+  const finer = [].concat(good, bad).map((cpu) => [cpu, true, '2.0', 8, 250, false]).concat([[good[2], true, '2.0', 8, 57.6, false], [good[2], true, '2.0', 8, 50, false],
+    [good[2], true, '2.0', 8, 50, false, 'GE25H2=Green'], ['AMD Ryzen 5 1600 Six-Core Processor', true, '2.0', 8, 250, false, 'GE25H2=Green']]);
+  assert.deepEqual(core(finer.map(ask)).map((x) => x.split(';')[0]), [].concat(good.map(() => 'yes'), bad.map(() => 'no'), 'yes', 'no', 'yes', 'yes'));
   const titles = core(["foreach ($v in 'no', 'yes') { @((Get-PlanTasks @{ win11 = $true; programs = @() } @{ windows10 = $true; win11 = @{ label = 'x' }; win11Verdict = $v }) | Where-Object { $_.kind -ne 'restore' })[0].title }"]);
   assert.deepEqual(titles, ['Start the upgrade to Windows 11 (not officially supported on this PC, but it will be installed)', 'Start the upgrade to Windows 11']);
 });
 
-test('Windows 11 setup, which restarts the PC, is not started while a firmware update may still be finishing', win, () => {
+test('HP\'s update tool is installed where only administrators can change it, the place the driver step looks', win, () => {
+  const got = core(["$exe = Join-Path $dir 'winget.exe'", NOTES,
+    "$env:ProgramFiles = Join-Path $dir 'Program Files'; [Environment]::SetEnvironmentVariable('ProgramFiles(x86)', $env:ProgramFiles); $U.Winget = $exe; function Add-WingetLogs($a) {}",
+    "$t = @{ detail = ''; percent = $null }; Install-HpImageAssistant $t; [IO.File]::ReadAllText($exe + '.txt').Replace($dir, 'DIR').Split('|')[0..12]; $t.detail; Remove-Item ($exe + '.txt')",
+    "$tool = Join-Path $env:ProgramFiles 'HP\\HP Image Assistant'; [void][IO.Directory]::CreateDirectory($tool); Set-Content (Join-Path $tool 'HPImageAssistant.exe') ''",
+    "Install-HpImageAssistant $t; 'again: ' + [IO.File]::Exists($exe + '.txt')"]);
+  assert.deepEqual(got, ['install', '--id', 'HP.ImageAssistant', '--exact', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity',
+    '--override', '/s /e /f "DIR\\Program Files\\HP\\HP Image Assistant"', process.cwd(), 'Installing HP Image Assistant from HP.', 'again: False']);
+  assert.ok(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'update', 'vendor_driver_update.ps1'), 'utf8').includes("'HP\\HP Image Assistant\\HPImageAssistant.exe'"));
+});
+
+test('Windows 11 setup, which restarts the PC, is not started while a firmware update may still be finishing, also not by the next run', win, () => {
   const got = core([RUN, '$U.RestoreOk = $true',
     "function Start-Windows11Setup($Task) { Set-Task $Task 'done' 'started' }",
     "foreach ($hold in $true, $false) { $U.PowerHold = $hold; $t = @{ kind = 'win11'; title = 'Start the upgrade'; state = 'pending'; skip = '' }; Invoke-PlanTask $t @{}; $t.state + '|' + $t.detail }",
-    "($U.Run.steps | ForEach-Object { $_.key + '=' + $_.state }) -join ','"]);
-  assert.deepEqual(got, ['attention|Not started: a firmware update may still be finishing. Leave this PC on for at least an hour, restart it, then start the upgrade again.', 'done|Started', 'win11=attention']);
+    "($U.Run.steps | ForEach-Object { $_.key + '=' + $_.state }) -join ','",
+    // The next run: how many minutes ago the one before ended, and Windows started.
+    "$U.SignedIn = @{}; function Remove-StaleTasks {}; function New-VerifiedRestorePoint($D) { @{ ok = $true; message = 'Made'; help = '' } }",
+    "function Get-CimInstance { @{ LastBootUpTime = (Get-Date).AddMinutes(-$script:up) } }",
+    "foreach ($x in @(10, 300), @(70, 300), @(10, 5)) {",
+    "  $up = $x[1]; Write-SavedRuns @(@{ id = 'before'; finishedAt = (Format-Stamp ([DateTime]::UtcNow.AddMinutes(-$x[0])) 'yyyy-MM-ddTHH:mm:ssZ'); steps = @(@{ key = 'drivers'; state = 'attention'; message = 'Firmware update status is uncertain. Do not restart or turn off this PC. The update tool is still working.' }) })",
+    "  $facts = @{ windows10 = $true; win11 = @{ label = 'x' } }; $tasks = Get-PlanTasks @{ win11 = $true } $facts; $sync = @{}; [void](Invoke-Plan $tasks $facts $sync); $tasks[1].state + ' ' + $sync.powerHold",
+    '}']);
+  assert.deepEqual(got, ['attention|Not started: a firmware update may still be finishing. Leave this PC on for at least an hour, restart it, then start the upgrade again.', 'done|Started', 'win11=attention',
+    'attention True', 'done False', 'done False']);
 });
 
 test('a network that blocks the first address is not called offline; a public network\'s sign-in page is', win, () => {
@@ -1135,6 +1296,28 @@ test('a network that blocks the first address is not called offline; a public ne
   assert.match(src, /\$urls = @\('http:\/\/www\.msftconnecttest\.com\/connecttest\.txt', 'https:\/\/www\.microsoft\.com\/'\)/);
 });
 
+test('gone on anyway, on a network that blocks only the check: what fails keeps its own reason, is not tried again for nothing, and still asks for a restart', win, () => {
+  const OFFICE = 'Office did not start its update within 15 minutes. Close all Office apps (including Outlook), then run the updates again.';
+  const got = core([RUN, "$env:QAC_NET_URL = '" + OFFLINE + "'; $U.NetAnyway = $true",
+    "$U.ScriptDir = $dir; [void][IO.Directory]::CreateDirectory(\"$dir\\update\")",
+    // (A connection error that a step names is still said to be one.)
+    "foreach ($m in '" + OFFICE + "', 'The download failed (0x80072EE7).') {",
+    "  Set-Content \"$dir\\update\\step.ps1\" (\"Write-Output '@@QAC_CORE_STEP@@\" + (ConvertTo-Json -Compress @{ state = 'attention'; message = $m }) + \"'\")",
+    "  $t = @{ kind = 'office' }; Invoke-QacCoreScript $t 'office' 'step.ps1' ''; $t.state + '|' + $t.detail + '|' + $U.Run.steps[-1].message",
+    '}',
+    "$U.Winget = Join-Path $dir 'w.cmd'",
+    "function Read-UninstallEntry($P) { @{ DisplayVersion = '1.0'; InstallLocation = ''; DisplayIcon = ''; UninstallString = '' } }",
+    'function Wait-InstallerIdle($a, $b) {}',
+    "foreach ($code in '-1978335215', '-1978334966') {",
+    "  Set-Content -Path $U.Winget -Value ('@exit /b ' + $code) -Encoding ascii",
+    "  $task = @((Get-PlanTasks @{ programs = @(@{ name = 'X'; id = 'x.y'; action = 'update'; scope = 'machine'; key = 'k'; version = '1.0'; available = '2.0' }) } @{}) | Where-Object { $_.kind -ne 'restore' })[0]",
+    "  Invoke-ProgramAction $task; $task.state + '|' + $task.detail + '|' + $task.retry + '|' + $U.Run.restartNeeded",
+    '}']);
+  assert.deepEqual(got, ['attention|' + OFFICE + '|' + OFFICE, 'attention|' + LOST + '|' + LOST,
+    'failed|The download was not the one expected, so it was not run. Get it from its maker\'s website, or try again in a few days.|False|False',
+    'failed|Windows needs a restart first. Restart, then try again.|False|True']);
+});
+
 test('Guard & Guide does not list itself among the programs', win, () => {
   const key = fs.readFileSync(path.join(ROOT, 'apps', 'install', 'QacInstallCommon.ps1'), 'utf8').match(/Uninstall\\(QAC\w+)/)[1];
   const got = core([
@@ -1144,6 +1327,32 @@ test('Guard & Guide does not list itself among the programs', win, () => {
     "function Get-ItemProperty($LiteralPath) { [pscustomobject]@{ DisplayName = 'Program ' + $LiteralPath; DisplayVersion = '1'; Publisher = 'P'; UninstallString = 'x.exe'; QuietUninstallString = ''; SystemComponent = 0; ParentKeyName = ''; ReleaseType = ''; NoRemove = 0 } }",
     'foreach ($p in Get-InstalledPrograms) { $p.name }']);
   assert.deepEqual(got, ['Program Other']);
+});
+
+test('updates of other programs are not listed as programs, except from one account\'s own list: winget counts them, and that account can write there what it likes', win, () => {
+  const got = core([
+    "function Get-UninstallRoots { @{ path = 'X:\\list'; sid = $null; scope = 'machine' }; @{ path = 'X:\\list'; sid = 'S-1-5-21-1'; scope = 'user' } }",
+    "function Test-Path { $true }; function Get-AccountName($Sid) { 'Pat' }",
+    "function Get-ChildItem { foreach ($n in 'Tool', 'Part', 'Fix', 'Hidden', 'QACComputerUpdater') { [pscustomobject]@{ PSPath = $n; PSChildName = $n } } }",
+    "function Get-ItemProperty($LiteralPath) { [pscustomobject]@{ DisplayName = $LiteralPath; ParentKeyName = $(if ($LiteralPath -eq 'Part') { 'Tool' }); ReleaseType = $(if ($LiteralPath -eq 'Fix') { 'Hotfix' }); SystemComponent = [int]($LiteralPath -eq 'Hidden') } }",
+    "foreach ($p in Get-InstalledPrograms) { $p.name + ' ' + $p.owner }"]);
+  assert.deepEqual(got.map((l) => l.trim()).sort(), ['Fix Pat', 'Part Pat', 'QACComputerUpdater Pat', 'Tool', 'Tool Pat']);
+});
+
+// Reading a whole registry key fails when one number in it has the wrong size (regedit: "invalid DWORD value").
+test('a damaged number in one program\'s entry loses neither the list of programs nor that program\'s own uninstaller', win, () => {
+  const got = core([
+    "$entries = [ordered]@{ First = @{ DisplayName = 'First App'; UninstallString = 'a.exe' }; Damaged = @{ DisplayName = 'Damaged App'; UninstallString = 'b.exe'; EstimatedSize = [long]5; 'Inno Setup: App Path' = 'x' }; Last = @{ DisplayName = 'Last App'; UninstallString = 'c.exe'; 'Inno Setup: App Path' = 'x' } }",
+    "function Get-UninstallRoots { @{ path = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall'; sid = $null; scope = 'machine' } }",
+    'function Test-Path { $true }',
+    'function Key($Name) { $k = [pscustomobject]@{ PSPath = $Name; PSChildName = $Name; Values = $entries[$Name] }',
+    '  $k | Add-Member ScriptMethod GetValueNames { @($this.Values.Keys) }; $k | Add-Member ScriptMethod GetValue { param($Name) $this.Values[$Name] } -PassThru }',
+    'function Get-ChildItem { foreach ($n in $entries.Keys) { Key $n } }',
+    "function Get-Item($LiteralPath) { $n = $LiteralPath.Split('\\')[-1]; if (-not $entries[$n]) { throw 'gone' }; Key $n }",
+    "function Get-ItemProperty($LiteralPath) { $n = $LiteralPath.Split('\\')[-1]; if ($n -eq 'Damaged' -or -not $entries[$n]) { throw (New-Object InvalidCastException 'Specified cast is not valid.') }; [pscustomobject]$entries[$n] }",
+    "foreach ($p in Get-InstalledPrograms) { $e = Read-UninstallEntry $p; $p.name + '|' + $e.UninstallString + '|' + $e.Inno }",
+    "$entries.Remove('Damaged'); 'gone: ' + ($null -eq (Read-UninstallEntry @{ key = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Damaged' }))"]);
+  assert.deepEqual(got, ['Damaged App|b.exe|True', 'First App|a.exe|False', 'Last App|c.exe|True', 'gone: True']);
 });
 
 test('the internet check does not hold up the window while an address is looked up', win, () => {
@@ -1259,6 +1468,42 @@ const EMBED_RULES = String.raw`
     $S.refresh = $null; Update-Summary
     Check 'and works after it' $S.BtnMain.IsEnabled
 
+    # A screen reader says what each switch, tab, box and button is for.
+    function Heard($El) { [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($El).GetName() }
+    function Controls($El) { foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($El)) { if ($c -is [Windows.Controls.Primitives.ButtonBase] -or $c -is [Windows.Controls.TextBox]) { $c } elseif ($c -is [Windows.DependencyObject]) { Controls $c } } }
+    $names = @(Controls $S.win | ForEach-Object { Heard $_ })
+    $without = @('Windows updates', 'Include drivers', 'Microsoft Office', 'Dell drivers and BIOS', 'Updates, 0', 'All programs, 3', 'Search programs', 'Remove Discord', 'Keep Git', 'More for Git' | Where-Object { $names -notcontains $_ })
+    Check 'a screen reader says what each control is for' ($names -notcontains '' -and -not $without.Count) (($without -join ', ') + ' not in: ' + ($names -join ', '))
+
+    # A question has the keyboard, first on the button that changes nothing; Tab stays in it, a screen
+    # reader says all of it, and Esc is its "No" or its only button. Then the keyboard goes back.
+    function Key($K) { $a = New-Object Windows.Input.KeyEventArgs ([Windows.Input.Keyboard]::PrimaryDevice, [Windows.PresentationSource]::FromVisual($w), 0, [Windows.Input.Key]$K); $a.RoutedEvent = [Windows.Input.Keyboard]::PreviewKeyDownEvent; [Windows.Input.Keyboard]::FocusedElement.RaiseEvent($a) }
+    function HasKeyboard($El) { [object]::ReferenceEquals([Windows.Input.Keyboard]::FocusedElement, $El) }
+    $risk = $S.sys.win11.switch; $risk.IsEnabled = $true; [void]$risk.Focus(); $risk.IsChecked = $true
+    Show-Dialog 'Sure?' @('One.', (New-ConfirmLine '#667085' 'Two.' 'Three.')) 'Turn it on' 'Go back' 'win11risk'
+    Check 'the question has the keyboard, on its No' (HasKeyboard $S.DlgNo) "$([Windows.Input.Keyboard]::FocusedElement)"
+    Check 'the button with the keyboard shows it' ($S.DlgNo.FocusVisualStyle -and $S.DlgYes.FocusVisualStyle)
+    Check 'a screen reader says the question' ([Windows.Automation.AutomationProperties]::GetHelpText($S.DlgNo) -eq ('Sure?' + [char]10 + 'One.' + [char]10 + 'Two. Three.')) ([Windows.Automation.AutomationProperties]::GetHelpText($S.DlgNo) -replace '\s+', ' ')
+    $in = @(1..5 | ForEach-Object { [void][Windows.Input.Keyboard]::FocusedElement.MoveFocus((New-Object Windows.Input.TraversalRequest([Windows.Input.FocusNavigationDirection]::Next))); $S.Overlay.IsKeyboardFocusWithin })
+    Check 'Tab stays in the question' ($in -notcontains $false) ($in -join ',')
+    Show-StartDialog
+    Check 'a question that is open is not replaced by another' ($S.DlgTitle.Text -eq 'Sure?') $S.DlgTitle.Text
+    $cc.Visibility = 'Collapsed'; Pump 0.2; $cc.Visibility = 'Visible'
+    Check 'back from another page, the question has the keyboard again' (WaitFor { HasKeyboard $S.DlgNo } 5) "$([Windows.Input.Keyboard]::FocusedElement)"
+    Key 'Escape'
+    Check 'Esc is No, and the keyboard goes back' ($S.Overlay.Visibility -eq 'Collapsed' -and -not $risk.IsChecked -and (HasKeyboard $risk)) "$([Windows.Input.Keyboard]::FocusedElement)"
+    $risk.IsEnabled = $false; Update-Summary
+    # A long one shows its whole title and, while there is room, all its words; in a low window the keys
+    # scroll them, and its buttons stay in sight.
+    Show-Dialog ('Close ' + ('a program with a long name ' * 3) + '?') @(1..10 | ForEach-Object { 'Line ' + $_ + ': words that take the whole width of the question, and then one more line of it after that.' }) 'Yes' 'Go back' 'x'
+    Pump 0.1; $sv = $S.DlgScroll
+    Check 'a long question is whole' ($S.DlgTitle.ActualHeight -gt 40 -and $sv.ExtentHeight -gt 360 -and $sv.ScrollableHeight -eq 0) ('' + $S.DlgTitle.ActualHeight + ' ' + $sv.ExtentHeight + ' ' + $sv.ScrollableHeight)
+    $w.Height = 480; Pump 0.3
+    $at = @(foreach ($k in 'Down', 'PageDown', 'End', 'Up', 'PageUp', 'Home') { Key $k; Pump 0.1; $sv.VerticalOffset })
+    $end = $S.DlgYes.TranslatePoint((New-Object Windows.Point 0, $S.DlgYes.ActualHeight), $S.win).Y
+    Check 'in a low window the keys scroll it, and its buttons stay' ($at[0] -gt 0 -and $at[1] -gt $at[0] -and $at[2] -eq $sv.ScrollableHeight -and $at[3] -lt $at[2] -and $at[4] -lt $at[3] -and $at[5] -eq 0 -and $end -lt $S.win.ActualHeight -and (HasKeyboard $S.DlgNo)) (($at -join ',') + ' of ' + $sv.ScrollableHeight + ', ' + $end + ' of ' + $S.win.ActualHeight)
+    Click $S.DlgNo; $w.Height = 760; Pump 0.2
+
     # The question names whose program it is, and what else the run does.
     Set-ProgramRows (Rows $two @('Git'))
     $f = $S.facts; $was = $f.vendor, $S.sys.vendor
@@ -1284,11 +1529,43 @@ const EMBED_RULES = String.raw`
     $a2 = @(([IO.File]::ReadAllText($file) | ConvertFrom-Json).runs[-1].programs)[-1].action
     Check 'the row''s menu saves at once' ($a1 -eq 'ignore' -and $h -eq 'Suggest it again' -and $a2 -eq 'keep') "$a1,$h,$a2"
 
+    # "Check again" pressed while Start is looking for the internet: Start still works after it.
+    $on = $env:QAC_NET_URL; $env:QAC_NET_URL = $on + '.none'
+    Click $S.BtnMain; Click $S.BtnNet
+    Check 'still offline: said so, and Start can be pressed again' ((WaitFor { $S.BtnNet.IsEnabled } 30) -and $S.NetBanner.Visibility -eq 'Visible' -and $S.BtnMain.IsEnabled) ($S.programCheck + ' ' + $S.BtnMain.IsEnabled)
+    # The question about Windows 11 opens while Start is looking: it stays, and its No turns the upgrade off.
+    Click $S.BtnMain; $risk.IsChecked = $true; Show-Dialog 'Sure?' @('One.') 'Turn it on' 'Go back' 'win11risk'
+    [void](WaitFor { $S.BtnMain.IsEnabled } 30); $asked = $S.DlgTitle.Text; Click $S.DlgNo
+    Check 'nor by the one that says it is not connected' ($asked -eq 'Sure?' -and -not $risk.IsChecked) ($asked + ' ' + $risk.IsChecked)
+    $env:QAC_NET_URL = $on
+
     # Offline, then connected: programs are looked up before the question.
-    Set-ProgramCheck 'offline'; $S.NetBanner.Visibility = 'Visible'
+    $S.filter = 'updates'; Set-ProgramRows (Rows $two @()); $S.NetBanner.Visibility = 'Visible'
+    Check 'offline: nothing was checked' ($S.EmptyTitle.Text -eq 'Updates not checked' -and $S.EmptyText.Text -like '*connected to the internet.' -and $S.WingetNote.Visibility -eq 'Visible') $S.EmptyText.Text
     Click $S.BtnMain
+    Check 'connected again: while it looks, nothing says it is offline' ((WaitFor { $S.refresh } 30) -and $S.Summary.Text -eq 'Connected. Looking for program updates...' -and $S.WingetNote.Visibility -eq 'Collapsed' -and $S.EmptyTitle.Text -eq 'Looking for updates') ($S.EmptyTitle.Text + ' / ' + $S.WingetText.Text)
     Check 'connected again: the list first, then the question' ((WaitFor { $S.Overlay.Visibility -eq 'Visible' } 60) -and $S.dialogMode -eq 'start' -and $S.programCheck -eq 'ok' -and $S.NetBanner.Visibility -eq 'Collapsed' -and [bool](Pick 'CCleaner' '')) ($S.dialogMode + ' ' + $S.programCheck)
     $S.Overlay.Visibility = 'Collapsed'
+    # The check may be all that is blocked: the second time in a row the person can go on without it.
+    $env:QAC_NET_URL = $on + '.none'
+    Click $S.BtnMain; [void](WaitFor { $S.Overlay.Visibility -eq 'Visible' } 30)
+    $a1 = $S.dialogMode + ' ' + $S.DlgGoOn.Visibility
+    Click $S.DlgYes; [void](WaitFor { $S.Overlay.Visibility -eq 'Visible' } 30)
+    $a2 = $S.dialogMode + ' ' + $S.DlgGoOn.Visibility
+    Check 'no internet twice: Go on anyway is offered, and Cancel still has the keyboard' ($a1 -eq 'offline Collapsed' -and $a2 -eq 'offline Visible' -and (Texts $S.DlgBody) -like '*Then press Go on anyway.' -and (HasKeyboard $S.DlgNo)) ($a1 + ', ' + $a2 + ' ' + (Texts $S.DlgBody))
+    Pump 0.3; Shot 'goon'
+    Click $S.DlgGoOn
+    Check 'it looks programs up first, and does not say it is connected' ($S.refresh -and $S.Summary.Text -eq 'Looking for program updates...' -and $S.NetBanner.Visibility -eq 'Collapsed') $S.Summary.Text
+    Check 'then the question, as with the internet' ((WaitFor { $S.Overlay.Visibility -eq 'Visible' } 60) -and $S.dialogMode -eq 'start' -and $S.DlgGoOn.Visibility -eq 'Collapsed' -and $S.programCheck -eq 'ok') ($S.dialogMode + ' ' + $S.programCheck)
+    Click $S.DlgNo; Click $S.BtnMain
+    Check 'after Go back, Start asks it at once: no new look at the internet or the programs' ($S.Overlay.Visibility -eq 'Visible' -and $S.dialogMode -eq 'start' -and -not $S.refresh) ('' + $S.Overlay.Visibility + ' ' + $S.dialogMode)
+    $env:QAC_NET_URL = $on
+    $S.Overlay.Visibility = 'Collapsed'
+    # Everything was switched off meanwhile: nothing to ask.
+    foreach ($e in $S.rows) { $e.data.action = 'keep' }
+    $S.sys.windows.switch.IsChecked = $false; $S.sys.office.switch.IsChecked = $false
+    Show-StartDialog
+    Check 'nothing is chosen any more: no question' ($S.Overlay.Visibility -eq 'Collapsed' -and $S.Summary.Text -eq 'Nothing is chosen yet.') $S.Summary.Text
 
     # The work screen.
     $S.working = $true
@@ -1306,6 +1583,14 @@ const EMBED_RULES = String.raw`
     $tasks[1].state = 'pending'; $tasks[1].retry = $true; Update-TaskRows; $share += $S.best
     Check 'the share done never goes back' ($share[0] -gt 0.3 -and $share[0] -lt 0.4 -and $share[1] -ge $share[0] -and $share[2] -ge $share[1]) ($share -join ',')
     Check 'the pause before a second try says so' ($S.ProgTitle.Text -eq 'Trying again...') $S.ProgTitle.Text
+    # A skipped step says so once, before and after the work has passed over it.
+    $row = $S.taskRows[1]; $seen = @()
+    foreach ($how in @('skip', 'Skipped'), @('ignore', 'Ignored: not suggested again')) {
+        $tasks[1].skip = $how[0]; $tasks[1].state = 'pending'; $tasks[1].detail = ''; Update-TaskRows; $seen += ($row.word.Text + ': ' + $row.detail.Text)
+        $tasks[1].state = 'skipped'; $tasks[1].detail = $how[1]; Update-TaskRows; $seen += ($row.word.Text + ': ' + $row.detail.Text)
+    }
+    Check 'a skipped step says so once' (($seen -join ' / ') -eq 'Skipped: Version 1.0 to 2.0 / Skipped: Version 1.0 to 2.0 / Ignored: Not suggested again / Ignored: Not suggested again') ($seen -join ' / ')
+    $tasks[1].skip = ''; $tasks[1].detail = ''
     $tasks[3].state = 'running'; MenuClick $m; Update-TaskRows
     Check 'a menu left open does not skip a system step that has begun' (-not $tasks[3].skip) "$($tasks[3].skip)"
     # Closing a program: the question goes with the wait it belongs to.
@@ -1328,8 +1613,47 @@ const EMBED_RULES = String.raw`
     if ((Get-Command Complete-Embedded).ScriptBlock.Module -or (Get-Command Restart-QacCorePC).Definition -notmatch 'Sam is also') { throw 'not the stand-in' }
     $U.DryRun = $false; Complete-Embedded $true; $U.DryRun = $true
     Check 'it says why the PC did not restart' ($S.Overlay.Visibility -eq 'Visible' -and $S.DlgNo.Visibility -eq 'Collapsed' -and (Texts $S.DlgBody) -eq 'Sam is also signed in to this PC.' -and $null -eq $script:finished) (Texts $S.DlgBody)
-    Click $S.DlgYes
-    Check 'and OK goes back' ($S.Overlay.Visibility -eq 'Collapsed')
+    Check 'its only button has the keyboard' (HasKeyboard $S.DlgYes)
+    Key 'Escape'
+    Check 'and OK, or Esc, goes back' ($S.Overlay.Visibility -eq 'Collapsed')
+
+    # How a run ends: the real screens, with a stand-in for UpdateCore.ps1 that only says how each step went.
+    function Invoke-QacSay($Text) { $script:said = $Text }
+    function Play([string]$How) {
+        $f = [IO.Path]::Combine($DataDir, 'play.ps1')
+        [IO.File]::WriteAllText($f, 'function Initialize-Upd { }; function Invoke-Plan($T, $Facts, $Sync) { try { $T[0].state = "done"; ' + $How + ' } finally { $Sync.done = $true } }')
+        $P = Show-UpdateWindow @(Rows $two @()) $S.facts @{} 'x' $true $f $S.embed
+        $P.plan = $plan; $script:busyLog = @(); [void](Start-Work)
+        [void](WaitFor { $P.finished } 30)
+        return $P
+    }
+    $lost = 'This PC lost its internet connection. Connect it and run the update step again.'
+    $P = Play ('$T[1].state = "done"; $T[1].detail = "Updated to 2.0"; $T[2].state = "failed"; $T[2].detail = "' + $lost + '"; $T[3].state = "done"')
+    Check 'one failed, the others worked' ($P.WorkTitle.Text -eq 'Done, with 1 thing to check' -and $P.WorkSub.Text -like 'Everything else finished. Needs a look: Update VLC. It is marked below*' -and (Texts $P.TaskList) -like ('What was updated / *Update VLC / ' + $lost + ' / Did not work / *')) ($P.WorkSub.Text + ' // ' + (Texts $P.TaskList))
+    Check 'a screen reader hears how it ended' ($script:said -eq ($P.WorkTitle.Text + '. ' + $P.WorkSub.Text)) $script:said
+    Check 'the run knows that the person went on without the internet check' ($P.settings.NetAnyway -eq $true)
+    Pump 0.3; Shot 'failed1'
+    $P = Play ('$T[1..3] | ForEach-Object { $_.state = "failed"; $_.detail = "' + $lost + '" }')
+    Check 'the connection was lost: nothing is called finished or updated' ($P.WorkTitle.Text -eq 'Done, with 3 things to check' -and $P.WorkSub.Text -like 'Needs a look: Update Git, Update VLC, Install Windows updates. Each is marked below*' -and (Texts $P.TaskList) -like 'What happened / *') ($P.WorkSub.Text + ' // ' + (Texts $P.TaskList))
+    Pump 0.3; Shot 'lost'
+    $P = Play '$T[1].state = "failed"; $T[2].skip = "skip"; $T[2].state = "skipped"; $T[2].detail = "Skipped"; $T[3].state = "done"'
+    Check 'one failed, one skipped: not "everything else finished"' ($P.WorkSub.Text -like 'Needs a look: Update Git. It is marked below*') $P.WorkSub.Text
+    $P = Play '$T[1].state = "failed"; $T[2..3] | ForEach-Object { $_.state = "done"; $_.noop = $true; $_.detail = "Already up to date" }'
+    Check 'one failed, the others had nothing to do: they are finished, not updated' ($P.WorkSub.Text -like 'Everything else finished. Needs a look: Update Git. *' -and (Texts $P.TaskList) -like 'What happened / *') ($P.WorkSub.Text + ' // ' + (Texts $P.TaskList))
+    $P = Play '$T[1..2] | ForEach-Object { $_.state = "skipped"; $_.detail = "Skipped" }; $T[3].kind = "win11"; $T[3].state = "done"; $T[3].opened = $true'
+    Check 'only Windows 11 setup is still going: nothing else is called finished' ($P.WorkTitle.Text -eq 'Windows 11 setup is still running' -and $P.WorkSub.Text -like 'Windows 11 setup is open in its own window. Follow it to the end*') $P.WorkSub.Text
+    $P = Play '$T[1].state = "running"; throw "Out of memory (x)"'
+    Check 'the run stopped: what to do, then the computer''s own words' ($P.tasks[1].detail -eq 'Something unexpected went wrong, so it was stopped. Run the updates again. Technical details: Out of memory (x)' -and $P.tasks[2].detail -eq 'It did not run. Run the updates again.' -and $P.WorkTitle.Text -eq 'Done, with 3 things to check') (($P.tasks | ForEach-Object { $_.detail }) -join ' / ')
+    Check 'and the app is free again' (($script:busyLog -join ',') -eq 'True,False') ($script:busyLog -join ',')
+    Pump 0.3; Shot 'stopped'
+    $same = '; $T[1..3] | ForEach-Object { $_.state = "done"; $_.noop = $true }; $T[1..2] | ForEach-Object { $_.detail = "Already up to date" }; $T[3].detail = '
+    $P = Play ('$T[3].leftAlone = $true' + $same + '"Nothing was installed: updates on this computer are managed by your work or school."')
+    Check 'left to the work or school, nothing changed: no tick, no "done"' ($P.WorkTitle.Text -eq 'Nothing was updated' -and $P.WorkSub.Text -like 'Below is why. Press Continue*' -and (Texts $P.TaskList) -like 'What happened / *') ($P.WorkTitle.Text + ' / ' + $P.WorkSub.Text + ' // ' + (Texts $P.TaskList))
+    Pump 0.3; Shot 'leftalone'
+    $P = Play ('$T[3].kind = "vendor"; $T[3].leftAlone = $true; $T[3].restart = $true' + $same + '"Dell found no driver updates. After the restart, run the updates again to look for BIOS updates."')
+    Check 'BIOS updates not looked for yet: not called up to date' ($P.WorkTitle.Text -eq 'Nothing was updated' -and -not $P.WorkSub.Text.Contains('up to date')) ($P.WorkTitle.Text + ' / ' + $P.WorkSub.Text)
+    $P = Play ('$T[3].leftAlone = $false' + $same + '"Already up to date"')
+    Check 'nothing was needed: said so, and nothing is called updated' ($P.WorkTitle.Text -eq 'Your updates are done' -and $P.WorkSub.Text -like 'Everything was already up to date. *' -and (Texts $P.TaskList) -like 'What happened / *') ($P.WorkSub.Text + ' // ' + (Texts $P.TaskList))
 
     # The maker's program is named on its card, and the step starts off while it is not here.
     foreach ($x in @(@('Dell', $false, 'Uses Dell''s own free update program, Dell Command | Update. If it is not on this PC, it is installed and stays here. An older edition is replaced.'),
@@ -1340,12 +1664,21 @@ const EMBED_RULES = String.raw`
         Check ('the maker''s program: ' + $x[0]) ((Texts $new.sys.vendor.card).Contains($x[2]) -and $new.sys.vendor.switch.IsChecked -eq $x[1]) (Texts $new.sys.vendor.card)
     }
 
-    # Looking for updates failed: it can be tried again from there.
-    $before = $script:UW
-    Show-EmbedLoading $false 'Something went wrong (x).'
+    # Looking for updates failed: what to do first, the computer's own words last; it can be tried again from there.
+    $before = $script:UW; $real = $S.embed.corePath
+    $S.embed.corePath = [IO.Path]::Combine($DataDir, 'gone.ps1')
+    Start-EmbeddedUpdate $S.embed
+    [void](WaitFor { $script:UWE.again } 60)
+    $heard = $script:said -replace '\s+', ' '
+    $said = (Texts $cc.Content) -replace '\s+', ' '
+    Check 'could not look: what to do, then why' ($said -like 'Could not look for updates / Try again. If it keeps happening, restart the computer first. Technical details: *gone.ps1*' -and $heard -like 'Could not look for updates. Try again. *') ($said + ' // ' + $heard)
+    $S.embed.corePath = $real
     Pump 0.3; Shot 'again'
     Click $script:UWE.again
+    $heard = $script:said
     Check 'Try again looks again' ((Texts $cc.Content) -match 'Looking for updates' -and (WaitFor { -not [object]::ReferenceEquals($script:UW, $before) } 120)) (Texts $cc.Content)
+    Pump 0.3
+    Check 'a screen reader hears that it looks, and that the list is ready' ($heard -like 'Looking for updates. Checking your programs*' -and $script:said -like 'Choose your updates. *') ($heard + ' // ' + $script:said)
 `;
 const EMBED_HOST = `
 param([string]$Update, [string]$Apps, [string]$Winget, [string]$AppRoot, [string]$DataDir, [string]$Out, [string]$Mode, [string]$Look)
@@ -1363,7 +1696,7 @@ if ($Look -eq 'qac') {
 $app = New-Object Windows.Application
 $app.ShutdownMode = 'OnExplicitShutdown'
 $w = New-Object Windows.Window
-$w.Width = 1100; $w.Height = 760; $w.WindowStartupLocation = 'Manual'; $w.Left = -20000; $w.Top = -20000; $w.ShowInTaskbar = $false
+$w.Width = 1100; $w.Height = 760; $w.WindowStartupLocation = 'Manual'; $w.Left = -20000; $w.Top = -20000; $w.ShowInTaskbar = $false; $w.ShowActivated = $false
 $cc = New-Object Windows.Controls.ContentControl
 $w.Content = $cc
 $w.Show()
@@ -1417,7 +1750,8 @@ $script:finished = $null
 $t0 = Get-Date
 . $Update -EmbedIn $cc -OwnerWindow $w -DataDir $DataDir -AppRoot $AppRoot -ComputerName "Pat's laptop" -AppUpdatesFile $Winget -AppsFile $Apps -PretendWindows10 -PretendCpu 'Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz' -DryRun -SaveDryRun -OnFinished { param($r) $script:finished = $r } -OnBusy { param([bool]$b) $script:busyLog += $b }
 $back = ((Get-Date) - $t0).TotalSeconds
-Check 'returns at once' ($back -lt 3) ('' + [int]$back + ' s')
+# (On a busy PC a little later, but always before the look for updates has ended.)
+Check 'returns at once' ($back -lt 3 -or ($back -lt 15 -and -not $script:UWE.async.IsCompleted)) ('' + [int]$back + ' s')
 Pump 0.3
 $txt = ''
 if ($cc.Content -is [Windows.Controls.Grid]) { foreach ($c in $cc.Content.Children) { foreach ($d in $c.Children) { if ($d -is [Windows.Controls.TextBlock]) { $txt += $d.Text + ' ' } } } }
@@ -1449,6 +1783,7 @@ if ($Mode -eq 'flow') {
     } else {
         Check 'plain look: no QAC parts' (-not $S.qac -and $null -eq $S.ProgressCard -and $null -eq $S.HeroCard)
     }
+    Check 'a screen reader says which step the dots skip' (@($S.taskRows | Where-Object { [Windows.Automation.AutomationProperties]::GetName($_.more) -ne ('Skip: ' + $_.task.title) }).Count -eq 0)
     Check 'work finishes' (WaitFor { $S.finished -and $script:busyLog.Count -ge 2 } 240)
     Check 'OnBusy false at the end' ($script:busyLog[-1] -eq $false) ($script:busyLog -join ',')
     Shot 'done'
@@ -1461,7 +1796,7 @@ if ($Mode -eq 'flow') {
     Click $S.BtnMain
     Pump 0.3
     if ($S.BtnMain.Content -eq 'Restart now') { Click $S.BtnSecond; Pump 0.3 }
-    Check 'OnFinished with run and restart' ($script:finished -and $script:finished.run -and $script:finished.ContainsKey('restart')) ($script:finished.Keys -join ',')
+    Check 'OnFinished with run, restart and powerHold' ($script:finished -and $script:finished.run -and $script:finished.ContainsKey('restart') -and $script:finished.powerHold -eq $false) ($script:finished.Keys -join ',')
     $file = [IO.Path]::Combine($DataDir, 'update.json')
     $doc = [IO.File]::ReadAllText($file) | ConvertFrom-Json
     Check 'update.json in the data folder' ([IO.File]::Exists($file) -and @($doc.runs).Count -eq 2) ('runs=' + @($doc.runs).Count)
@@ -1485,7 +1820,9 @@ ${EMBED_RULES}
     if ($Look -eq 'qac' -and $Mode -eq 'hold') {
         $all = New-Object System.Collections.ArrayList
         Collect $S.win $all
-        Check 'QAC look: a firmware update that may be running: leave the PC on, no Restart now' ($all -contains 'Leave this PC on' -and $all -notcontains 'Restart to finish' -and $S.BtnMain.Content -eq 'Continue' -and -not $S.BtnSecond.IsVisible -and $S.NextText.Text -notmatch 'Restart the PC') ($all -join ' | ')
+        Check 'QAC look: a firmware update that may be running: leave the PC on, no Restart now' ($all -contains 'Leave this PC on' -and $all -notcontains 'Restart to finish' -and $S.BtnMain.Content -eq 'Continue' -and -not $S.BtnSecond.IsVisible -and $S.NextText.Text -notmatch 'Restart the PC' -and $S.WorkSub.Text -match 'If the report asks for a restart, wait until that hour has passed') ($all -join ' | ')
+        Click $S.BtnMain
+        Check 'and the app hears of it' ($script:finished.powerHold -eq $true -and $script:finished.restart) ($script:finished.Keys -join ',')
     }
     Check 'no top-level window besides the host' ($app.Windows.Count -eq 1) (@($app.Windows | ForEach-Object { $_.GetType().Name + ':' + $_.Title + ':' + $_.Content }) -join ';')
     Shot $Mode
@@ -1642,7 +1979,7 @@ const atMost = async (n, jobs) => {
   return results;
 };
 
-test('embedded mode: the update screens run inside another window (choose, confirm, work, done), nothing opens on its own', { skip: !onWindows && 'Windows only', timeout: 400000 }, async () => {
+test('embedded mode: the update screens run inside another window (choose, confirm, work, done), nothing opens on its own', { skip: !onWindows && 'Windows only', timeout: 400000 }, async (t) => {
   const f = fixtures();
   try {
     fs.writeFileSync(path.join(f.app, 'Windows 11', 'Win11_25H2_English_x64.iso'), '');
@@ -1707,6 +2044,8 @@ test('embedded mode: the update screens run inside another window (choose, confi
       if (r.label.startsWith('QAC look ')) assert.match(results[i].stdout, /CHECK\|QAC look: /, r.label + ' checked its look');
     });
     for (const r of runs) for (const n of fs.readdirSync(r.out)) fs.copyFileSync(path.join(r.out, n), path.join(shots, n));
+    // (Connected from a phone, or not connected: the window is smaller, and its pictures can be blank.)
+    if (fs.readFileSync(path.join(shots, 'embed-loading.png')).readUInt32BE(16) < 1000) return t.skip('this screen is too small');
     for (const n of ['loading', 'choose', 'confirm', 'work', 'done', 'risk', 'win11', 'open', 'offline', 'qac-choose', 'qac-work', 'qac-done', 'qac-norestore']) {
       const b = fs.readFileSync(path.join(shots, 'embed-' + n + '.png'));
       assert.equal(b.subarray(1, 4).toString(), 'PNG', n);
@@ -1726,7 +2065,7 @@ test('update screens: the question lists exactly what runs, choices stay with th
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.equal(r.stderr.trim(), '', r.stderr);
     const lines = r.stdout.split(/\r?\n/).filter((l) => l.startsWith('CHECK|'));
-    assert.ok(lines.length >= 35, 'all checks ran: ' + lines.length + '\n' + lines.join('\n'));
+    assert.ok(lines.length >= 63, 'all checks ran: ' + lines.length + '\n' + lines.join('\n'));
     assert.deepEqual(lines.filter((l) => l.split('|')[2] !== 'True'), []);
     assert.match(r.stdout, /DONE/);
     if (process.env.QAC_SHOTS) for (const n of fs.readdirSync(out)) fs.copyFileSync(path.join(out, n), path.join(process.env.QAC_SHOTS, 'rules-' + n));
@@ -1747,33 +2086,46 @@ test('update step: what a copied script says is true (stopped part-way, nothing 
     put('stale.ps1', [{ state: 'downloading', message: 'Downloading 2 of 5: 2026-12 Cumulative Update (40% of all)', progress: 0.4 }], ["throw 'Windows Update download failed (result code 4).'"]);
     put('noop.ps1', [{ state: 'running', message: 'Searching' }, { state: 'bypassed', message: 'Bypassed - Windows found no updates for this PC, including optional, Preview and Windows version updates.', progress: 1 }]);
     put('current.ps1', [{ state: 'done', message: 'Microsoft 365 Apps 16.0.1 is already up to date; Click-to-Run checked and found no newer version.', progress: 1 }]);
+    put('nothing.ps1', [{ state: 'done', message: 'Lenovo: nothing was installed.' }]);
+    // Only the drivers were looked for.
+    put('later-bios.ps1', [{ state: 'bypassed', message: 'Bypassed - Dell found no driver updates. After the restart, run the updates again to look for BIOS updates.', restart_required: true }]);
     put('changed.ps1', [{ state: 'done', message: 'Microsoft 365 Apps installed version changed from 16.0.1 to 16.0.2. No restart is currently required.', progress: 1 }]);
     put('firmware.ps1', [{ state: 'attention', message: 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.' }]);
     put('installed.ps1', [{ state: 'attention', message: 'Installed 2 update(s); 1 need attention: Preview (Windows did not start it). Restart, then run setup again for anything Windows offers next.', restart_required: true }]);
     put('other.ps1', [{ state: 'attention', message: 'Dell driver updates ended with exit 3. Review them in Dell Command Update.' }]);
-    put('flashing.ps1', [{ state: 'running', message: 'Applying Dell BIOS, firmware, and driver updates; required vendor dependencies may also be installed.' }], ['exit 1']);
+    const PARTLY = ['Dell driver updates are installed. The check for Dell BIOS updates did not finish. Run the updates again later.', 'HP installed eligible SoftPaqs, but other driver recommendations remain for later review.',
+      'Lenovo: 2 installed, 1 need review. Run the updates again later.'];
+    const NONE = ['Dell found no driver updates. The check for Dell BIOS updates did not finish. Run the updates again later.', 'Lenovo: 0 installed, 1 need review. Run the updates again later.'];
+    PARTLY.concat(NONE).forEach((message, i) => put('partly' + i + '.ps1', [{ state: 'attention', message }]));
+    // (After ten minutes the maker's script adds the second line, which does not name what it is about.)
+    const FLASH = [{ state: 'running', message: 'Installing Dell BIOS, firmware and driver updates. This can take a while: leave the PC on and plugged in.' },
+      { state: 'running', message: 'Dell update is taking longer than expected; still monitoring the vendor process. Do not interrupt or restart.' }];
+    put('flashing.ps1', FLASH, ['exit 1']);
+    put('later.ps1', FLASH.concat({ state: 'running', message: 'Installing Lenovo driver Audio.' }), ['exit 1']);
     // Still flashing at the step's time limit: left to finish.
     const pidFile = path.join(dir, 'flash.txt');
-    put('slowflash.ps1', [{ state: 'running', message: 'Applying Dell BIOS, firmware, and driver updates; required vendor dependencies may also be installed.' }], ["Set-Content -Path '" + pidFile + "' -Value $PID", 'Start-Sleep -Seconds 120']);
+    put('slowflash.ps1', FLASH, ["Set-Content -Path '" + pidFile + "' -Value $PID", 'Start-Sleep -Seconds 120']);
     const run = (file, key, limit) => [
       "$t = @{ kind = 'office'; title = 'x'; state = 'running'; detail = ''; noop = $false }",
       "Invoke-QacCoreScript $t '" + key + "' '" + file + "' '' " + (limit || 60),
       "$s = $U.Run.steps[-1]",
-      "'" + file + "|' + $s.state + '|' + $s.message + '|' + $t.state + '|' + $t.detail + '|' + $t.noop + '|' + [bool]$U.PowerHold"];
+      "'" + file + "|' + $s.state + '|' + $s.message + '|' + $t.state + '|' + $t.detail + '|' + $t.noop + '|' + [bool]$U.PowerHold + '|' + [bool]$t.leftAlone"];
     const r = psFile(coreInit(dir, dir) + [
       RUN, '$U.PowerHold = $false']
-      .concat(run('stale.ps1', 'windows-updates'), run('flashing.ps1', 'drivers'), '$U.PowerHold = $false', run('slowflash.ps1', 'drivers', 15),
-        ["$id = [int](Get-Content '" + pidFile + "'); 'alive|' + [bool](Get-Process -Id $id -ErrorAction SilentlyContinue); Stop-Process -Id $id -Force"], '$U.PowerHold = $false', run('noop.ps1', 'windows-updates'), run('current.ps1', 'office'), run('changed.ps1', 'office'),
+      .concat(run('stale.ps1', 'windows-updates'), run('later.ps1', 'drivers'), run('flashing.ps1', 'drivers'), '$U.PowerHold = $false', run('slowflash.ps1', 'drivers', 15),
+        ["$id = [int](Get-Content '" + pidFile + "'); 'alive|' + [bool](Get-Process -Id $id -ErrorAction SilentlyContinue); Stop-Process -Id $id -Force"], '$U.PowerHold = $false', run('noop.ps1', 'windows-updates'), "'words|' + $s.words + '|' + ($s.words -ceq $t.detail)", run('current.ps1', 'office'), run('nothing.ps1', 'drivers'), run('later-bios.ps1', 'drivers'), run('changed.ps1', 'office'),
         ["$env:QAC_NET_URL = '" + OFFLINE + "'"],
-        run('installed.ps1', 'windows-updates'), run('other.ps1', 'drivers'), run('firmware.ps1', 'drivers')).join('\r\n'));
+        run('installed.ps1', 'windows-updates'), run('other.ps1', 'drivers'), ...PARTLY.concat(NONE).map((m, i) => run('partly' + i + '.ps1', 'drivers')), run('firmware.ps1', 'drivers')).join('\r\n'));
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const got = Object.fromEntries(r.stdout.trim().split(/\r?\n/).map((l) => l.split('|')).map((p) => [p[0], p.slice(1)]));
     const STOPPED = 'It stopped before it finished. Restart the PC, then run the update step again.';
-    assert.deepEqual(got['stale.ps1'], ['failed', STOPPED, 'failed', STOPPED, 'False', 'False'], 'never its last progress line as the result');
+    assert.deepEqual(got.words, ['Windows found no updates for this PC, including optional, Preview and Windows version updates.', 'True'], 'the words on screen are saved for History');
+    assert.deepEqual(got['stale.ps1'], ['failed', STOPPED, 'failed', STOPPED, 'False', 'False', 'False'], 'never its last progress line as the result');
     // Stopped while BIOS or firmware work may have been going on: no "restart", and nothing offers one.
     assert.equal(got['flashing.ps1'][0], 'attention');
     assert.match(got['flashing.ps1'][3], /^A firmware update may still be finishing/);
     assert.equal(got['flashing.ps1'][5], 'True');
+    assert.deepEqual(got['later.ps1'], got['stale.ps1'], 'stopped in a driver after it: only the work going on counts');
     assert.equal(got['slowflash.ps1'][0], 'attention');
     assert.match(got['slowflash.ps1'][1], /^Firmware update status is uncertain\. Do not restart or turn off this PC\. The update tool is still working\.$/);
     assert.deepEqual(got.alive, ['True'], 'a BIOS or firmware update is never cut off');
@@ -1781,17 +2133,393 @@ test('update step: what a copied script says is true (stopped part-way, nothing 
     assert.equal(got['slowflash.ps1'][5], 'True', 'still flashing at the time limit: nothing offers a restart');
     // Found nothing to do: done, marked as no change; update.json keeps the script's words, the window says them plainly.
     assert.deepEqual(got['noop.ps1'], ['done', 'Bypassed - Windows found no updates for this PC, including optional, Preview and Windows version updates.', 'done',
-      'Windows found no updates for this PC, including optional, Preview and Windows version updates.', 'True', 'False']);
+      'Windows found no updates for this PC, including optional, Preview and Windows version updates.', 'True', 'False', 'False']);
     assert.equal(got['current.ps1'][4], 'True', 'already up to date is no change');
+    assert.equal(got['nothing.ps1'][4], 'True', 'nor is a run that installed nothing');
+    assert.deepEqual(got['later-bios.ps1'].slice(4), ['True', 'False', 'True'], 'and BIOS updates that were not looked for are not called up to date');
     assert.equal(got['changed.ps1'][4], 'False', 'a new version is a change');
     // Offline at the end: installed updates and the firmware warning are kept; anything else is put down to the connection.
     assert.match(got['installed.ps1'][1], /^Installed 2 update\(s\); 1 need attention/);
     assert.equal(got['installed.ps1'][3], 'Installed 2 updates; 1 needs attention: Preview (Windows did not start it). Restart, then run the updates again for anything Windows offers next.');
+    PARTLY.forEach((m, i) => assert.equal(got['partly' + i + '.ps1'][1], m));
+    NONE.forEach((m, i) => assert.equal(got['partly' + (PARTLY.length + i) + '.ps1'][1], LOST, m));
     assert.equal(got['other.ps1'][1], LOST);
     assert.equal(got['other.ps1'][5], 'False');
     assert.match(got['firmware.ps1'][1], /^Firmware update status is uncertain/);
     assert.match(got['firmware.ps1'][3], /^A firmware update may still be finishing\. Leave this PC on and plugged in/);
     assert.equal(got['firmware.ps1'][5], 'True', 'nothing offers a restart afterwards');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// The step for the PC maker's updates, run whole: the maker's tool and every contact with this PC are
+// stood in for, so nothing is looked for, downloaded or installed.
+const MAKER = path.join(ROOT, 'apps', 'core', 'collect', 'update', 'vendor_driver_update.ps1');
+const MAKER_MOCKS = '. \'' + CORE + '\'\r\n. \'' + MAKER + '\'\r\n' + String.raw`
+$writeStep = ${'$'}{function:Write-DriverStep}
+function Write-DriverStep { param($State, $Message, $RestartRequired = $false)
+    & $writeStep -State $State -Message $Message -RestartRequired $RestartRequired
+    if ($State -eq 'running') { $global:running += ,@([bool]$script:ApplyAttempted, $Message) }
+    $global:last = @{ state = $State; text = (Get-PlainStepText $Message); restart = $RestartRequired } }
+function Get-CurrentVendor { $global:maker }
+function Get-VendorPower { $global:power }
+function Get-PendingRestart { $global:pending }
+function Get-OsBitLockerProtection { $global:lock }
+function Start-Sleep { param($Seconds) }
+`;
+test('Dell and HP updates: what each answer of the maker\'s tool means, BIOS updates held back for a reason, and words that tell when BIOS work may be running', win, () => {
+  const r = psFile(MAKER_MOCKS + String.raw`
+function Invoke-DellToolPrepare { $true }
+function Resolve-VendorExecutable { param($Vendor) if ($Vendor -eq 'HP') { 'C:\none\HPImageAssistant.exe' } else { 'C:\none\dcu-cli.exe' } }
+function Assert-TrustedVendorExecutable { param($Vendor, $Path) }
+function Test-DellSupportedVersion { param($Path) $true }
+function Test-HpSupportedVersion { param($Path) $true }
+function Get-VendorToolVersion { param($Path) [version]$global:tool }
+function Remove-StaleDellInstallFolders { param($Vendor) }
+function New-DellReportDirectory { param($Prefix, $Vendor) if ($Vendor -eq 'HP') { 'C:\none\QacCoreHP\Install-1' } else { throw 'no folder here' } }
+function Remove-DellReportDirectory { param($Directory) if ($Directory) { $global:gone += $Directory } }
+function Invoke-VendorProcess { param($Path, $Arguments, [switch]$Apply)
+    $global:calls += $(if ($Apply) { 'apply ' } else { 'scan ' }) + ($Arguments -join ' ')
+    $code, $global:codes = $global:codes
+    [int]$code }
+function Run($Name, $Maker, $Codes, $Lock = 'Off', $Pending = $false, $Power = 'ready', $Tool = '5.3.7') {
+    $global:maker = $Maker; $global:codes = $Codes; $global:lock = $Lock; $global:pending = $Pending; $global:power = $Power; $global:tool = $Tool
+    $global:calls = @(); $global:running = @(); $global:gone = @(); $script:ApplyAttempted = $false; $script:ScanStoppedCleanly = $false
+    $exit = Invoke-DriverUpdate
+    ConvertTo-Json -Compress -Depth 4 @{ name = $Name; exit = $exit; last = $global:last; calls = $global:calls; running = $global:running; gone = $global:gone; left = @($global:codes | Where-Object { $null -ne $_ }).Count } }
+Run 'nothing' Dell @(500, 500)
+Run 'installed' Dell @(0, 1)
+Run 'all in' Dell @(0, 0, 500, 500)
+Run 'busy afterwards' Dell @(0, 0, 3005, 500, 500)
+Run 'restart first' Dell @(5)
+Run 'restart first, at the install' Dell @(0, 5)
+Run 'not covered' Dell @(7)
+Run 'busy' Dell @(3005, 3005, 3005, 3005)
+Run 'failed' Dell @(3000)
+Run 'unplugged' Dell @(0) -Power unplugged
+Run 'encrypted, nothing' Dell @(500, 500) -Lock On
+Run 'encrypted, BIOS' Dell @(0, 0, 500, 0) -Lock On
+Run 'encrypted, BIOS only' Dell @(500, 0) -Lock On
+Run 'encrypted, not checked' Dell @(500, 3000) -Lock Unknown
+Run 'encrypted, Dell at work' Dell @(500, 6, 6, 6, 6) -Lock On
+Run 'encrypted, Dell at work at the install' Dell @(0, 3005) -Lock On
+Run 'encrypted, Dell at work afterwards' Dell @(0, 0, 3005, 3005, 3005, 3005) -Lock On
+Run 'Windows restart, nothing' Dell @(500, 500) -Pending $true
+Run 'Windows restart, not checked' Dell @(500, 5) -Pending $true
+Run 'Windows restart, BIOS' Dell @(500, 0) -Pending $true
+Run 'Windows restart, Dell at work' Dell @(500, 3005, 3005, 3005, 3005) -Pending $true
+Run 'battery' Dell @(0, 1) -Power battery
+Run 'battery, BIOS' Dell @(500, 0) -Power battery
+Run 'unplugged, BIOS' Dell @(500, 0) -Power unplugged
+Run 'other maker' Unknown @()
+Run 'HP nothing' HP @(256)
+Run 'HP installed' HP @(0, 3010)
+Run 'HP all in, older tool' HP @(0, 0, 256) -Tool '5.1.10'
+Run 'HP not covered' HP @(4096)
+Run 'HP encrypted, BIOS' HP @(0, 0, 256, 0) -Lock On
+Run 'HP unplugged, BIOS' HP @(256, 0) -Power unplugged
+Run 'HP uncertain' HP @(0, 3020)
+'report=' + (@(Get-DellScanArguments -Types driver -ReportDirectory 'C:\ProgramData\QacCoreDell\Scan-1')[-1])
+`);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(r.stderr.trim(), '');
+  const lines = r.stdout.trim().split(/\r?\n/);
+  const got = Object.fromEntries(lines.filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).map((x) => [x.name, x]));
+  const HOLD = 'A firmware update may still be finishing. Leave this PC on and plugged in for at least an hour before you restart it or turn it off.';
+  const FIRST = 'An earlier Dell update needs a restart first. Restart the PC, then run the updates again.';
+  // name: exit code, state, whether a restart is offered, the words.
+  const want = {
+    nothing: [0, 'bypassed', false, 'Dell found no BIOS, firmware or driver updates for this PC.'],
+    installed: [0, 'done', true, 'Dell updates are installed. Restart the PC to finish them.'],
+    'all in': [0, 'done', false, 'Dell ran its updates; a fresh Dell scan finds no BIOS, firmware, or driver updates left.'],
+    'busy afterwards': [0, 'done', false, 'Dell ran its updates; a fresh Dell scan finds no BIOS, firmware, or driver updates left.'],
+    'restart first': [2, 'attention', true, FIRST],
+    'restart first, at the install': [2, 'attention', true, FIRST],
+    'not covered': [0, 'bypassed', false, 'The Dell update tool does not cover this model. Its drivers come through Windows Update.'],
+    busy: [70, 'attention', false, HOLD],
+    failed: [2, 'attention', false, 'The Dell update tool could not look for updates. Check the internet connection, restart the PC, then run the updates again.'],
+    unplugged: [2, 'attention', false, 'Dell updates need the PC to be plugged in. Plug it in, then run the updates again.'],
+    'encrypted, nothing': [0, 'bypassed', false, 'Dell found no updates for this PC.'],
+    'encrypted, BIOS': [2, 'attention', false, "Dell driver updates are installed. A BIOS or firmware update is also available. To be safe with drive encryption, get it with Dell Command | Update or from Dell's website."],
+    'encrypted, BIOS only': [2, 'attention', false, "Dell found no driver updates. A BIOS or firmware update is also available. To be safe with drive encryption, get it with Dell Command | Update or from Dell's website."],
+    'encrypted, not checked': [2, 'attention', false, 'Dell found no driver updates. The check for Dell BIOS updates did not finish. Run the updates again later.'],
+    'encrypted, Dell at work': [70, 'attention', false, HOLD],
+    'encrypted, Dell at work at the install': [70, 'attention', false, HOLD],
+    'encrypted, Dell at work afterwards': [70, 'attention', false, HOLD],
+    'Windows restart, nothing': [0, 'bypassed', true, 'Dell found no updates for this PC.'],
+    'Windows restart, not checked': [0, 'bypassed', true, 'Dell found no driver updates. After the restart, run the updates again to look for BIOS updates.'],
+    'Windows restart, BIOS': [2, 'attention', true, 'Dell found no driver updates. A BIOS or firmware update can be installed after a restart. Restart the PC, then run the updates again.'],
+    'Windows restart, Dell at work': [70, 'attention', false, HOLD],
+    battery: [0, 'done', true, 'Dell driver updates are installed. Restart the PC to finish them, then run the updates again to look for BIOS updates.'],
+    'battery, BIOS': [2, 'attention', false, 'Dell found no driver updates. BIOS updates wait until the battery is at least half full. Leave the PC plugged in and run the updates again later.'],
+    'unplugged, BIOS': [2, 'attention', false, 'Dell found no driver updates. A BIOS or firmware update needs the PC to be plugged in. Plug it in, then run the updates again.'],
+    'other maker': [0, 'bypassed', false, "The maker's update tool does not cover this model. Its drivers come through Windows Update."],
+    'HP nothing': [0, 'bypassed', false, 'HP found no BIOS, firmware or driver updates for this PC.'],
+    'HP installed': [0, 'done', true, 'HP updates are installed. Restart the PC to finish them.'],
+    'HP all in, older tool': [0, 'done', false, 'HP reports installation succeeded and no BIOS, firmware, or driver updates remain.'],
+    'HP not covered': [0, 'bypassed', false, 'The HP update tool does not cover this model. Its drivers come through Windows Update.'],
+    'HP encrypted, BIOS': [2, 'attention', false, "HP driver updates are installed. A BIOS or firmware update is also available. To be safe with drive encryption, get it with HP Image Assistant or from HP's website."],
+    'HP unplugged, BIOS': [2, 'attention', false, 'HP found no driver updates. A BIOS or firmware update needs the PC to be plugged in. Plug it in, then run the updates again.'],
+    'HP uncertain': [70, 'attention', false, HOLD]
+  };
+  assert.deepEqual(Object.keys(got), Object.keys(want));
+  for (const [n, w] of Object.entries(want)) {
+    const g = got[n];
+    assert.deepEqual([g.exit, g.last.state, g.last.restart, g.last.text], w, n);
+    assert.equal(g.left, 0, n + ': the tool is started as often as expected');
+    // The caller goes by the last line: BIOS or firmware is named from an install that can include one on, never before.
+    for (const [bios, text] of g.running) assert.equal(/BIOS|firmware/i.test(text), bios, n + ': ' + text);
+    const applies = g.calls.filter((c) => c.startsWith('apply '));
+    for (const c of applies) {
+      if (n.startsWith('HP')) continue;
+      assert.match(c, /-reboot=disable -autoSuspendBitLocker=disable -silent$/, n);
+      assert.match(c, /encrypted|battery/.test(n) ? /-updateType=driver / : /-updateType=bios,firmware,driver /, n);
+    }
+  }
+  assert.equal(got.unplugged.calls.length, 1, 'nothing is installed on battery');
+  assert.equal(got['encrypted, BIOS'].calls[3], 'scan /scan -updateType=bios,firmware -silent', 'only looked for');
+  assert.ok(lines.includes('report=-report=C:\\ProgramData\\QacCoreDell\\Scan-1\\DCUApplicableUpdates.xml'));
+  // HP's tool downloads and runs its files in a folder of administrators only, deleted afterwards unless it may still be in use.
+  const own = 'C:\\none\\QacCoreHP\\Install-1';
+  for (const n of Object.keys(got).filter((x) => x.startsWith('HP'))) {
+    for (const c of got[n].calls) {
+      assert.ok(c.includes('/ReportFolder:' + own + ' /SoftPaqDownloadFolder:' + own + ' '), c);
+      assert.equal(c.includes('/IgnoreGenericOsError'), n !== 'HP all in, older tool', c);
+      assert.equal(/ \/InstallType:AutoInstallable \/Action:Install \/AutoCleanup/.test(c), c.startsWith('apply '), c);
+    }
+    assert.deepEqual(got[n].gone, n === 'HP uncertain' ? [] : [own], n);
+  }
+  assert.match(got['HP encrypted, BIOS'].calls[1], /\/Category:Drivers /);
+  assert.match(got['HP encrypted, BIOS'].calls[3], /^scan .*\/Category:BIOS,Firmware .*\/Action:List/);
+});
+
+test('Dell\'s update tool: Microsoft .NET first, nothing removed or run before it is checked, and an older 5.x tool is used when that fails', win, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-dell-'));
+  try {
+    const r = psFile(MAKER_MOCKS + "$tmp = '" + dir + "'\r\n" + String.raw`
+$testInstaller = ${'$'}{function:Test-DellToolInstaller}; $saveInstaller = ${'$'}{function:Save-DellToolInstaller}; $dotNet = ${'$'}{function:Test-DotNetDesktopRuntime}; $remove = ${'$'}{function:Remove-DellReportDirectory}
+function Remove-StaleDellInstallFolders { param($Vendor) }
+function New-DellReportDirectory { param($Prefix) $tmp }
+function Remove-DellReportDirectory { param($Directory) }
+function Resolve-VendorExecutable { param($Vendor) if ($global:have) { 'C:\none\dcu-cli.exe' } }
+function Get-VendorToolVersion { param($Path) $global:have }
+function Test-DellSupportedVersion { param($Path) $global:have.Major -eq 5 }
+function Test-DellToolFilePresent { $false }
+function Test-DellUniversalEdition { $global:universal }
+function Test-DellToolRunning { $false }
+$global:processor = 9
+function Get-CimInstance { param($ClassName, $Property, $ErrorAction) if ($ClassName -ne 'Win32_Processor') { throw $ClassName }; [pscustomobject]@{ Architecture = [uint16]$global:processor } }
+function Test-DotNetDesktopRuntime { $global:net }
+function Remove-DellUniversalEdition { $global:did += 'remove the old edition'; 'removed' }
+function Save-DellToolInstaller { param($Directory, $Maker = 'Dell') $global:did += "get $Maker"; if ($global:fails -eq "get $Maker") { throw 'no' }; $f = Join-Path $tmp "$Maker.exe"; Set-Content -LiteralPath $f -Value 'x'; $f }
+function Test-DellToolInstaller { param($Path, $Stream, $Maker = 'Dell') $global:did += "check $Maker"; $global:fails -ne "check $Maker" }
+function Invoke-DellToolInstaller { param($Path, $Lock, $Maker = 'Dell') $global:did += "run $Maker"; $Lock.Dispose()
+    if ($global:fails -eq "run $Maker") { return 1603 }
+    if ($Maker -eq 'Dell') { $global:have = [version]'5.7.2.0' } else { $global:net = $true }
+    0 }
+function Run($Name, $Have, $Net, $Universal, $Fails) {
+    $global:have = $(if ($Have) { [version]$Have }); $global:net = $Net; $global:universal = $Universal; $global:fails = $Fails; $global:did = @(); $global:running = @(); $global:last = @{ state = ''; text = '' }
+    $ok = Invoke-DellToolPrepare
+    ConvertTo-Json -Compress @{ name = $Name; ok = $ok; did = $global:did; state = $global:last.state; text = $global:last.text } }
+Run 'new PC' '' $false $true ''
+Run 'current' '5.7.2.0' $false $false ''
+Run 'no .NET, older tool' '5.4.0.0' $false $false 'get Microsoft'
+Run 'no .NET' '' $false $true 'check Microsoft'
+Run 'no download' '' $true $true 'get Dell'
+Run 'wrong file' '' $true $true 'check Dell'
+Run 'wrong file, older tool' '5.4.0.0' $true $false 'check Dell'
+Run 'does not install, older tool' '5.4.0.0' $true $false 'run Dell'
+Run 'does not install, 4.x tool' '4.9.0.0' $true $false 'run Dell'
+$global:processor = 12
+Run 'ARM' '' $false $true ''
+Run 'ARM, with its own tool' '5.7.1.0' $false $false ''
+# The real checks. A file that is not the pinned one, or not signed by its maker, never passes.
+$f = Join-Path $tmp 'x.exe'; Set-Content -LiteralPath $f -Value 'x'
+foreach ($maker in 'Dell', 'Microsoft') {
+    $pin = $script:DellToolInstallers[$maker]
+    "pin|$maker|$($pin.Url)|$($pin.Host)|$($pin.Sha256)|$($pin.Arguments)"
+    $s = [IO.File]::OpenRead($f)
+    "hash|$maker|" + (& $testInstaller -Path $f -Stream $s -Maker $maker)
+    $pin.Sha256 = (Get-FileHash -LiteralPath $f).Hash
+    "signature|$maker|" + (& $testInstaller -Path $f -Stream $s -Maker $maker)
+    $s.Dispose()
+    foreach ($url in "http://$($pin.Host)/x.exe", 'https://example.com/x.exe') { $pin.Url = $url; try { & $saveInstaller -Directory $tmp -Maker $maker; 'fetched' } catch { "address|$maker|refused" } }
+}
+foreach ($v in 'shared\Microsoft.WindowsDesktop.App\8.0.20', 'shared\Microsoft.WindowsDesktop.App\10.0.7', 'shared\Microsoft.NETCore.App\10.0.16', 'x64\shared\Microsoft.WindowsDesktop.App\10.0.10') {
+    [void](New-Item -ItemType Directory -Path (Join-Path $tmp "dotnet\$v")); "net|$v|" + (& $dotNet -ProgramFiles $tmp) }
+# Its own folders are deleted, read-only files too, with the folder around them once that is empty; no other folder is.
+$root = Join-Path $tmp 'QacCoreHP'; $id = 'Install-' + ('0a' * 16)
+[void](New-Item -ItemType Directory -Path "$root\$id\sp1", "$root\mine"); Set-Content -LiteralPath "$root\$id\sp1\a.txt" -Value 'x'; (Get-Item -LiteralPath "$root\$id\sp1\a.txt").IsReadOnly = $true
+foreach ($d in "$root\mine", "$root\$id") { & $remove -Directory $d; "folders|" + ((Get-ChildItem -LiteralPath $root).Name -join ',') }
+Remove-Item -LiteralPath "$root\mine"; [void](New-Item -ItemType Directory -Path "$root\$id"); & $remove -Directory "$root\$id"; "folders|" + (Test-Path -LiteralPath $root)
+`);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stderr.trim(), '');
+    const lines = r.stdout.trim().split(/\r?\n/);
+    const got = Object.fromEntries(lines.filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).map((x) => [x.name, x]));
+    const net = ['get Microsoft', 'check Microsoft', 'run Microsoft'], dell = ['get Dell', 'check Dell', 'run Dell'];
+    assert.deepEqual([got['new PC'].ok, got['new PC'].did], [true, net.concat(['get Dell', 'check Dell', 'remove the old edition', 'run Dell'])]);
+    assert.deepEqual([got.current.ok, got.current.did], [true, []]);
+    assert.deepEqual([got['no .NET, older tool'].ok, got['no .NET, older tool'].did, got['no .NET, older tool'].state], [true, ['get Microsoft'], 'running'], 'the older tool does the job');
+    assert.deepEqual([got['no .NET'].ok, got['no .NET'].did, got['no .NET'].state, got['no .NET'].text], [false, net.slice(0, 2), 'attention', 'Microsoft .NET, which Dell Command | Update needs, could not be installed. Check the internet connection, then run the updates again.']);
+    assert.deepEqual([got['no download'].ok, got['no download'].did, got['no download'].text], [false, dell.slice(0, 1), 'Dell Command | Update could not be downloaded. Check the internet connection, then run the updates again.']);
+    assert.deepEqual([got['wrong file'].ok, got['wrong file'].did, got['wrong file'].state], [false, dell.slice(0, 2), 'attention']);
+    assert.match(got['wrong file'].text, /could not be confirmed that it is the right file from Dell, so it was not installed\. Run the updates again later\.$/);
+    assert.deepEqual([got['wrong file, older tool'].ok, got['wrong file, older tool'].did], [true, dell.slice(0, 2)]);
+    assert.deepEqual([got['does not install, older tool'].ok, got['does not install, older tool'].did], [true, dell]);
+    assert.deepEqual([got['does not install, 4.x tool'].ok, got['does not install, 4.x tool'].state], [false, 'attention']);
+    // The pinned files are for Intel and AMD processors.
+    assert.deepEqual([got.ARM.ok, got.ARM.did, got.ARM.state, got.ARM.text], [false, [], 'attention', "This PC has an ARM processor. Dell has its own version of Dell Command | Update for it: get it from Dell's website, then run the updates again."]);
+    assert.deepEqual([got['ARM, with its own tool'].ok, got['ARM, with its own tool'].did], [true, []]);
+    const rows = (k) => lines.filter((l) => l.startsWith(k + '|')).map((l) => l.split('|').slice(1));
+    for (const [maker, url, host, sha, args] of rows('pin')) {
+      assert.equal(new URL(url).protocol + '//' + host, 'https://' + { Dell: 'dl.dell.com', Microsoft: 'download.microsoft.com' }[maker]);
+      assert.equal(new URL(url).host, host);
+      assert.match(sha, /^[0-9A-F]{64}$/);
+      assert.match(args, /norestart$/, maker + ' never restarts the PC');
+    }
+    assert.deepEqual(rows('hash').concat(rows('signature')), [['Dell', 'False'], ['Microsoft', 'False'], ['Dell', 'False'], ['Microsoft', 'False']]);
+    assert.deepEqual(rows('address'), [['Dell', 'refused'], ['Dell', 'refused'], ['Microsoft', 'refused'], ['Microsoft', 'refused']]);
+    assert.deepEqual(rows('net').map((x) => x[1]), ['False', 'False', 'False', 'True'], '.NET Desktop Runtime 10.0.8 or later');
+    assert.deepEqual(rows('folders'), [['Install-' + '0a'.repeat(16) + ',mine'], ['mine'], ['False']]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Dell\'s older edition is found and removed also when another program\'s entry has a damaged number; whatever cannot be read counts as there', win, () => {
+  const r = psFile(MAKER_MOCKS + String.raw`
+# Reading all entries at once fails then.
+function Get-ItemProperty { throw (New-Object InvalidCastException 'Specified cast is not valid.') }
+function Get-ChildItem { param($LiteralPath, $ErrorAction) if ($LiteralPath -like '*WOW6432Node*') { return }
+    foreach ($e in $global:entries) { $k = [pscustomobject]@{ PSChildName = $e.Key; Values = $e }; $k | Add-Member ScriptMethod GetValue { param($Name) if ($this.Values['Broken']) { throw 'gone' }; $this.Values[$Name] } -PassThru } }
+function Get-AppxPackage { param([switch]$AllUsers, $Name, $ErrorAction) }
+function Get-AppxProvisionedPackage { param([switch]$Online, $ErrorAction) }
+function Invoke-DellMsiRemove { param($ProductCode) $global:did += $ProductCode; $global:entries = @($global:entries | Where-Object { $_.Key -ne $ProductCode }); 0 }
+$id = '{01234567-89AB-CDEF-0123-456789ABCDEF}'
+$other = @{ Key = 'Other'; DisplayName = 'Other App'; EstimatedSize = [long]5 }
+function Dell($Version, $Publisher = 'Dell Inc.') { @{ Key = $id; DisplayName = 'Dell Command | Update for Windows Universal'; Publisher = $Publisher; DisplayVersion = $Version; WindowsInstaller = 1 } }
+foreach ($x in @('none', @($other)), @('old', @($other, (Dell '4.9.0'))), @('new', @((Dell '99.0'), $other)), @('not from Dell', @($other, (Dell '4.9.0' 'Someone'))), @('unreadable', @(@{ Key = 'x'; Broken = $true }))) {
+    $global:entries = $x[1]; $global:did = @()
+    $x[0] + '|' + (Test-DellUniversalEdition) + '|' + (Remove-DellUniversalEdition) + '|' + ($global:did -join ',')
+}`);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['none|False|removed|', 'old|True|removed|{01234567-89AB-CDEF-0123-456789ABCDEF}', 'new|True|newer|', 'not from Dell|True|failed|', 'unreadable|True|failed|']);
+});
+
+test('a long BIOS or driver install: the words after ten minutes still tell whether BIOS work may be running', win, () => {
+  const r = psFile(MAKER_MOCKS + String.raw`
+$script:VendorApplyNoticeSeconds = 0
+$ping = Join-Path $env:SystemRoot 'System32\PING.EXE'
+function Get-CimInstance { param($ClassName, $Filter, $OperationTimeoutSec, $ErrorAction) if (-not $global:asked) { $global:asked = $true; throw 'busy' } }
+foreach ($bios in $true, $false) {
+    $script:ApplyAttempted = $bios; $global:asked = $false; $global:running = @()
+    'exit=' + (Invoke-VendorProcess -Path $ping -Arguments '-n', '3', '127.0.0.1' -Apply)
+    Wait-ForPossibleVendorProcess -Path 'C:\none\HPImageAssistant.exe'
+    $global:running | ForEach-Object { 'said=' + $_[1] }
+}`);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.deepEqual(r.stdout.trim().split(/\r?\n/).filter((l) => /^(exit|said)=/.test(l)), [
+    'exit=0', 'said=Still installing Dell BIOS, firmware or driver updates. This can take a while: leave the PC on and plugged in.',
+    'said=Making sure that the HP BIOS, firmware or driver updates have ended. Leave the PC on and plugged in.',
+    'exit=0', 'said=Still installing Dell driver updates. This can take a while: leave the PC on and plugged in.',
+    'said=Making sure that the HP driver updates have ended. Leave the PC on and plugged in.']);
+});
+
+test('Lenovo updates: BIOS updates are installed or named, a stop part-way keeps the count and the restart, and nothing downloaded is left behind', win, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-lenovo-'));
+  try {
+    const r = psFile(MAKER_MOCKS + ". '" + path.join(path.dirname(MAKER), 'lenovo_client_update.ps1') + "'\r\n$cache = '" + dir + "'\r\n" + String.raw`
+$global:maker = 'Lenovo'
+function Resolve-LenovoModule { 'C:\none\1.0.6\none.psd1' }
+function Get-LenovoPayloadCacheRoot { $cache }
+function Assert-LenovoProtectedDirectory { param($Path) }
+function Test-ProtectedVendorTree { param($Directory) $true }
+function Import-Module { param($Name, [switch]$Force) }
+function Set-LnvUpdateConfiguration { param($MaxInstallerRuntime) $global:limit = $MaxInstallerRuntime.TotalMinutes }
+function Get-LnvUpdate { [CmdletBinding()] param($ScratchDirectory, [switch]$FailUnsupportedDependencies)
+    $global:warn | ForEach-Object { Write-Warning $_ }; if ($global:fault) { throw $global:fault }; $global:offer }
+function Save-LnvUpdate { param($Package, $Path)
+    $global:cached += @(Get-ChildItem -LiteralPath $Path).Count
+    [void](New-Item -ItemType Directory -Path "$Path\$($Package.ID)"); Set-Content -LiteralPath "$Path\$($Package.ID)\a.exe" -Value 'x'; (Get-Item -LiteralPath "$Path\$($Package.ID)\a.exe").IsReadOnly = $true }
+function Install-LnvUpdate { param($Package, $Path)
+    $global:in += $Package.ID; if ($Package.Then) { $global:power = $Package.Then }
+    [pscustomobject]@{ ID = $Package.ID; Success = ($Package.Why -eq ''); ExitCode = $Package.Code; PendingAction = $Package.Pending; FailureReason = $Package.Why } }
+function P($Id, $Title, $Type, [int]$Reboot, $Pending = 'NONE', $Why = '', $Code = 0, $Then = '') {
+    [pscustomobject]@{ ID = $Id; Title = $Title; Type = $Type; Category = 'x'; RebootType = $Reboot; IsApplicable = $true; IsInstalled = $false; Pending = $Pending; Why = $Why; Code = $Code; Then = $Then
+        Installer = [pscustomobject]@{ Unattended = $true; Command = 'setup.exe -s' }; Files = @([pscustomobject]@{ Name = "$Id.exe"; AbsoluteLocation = "https://download.lenovo.com/pccbbs/mobiles/$Id.exe" }) } }
+function Run($Name, $Offer, $Lock = 'Off', $Power = 'ready', $Warn = @(), $Fault = '') {
+    $global:offer = $Offer; $global:lock = $Lock; $global:power = $Power; $global:warn = $Warn; $global:fault = $Fault; $global:pending = $false; $global:in = @(); $global:cached = @(); $global:running = @(); $script:ApplyAttempted = $false
+    [void](New-Item -ItemType Directory -Force -Path "$cache\PayloadCache\left from before")
+    $exit = Invoke-LenovoClientUpdate
+    ConvertTo-Json -Compress -Depth 4 @{ name = $Name; exit = $exit; last = $global:last; in = $global:in; cached = $global:cached; left = @(Get-ChildItem -LiteralPath "$cache\PayloadCache").Count; running = @($global:running | ForEach-Object { $_[1] }) } }
+$audio = P n3aaudio01 'Audio Driver' Driver 3
+$video = P n3avideo02 'Video Driver' Driver 0
+$bios = P n3auj37w 'BIOS Update Utility' BIOS 5 REBOOT_MANDATORY
+Run 'BIOS' @($audio, $bios)
+Run 'BIOS first' @($bios, $audio, $video)
+Run 'encrypted' @($audio, $bios) -Lock On
+Run 'restarts by itself' @((P tbt4dkkp2fw1014 'Dock Firmware' Firmware 1))
+Run 'many by hand' @(1..9 | ForEach-Object { P "dock$_" "Thunderbolt Workstation Dock Firmware Update Utility $_" Firmware 1 })
+Run 'only an app' @((P app01 'Hotkey Settings' Application 0))
+Run 'battery' @($audio, $bios) -Power battery
+Run 'driver needs a restart' @((P n3aaudio01 'Audio Driver' Driver 3 REBOOT_SUGGESTED), $video, $bios)
+Run 'unplugged' @((P n3aaudio01 'Audio Driver' Driver 3 REBOOT_SUGGESTED '' 0 unplugged), $video)
+Run 'unclear' @((P n3aaudio01 'Audio Driver' Driver 3 REBOOT_SUGGESTED), (P n3avideo02 'Video Driver' Driver 0 NONE RUNSPACE_DIED $null))
+Run 'hung' @((P n3aaudio01 'Audio Driver' Driver 3 NONE PROCESS_KILLED_TIMELIMIT -1), $video)
+Run 'full shutdown' @((P m4akt01 'Flash BIOS' BIOS 5 SHUTDOWN))
+Run 'BIOS fails' @((P n3auj37w 'BIOS Update Utility' BIOS 5 NONE INSTALLER_FAILURE 1))
+Run 'the longest result' @((P n3aaudio01 'Audio Driver' Driver 3 NONE INSTALLER_FAILURE 1), (P m4akt01 'Flash BIOS' BIOS 5 SHUTDOWN), $video) -Warn 'One package could not be read.'
+# Lenovo's list for a model: its module warns when there is none, and may throw when nothing came of it.
+$none = "No packages for computer model '80E5' could be retrieved from repository 'https://download.lenovo.com/catalog'"
+$missing = 'WebException: The remote server returned an error: (404) Not Found.'
+function Warnings($Why) { 'The repository did not contain either a ''80E5_Win11.xml'' or ''database.xml'' file to get packages from'
+    "Could not get 80E5_Win11.xml: URL https://download.lenovo.com/catalog/80E5_Win11.xml is not reachable: $Why"; "Could not get database.xml: URL https://download.lenovo.com/catalog/database.xml is not reachable: $missing" }
+Run 'no list' @() -Warn (Warnings $missing)
+Run 'no list, thrown' @() -Warn (Warnings $missing) -Fault $none
+Run 'an empty list' @() -Fault $none
+Run 'list out of reach' @() -Warn (Warnings 'WebException: The operation has timed out.') -Fault $none
+Run 'another fault' @() -Fault 'Something odd'
+"limit=$global:limit"
+`);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stderr.trim(), '');
+    const lines = r.stdout.trim().split(/\r?\n/);
+    const got = Object.fromEntries(lines.filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).map((x) => [x.name, x]));
+    const VANTAGE = " Still to do in Lenovo Vantage, Lenovo's own app: ";
+    const NONE = [0, 'bypassed', false, 'The Lenovo update tool does not cover this model. Its drivers come through Windows Update.', 0];
+    const NOT_STARTED = [2, 'attention', false, 'The Lenovo updates could not start, so nothing was installed. Check the internet connection, restart the PC, then run the updates again.', 0];
+    // name: exit code, state, whether a restart is offered, the words, how many were installed or tried.
+    const want = {
+      BIOS: [0, 'done', true, 'Lenovo: 2 installed. Restart the PC to finish.', 2],
+      'BIOS first': [2, 'attention', true, 'Lenovo: 1 installed, 2 waiting. Restart the PC, then run the updates again.', 1],
+      encrypted: [2, 'attention', false, 'Lenovo: 1 installed.' + VANTAGE + 'BIOS Update Utility.', 1],
+      'restarts by itself': [2, 'attention', false, 'Lenovo: nothing was installed.' + VANTAGE + 'Dock Firmware.', 0],
+      'many by hand': [2, 'attention', false, 'Lenovo: nothing was installed.' + VANTAGE + 'Thunderbolt Workstation Dock Firmware Update Utility 1 and 8 more.', 0],
+      'only an app': [0, 'bypassed', false, 'Lenovo found no updates for this PC.', 0],
+      battery: [2, 'attention', false, 'Lenovo: 1 installed, 1 waiting. Leave the PC plugged in until the battery is at least half full, then run the updates again.', 1],
+      'driver needs a restart': [2, 'attention', true, 'Lenovo: 2 installed, 1 waiting. Restart the PC, then run the updates again.', 2],
+      unplugged: [2, 'attention', true, 'Lenovo: 1 installed. The updates that are left need the PC to be plugged in. Plug it in, then run the updates again.', 1],
+      unclear: [2, 'attention', true, 'Lenovo: 1 installed. One Lenovo driver gave no clear result, so the rest were not installed. Restart the PC, then run the updates again.', 2],
+      hung: [2, 'attention', false, 'Lenovo: 1 installed, 1 did not install. Run the updates again later.', 2],
+      'full shutdown': [2, 'attention', false, 'Lenovo: 1 installed. When the updates are done, shut the PC down from the Start menu, then turn it on again.', 1],
+      'BIOS fails': [70, 'attention', false, 'A firmware update may still be finishing. Leave this PC on and plugged in for at least an hour before you restart it or turn it off.', 1],
+      'the longest result': [2, 'attention', false, 'Lenovo: 1 installed, 1 did not install, 1 waiting, 1 could not be checked. When all is done, shut the PC down from the Start menu, turn it on again and run the updates again.', 2],
+      'no list': NONE,
+      'no list, thrown': NONE,
+      'an empty list': NONE,
+      'list out of reach': NOT_STARTED,
+      'another fault': NOT_STARTED
+    };
+    assert.deepEqual(Object.keys(got), Object.keys(want));
+    for (const [n, w] of Object.entries(want)) {
+      const g = got[n];
+      assert.deepEqual([g.exit, g.last.state, g.last.restart, g.last.text, g.in.length], w, n);
+      assert.ok(g.cached.every((x) => x === 0), n + ': the files of the update before are gone');
+      assert.equal(g.running[1], 'Looking for Lenovo updates. This can take a few minutes.');
+      // As for Dell and HP: BIOS or firmware is named while one is installed, never while it is only fetched.
+      for (const text of g.running) assert.equal(/BIOS|firmware/i.test(text), text.startsWith('Applying '), n + ': ' + text);
+    }
+    for (const n of ['encrypted', 'battery', 'driver needs a restart', 'hung', 'only an app']) assert.equal(got[n].left, 0, n + ': nothing is left behind');
+    assert.equal(got.BIOS.left, 1, 'a staged BIOS update keeps its files until the restart');
+    assert.ok(lines.includes('limit=30'), 'a driver installer that hangs is ended after half an hour');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -1823,11 +2551,11 @@ test('plain words: what Guard & Guide shows has no codes, package ids or special
     'Bypassed - Click-to-Run Office (Microsoft 365, 2021 or later) is not installed, so no Office change was needed.',
     "The Dell scan didn't finish, so nothing was installed. Run setup again to retry.",
     'Lenovo BIOS/firmware update n2ixr23w waits for BitLocker to be off; run setup again afterwards.',
-    'Dell Command | Update needs the Microsoft .NET 8 Desktop Runtime first; install it and recheck.'];
+    'Microsoft .NET, which Dell Command | Update needs, could not be installed. Check the internet connection, then run the updates again.'];
   const out = core([].concat(msgs.map((m) => "Get-TaskText '" + m.replace(/'/g, "''") + "'"), [
     "Get-TaskText 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'",
-    "Get-TaskText 'Updated to 2.56.1.2'"]));
-  assert.equal(out.length, msgs.length + 2);
+    "Get-TaskText 'Updated to 2.56.1.2'", "Get-TaskText 'iTunes is running (it may be hidden in the tray).'"]));
+  assert.equal(out.length, msgs.length + 3);
   for (const s of out.slice(0, msgs.length + 1)) {
     assert.doesNotMatch(s, /Bypassed|handoff|SoftPaq|AutoInstallable|Click-to-Run|\bexit\b|code|0x[0-9a-f]|-214\d{7}|n2ixr23w|r1abc23|setup again|manually|recheck|\(s\)|vendor (tool|result)|  /i, s);
     assert.match(s, /^[A-Z]/, s);
@@ -1842,10 +2570,11 @@ test('plain words: what Guard & Guide shows has no codes, package ids or special
   assert.equal(said(msgs[23]), 'Office (Microsoft 365, 2021 or later) is not installed, so no Office change was needed.');
   assert.equal(said(msgs[24]), "The Dell scan didn't finish, so nothing was installed. Run the updates again.");
   assert.equal(said(msgs[25]), 'A Lenovo BIOS/firmware update waits for BitLocker to be off. Run the updates again afterwards.');
-  assert.equal(said(msgs[26]), 'Dell Command | Update needs the Microsoft .NET 8 Desktop Runtime first; install it and run the updates again.');
+  assert.equal(said(msgs[26]), msgs[26]);
   assert.equal(out[1], 'Installed 1 update; 1 needs attention: 2026-12 Cumulative Update (Download failed). Restart, then run the updates again for anything Windows offers next.');
   assert.match(out[msgs.length], /^A firmware update may still be finishing\. Leave this PC on and plugged in for at least an hour before you restart it or turn it off\.$/);
   assert.equal(out[msgs.length + 1], 'Updated to 2.56.1.2');
+  assert.equal(out[msgs.length + 2], 'iTunes is running (it may be hidden in the tray).', 'a name keeps its small letter');
 });
 
 // Functions from a file, loaded by name (the file itself is not run).
@@ -1856,7 +2585,7 @@ const fnsFrom = (file, names) => [
 
 test('QAC done card: "installed" only for what changed; nothing to do says it was already up to date', win, () => {
   const ui = path.join(ROOT, 'apps', 'core', 'collect', 'UpdateWindow.ps1');
-  const r = psFile(fnsFrom(ui, ['Get-Plural', 'Get-QacDoneLine']).concat([
+  const r = psFile(["$ErrorActionPreference = 'Stop'", '. "' + CORE + '"'].concat(fnsFrom(ui, ['Get-Plural', 'Get-QacDoneLine', 'Get-NothingDone', 'Test-AnyDone'])).concat([
     "function T($kind, $state, $noop, $action) { @{ kind = $kind; state = $state; noop = $noop; item = @{ action = $action } } }",
     "Get-QacDoneLine @((T 'restore' 'done' $false ''), (T 'office' 'done' $true ''), (T 'windows' 'done' $true ''))",
     "Get-QacDoneLine @((T 'restore' 'done' $false ''), (T 'program' 'done' $false 'update'), (T 'windows' 'done' $true ''))",
@@ -1865,11 +2594,17 @@ test('QAC done card: "installed" only for what changed; nothing to do says it wa
     "Get-QacDoneLine @((T 'restore' 'done' $false ''))",
     "Get-QacDoneLine @((T 'restore' 'done' $false ''), (T 'program' 'done' $false 'update'), (T 'program' 'skipped' $false 'update')) ' in 3 minutes'",
     "Get-QacDoneLine @((T 'program' 'skipped' $false 'update'), (T 'windows' 'done' $true '')) ' in 3 minutes'",
-    // Left to the work or school that manages the PC: never "up to date".
-    "$m = T 'windows' 'done' $true ''; $m.leftAlone = $true; Get-QacDoneLine @((T 'office' 'done' $true ''), $m) ' in 3 minutes'"]).join('\r\n'));
+    // The updates are counted, not the steps: the scripts' own words, as the page shows them.
+    "foreach ($x in 'Installed 5 update(s): A, B and C.', 'Installed 1 update(s): A.', 'Dell installed 3 updates; a fresh Dell scan finds no BIOS, firmware, or driver updates left.', 'Lenovo: 2 installed.', 'HP driver updates are installed.') { $t = T 'drivers' 'done' $false ''; $t.detail = Get-PlainStepText $x; Get-QacDoneLine @($t, (T 'program' 'done' $false 'update')) }",
+    // Left to the work or school that manages the PC: never "up to date", nor "your updates are done".
+    "$m = T 'windows' 'done' $true ''; $m.leftAlone = $true",
+    "Get-NothingDone @((T 'office' 'done' $true ''), $m)",
+    "Get-NothingDone @((T 'restore' 'done' $false ''), (T 'office' 'skipped' $false ''))",
+    "'[' + (Get-NothingDone @((T 'program' 'done' $false 'update'), $m)) + (Get-NothingDone @((T 'office' 'done' $true ''), (T 'program' 'skipped' $false 'update'))) + (Get-NothingDone @((T 'restore' 'done' $false ''))) + ']'"]).join('\r\n'));
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['Everything was already up to date', '1 update installed', '2 updates installed and 1 program removed',
-    'Everything was already up to date', 'Everything you chose is done', '1 update installed in 3 minutes, 1 skipped', 'Everything else was already up to date, 1 skipped', 'Nothing was installed. Below is why']);
+    'Everything was already up to date', 'Everything you chose is done', '1 update installed in 3 minutes, 1 skipped', 'Everything else was already up to date, 1 skipped',
+    '6 updates installed', '2 updates installed', '4 updates installed', '3 updates installed', '2 updates installed', 'Below is why.', 'You skipped everything you chose.', '[]']);
   const src = fs.readFileSync(ui, 'utf8');
   assert.match(src, /\$S\.result\.restart -and -not \$win11 -and -not \$hold\) \{\r?\n\s+\$S\.BtnMain\.Content = 'Restart now'/, 'no "Restart now" while a firmware update may be running');
   assert.doesNotMatch(src, /This app then checks your computer again by itself/, 'nothing reopens the app after a restart, so it does not say so');
@@ -1902,6 +2637,59 @@ test('Office: open Office apps are named and asked to be closed; its words are p
   assert.doesNotMatch(src, /\bthrow "\$officeName Click-to-Run/, 'a failed request ends with a result line, not an exception');
 });
 
+test('Office: a finished check is enough to be called up to date, an update gets its time, and a client that hangs holds nothing up', win, () => {
+  const office = path.join(ROOT, 'apps', 'core', 'collect', 'update', 'office_update.ps1');
+  // This PC's own Office must never be started: the script starts it in the one way that is stood in for below.
+  assert.doesNotMatch(fs.readFileSync(office, 'utf8'), /::Start|Start-Process|Invoke-Item|^\s*& /m);
+  const r = psFile("$office = '" + office + "'\r\n" + String.raw`
+# Office and the clock are stood in for: $c says at which second what happens.
+function global:Test-Path { param($LiteralPath, $PathType) "$LiteralPath" -like '*OfficeC2RClient.exe' }
+function global:Get-Process { param($Name, $ErrorAction) }
+function global:Start-Sleep { param($Seconds) $global:t += $Seconds }
+function global:New-Object {
+    [CmdletBinding()] param([Parameter(Position = 0)][string]$TypeName, [Parameter(Position = 1)][object[]]$ArgumentList)
+    if ($TypeName -like '*Process') {
+        $p = [pscustomobject]@{ StartInfo = @{}; ExitCode = $global:c.exit }
+        $p | Add-Member ScriptMethod Start { $i = $this.StartInfo; $global:client = (Split-Path -Leaf $i.FileName) + ' ' + $i.Arguments + '|' + $i.UseShellExecute + '|' + $i.CreateNoWindow }
+        $p | Add-Member ScriptMethod WaitForExit { param($Milliseconds) $null -ne $global:c.exit } -PassThru
+    } else { Microsoft.PowerShell.Utility\New-Object @PSBoundParameters } }
+if ((New-Object Diagnostics.Process) -is [Diagnostics.Process]) { throw 'not the stand-in' }
+function global:Get-ItemProperty { param($LiteralPath, $ErrorAction)
+    $c = $global:c; $t = $global:t
+    [pscustomobject]@{ ProductReleaseIds = 'O365ProPlusRetail'; OfficePackageVersion = $(if ($t -ge $c.done) { '16.0.2.2' } else { '16.0.1.1' })
+        UpdateToVersion = $(if ($t -ge $c.found) { '16.0.2.2' }); ExecutingScenario = $(if ($t -ge $c.busyFrom -and $t -lt $c.busyTo) { 'UPDATE' })
+        UpdateDetectionLastRunTime = $(if ($t -ge $c.checked) { '200' } else { $c.before }) } }
+function Run($Name, $Case) {
+    $global:c = @{ exit = 0; done = 99999; found = 99999; busyFrom = 0; busyTo = 0; checked = 99999; before = '100' }
+    foreach ($k in $Case.Keys) { $global:c[$k] = $Case[$k] }
+    $global:t = 0; $last = $null
+    foreach ($l in @(& $office)) { if ("$l".StartsWith('@@QAC_CORE_STEP@@')) { $last = $l.Substring(17) | ConvertFrom-Json } }
+    '{0}|{1}|{2}|{3}' -f $Name, [math]::Floor($global:t / 60), $last.state, $last.message }
+Run 'current' @{ checked = 5 }
+Run 'never checked before' @{ checked = 5; before = '' }
+Run 'its check takes a while' @{ busyTo = 40; checked = 40 }
+Run 'a late check' @{ busyFrom = 800; busyTo = 1000; checked = 1000 }
+Run 'an update' @{ checked = 20; found = 30; done = 1500 }
+Run 'an update that never ends' @{ checked = 20; found = 30 }
+Run 'no check' @{ }
+Run 'the client hangs' @{ exit = $null; found = 30; done = 600 }
+Run 'the client fails' @{ exit = 5 }
+$global:client
+`);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(r.stderr.trim(), '');
+  const current = 'done|Microsoft 365 Apps 16.0.1.1 is already up to date; Click-to-Run checked and found no newer version.';
+  const updated = 'done|Microsoft 365 Apps installed version changed from 16.0.1.1 to 16.0.2.2. No restart is currently required.';
+  assert.deepEqual(r.stdout.trim().split(/\r?\n/), [
+    'current|2|' + current, 'never checked before|2|' + current, 'its check takes a while|2|' + current, 'a late check|18|' + current,
+    'an update|25|' + updated,
+    'an update that never ends|45|attention|Office did not finish updating within 45 minutes. Restart the PC, then run the updates again.',
+    'no check|15|attention|Office did not start its update within 15 minutes. Close all Office apps (including Outlook), then run the updates again.',
+    'the client hangs|10|' + updated,
+    'the client fails|0|attention|Office could not start its update. Close all Office apps (including Outlook), check the internet connection, then run the updates again.',
+    'OfficeC2RClient.exe /update user displaylevel=false forceappshutdown=false|False|True']);
+});
+
 test('Windows Update: whatever stops it part-way, its last line is a plain result, said once', win, () => {
   const wu = path.join(ROOT, 'apps', 'core', 'collect', 'update', 'windows_update.ps1');
   const r = psFile(fnsFrom(wu, ['Get-WuaCause', 'Get-WuaStopText']).concat([
@@ -1911,6 +2699,7 @@ test('Windows Update: whatever stops it part-way, its last line is a plain resul
     "Get-WuaStopText (E 'Exception from HRESULT')",
     "Get-WuaStopText (E 'x' ([int]'0x80072EE7'))",
     "Get-WuaStopText (E 'x' ([int]'0x80070070'))",
+    "Get-WuaStopText (E 'x' ([int]'0x80072F8F'))",
     "$script:Doing = 'check for updates'; Get-WuaStopText (E 'Something odd')"]).join('\r\n'));
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.deepEqual(r.stdout.trim().split(/\r?\n/), [
@@ -1919,6 +2708,7 @@ test('Windows Update: whatever stops it part-way, its last line is a plain resul
     'Windows Update could not install the updates. Restart the PC, then run the updates again.',
     LOST,
     'Windows Update could not install the updates. The drive is too full. Free up some space, then run the updates again.',
+    'Windows Update could not install the updates. ' + CLOCK,
     'Windows Update could not check for updates. Restart the PC, then run the updates again.']);
   const src = fs.readFileSync(wu, 'utf8');
   assert.match(src, /\} catch \{\r?\n(?:\s+#.*\r?\n)+\s+Write-Output \("Stopped: \{0\}" -f \$_\.Exception\.Message\)\r?\n\s+if \(-not \$script:ResultWritten\) \{\r?\n\s+try \{ Write-StepProgress -State 'attention'[^\n]*Get-WuaStopText[^\n]*\r?\n\s+\}\r?\n\s+throw\r?\n\}/);

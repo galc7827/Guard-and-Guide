@@ -67,11 +67,12 @@ bundle_id() {
   fi
   printf '%s' "$V"
 }
-# The app under an earlier name (a real folder, not a link, that is this app).
+# The app under an earlier name (a real folder, not a link, that is this app). One that another account
+# installed may be closed to this one (as releases up to 2.8.3 are): then its name has to do.
 OLD_APPS=()
 for N in "${OLD_NAMES[@]}"; do
   A="$APPS/$N.app"
-  [ -d "$A" ] && [ ! -L "$A" ] && [ "$(bundle_id "$A")" = "$BUNDLE_ID" ] && OLD_APPS+=("$A")
+  [ -d "$A" ] && [ ! -L "$A" ] && { [ ! -x "$A" ] || [ "$(bundle_id "$A")" = "$BUNDLE_ID" ]; } && OLD_APPS+=("$A")
 done
 
 KEEP=ask
@@ -102,6 +103,12 @@ end run
 OSA
 }
 
+fail() {
+  echo "Failed: $1" >&2
+  ask "$1" "OK" "OK" "stop" > /dev/null
+  exit 1
+}
+
 if [ "$KEEP" = "ask" ]; then
   C=$(ask "This removes Guard & Guide and its reminder from this Mac. If other people use this Mac, the app goes for them too; their reminder and past checks stay in their own accounts.
 
@@ -115,32 +122,49 @@ fi
 
 # A reminder that waits for an answer closes (it is a process of the LaunchAgent; the app is not).
 [ -z "$QAC_AGENTS_DIR" ] && /bin/launchctl kill SIGTERM "gui/$(id -u)/$LABEL" > /dev/null 2>&1 && sleep 1
-# Close the app if it is open (also under an earlier name).
+# open_in here|elsewhere APP: true when APP is open in this account, or in another one on this Mac (ps shows
+# the programs of every account).
+open_in() {
+  ps -axww -o uid= -o command= 2> /dev/null | IN="$1" PROGRAM="$2/Contents/MacOS/" ME=$(id -u) LC_ALL=C awk '
+    index($0, ENVIRON["PROGRAM"]) && ($1 == ENVIRON["ME"]) == (ENVIRON["IN"] == "here") { YES = 1 } END { exit !YES }'
+}
+# Close the app if it is open (also under an earlier name). In another account this person can neither see
+# nor close it.
 FOUND=0
 for A in "$APP" "${OLD_APPS[@]}"; do
   [ -e "$A" ] && FOUND=1
-  if /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1; then
+  open_in elsewhere "$A" && fail "$(basename "$A" .app) is open in another account on this Mac. Close it there, or restart the Mac, then choose Uninstall again."
+  if open_in here "$A"; then
     /usr/bin/osascript - "$A" > /dev/null 2>&1 <<'OSA'
 on run argv
   tell application (item 1 of argv) to quit
 end run
 OSA
     for i in 1 2 3 4 5 6 7 8 9 10; do
-      /usr/bin/pgrep -f "$A/Contents/MacOS" > /dev/null 2>&1 || break
+      open_in here "$A" || break
       sleep 1
     done
   fi
 done
 
-# still_there: true when one of the apps could not be removed.
+# All of it in Applications: the app, one under an earlier name, and the hidden copies that an update could not
+# take away because another account installed them.
+ALL=("$APP" "${OLD_APPS[@]}")
+for N in "Guard & Guide" "${OLD_NAMES[@]}"; do
+  for A in "$APPS/.$N.installing"*.app "$APPS/.$N.old"*.app; do [ -e "$A" ] && ALL+=("$A"); done
+done
+# still_there: true when some of it could not be removed.
 still_there() {
-  for A in "$APP" "${OLD_APPS[@]}"; do [ -e "$A" ] && return 0; done
+  for A in "${ALL[@]}"; do [ -e "$A" ] && return 0; done
   return 1
 }
-rm -rf "$APP" "${OLD_APPS[@]}" 2> /dev/null
+# (one that was locked, in the Finder under Get Info, would only be emptied: unlock it first)
+/usr/bin/chflags -R nouchg "${ALL[@]}" 2> /dev/null
+rm -rf "$APP" 2> /dev/null
+[ -e "$APP" ] || rm -rf "${ALL[@]}" 2> /dev/null
 if still_there && [ "$QUIET" = "0" ]; then
   # Another account put it there: the Mac's own window asks for an administrator's password, once.
-  /usr/bin/osascript - "$APP" "${OLD_APPS[@]}" > /dev/null 2>&1 <<'OSA'
+  /usr/bin/osascript - "${ALL[@]}" > /dev/null 2>&1 <<'OSA'
 on run argv
   set cmd to "/bin/rm -rf"
   repeat with a in argv
@@ -150,12 +174,11 @@ on run argv
 end run
 OSA
 fi
-if still_there; then
-  MSG="Guard & Guide could not be removed, because another account on this Mac installed it. Nothing was changed. To remove it, choose Uninstall again and enter the password of an administrator of this Mac."
-  echo "Failed: $MSG" >&2
-  ask "$MSG" "OK" "OK" "stop" > /dev/null
-  exit 1
-fi
+[ -e "$APP" ] && fail "Guard & Guide could not be removed, because another account on this Mac installed it. Nothing was changed. To remove it, choose Uninstall again and enter the password of an administrator of this Mac."
+WARN=""
+for A in "${OLD_APPS[@]}"; do
+  [ -e "$A" ] && WARN="$(basename "$A" .app) could not be removed, because another account on this Mac installed it. You can drag it from your Applications folder to the Trash."
+done
 if [ -z "$QAC_AGENTS_DIR" ]; then
   /bin/launchctl bootout "gui/$(id -u)" "$PLIST" > /dev/null 2>&1 || /bin/launchctl unload "$PLIST" > /dev/null 2>&1
 fi
@@ -180,5 +203,8 @@ echo "Removed."
 MSG="Guard & Guide has been removed."
 [ "$FOUND" = "0" ] && MSG="The reminder and settings of Guard & Guide have been removed. The app itself is not in your Applications folder: to finish, drag it to the Trash."
 [ "$KEPT" = "1" ] && MSG="$MSG Your past checks were kept on this Mac."
+[ -n "$WARN" ] && MSG="$MSG
+
+$WARN"
 ask "$MSG" "OK" "OK" > /dev/null
 exit 0

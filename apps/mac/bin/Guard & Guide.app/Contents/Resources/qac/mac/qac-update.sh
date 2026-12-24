@@ -2,13 +2,14 @@
 #
 # Guard & Guide for Mac: runs the update step with no window of its own, for the app.
 #
-#   bash qac-update.sh RES RUNDIR DATA [WATCHPID] [--dry-run]
+#   bash qac-update.sh RES RUNDIR DATA [WATCHPID] [--dry-run] [--check=STAMP]
 #     RES       the app's Resources folder (collect/update-mac.sh is inside it)
 #     RUNDIR    this run's own folder: the app and update-mac.sh talk through the files in it
 #               (ready, plan.json, stop, skip-N, quit-N, netcheck, progress.jsonl, choices.json)
 #     DATA      the app's data folder: the latest check, DATA/checks/<stamp>/scan.json, says what
 #               is on this Mac, and DATA/update.json is the log of earlier runs (kept there)
 #     WATCHPID  the app's process: when it is gone, the work stops after the current item
+#     STAMP     the folder of the latest check, as the app shows it (else the last one by name)
 #
 # update-mac.sh works in a folder of its own (scan.json, update.json) inside RUNDIR; when
 # it is done, the log it saved there is copied to DATA/update.json, and RUNDIR/update.done is
@@ -22,10 +23,13 @@ RUN="${2:-}"
 DATA="${3:-}"
 WATCH="${4:-}"
 DRY=""
-for a in "$@"; do [ "$a" = "--dry-run" ] && DRY="--dry-run"; done
+CHECK=""
+for a in "$@"; do
+  case "$a" in --dry-run) DRY="--dry-run" ;; --check=*) CHECK="${a#--check=}" ;; esac
+done
 case "$WATCH" in ''|*[!0-9]*) WATCH="" ;; esac
 if [ -z "$RES" ] || [ -z "$RUN" ] || [ -z "$DATA" ] || [ ! -f "$RES/collect/update-mac.sh" ]; then
-  echo "Usage: bash qac-update.sh RES RUNDIR DATA [WATCHPID] [--dry-run]" >&2
+  echo "Usage: bash qac-update.sh RES RUNDIR DATA [WATCHPID] [--dry-run] [--check=STAMP]" >&2
   exit 2
 fi
 mkdir -p "$RUN" || exit 1
@@ -45,6 +49,7 @@ for d in "$DATA"/checks/*/; do
   d=${d%/}
   [ -f "$d/scan.json" ] && LATEST="$d"
 done
+[ -n "$CHECK" ] && [ -f "$DATA/checks/$CHECK/scan.json" ] && LATEST="$DATA/checks/$CHECK"
 if [ -z "$LATEST" ]; then
   printf '%s\n' '{"t":"check","key":"brew","state":"failed"}' > "$RUN/progress.jsonl"
   echo "There is no check of this Mac yet." >&2

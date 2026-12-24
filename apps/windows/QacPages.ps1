@@ -1,5 +1,5 @@
 # Guard & Guide (Windows): the native report pages (Overview, the report, History), drawn
-# in WPF from the report model (Get-QacReportModel, see docs\DESIGN.md), and the saved report file.
+# in WPF from the report model (Get-QacReportModel, see docs\DESIGN.md). The saved report: QacReportPdf.ps1.
 # Needs WindowParts.ps1 (Get-Brush, New-Text, New-Glyph, New-StatusIcon). Pure ASCII.
 # Dot-sourced by QacApp.ps1. Buttons call Invoke-QacAction <name> (defined by QacApp.ps1).
 
@@ -239,7 +239,7 @@ function New-QacLookButton([string]$Text, [bool]$Primary, [string]$Icon = '') {
         $ic.Margin = '0,0,8,0'; $ic.VerticalAlignment = 'Center'
         [void]$sp.Children.Add($ic)
         $t = New-Object Windows.Controls.TextBlock
-        $t.Text = $Text; $t.VerticalAlignment = 'Center'
+        $t.Text = $Text; $t.VerticalAlignment = 'Center'; $t.FontWeight = 'SemiBold'
         if ($Primary) { $t.Foreground = Get-Brush '#FFFFFF' }
         [void]$sp.Children.Add($t)
         $b.Content = $sp
@@ -258,6 +258,14 @@ function New-QacButton([string]$Text, [bool]$Primary, [string]$Action, [string]$
     return $b
 }
 
+# The bold label at the start of an advice. In plain Segoe UI: with the window's own font, Windows 11
+# spaces the letters of the rest of the line as if they were bold too.
+function New-QacLabelRun([string]$Label) {
+    $r = New-Object Windows.Documents.Run(($Label + ' '))
+    $r.FontFamily = 'Segoe UI'; $r.FontWeight = 'Bold'; $r.Foreground = Get-Brush '#0F766E'
+    return $r
+}
+
 # The "What to do" box: paper background, the label in bold green, then the text. To change the
 # text later: $box.Tag.text.Text (the label: $box.Tag.label.Text).
 function New-QacWhatToDo([string]$Text, [string]$Label = 'What to do:') {
@@ -268,8 +276,7 @@ function New-QacWhatToDo([string]$Text, [string]$Label = 'What to do:') {
     $t = New-Object Windows.Controls.TextBlock
     $t.TextWrapping = 'Wrap'
     $t.FontSize = 15
-    $r1 = New-Object Windows.Documents.Run(($Label + ' '))
-    $r1.FontWeight = 'Bold'; $r1.Foreground = Get-Brush '#0F766E'
+    $r1 = New-QacLabelRun $Label
     $r2 = New-Object Windows.Documents.Run($Text)
     $r2.Foreground = Get-Brush '#101828'
     $t.Inlines.Add($r1); $t.Inlines.Add($r2)
@@ -360,14 +367,6 @@ function New-QacWrapText([string]$Text, [double]$Size, [string]$Color, [string]$
 
 function ConvertTo-QacLocal([string]$Iso) {
     try { return [datetime]::Parse($Iso, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch { return $null }
-}
-
-# "Tuesday, December 15, 2026 at 12:54 PM"
-function Format-QacLong([string]$Iso) {
-    $d = ConvertTo-QacLocal $Iso
-    if (-not $d) { return '' }
-    $c = [Globalization.CultureInfo]::GetCultureInfo('en-US')
-    return $d.ToString('dddd, MMMM d, yyyy', $c) + ' at ' + $d.ToString('h:mm tt', $c)
 }
 
 function Format-QacShort([string]$Iso) {
@@ -524,7 +523,8 @@ function Set-QacFlowColumns($Grid, [int]$N) {
 }
 
 # Two things on one line, the first at the left and the second at the right (a Grid with columns
-# * and Auto), or the second under the first when the line is too narrow for both.
+# * and Auto), or the second under the first when the line is too narrow for both. A first thing with
+# a MinWidth gives way down to that (its words go on more lines) before the second goes under it.
 function Set-QacWrapRow($Grid) {
     if (-not $Grid) { return }
     if ($Grid.RowDefinitions.Count -lt 2) { foreach ($i in 0..1) { $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = 'Auto'; $Grid.RowDefinitions.Add($rd) } }
@@ -536,7 +536,7 @@ function Update-QacWrapRow($Grid) {
     $a = $Grid.Children[0]; $b = $Grid.Children[1]
     $inf = New-Object Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)
     $a.Measure($inf); $b.Measure($inf)
-    $need = $a.DesiredSize.Width + $b.DesiredSize.Width + 16
+    $need = $(if ($a.MinWidth) { $a.MinWidth } else { $a.DesiredSize.Width }) + $b.DesiredSize.Width + 16
     $a.InvalidateMeasure(); $b.InvalidateMeasure()
     if ($need -le $Grid.ActualWidth) { [Windows.Controls.Grid]::SetRow($b, 0); [Windows.Controls.Grid]::SetColumn($b, 1); $b.Margin = '16,0,0,0' }
     else { [Windows.Controls.Grid]::SetRow($b, 1); [Windows.Controls.Grid]::SetColumn($b, 0); $b.Margin = '0,8,0,0' }
@@ -884,7 +884,7 @@ function Add-QacGlance($Panel, $Model) {
     $sw = Get-QacTileItems $Model 'software' @()
     $w = Get-QacGlanceWorst $sw
     $n = (Get-QacBadItems $sw).Count
-    $bad = $(if ($n -eq 1) { '1 thing to look at' } else { "$n things to look at" })
+    $bad = $(if ($n -eq 1) { if ("$($w.status)" -eq 'fail') { '1 thing to fix' } else { '1 thing to look at' } } else { "$n things to look at" })
     $au = Get-QacItem $Model 'app-updates'
     $swUnread = Get-QacUnreadText $sw
     # Programs were read but their updates were not looked for (no winget) or could not be: not "All up to date".
@@ -1007,7 +1007,7 @@ function Add-QacChanges($Panel, $Model) {
     foreach ($x in @($ch.fixed | Where-Object { $_ })) { [void]$rows.Add(@('good', ('Fixed: ' + $x))) }
     # Every change of the score has its cause here (the same words as the Mac app): a problem that got
     # better or worse, a check counted again, one left as it is by choice, one not counted this time.
-    foreach ($x in @($ch.better | Where-Object { $_ })) { [void]$rows.Add(@('good', ('Better: ' + $x))) }
+    foreach ($x in @($ch.better | Where-Object { $_ })) { [void]$rows.Add(@('good', ('Better, with more to do: ' + $x))) }
     foreach ($x in @($ch.nowCounted | Where-Object { $_ })) { [void]$rows.Add(@('good', ('Now in the score: ' + $x))) }
     # A new problem's title is a whole sentence ("Firewall is off").
     foreach ($x in @($ch.newProblems | Where-Object { $_ })) { [void]$rows.Add(@('attention', ('New: ' + $x))) }
@@ -1198,7 +1198,7 @@ function New-QacReportRow($Sec, [bool]$First) {
         if ($it.action -and ("$($it.status)" -eq 'warn' -or "$($it.status)" -eq 'fail')) {
             $ac = New-Object Windows.Controls.TextBlock
             $ac.TextWrapping = 'Wrap'; $ac.FontSize = 14; $ac.Margin = '0,4,0,0'
-            $r1 = New-Object Windows.Documents.Run('What to do: '); $r1.FontWeight = 'Bold'; $r1.Foreground = Get-Brush '#0F766E'
+            $r1 = New-QacLabelRun 'What to do:'
             $r2 = New-Object Windows.Documents.Run("$($it.action)"); $r2.Foreground = Get-Brush '#101828'
             $ac.Inlines.Add($r1); $ac.Inlines.Add($r2)
             [void]$is.Children.Add($ac)
@@ -1279,10 +1279,11 @@ function Add-QacSections($Panel, $Model, [string]$SaveArg = '') {
 }
 
 # When the newest saved check was made (local time), or $null (Get-QacNextReminder skips a reminder
-# that would stay quiet because of it). While its report is still being made, its folder says it.
+# that would stay quiet because of it). While its report is still being made, or when none could be made, its
+# folder says it.
 function Get-QacLastCheckAt {
     $S = $script:QS
-    if (-not $S.reportWait) { return (ConvertTo-QacLocal "$($S.model.lastChecked)") }
+    if (-not $S.reportWait -and -not $S.reportFailed) { return (ConvertTo-QacLocal "$($S.model.lastChecked)") }
     $l = @(Get-QacCheckList $S.paths)
     if ($l.Count) { return $l[-1].at }
 }
@@ -1341,7 +1342,7 @@ function Add-QacBigCard($Panel, $Lead, [string]$Title, [string]$Text, [string]$M
 # Right after a check started by Home's Start: the check is done, the score is under this card, and
 # the updates come next, when the person is ready (Continue to updates, as Update now: no second
 # check, the first is under an hour old).
-function Add-QacNextStep($Panel) {
+function Add-QacNextStep($Panel, [bool]$After = $false) {
     $card = New-QacCard '28,24,28,26'
     $card.Margin = '0,0,0,24'
     $g = New-Object Windows.Controls.Grid
@@ -1360,7 +1361,7 @@ function Add-QacNextStep($Panel) {
     $actions.Margin = '0,18,0,-8'
     $b.Margin = '0,0,12,8'
     [void]$actions.Children.Add($b)
-    $print = New-QacPrintButton $false
+    $print = New-QacPrintButton $After
     $print.Margin = '0,0,0,8'
     [void]$actions.Children.Add($print)
     [void]$sp.Children.Add($actions)
@@ -1379,7 +1380,7 @@ function Show-QacOverviewPage($Panel, $Model, [bool]$Next = $false) {
         Add-QacFooter $Panel
         return
     }
-    if ($Next) { Add-QacNextStep $Panel }
+    if ($Next) { Add-QacNextStep $Panel ([bool]$Model.changes.afterUpdate) }
     Add-QacHero $Panel $Model $true $Next
     Add-QacGlance $Panel $Model
     Add-QacChanges $Panel $Model
@@ -1427,6 +1428,7 @@ function Show-QacHomePage($Panel, $Model) {
     # The two steps, joined, and how they stood at the last check.
     $s1 = 'Not checked yet'
     $s2 = 'Opens after you see your score'
+    if (-not $Model) { $at = Get-QacLastCheckAt; if ($at) { $s1 = 'Last checked ' + (Format-QacAgo $at) } }
     if ($Model) {
         $at = ConvertTo-QacLocal "$($Model.lastChecked)"
         if ($at) { $s1 = 'Last checked ' + (Format-QacAgo $at) }
@@ -1557,9 +1559,10 @@ function Add-QacScoreSoFar($Panel, $Checks, [bool]$Cut = $false) {
     $card = New-QacCard '28,22,28,22'
     $card.Margin = '0,24,0,0'
     $g = New-Object Windows.Controls.Grid
-    Add-QacColumns $g @('Auto', '*')
+    Add-QacColumns $g @('*', 'Auto')
+    Set-QacWrapRow $g
     $l = New-Object Windows.Controls.StackPanel
-    $l.VerticalAlignment = 'Center'; $l.Margin = '0,0,20,0'
+    $l.VerticalAlignment = 'Center'; $l.MinWidth = 180
     [void]$l.Children.Add((New-QacSignText 'Your score so far' 20 '#101828'))
     $newest = $Checks[0]; $oldest = $Checks[$Checks.Count - 1]
     $d = [int]$newest.score - [int]$oldest.score
@@ -1583,7 +1586,7 @@ function Add-QacScoreSoFar($Panel, $Checks, [bool]$Cut = $false) {
         $h = $show[$i]
         if ($i -gt 0) {
             $line = New-Object Windows.Controls.Border
-            $line.Width = 36; $line.Height = 2; $line.Background = Get-Brush '#D0D5DD'
+            $line.Width = 24; $line.Height = 2; $line.Background = Get-Brush '#D0D5DD'
             $line.Margin = '12,0,12,20'; $line.VerticalAlignment = 'Center'
             [void]$row.Children.Add($line)
         }
@@ -1599,7 +1602,7 @@ function Add-QacScoreSoFar($Panel, $Checks, [bool]$Cut = $false) {
         [void]$said.Add(("$($h.score) " + $(if ($today) { 'today' } elseif ($dt) { 'on ' + (Format-QacDay $dt $true) } else { '' })).Trim())
     }
     $vb = New-Object Windows.Controls.Viewbox
-    $vb.StretchDirection = 'DownOnly'; $vb.HorizontalAlignment = 'Right'; $vb.VerticalAlignment = 'Center'
+    $vb.StretchDirection = 'DownOnly'; $vb.HorizontalAlignment = 'Left'; $vb.VerticalAlignment = 'Center'
     $vb.Child = $row
     [Windows.Automation.AutomationProperties]::SetName($vb, ('Score ' + ($said -join ', ')))
     [Windows.Controls.Grid]::SetColumn($vb, 1)
@@ -1632,8 +1635,7 @@ function Show-QacHistoryPage($Panel, $Model, [bool]$Cut = $false) {
     for ($i = 0; $i -lt $list.Count; $i++) {
         $h = $list[$i]
         $isCheck = ("$($h.kind)" -eq 'check')
-        $older = $null; $prevCheck = $null
-        if ($i + 1 -lt $list.Count) { $older = $list[$i + 1] }
+        $prevCheck = $null
         for ($j = $i + 1; $j -lt $list.Count; $j++) { if ("$($list[$j].kind)" -eq 'check') { $prevCheck = $list[$j]; break } }
         $g = New-Object Windows.Controls.Grid
         Add-QacColumns $g @('Auto', '*', 'Auto', 'Auto')
@@ -1643,7 +1645,7 @@ function Show-QacHistoryPage($Panel, $Model, [bool]$Cut = $false) {
             [void]$lead.Children.Add((New-QacSmallSign $h.score 48 20))
             $title = 'Check'
             if (-not $prevCheck -and -not $Cut) { $title = 'First check' }
-            elseif ($older -and "$($older.kind)" -ne 'check') { $title = 'Check after updates' }
+            elseif ("$($h.summary)" -like '*(after an update)') { $title = 'Check after updates' }
         } else {
             $t = New-QacTile 'package' 'green' 40
             $t.HorizontalAlignment = 'Center'
@@ -1680,7 +1682,7 @@ function Show-QacHistoryPage($Panel, $Model, [bool]$Cut = $false) {
         $btn.Content = $g
         $btn.Tag = @{ action = $(if ($isCheck) { 'openCheck' } else { 'openRun' }); arg = "$($h.at)" }
         [Windows.Automation.AutomationProperties]::SetAutomationId($btn, ('History-' + "$($h.at)"))
-        [Windows.Automation.AutomationProperties]::SetName($btn, ($title + ', ' + $when + ', ' + $(if ($isCheck) { "score $($h.score)" } else { "$($h.summary)" })))
+        [Windows.Automation.AutomationProperties]::SetName($btn, (@($title, $when, $(if ($isCheck) { "score $($h.score)" }), "$($h.summary)" | Where-Object { $_ }) -join ', '))
         $btn.Add_Click({ param($s, $e) Invoke-QacAction $s.Tag.action $s.Tag.arg })
         [void]$sp.Children.Add($btn)
     }
@@ -1696,7 +1698,8 @@ function Add-QacBackToHistory($Panel) {
 }
 
 # One update run ($Entry: its line in History): each program and step with the words saved for it (as the Mac
-# app lists them), then the technical log, for whoever helps with the PC, while it is kept ($Log).
+# app lists them), then the technical log, for whoever helps with the PC, while it is kept ($Log). A choice
+# saved with the run later ("Don't suggest it again", Save-Choice in UpdateCore.ps1) has no words: not part of it.
 $script:QacRunSteps = @{ 'restore-point' = 'Restore point'; winget = 'Programs'; office = 'Microsoft Office'; 'windows-updates' = 'Windows updates'; drivers = 'Drivers'; win11 = 'Windows 11' }
 function Show-QacRunDetail($Panel, $Entry, $Run, [string]$Log = '') {
     $Panel.Children.Clear()
@@ -1707,10 +1710,20 @@ function Show-QacRunDetail($Panel, $Entry, $Run, [string]$Log = '') {
     [void]$Panel.Children.Add($s)
     [void]$Panel.Children.Add((New-QacHeading 'What was done'))
     $rows = New-Object System.Collections.ArrayList
-    foreach ($p in @($Run.programs | Where-Object { $_ })) { [void]$rows.Add(@("$($p.name)", "$($p.message)", "$($p.result)")) }
+    foreach ($p in @($Run.programs | Where-Object { $_ -and ("$($_.message)" -or 'ignore', 'keep' -notcontains "$($_.action)") })) { [void]$rows.Add(@("$($p.name)", "$($p.message)", "$($p.result)")) }
+    # Words about that moment only ("Do not restart or turn off this PC") are told, from a day later, as what happened.
+    $ended = ConvertTo-QacLocal "$($Entry.at)"
+    $past = ($ended -and ((Get-Date) - $ended).TotalDays -ge 1)
     foreach ($x in @($Run.steps | Where-Object { $_ })) {
         $n = $script:QacRunSteps["$($x.key)"]
-        [void]$rows.Add(@($(if ($n) { $n } else { "$($x.key)" }), "$($x.message)", "$($x.state)"))
+        $m = "$($x.message)"
+        if ($past) {
+            if ($x.key -eq 'win11' -and $x.state -eq 'started') { $m = 'Windows 11 setup was opened.' }
+            $m = $m -replace '^Firmware update status is uncertain\..*', 'A firmware update may not have finished.' -replace '^(Not started: a firmware update) may still be finishing\..*', '$1 may not have finished.'
+        }
+        # The words the end page showed (runs of older versions have only the script's own).
+        if ($x.words -and $m -ceq "$($x.message)") { $m = "$($x.words)" }
+        [void]$rows.Add(@($(if ($n) { $n } else { "$($x.key)" }), $m, "$($x.state)"))
     }
     if ($Run.restartNeeded) { [void]$rows.Add(@('Restart', 'The computer needed a restart to finish.', '')) }
     if (-not $rows.Count) { [void]$rows.Add(@('Nothing was changed in this update.', '', '')) }
@@ -1722,12 +1735,15 @@ function Show-QacRunDetail($Panel, $Entry, $Run, [string]$Log = '') {
         if ($sp.Children.Count) { $b.BorderBrush = Get-Brush '#EAECF0'; $b.BorderThickness = '0,1,0,0' }
         $g = New-Object Windows.Controls.Grid
         Add-QacColumns $g @('Auto', '*')
-        $d = New-QacDot $(if ($r[2] -eq 'done') { 'good' } elseif ($r[2] -eq 'failed') { 'attention' } else { 'info' }) 20
+        $st = $(if ($r[2] -eq 'done') { 'pass' } elseif ($r[2] -eq 'failed' -or $r[2] -eq 'attention') { 'warn' } else { 'info' })
+        $d = New-QacDot (Get-QacDotKind $st) 20
         $d.Margin = '0,1,14,0'; $d.VerticalAlignment = 'Top'
         [void]$g.Children.Add($d)
         $tx = New-Object Windows.Controls.StackPanel
         [Windows.Controls.Grid]::SetColumn($tx, 1)
-        [void]$tx.Children.Add((New-QacWrapText $r[0] 15 '#101828' 'SemiBold'))
+        $h = New-QacWrapText $r[0] 15 '#101828' 'SemiBold'
+        Set-QacStatusName $h $st
+        [void]$tx.Children.Add($h)
         $m = $(if ($r[1]) { $r[1] } elseif ($r[2] -eq 'failed') { 'It could not be finished.' } else { '' })
         if ($m) { $t = New-QacWrapText $m 14 '#667085'; $t.Margin = '0,2,0,0'; [void]$tx.Children.Add($t) }
         [void]$g.Children.Add($tx)
@@ -1759,111 +1775,4 @@ function Show-QacCheckDetail($Panel, $Model) {
     Add-QacAttention $Panel $Model
     Add-QacOptional $Panel $Model
     Add-QacSections $Panel $Model "$($Model.lastChecked)"
-}
-
-# ----------------------------------------------------------- the saved report --
-
-function ConvertTo-QacWrapped([string]$Text, [int]$Width, [string]$Indent) {
-    $out = @()
-    $line = ''
-    foreach ($w in ($Text -split '\s+')) {
-        if (-not $w) { continue }
-        if ($line.Length -gt 0 -and ($line.Length + 1 + $w.Length) -gt $Width) { $out += ($Indent + $line); $line = $w }
-        elseif ($line.Length -eq 0) { $line = $w } else { $line += ' ' + $w }
-    }
-    if ($line.Length -gt 0) { $out += ($Indent + $line) }
-    return $out
-}
-
-# The report as a clean plain-text page (Notepad, or any printer): readable with nothing else.
-function ConvertTo-QacReportText($Model) {
-    $nl = "`r`n"
-    $L = New-Object System.Collections.ArrayList
-    $rule = '-' * 78
-    [void]$L.Add('GUARD & GUIDE')
-    [void]$L.Add('Computer report')
-    [void]$L.Add($rule)
-    if ($Model.computer -and $Model.computer.name) { [void]$L.Add("Computer:      $($Model.computer.name)") }
-    if ($Model.computer -and $Model.computer.model) { [void]$L.Add("Model:         $($Model.computer.model)") }
-    if ($Model.computer -and $Model.computer.os) { [void]$L.Add("Windows:       $($Model.computer.os)") }
-    [void]$L.Add('Checked:       ' + (Format-QacLong "$($Model.lastChecked)"))
-    [void]$L.Add($rule)
-    # What the marks below mean.
-    [void]$L.Add('[X] to fix   [!] needs a look   [OK] good   [i] good to know   [?] not known')
-    [void]$L.Add('')
-    [void]$L.Add("SCORE: $($Model.score) out of 100 (grade $($Model.grade))")
-    foreach ($x in (ConvertTo-QacWrapped "$($Model.headline)" 76 '')) { [void]$L.Add($x) }
-    # The same sentence as the screen: how many things need attention, then what holds the score back.
-    foreach ($x in (ConvertTo-QacWrapped (Get-QacHeroSentence (@($Model.attention | Where-Object { $_ }).Count) $Model.heldDownBy) 76 '')) { [void]$L.Add($x) }
-    [void]$L.Add('')
-    $ch = $Model.changes
-    if ($ch) {
-        [void]$L.Add('WHAT CHANGED SINCE ' + (Format-QacShort "$($ch.from)").ToUpper())
-        [void]$L.Add("  Score: $($ch.scoreBefore) -> $($ch.scoreAfter)")
-        # Each is a whole sentence: "Fixed: Firewall", "New: Firewall is off", "Done: Removed CCleaner".
-        foreach ($grp in @(@('fixed', 'Fixed'), @('better', 'Better'), @('nowCounted', 'Now in the score'), @('newProblems', 'New'), @('worse', 'Worse'), @('leftAlone', 'Left as they are, by choice'), @('notCounted', 'Not in the score this time'), @('updated', 'Done'))) {
-            foreach ($it in @($ch.($grp[0]) | Where-Object { $_ })) { foreach ($x in (ConvertTo-QacWrapped ($grp[1] + ': ' + $it) 74 '  ')) { [void]$L.Add($x) } }
-        }
-        [void]$L.Add('')
-    }
-    [void]$L.Add('WHAT NEEDS YOUR ATTENTION')
-    $att = @($Model.attention)
-    if ($att.Count -eq 0) { [void]$L.Add('  Nothing needs your attention.') }
-    $n = 0
-    foreach ($a in $att) {
-        $n++
-        $mark = '[!]'; if ($a.status -eq 'fail') { $mark = '[X]' }
-        foreach ($x in (ConvertTo-QacWrapped ("$n. $mark $($a.title)") 74 '  ')) { [void]$L.Add($x) }
-        $tx = Get-QacTexts $a
-        if ($tx.detail) { foreach ($x in (ConvertTo-QacWrapped $tx.detail 70 '       ')) { [void]$L.Add($x) } }
-        if ($tx.explain) { foreach ($x in (ConvertTo-QacWrapped $tx.explain 70 '       ')) { [void]$L.Add($x) } }
-        if ($a.action) { foreach ($x in (ConvertTo-QacWrapped ('What to do: ' + $a.action) 70 '       ')) { [void]$L.Add($x) } }
-        [void]$L.Add('')
-    }
-    $opt = @($Model.optional | Where-Object { $_ })
-    if ($opt.Count -gt 0) {
-        [void]$L.Add('')
-        [void]$L.Add('OPTIONAL EXTRA STEPS (they do not change the score)')
-        foreach ($a in $opt) {
-            # (Some details are empty: then the title alone, never a bare "Title:".)
-            $line = '- ' + $a.title
-            if ("$($a.detail)".Trim() -ne '') { $line += ': ' + $a.detail }
-            foreach ($x in (ConvertTo-QacWrapped $line 74 '  ')) { [void]$L.Add($x) }
-            if ($a.action) { foreach ($x in (ConvertTo-QacWrapped ('If you want to: ' + $a.action) 70 '       ')) { [void]$L.Add($x) } }
-        }
-        [void]$L.Add('')
-    }
-    [void]$L.Add('')
-    [void]$L.Add('FULL REPORT')
-    [void]$L.Add($rule)
-    foreach ($s in @($Model.sections)) {
-        [void]$L.Add('')
-        [void]$L.Add("$($s.title)".ToUpper())
-        foreach ($it in @($s.items)) {
-            $mark = @{ pass = '[OK]'; warn = '[!] '; fail = '[X] '; info = '[i] ' }["$($it.status)"]
-            if (-not $mark) { $mark = '[?] ' }
-            $tl = @(ConvertTo-QacWrapped ("$($it.title)") 70 '       ')
-            if ($tl.Count -gt 0) { $tl[0] = '  ' + $mark + ' ' + $tl[0].Substring(7) }
-            foreach ($x in $tl) { [void]$L.Add($x) }
-            if ($it.detail -and -not (Test-QacInTitle "$($it.title)" "$($it.detail)")) { foreach ($x in (ConvertTo-QacWrapped "$($it.detail)" 70 '       ')) { [void]$L.Add($x) } }
-            if ($it.action -and ($it.status -eq 'warn' -or $it.status -eq 'fail')) { foreach ($x in (ConvertTo-QacWrapped ('What to do: ' + $it.action) 70 '       ')) { [void]$L.Add($x) } }
-        }
-    }
-    $fl = @($Model.programs.flagged)
-    if ($fl.Count -gt 0) {
-        [void]$L.Add('')
-        [void]$L.Add('PROGRAMS TO LOOK AT')
-        foreach ($p in $fl) {
-            $tl = @(ConvertTo-QacWrapped (Get-QacProgramName $p) 70 '       ')
-            if ($tl.Count -gt 0) { $tl[0] = '  -    ' + $tl[0].Substring(7) }
-            foreach ($x in $tl) { [void]$L.Add($x) }
-            # The verdict's advice as the screen shows it ("Consider removing it. ..."), then why.
-            $why = Get-QacProgramWhy $p
-            if ($why) { foreach ($x in (ConvertTo-QacWrapped $why 70 '       ')) { [void]$L.Add($x) } }
-        }
-    }
-    [void]$L.Add('')
-    [void]$L.Add($rule)
-    foreach ($x in (ConvertTo-QacWrapped ('Made by Guard & Guide ' + $script:QacVersion + ' on this computer. This report was not sent to anyone. The score is Guard & Guide''s own.') 76 '')) { [void]$L.Add($x) }
-    return ($L -join $nl) + $nl
 }

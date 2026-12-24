@@ -18,7 +18,7 @@
 # Works on macOS 10.12 and later: bash 3.2 and built-in tools only. No administrator
 # password needed.
 
-QAC_CORE_VERSION="2.8.3"
+QAC_CORE_VERSION="2.8.4"
 
 QUICK=0
 SCAN_FILE=""
@@ -983,6 +983,9 @@ BREW=""
 for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
   if [ -x "$R$b" ]; then BREW="$R$b"; break; fi
 done
+# Only an administrator (group 80) may change the apps in Applications: for anyone else Homebrew counts as not
+# there, as in update-mac.sh.
+case " $(id -G 2>/dev/null) " in "  "|*" 80 "*) ;; *) BREW="" ;; esac
 AU_BREW=none      # none, skipped, root, done, timeout
 AU_INDEX=failed   # skipped, ok, failed
 BREW_JSON="-"
@@ -1132,8 +1135,9 @@ if [ -f "$HOSTS_FILE" ]; then
             (h == "localhost" || h == "localhost.localdomain" || h == "broadcasthost" || h == "ip6-localhost" || h == "ip6-loopback" || h == "local")) continue
         n++
         # Lines that send a website somewhere else are kept first (up to 50 lines in all): a long list of blocked
-        # websites (127.x, 0.0.0.0) or of devices at home must not hide one (as Assess-Windows.ps1).
-        if (tolower(ip) !~ /^(127\.|0\.0\.0\.0$|::1?$|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.|fe80:|f[cd][0-9a-f][0-9a-f]:)/) { if (++a <= 50) print ip t $i }
+        # websites (127.x, 0.0.0.0), of devices at home or of a private network (100.64 to 100.127, Tailscale) must
+        # not hide one (as Assess-Windows.ps1).
+        if (tolower(ip) !~ /^(127\.|0\.0\.0\.0$|::1?$|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|fe80:|f[cd][0-9a-f][0-9a-f]:)/) { if (++a <= 50) print ip t $i }
         else if (m < 50) near[++m] = ip t $i
       }
     }
@@ -1232,9 +1236,13 @@ _k wifiBlocked; OUT="${OUT}null"
 
 DNS_SERVERS=$(scutil --dns 2>/dev/null | awk '/^resolver #/ { n++ } n == 1 && /nameserver\[[0-9]+\]/ { print $3 }' | awk '!s[$0]++' | head -n 20)
 DNS_MANUAL=""
-SVCS=$(networksetup -listallnetworkservices 2>/dev/null | sed '1d' | grep -v '^\*')
-while IFS= read -r svc; do
-  [ -n "$svc" ] || continue
+# Typed in by hand, only of the connections in use: addresses stay behind on the others (as Assess-Windows.ps1).
+# Each line: the device and the name of its service, without those that are switched off (*) or have no device.
+SVCS=$(networksetup -listnetworkserviceorder 2>/dev/null | awk '
+  /^\(([0-9]+|\*)\) / { s = (/^\(\*/ ? "" : substr($0, index($0, ") ") + 2)); next }
+  /, Device: [^)]/ && s != "" { sub(/.*, Device: /, ""); sub(/\)$/, ""); print $0 " " s }')
+while read -r dev svc; do
+  [ -n "$svc" ] && [ -n "$(ipconfig getifaddr "$dev" 2>/dev/null </dev/null)" ] || continue
   d=$(networksetup -getdnsservers "$svc" 2>/dev/null </dev/null)
   case "$d" in ''|*"aren't any"*) ;; *) DNS_MANUAL="$DNS_MANUAL$d$NL" ;; esac
 done <<EOF

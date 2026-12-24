@@ -18,7 +18,8 @@ const PRE = fs.readFileSync(path.join(SAMPLES, 'windows10-pre.json'), 'utf8');
 const POST = fs.readFileSync(path.join(SAMPLES, 'windows10-post.json'), 'utf8');
 const skip = process.platform !== 'win32' && 'Windows only';
 
-const ago = (days) => new Date(Math.floor(Date.now() / 1000) * 1000 - days * 86400000);
+// Days ago by the calendar, as the app counts them (a day is not always 24 hours: the clocks change).
+const ago = (days) => { const d = new Date(Math.floor(Date.now() / 1000) * 1000 - (days % 1) * 86400000); d.setDate(d.getDate() - Math.trunc(days)); return d; };
 const iso = (d) => d.toISOString().replace('.000Z', 'Z');
 const p2 = (n) => String(n).padStart(2, '0');
 const stamp = (d) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
@@ -53,7 +54,9 @@ function Words($El) { return @(Get-All $El | ForEach-Object { if ($_ -is [Window
 function Find-Button($El, [string]$Id) { return @(Get-All $El | Where-Object { $_ -is [Windows.Controls.Button] -and [Windows.Automation.AutomationProperties]::GetAutomationId($_) -eq $Id })[0] }
 function Press($B) { if (-not $B) { throw 'No such button' }; $B.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
 function Send-Key($El, [string]$K, [string]$Event = 'KeyDownEvent') { $a = New-Object Windows.Input.KeyEventArgs([Windows.Input.Keyboard]::PrimaryDevice, [Windows.PresentationSource]::FromVisual($S.win), 0, [Windows.Input.Key]$K); $a.RoutedEvent = [Windows.UIElement]::$Event; $El.RaiseEvent($a) }
-function Get-Focus { $f = [Windows.Input.Keyboard]::FocusedElement; if ($f -is [Windows.FrameworkElement] -and $f.Name) { return $f.Name }; if ($f -is [Windows.DependencyObject]) { return [Windows.Automation.AutomationProperties]::GetAutomationId($f) } }
+# (Another program that comes in front takes the keyboard from the window: then the part that gets it back.)
+function Get-Focused { if ($S.win.IsActive) { return [Windows.Input.Keyboard]::FocusedElement }; return [Windows.Input.FocusManager]::GetFocusedElement($S.win) }
+function Get-Focus { $f = Get-Focused; if ($f -is [Windows.FrameworkElement] -and $f.Name) { return $f.Name }; if ($f -is [Windows.DependencyObject]) { return [Windows.Automation.AutomationProperties]::GetAutomationId($f) } }
 function Get-Name($El) { return [Windows.Automation.AutomationProperties]::GetName($El) }
 `;
 const END = `
@@ -90,6 +93,7 @@ test('the report: made while the window works, the newest check first, then all 
   fs.mkdirSync(path.join(three, 'logs')); fs.writeFileSync(path.join(three, 'logs', run.log), 'x');
   const none = saved(path.join(dir, 'none'), []);
   const odd = saved(path.join(dir, 'odd'), [[30, PRE], [1, '{"schema":"checkup/1", broken']]);
+  const late = saved(path.join(dir, 'late'), [[30, PRE], [10 / 1440, POST]]);
   const broken = path.join(dir, 'broken');
   fs.mkdirSync(broken); fs.copyFileSync(path.join(WIN, 'QacCommon.ps1'), path.join(broken, 'QacCommon.ps1'));
   fs.writeFileSync(path.join(broken, 'QacEngine.ps1'), "function Get-QacReportModel { throw 'It broke.' }");
@@ -148,7 +152,10 @@ test('the report: made while the window works, the newest check first, then all 
     # The newest saved check is damaged: the report is the one before it. And when none can be made, it says so.
     Use-Data '${odd}'; Show-Page 'overview'; Wait-For { -not $S.historyWait }; $r.odd = @(Words $S.ReportPanel)
     $S.reportSpace.Dispose(); $S.reportSpace = $null; $S.paths.AppDir = '${broken}'
-    Use-Data '${three}'; Show-Page 'history'; Wait-For { -not $S.historyWait }; $r.broken = @(@(Words $S.ReportPanel)[0], [string][bool](Find-Button $S.ReportPanel 'Btn-check'))`);
+    Use-Data '${three}'; Show-Page 'history'; Wait-For { -not $S.historyWait }; $r.broken = @(@(Words $S.ReportPanel)[0], [string][bool](Find-Button $S.ReportPanel 'Btn-check'))
+    Show-Page 'home'; $r.broken += @(Words $S.ReportPanel | Where-Object { $_ -match 'checked' })
+    # Then the saved checks say whether one was made in the last hour: Updates opens after it, and does not check again and again.
+    $r.lately = @([string](Test-QacCheckedLately)); Use-Data '${late}'; Wait-For { -not $S.historyWait }; $r.lately += @([string](Test-QacCheckedLately), [string]$S.reportFailed)`);
   assert.deepEqual([out.none.waits, out.none.making], [false, false], 'no saved check: nothing to make, nothing to wait for');
   assert.ok(out.none.words.includes('Not checked yet'), show(out.none.words));
   assert.deepEqual(out.waits, { overview: 'Getting your report ready', history: 'Getting your past checks ready', home: 'Getting your report ready', updates: 'Getting your report ready', save: 'Your report is still being made. Try again in a moment.' });
@@ -176,18 +183,23 @@ test('the report: made while the window works, the newest check first, then all 
   assert.deepEqual(out.log, ['Log-' + run.finishedAt], 'its technical log is here');
   assert.deepEqual(out.left, ['home', 'False', 'True']);
   assert.ok(out.odd.some((x) => /^Last checked 30 days ago, on /.test(x)), show(out.odd));
-  assert.deepEqual(out.broken, ['The report could not be made', 'True']);
+  assert.deepEqual(out.broken, ['The report could not be made', 'True', 'Last checked 3 days ago']);
+  assert.deepEqual(out.lately, ['False', 'True', 'True']);
 }));
 
-test('the window: keyboard, focus, names for a screen reader, questions, larger text, small windows, and shutting down while updates run', { skip, timeout: 300000 }, () => withDir((dir) => {
+test('the window: keyboard, focus, names for a screen reader, questions, larger text, small windows, and shutting down while updates run', { skip, timeout: 300000 }, (t) => withDir((dir) => {
   saved(dir, [[30, PRE], [3, POST]]);
   // (Installed, with the reminder on in its settings but not in Windows: setting it up failed.)
   fs.writeFileSync(path.join(dir, 'settings.json'), '{"reminder":true,"reminderDay":1}');
   const out = lab(dir, 'fi-FI', `
-    $S.win.Show(); Update-QacData; Wait-For { -not $S.historyWait }
-    # The page takes the keyboard, unless it is in the sidebar; its name is the sidebar's.
+    $S.win.Show(); if ($S.win.ActualWidth -lt 1180) { '{"tooSmall":true}'; exit 0 }
+    Update-QacData; Wait-For { -not $S.historyWait }
+    # The page takes the keyboard, unless it is in the sidebar; its name, as a screen reader gets it, is the sidebar's.
+    function Get-Given($El) { $peer = [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($El); if ($peer -and $peer.IsControlElement()) { return $peer.GetName() }; return '' }
     $r.pages = [ordered]@{}
-    foreach ($p in 'overview', 'updates', 'history', 'settings', 'lessons', 'passwords', 'ai', 'home') { $S.wantUpdates = $false; Show-Page $p; Pump; $f = [Windows.Input.Keyboard]::FocusedElement; $r.pages[$p] = @((Get-Focus), (Get-Name $f)) }
+    foreach ($p in 'overview', 'updates', 'history', 'settings', 'lessons', 'passwords', 'ai', 'home') { $S.wantUpdates = $false; Show-Page $p; Pump; $f = Get-Focused; $r.pages[$p] = @((Get-Focus), (Get-Given $f)) }
+    # A closed box, or another page, is not given to it.
+    $r.given = @((Get-Given $S.BtnAboutClose), (Get-Given $S.SettingsScreen)); Show-QacAbout; Pump; $r.given += Get-Given $S.BtnAboutClose; Close-QacAbout
     [void]$S.NavHome.Focus(); Show-Page 'history'; $r.sidebar = Get-Focus
     # Enter in the sidebar opens a page; on the page already shown it goes back to its list.
     Send-Key $S.NavSettings 'Return'; Pump; $r.enter = @($S.page)
@@ -228,7 +240,10 @@ test('the window: keyboard, focus, names for a screen reader, questions, larger 
     # The reminder shows as Windows has it.
     Show-Page 'settings'; $r.reminder = [string]$S.ReminderBox.IsChecked; $r.saved = [IO.File]::ReadAllText($S.paths.SettingsFile)
     $r.larger = Get-QacTextSize`, '\n$script:QacInstalled = $true\n');
+  // (Connected from a phone, or not connected: Windows makes the window smaller than these checks need.)
+  if (out.tooSmall) return t.skip('this screen is too small');
   assert.deepEqual(out.pages, { overview: ['ReportScroll', 'Last report'], updates: ['UpdatesHost', 'Updates'], history: ['ReportScroll', 'History'], settings: ['SettingsScreen', 'Settings'], lessons: ['LessonsScreen', 'Scam safety'], passwords: ['PasswordScreen', 'Password strength'], ai: ['AiScreen', 'Learn about AI'], home: ['ReportScroll', 'Home'] });
+  assert.deepEqual(out.given, ['', '', 'Close'], 'only what shows');
   assert.equal(out.sidebar, 'NavHome', 'the arrow keys go on through the sidebar');
   assert.deepEqual(out.enter, ['settings', 'history', 'False']);
   const s = out.score;
@@ -255,17 +270,36 @@ test('the window: keyboard, focus, names for a screen reader, questions, larger 
   assert.match(out.saved, /"reminder":true/, 'what was chosen is not changed by looking');
 }));
 
+test('a picture of a page is as large as asked for on any screen, and laid out for that size', { skip, timeout: 120000 }, () => withDir((dir) => {
+  const png = path.join(dir, 'home.png');
+  // (A window no larger than a phone's screen: the sidebar is its rail of icons.)
+  const out = lab(dir, 'en-CA', `
+    $S.win.MinWidth = 100; $S.win.MaxWidth = 412; $S.win.MaxHeight = 500
+    $S.win.Show(); Show-Page 'home'; Pump; $r.before = @($S.Root.ActualWidth, $S.RailVersion.Text)
+    $env:QAC_PREVIEW_SIZE = '1100x900'; $script:Q.Preview = '${png}'; Save-QacPicture; $r.after = @($S.RailVersion.Text)`);
+  assert.ok(out.before[0] < 412 && /^\d/.test(out.before[1]), show(out.before));
+  assert.match(out.after[0], /^Version /, 'the whole sidebar');
+  const b = fs.readFileSync(png), w = b.readUInt32BE(16);
+  assert.ok(w > 1060 && w <= 1100 && b.readUInt32BE(20) === 900, w + ' x ' + b.readUInt32BE(20));
+}));
+
 test('a check from start to end: Start, the report and the updates; one that fails can be tried again, and one that ends behind another page says so', { skip, timeout: 300000 }, () => withDir((dir) => {
   saved(dir, [[30, PRE]]);
   const how = path.join(dir, 'how.txt');
   const check = path.join(dir, 'check.ps1');
   fs.writeFileSync(path.join(dir, 'sample.json'), POST);
-  // The stand-in: its steps, then the sample as the check, or an error.
+  // The same computer after a firmware update: a restart and an update are waiting, and Windows paused the drive's encryption.
+  const firmware = JSON.parse(POST); Object.assign(firmware.updates, { rebootPending: true, scanned: true, pending: [{ title: '2026-12 Cumulative Update for Windows 10' }] }); firmware.security.encryption = { method: 'BitLocker', enabled: false, status: 'Suspended' };
+  fs.writeFileSync(path.join(dir, 'firmware.json'), JSON.stringify(firmware));
+  // The run it came from, as UpdateCore.ps1 saves one that ended this many minutes ago.
+  const uncertain = (minutes) => JSON.stringify({ version: 1, runs: [{ id: 'a', startedAt: iso(ago((minutes + 20) / 1440)), finishedAt: iso(ago(minutes / 1440)), programs: [], restartNeeded: true, dryRun: false,
+    steps: [{ key: 'drivers', state: 'attention', message: 'Firmware update status is uncertain. Do not restart or turn off this PC. The update tool is still working.' }] }] });
+  // The stand-in: its steps, then the sample as the check (written now, as the real one: a copy keeps its old date), or an error.
   fs.writeFileSync(check, `param([switch]$Ui, [switch]$NoOpen, [string]$ScanFile)
     function Say($o) { '@@QAC@@' + (ConvertTo-Json -Compress $o) }
     Say @{ t = 'start'; total = 2 }; Say @{ t = 'step'; name = 'Storage' }
     if ([IO.File]::ReadAllText('${how}') -eq 'fail') { [Console]::Error.WriteLine('Drive   not found.'); exit 1 }
-    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ScanFile)); [IO.File]::Copy('${path.join(dir, 'sample.json')}', $ScanFile)
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ScanFile)); [IO.File]::WriteAllText($ScanFile, [IO.File]::ReadAllText('${path.join(dir, 'sample.json')}'))
     Say @{ t = 'done' }`);
   const out = lab(dir, 'ar-SA', `
     function Set-How([string]$To) { [IO.File]::WriteAllText('${how}', $To) }
@@ -286,6 +320,27 @@ test('a check from start to end: Start, the report and the updates; one that fai
         $dialog = New-QacReportDialog $S.model $print
         if ($dialog.InitialDirectory -ne $folder -or $dialog.FileName -notlike 'Guard & Guide - Computer Health*.pdf') { $r.downloads = $false }
     }
+    # Started with an administrator's account on someone else's desktop: that person's Downloads, also where they moved it.
+    foreach ($d in 'theirs\\Downloads', 'moved') { [void][IO.Directory]::CreateDirectory('${dir}\\' + $d) }
+    function Get-Process { return @{ UserName = 'NT AUTHORITY\\SYSTEM'; SessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId } }
+    function Get-ItemProperty([string]$Path) { if ($Path -like '*\\ProfileList\\S-1-5-18') { return @{ ProfileImagePath = '${dir}\\theirs' } } }
+    function Get-Item([string]$Path) {
+        if ($Path -notlike 'Registry::HKEY_USERS\\S-1-5-18\\*\\Explorer\\User Shell Folders') { throw 'Not asked for: ' + $Path }
+        $key = New-Object psobject; Add-Member -InputObject $key ScriptMethod GetValue { if ($args[2] -eq 'DoNotExpandEnvironmentNames') { $script:set } else { 'C:\\' } }; return $key
+    }
+    $r.theirs = @(foreach ($to in '%USERPROFILE%\\Downloads', '${dir}\\moved', '${dir}\\not there', '\\\\server.example.com\\pat', '') { $script:set = $to; (New-QacReportDialog $S.model $false).InitialDirectory })
+    Remove-Item function:Get-Process, function:Get-ItemProperty, function:Get-Item
+    # Saved; then with a name that is no PDF, and over a report that is open.
+    function New-QacReportDialog { $d = New-Object psobject -Property @{ FileName = $script:to }; Add-Member -InputObject $d ScriptMethod ShowDialog { $true }; return $d }
+    $write = (Get-Item function:Write-QacReportPdf).ScriptBlock
+    function Write-QacReportPdf { $script:pointer = [string][Windows.Input.Mouse]::OverrideCursor; & $write @args }
+    $r.save = @(foreach ($name in 'a.pdf', 'a.txt', 'a.pdf') {
+        $script:to = '${dir}\\' + $name
+        [string](Save-QacReportFile $S.model); $S.DlgText.Text
+        if ($name -eq 'a.txt') { $open = [IO.File]::Open('${dir}\\a.pdf', 'Open', 'Read', 'None') }
+    })
+    $open.Dispose(); Close-QacDialog $false; $r.files = @([IO.Directory]::GetFiles('${dir}', 'a.*') | Split-Path -Leaf)
+    $r.pointer = @($script:pointer, [string][Windows.Input.Mouse]::OverrideCursor)
     $r.done = @{ page = $S.page; words = @(Words $S.ReportPanel); next = [bool](Find-Button $S.ReportPanel 'Btn-next'); year = [IO.Path]::GetFileName(@([IO.Directory]::GetDirectories($S.paths.ChecksDir) | Sort-Object)[-1]).Substring(0, 4); note = @(Get-Note)[0] }
     # The card stays until the report is left.
     Show-Page 'settings'; Show-Page 'overview'; $r.once = [bool](Find-Button $S.ReportPanel 'Btn-next')
@@ -308,6 +363,20 @@ test('a check from start to end: Start, the report and the updates; one that fai
     # The updates' last button: their page goes, and the computer is checked again.
     Set-How 'ok'; Start-Sleep -Milliseconds 1100; $S.UpdatesHost.Content = $page; $S.updatesStarted = $true
     & $script:QacOnDone $null; $r.after = @($S.ChkTitle.Text, [string]$S.updatesStarted, [string][bool]$S.UpdatesHost.Content); Wait-Check; $r.last = $S.page
+    # A firmware update that may still be finishing, as its saved run says: for an hour no report says to restart. It ended
+    # 10 minutes ago and Continue was not pressed: the last report, the same check from History, and a new check.
+    # (Windows started yesterday, whenever this computer did.)
+    $yesterday = 'function global:Get-CimInstance { return @{ LastBootUpTime = [datetime]::Now.AddDays(-1) } }'
+    & ([scriptblock]::Create($yesterday)); $ps = [powershell]::Create(); $ps.Runspace = $S.reportSpace; [void]$ps.AddScript($yesterday).Invoke(); $ps.Dispose()
+    function Get-Steps($M) { return @(@($M.attention) + @($M.sections | ForEach-Object { $_.items }) + @($M.optional) | Where-Object { @('updates-pending', 'reboot', 'encryption') -contains $_.id } | ForEach-Object { $_.id + ': ' + $_.action }) }
+    [IO.File]::Copy('${path.join(dir, 'firmware.json')}', '${path.join(dir, 'sample.json')}', $true); Start-Sleep -Milliseconds 1100
+    Start-QacCheck $false; Wait-Check
+    [IO.File]::WriteAllText($S.paths.UpdateFile, '${uncertain(10)}'); & $script:QacOnBusy $false; Wait-For { -not $S.historyWait }
+    $r.hold = [ordered]@{ last = @(Get-Steps $S.model); past = @(Get-Steps (Get-QacModelAt @($S.data.checks)[-1].at)) }
+    Start-Sleep -Milliseconds 1100; Start-QacCheck $false; Wait-Check; $r.hold.again = @(Get-Steps $S.model)
+    # Continue pressed the next morning: the hour counts from the end of the run.
+    [IO.File]::WriteAllText($S.paths.UpdateFile, '${uncertain(720)}'); Start-Sleep -Milliseconds 1100
+    & $script:QacOnDone @{ powerHold = $true }; Wait-Check; $r.over = @(Get-Steps $S.model)
     $S.model.changes = @{ afterUpdate = $true }
     Show-QacOverviewPage $S.ReportPanel $S.model
     $r.afterPdf = Get-Name (Find-Button $S.ReportPanel 'Btn-printReport')`);
@@ -316,6 +385,12 @@ test('a check from start to end: Start, the report and the updates; one that fai
   assert.deepEqual([out.failed[0], out.failed[1], out.failed[3]], ['checking', 'The check stopped before it finished', 'BtnRetry']);
   assert.match(out.failed[2], /^It stopped while: [^\n]+\. Try again\. If it keeps happening, restart the computer first\.\n\nTechnical details: Drive not found\.$/, 'what to do first; the computer\'s own words last');
   assert.equal(out.downloads, true);
+  const own = path.join(dir, 'theirs', 'Downloads');
+  assert.deepEqual(out.theirs, [own, path.join(dir, 'moved'), own, own, own], 'theirs, where they moved it; never one on a server');
+  assert.deepEqual(out.save.slice(0, 5), ['True', 'It is saved as "a.pdf" in ' + dir + '.', 'False', 'Choose a file name ending in .pdf. Then try again.', 'False']);
+  assert.match(out.save[5], /^Close the report if it is open, or choose another folder\. Then try again\.\n\nTechnical details: \S/);
+  assert.deepEqual(out.files, ['a.pdf'], 'nothing half-made is left behind');
+  assert.deepEqual(out.pointer, ['Wait', ''], 'busy only while it saves');
   assert.equal(out.pdf, 'Save health report (PDF)');
   assert.equal(out.afterPdf, 'Save update results (PDF)');
   assert.equal(out.done.page, 'overview');
@@ -333,6 +408,48 @@ test('a check from start to end: Start, the report and the updates; one that fai
   assert.deepEqual([out.looking, out.lookFailed], ['False', 'True']);
   assert.deepEqual(out.after, ['Checking your computer again', 'False', 'False']);
   assert.equal(out.last, 'overview');
+  const words = /\$FirmwareHoldWords = '([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateCore.ps1'), 'utf8'))[1];
+  const both = ['updates-pending: ' + words, 'reboot: ' + words];
+  for (const k of ['last', 'past', 'again']) assert.deepEqual(out.hold[k], [...both, ...both, 'encryption: ', 'encryption: '], k);
+  assert.deepEqual(out.over.map((s) => /^\S+: (?:.*(restart (?:the (?:computer|PC)|if it asks)))?/i.exec(s)[1] || ''), ['restart if it asks', 'Restart the computer', 'restart if it asks', 'Restart the computer', '', 'restart the PC'], show(out.over));
+}));
+
+test('Updates: a check comes first and says what comes after it; what changes by itself is said, and the page has the keyboard; See the last report still opens the report meanwhile', { skip, timeout: 300000 }, () => withDir((dir) => {
+  saved(dir, [[30, PRE]]);
+  const wait = path.join(dir, 'wait.txt'), sample = path.join(dir, 'sample.json'), check = path.join(dir, 'check.ps1');
+  fs.writeFileSync(sample, POST); fs.writeFileSync(path.join(dir, 'pre.json'), PRE);
+  // The stand-in: the sample as the check, once nothing holds it back.
+  fs.writeFileSync(check, `param([switch]$Ui, [switch]$NoOpen, [string]$ScanFile)
+    while ([IO.File]::Exists('${wait}')) { Start-Sleep -Milliseconds 50 }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ScanFile)); [IO.File]::WriteAllText($ScanFile, [IO.File]::ReadAllText('${sample}')); '@@QAC@@{"t":"done"}'`);
+  const out = lab(dir, 'en-CA', `
+    function Start-Held { [IO.File]::WriteAllText('${wait}', ''); Show-Page 'home'; Press (Find-Button $S.ReportPanel 'Btn-check'); Show-Page 'home'; $said.Clear() }
+    function Wait-Check { [IO.File]::Delete('${wait}'); Wait-For { -not $S.checking -and -not $S.reportWait }; Pump }
+    function Press-Start { $b = Find-Button $S.ReportPanel 'Btn-start'; [void]$b.Focus(); Press $b; Pump; return @($S.page, (Get-Focus), $said[-1]) }
+    $S.paths.AssessScript = '${check}'
+    # Updates pressed as the app opens, while the report of the last check is still being made.
+    $S.win.Show(); Update-QacData; Invoke-QacNav 'updates'; $r.words = $S.ChkSub.Text
+    Wait-Check; $r.end = @($S.page, [string]$S.wantUpdates, (Get-Focus)); $r.said = @($said)
+    # Start on Home while a check runs: the Updates page waits for it, and they open there.
+    Clear-QacUpdates; Start-Held; $r.start = @(Press-Start)
+    Wait-Check; $r.opens = @([string]$S.updatesStarted, (Get-Focus), $said[-1])
+    # Their screens are open since a moment ago: they are greyed while the next check runs, and cannot take the keyboard.
+    Start-Held; $r.greyed = @(Press-Start)
+    Wait-Check; $r.free = @([string]$S.UpdatesHost.IsEnabled, (Get-Focus), $said[-1])
+    # See the last report while a check runs: that report, and then the new one by itself.
+    [IO.File]::WriteAllText('${sample}', [IO.File]::ReadAllText('${path.join(dir, 'pre.json')}')); $last = $S.model.score
+    Start-Held; Press (Find-Button $S.ReportPanel 'Btn-report'); Pump; $r.last = @($S.page, [string](@(Words $S.ReportPanel) -contains "$last"))
+    Wait-Check; $r.new = @($S.page, [string]($S.model.score -ne $last), [string](@(Words $S.ReportPanel) -contains "$($S.model.score)"), [string]$S.CheckNote.Visibility)`);
+  assert.match(out.words, /^Step 1 of 2: when the check is done, the updates open\. /);
+  assert.deepEqual(out.end, ['updates', 'True', 'UpdatesHost'], 'and they do');
+  assert.match(out.said[0], /^Checking your computer\. Step 1 of 2: /);
+  assert.ok(out.said.indexOf('Getting your report ready. The updates open right after. This takes a moment.') > 0, 'the check has ended: ' + show(out.said));
+  assert.deepEqual(out.start, ['updates', 'UpdatesHost', 'Your computer is being checked. Updates can start when the check has finished.']);
+  assert.deepEqual(out.opens, ['True', 'UpdatesHost', 'Getting your report ready. The updates open right after. This takes a moment.']);
+  assert.deepEqual(out.greyed, ['updates', 'NavUpdates', 'Your computer is being checked. Updates can start when the check has finished.']);
+  assert.deepEqual(out.free, ['True', 'NavUpdates', 'Your check is done.']);
+  assert.deepEqual(out.last, ['overview', 'True']);
+  assert.deepEqual(out.new, ['overview', 'True', 'True', 'Collapsed']);
 }));
 
 // The program that started it then says so ("Guard & Guide closed unexpectedly"). Before, no window showed at all.

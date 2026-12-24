@@ -197,11 +197,11 @@
   },
   {
    "name": "LogMeIn",
-   "re": "logmein"
+   "re": "logmein(?!.hamachi)"
   },
   {
    "name": "GoTo Resolve / GoToAssist",
-   "re": "goto ?resolve|gotoassist|goto ?opener"
+   "re": "goto ?resolve|gotoassist"
   },
   {
    "name": "UltraViewer",
@@ -213,7 +213,7 @@
   },
   {
    "name": "Splashtop",
-   "re": "splashtop"
+   "re": "splashtop(?!.wired)"
   },
   {
    "name": "RustDesk",
@@ -339,7 +339,7 @@
   },
   {
    "name": "Skype (classic)",
-   "re": "^skype( version| \\d|$)",
+   "re": "^skype(\\(tm\\)|\\u2122)?( version| \\d|$)",
    "platform": null,
    "minVersion": null,
    "update": false,
@@ -362,8 +362,16 @@
    "why": "Microsoft retired the old Teams in 2025. The new Teams is a separate app"
   },
   {
+   "name": "Microsoft Office 2003 or older",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b(97|2000|xp|2003)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended years ago, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
+  },
+  {
    "name": "Microsoft Office 2007",
-   "re": "office.*2007",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2007\\b",
    "platform": null,
    "minVersion": null,
    "update": false,
@@ -371,7 +379,7 @@
   },
   {
    "name": "Microsoft Office 2010",
-   "re": "office.*2010",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2010\\b",
    "platform": null,
    "minVersion": null,
    "update": false,
@@ -379,7 +387,7 @@
   },
   {
    "name": "Microsoft Office 2013",
-   "re": "office.*2013",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2013\\b",
    "platform": null,
    "minVersion": null,
    "update": false,
@@ -387,7 +395,7 @@
   },
   {
    "name": "Microsoft Office 2016",
-   "re": "office.*2016",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2016\\b",
    "platform": null,
    "minVersion": null,
    "update": false,
@@ -395,7 +403,7 @@
   },
   {
    "name": "Microsoft Office 2019",
-   "re": "office.*2019",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2019\\b",
    "platform": null,
    "minVersion": null,
    "update": false,
@@ -403,7 +411,7 @@
   },
   {
    "name": "Microsoft Office 2021",
-   "re": "office.*2021",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2021\\b",
    "platform": null,
    "minVersion": null,
    "update": false,
@@ -415,29 +423,126 @@
    "platform": "macos",
    "minVersion": "15",
    "update": false,
-   "why": "support ended in 2017, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
+   "why": "support ended in 2017, so it gets no more security fixes. It opens only on macOS 10.14 and older; a newer Office or Microsoft 365 is safer"
   },
   {
-   "name": "Adobe Reader (old)",
-   "re": "^adobe (acrobat )?reader (9|x|xi)\\b",
+   "name": "Microsoft Office 2016 for Mac",
+   "re": "^microsoft (word|excel|powerpoint|outlook)$",
+   "platform": "macos",
+   "minVersion": "16.17",
+   "update": false,
+   "why": "support ended in October 2020, so it gets no more security fixes; a newer Office or Microsoft 365 is safer",
+   "fromVersion": "15"
+  },
+  {
+   "name": "Older Microsoft Visio",
+   "re": "^microsoft visio\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
    "platform": null,
    "minVersion": null,
    "update": false,
-   "why": "no longer supported; replace with the current Acrobat Reader"
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Project",
+   "re": "^microsoft project\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Word",
+   "re": "^microsoft word\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Excel",
+   "re": "^microsoft excel\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft PowerPoint",
+   "re": "^microsoft powerpoint\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Outlook",
+   "re": "^microsoft outlook\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Access",
+   "re": "^microsoft access\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Microsoft Publisher",
+   "re": "^microsoft publisher\\b(?!.*\\bmui\\b)",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "Microsoft ended Publisher in October 2026, so it gets no more security fixes. It still works; before you stop using it, save your files as PDF or Word"
+  },
+  {
+   "name": "Adobe Reader (old)",
+   "re": "^adobe reader$|^adobe (acrobat )?reader ([5-9]|1[01]|xi?|2015|2017|2020)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "no longer supported; replace it with the current Acrobat Reader, which is free"
+  },
+  {
+   "name": "Adobe Acrobat (old)",
+   "re": "^adobe acrobat ([5-9]|xi?|2015|2017|2020)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support has ended, so it gets no more security fixes. It still works; a newer Acrobat, or the free Acrobat Reader, is safer"
+  },
+  {
+   "name": "Adobe Acrobat XI or older",
+   "re": "^adobe acrobat pro$",
+   "platform": "macos",
+   "minVersion": "12",
+   "update": false,
+   "why": "support has ended, so it gets no more security fixes. It opens only on macOS 10.14 and older; a newer Acrobat, or the free Acrobat Reader, is safer"
+  },
+  {
+   "name": "Adobe Acrobat 2020 or older",
+   "re": "^adobe acrobat$",
+   "platform": "macos",
+   "minVersion": "21",
+   "update": false,
+   "why": "support has ended, so it gets no more security fixes; a newer Acrobat, or the free Acrobat Reader, is safer"
   },
   {
    "name": "WinRAR (old version)",
    "re": "^winrar",
    "platform": null,
-   "minVersion": "7.13",
+   "minVersion": "7.30",
    "update": true,
-   "why": "older versions have security holes that are actively exploited"
+   "why": "older versions have known security holes"
   },
   {
    "name": "7-Zip (old version)",
    "re": "^7-zip",
    "platform": null,
-   "minVersion": "25.01",
+   "minVersion": "26.06",
    "update": true,
    "why": "older versions have known security holes"
   }
@@ -445,19 +550,19 @@
  "appFlags": [
   {
    "label": "Cleaner or speed-up program",
-   "re": "^(?!dell optimizer\\b).*?(ccleaner|\\b(cleaner|clean ?up|optimi[sz]er|booster|speed ?up|tune ?up|fixer|registry|pc repair)\\b)",
+   "re": "^(?!(dell (precision )?optimizer|hp connection optimizer|razer cortex|registry explorer)\\b).*?(ccleaner|\\b(cleaner|clean ?up|optimi[sz]er|booster|speed ?up|tune ?up|fixer|registry|pc repair)\\b)",
    "verdict": "remove",
-   "why": "a \"cleaner\" or \"speed-up\" program. The computer does not need one, and most show scary warnings to sell upgrades"
+   "why": "a cleaner or speed-up program. The computer already does this by itself, and some of them push paid upgrades"
   },
   {
    "label": "Driver updater",
-   "re": "driver ?(updater|booster|fix|support|easy|genius|reviver|tonic|max|talent|hub)",
+   "re": "driver ?(updater|booster|fix|support|easy|genius|reviver|tonic|max|talent)",
    "verdict": "remove",
-   "why": "a driver updater. Windows Update already does this, and these often install the wrong drivers"
+   "why": "a driver updater from another company. Windows Update and your PC maker's own program already do this"
   },
   {
    "label": "Toolbar or search changer",
-   "re": "toolbar|search ?(protect|manager|assistant|bar|helper)|new ?tab",
+   "re": "^(?!everythingtoolbar\\b).*?(toolbar|search ?(protect|manager|assistant|bar|helper)|new ?tab)",
    "verdict": "remove",
    "why": "changes the web browser's search or home page to show ads"
   },
@@ -477,7 +582,7 @@
    "label": "Free VPN",
    "re": "free ?vpn|betternet|urban ?vpn|touch ?vpn|hotspot shield",
    "verdict": "ask",
-   "why": "free VPN services often sell what you do online"
+   "why": "some free VPN services sell what you do online"
   },
   {
    "label": "File-sharing (torrent) program",

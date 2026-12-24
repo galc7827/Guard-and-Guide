@@ -44,9 +44,9 @@ Every check gives the computer a score out of 100 and a grade. The score is the 
 
 Two examples after a check, with made-up computers:
 
-| Windows 10 laptop: 69, up from 10 | Older Mac: 30, up from 20 |
+| Windows 10 laptop: 69, up from 10 | Older Mac: 35, up from 25 |
 |---|---|
-| ![A Windows report with a score of 99](docs/screenshots/windows-report.png) | ![A Mac report with a score of 25](docs/screenshots/mac-report.png) |
+| ![A Windows report with a score of 69](docs/screenshots/windows-report.png) | ![A Mac report with a score of 35](docs/screenshots/mac-report.png) |
 
 ## Training
 
@@ -68,12 +68,12 @@ The lessons and pages are the same on Windows and Mac.
 
 Use the version, file names, and SHA-256 checksums recorded in the release:
 
-- **Windows:** before opening **Install Guard and Guide 2.8.3.exe**, open its **Properties** > **Digital Signatures**, choose the signature, then **Details**. Windows must say that it is OK. When Windows asks for permission, it must show the same publisher.
-- **Mac:** unzip **Install Guard and Guide for Mac 2.8.3.zip**, open the installer and let macOS verify the notarized Developer ID app.
+- **Windows:** before opening **Install Guard and Guide 2.8.4.exe**, open its **Properties** > **Digital Signatures**, choose the signature, then **Details**. Windows must say that it is OK. When Windows asks for permission, it must show the same publisher.
+- **Mac:** unzip **Install Guard and Guide for Mac 2.8.4.zip**, open the installer and let macOS verify the notarized Developer ID app.
 
 If the publisher is unknown, the signature is missing or invalid, or your computer blocks the installer, stop. Do not bypass the warning. If the release includes a SHA-256 checksum, compare it with the downloaded file using `Get-FileHash` on Windows or `shasum -a 256` on Mac. Discard a mismatched download.
 
-**To remove it:** on Windows, open Settings, then Apps, then Installed apps. On a Mac, open Guard & Guide, then Settings. You can keep your past checks, or remove everything.
+**To remove it:** on Windows, open Settings, then Apps, then Installed apps (on Windows 10: Apps & features). On a Mac, open Guard & Guide, then Settings. You can keep your past checks, or remove everything.
 
 Installing again updates the app and keeps the checks and settings. It also replaces the apps under their older names: **QAC Computer Guardian** and **QAC Mac Guardian** (2.0.0 to 2.6.x), and **QAC Computer Updater** and **QAC Mac Updater** (before 2.0.0).
 

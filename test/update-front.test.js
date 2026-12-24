@@ -41,9 +41,10 @@ const w = (Handle, Process, more) => Object.assign({ Handle, Process, Visible: t
 const APP = w(1, 100, { Left: 0, Top: 0, Right: 1000, Bottom: 700 });
 const LETTER = w(5, 110);
 // One look: the window in front, the windows, the processes besides the usual ones; also whether the step
-// updates a program, and what a scheduled task was asked to start.
+// updates a program, what a scheduled task was asked to start, and the folders of the programs updated.
 const look = (front, windows, processes, more) => Object.assign({ front, windows, processes, step: 1 }, more);
 const LOCAL = 'C:\\Users\\pat\\AppData\\Local\\', TEMP = LOCAL + 'Temp\\', UPDATE = { updating: true };
+const OWN = { homes: 'e:\\other\\|d:\\chat\\|' };
 const setup = [300, 100, 1, 'setup.exe'];
 const winget = [200, 100, 1, 'winget.exe', LOCAL + 'Microsoft\\WindowsApps\\winget.exe'];
 const chat = (id, by) => [id, by, 5, 'chat.exe', LOCAL + 'Chat\\app-2.0\\chat.exe'];
@@ -80,6 +81,11 @@ const CASES = {
     [look(1, [APP, w(12, 341), w(13, 342), w(14, 343)], [setup, chat(341, 300), chat(342, 299), [310, 70, 1, 'msiexec.exe'], chat(343, 310)], UPDATE), 0, {}],
     [look(5, [LETTER, APP, w(15, 341), w(16, 344)], [setup, chat(341, 300), [344, 341, 9, 'update.exe', LOCAL + 'Chat\\update.exe']], { step: 2 }), 0, {}],
     [look(1, [APP, w(17, 345)], [setup, chat(345, 300)], { step: 2 }), 0, {}]],
+  'the same in a folder of its own, which the run names; its installer, and one in a folder that only starts the same way, are not it': [
+    [look(1, [APP, w(12, 341), w(13, 342)], [setup, [341, 300, 5, 'chat.exe', 'D:\\Chat\\app-2.0\\chat.exe'], [342, 299, 5, 'chat.exe', 'D:\\Chat\\app-2.0\\chat.exe']], Object.assign({ updating: true }, OWN)), 0, {}],
+    [look(1, [APP, w(14, 343)], [setup, [343, 299, 9, 'chat.exe', 'd:\\chat\\chat.exe']], Object.assign({ step: 2 }, OWN)), 0, {}],
+    [look(1, [APP, w(15, 344)], [setup, [344, 300, 10, 'chat-setup.exe', 'D:\\Chat\\chat-setup.exe']], Object.assign({ updating: true }, OWN)), 1, { 15: 'focus' }],
+    [look(1, [APP, w(16, 345)], [setup, [345, 300, 11, 'wizard.exe', 'D:\\Chat Files\\wizard.exe']], Object.assign({ updating: true }, OWN)), 1, { 16: 'focus' }]],
   'but not what an uninstaller starts from the program\'s folder: it may ask something': [
     [look(1, [APP, w(12, 341)], [setup, chat(341, 300)]), 1, { 12: 'focus' }]],
   'one in a folder that is not known is shown once, and does not stay above the app': [
@@ -138,7 +144,7 @@ $out = foreach ($c in (ConvertFrom-Json ([IO.File]::ReadAllText("$PSScriptRoot\\
     $before = $null
     $looks = foreach ($l in $c.looks) {
         $v = New-Object QacCore.FrontView
-        $v.App = 100; $v.Scheduler = 90; $v.AppWindow = 1; $v.InFront = $l.front; $v.Step = $l.step; $v.Typing = [bool]$l.typing; $v.Updating = [bool]$l.updating; $v.Asked = " $($l.asked) "; $v.Since = 1e17
+        $v.App = 100; $v.Scheduler = 90; $v.AppWindow = 1; $v.InFront = $l.front; $v.Step = $l.step; $v.Typing = [bool]$l.typing; $v.Updating = [bool]$l.updating; $v.Asked = " $($l.asked) "; $v.Homes = "$($l.homes)"; $v.Since = 1e17
         $v.InFrontProcess = @($l.windows | Where-Object { $_.Handle -eq $l.front })[0].Process
         $v.Processes = @(foreach ($p in $l.processes) { $x = New-Object QacCore.FrontProcess; $x.Id = $p.Id; $x.Parent = $p.Parent; $x.Name = $p.Name; $x.File = $p.File; $x.Start = 1e17 + 1e7 * $p.at; $x })
         $v.Windows = @(foreach ($p in $l.windows) { $x = New-Object QacCore.FrontWindow; foreach ($k in $p.PSObject.Properties) { $x.($k.Name) = $k.Value }; $x })
@@ -162,13 +168,15 @@ test('it compiles in Windows PowerShell 5.1, a look with nothing open finds noth
 Add-Type -AssemblyName PresentationFramework
 $h = (New-Object Windows.Interop.WindowInteropHelper((New-Object Windows.Window))).EnsureHandle()   # never shown
 $out = @{ version = $PSVersionTable.PSVersion.Major; cpu = (Test-Sse42); early = [QacCore.Front]::Look(); looks = @(); ms = 1e9 }
+[QacCore.Native]::StayAwakeFor(0)
 [QacCore.Front]::Begin($h)
 [QacCore.Front]::Step($false)
-# (The best of three rounds: other tests keep the computer busy.)
+# (Its own processor time, the best of three rounds: other tests keep the computer busy.)
+$me = [Diagnostics.Process]::GetCurrentProcess()
 foreach ($round in 1..3) {
-    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $me.Refresh(); $cpu = $me.TotalProcessorTime
     foreach ($i in 1..20) { $out.looks += [QacCore.Front]::Look() }
-    $out.ms = [Math]::Min($out.ms, $sw.Elapsed.TotalMilliseconds / 20)
+    $me.Refresh(); $out.ms = [Math]::Min($out.ms, ($me.TotalProcessorTime - $cpu).TotalMilliseconds / 20)
 }
 $last = [QacCore.Front].GetField('last', 'NonPublic,Static').GetValue($null)
 $out.me = @($last.Processes | Where-Object { $_.Id -eq $PID -and $_.Start -gt 0 -and $_.File -eq (Get-Process -Id $PID).Path }).Count
@@ -380,12 +388,14 @@ $Front::Broken = $true; Start-FrontWatch; $script:UpdFront = @{ task = $null; op
 ConvertTo-Json $out -Depth 4 -Compress`, { 'front.cs': STAND_IN, 'standin.ps1': RUN });
   assert.deepEqual(got.runs.map((r) => r.qac), [false, true], 'the plain look and the app\'s');
   for (const r of got.runs) {
-    assert.equal(r.log, 'end,begin ' + got.handle + ',step,look,step,look,update,look,step,look', 'from the start of the run, a step for each task (it knows which one updates a program) and one after the last');
+    // (On a busy PC a look can come before the first step.)
+    assert.equal(r.log.replace(/(begin \d+),look/, '$1'), 'end,begin ' + got.handle + ',step,look,step,look,update,look,step,look', 'from the start of the run, a step for each task (it knows which one updates a program) and one after the last');
     assert.deepEqual([r.last, r.more], ['end', 0], 'after two minutes it ends');
     assert.deepEqual(r.seen.filter((x) => x.endsWith(WORDS)), ['Remove Example Editor: ' + WORDS, 'Update Sample Player: ' + WORDS]);
     assert.ok(r.seen.some((x) => x.startsWith('Make a restore point: ')), 'not under a step of the app itself');
     assert.ok(r.end.every((x) => x !== WORDS), 'and not once the program is done: ' + r.end.join(' / '));
-    assert.deepEqual(r.said, [WORDS, WORDS], 'a screen reader says it once for each program');
+    assert.deepEqual(r.said.slice(0, 2), [WORDS, WORDS], 'a screen reader says it once for each program');
+    assert.match(r.said.slice(2).join('|'), /^(All done|Your updates are done)\. [^|]+$/, 'and then how the run ended');
   }
   assert.deepEqual(got.words, [true, false, false, false, false, false]);
   assert.equal(got.again, 'end,begin ' + got.handle + ',end,begin ' + got.handle);

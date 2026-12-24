@@ -7,7 +7,9 @@ sample). Personal wording: "your computer".
 Rules come from `apps/core/app/kb.js` (`apps/shared/kb.json` for the PowerShell side).
 
 Input: `checks` = `[ { at: ISO, scan: <scan JSON> } ]` (any order; sorted oldest first),
-`updates` = the update runs (`[run]` or `{version:1, runs:[run]}`; dry runs ignored).
+`updates` = the update runs (`[run]` or `{version:1, runs:[run]}`; dry runs ignored). An entry with only
+choices of what to leave alone (`id: 'choices'`, or on the Mac a run with nothing else in it) is not a run:
+it counts for the programs left alone, from its `startedAt` on (without one: for every check).
 Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (score null, headline
 "No check yet", empty lists, `history` still lists update runs).
 
@@ -20,12 +22,12 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
           | 'Your computer is in good shape'                                        // B
           | 'Your computer is in good shape: a few things can make it better'       // B, something left
           | 'Your computer is in fair shape: a few things need attention'           // C
-          | 'Your computer has some important problems'                             // D, F
+          | 'Your computer needs a few important fixes'                             // D, F
           // with exactly one thing left (one item at warn or fail):
           | 'Your computer is in great shape: one thing can make it even better'    // A
           | 'Your computer is in good shape: one thing can make it better'          // B
           | 'Your computer is in fair shape: one thing needs attention'             // C
-          | 'Your computer has an important problem',                               // D, F
+          | 'Your computer needs one important fix',                                // D, F
   condition: 'good' | 'fair' | 'poor',     // from the grade: A, B good; C fair; D, F poor
   heldDownBy: [ text ],                    // what limits the score, plain words (all of them)
   lastChecked: ISO,                        // `at` of the newest check
@@ -40,7 +42,8 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
                     fixed: [ title ], newProblems: [ title ], worse: [ title ], better: [ title ],
                     leftAlone: [ title ], notCounted: [ title ], nowCounted: [ title ],
                     stillOpen: n, updated: [ text ] },
-                    // fixed, leftAlone, notCounted, nowCounted: the check's name ("Firewall");
+                    // fixed, leftAlone, notCounted, nowCounted: the check's name ("Firewall"; in fixed and
+                    // leftAlone `old-software` by the problem it was: "Old versions that need an update");
                     // newProblems, worse, better: the same problem heading as attention ("Firewall is off")
   history: [ { kind: 'check', at, score, grade, summary }
            | { kind: 'update', at, summary } ] }      // newest first
@@ -51,28 +54,35 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
 - `variant`: the kind of problem, when a check has more than one (the KB words `id/variant`), else
   `''`. The pages use it for their own lines: `browsers` `frozen` (every browser that is not fine
   can no longer be updated on this system: nothing is waiting) or `mixed` (some can no longer be
-  updated, others have an update or are out of date); `old-software` `update` (all are old versions
-  that a free update fixes: something is waiting) or `mixed` (some are); `os-support` `esu` or
-  `last` (no macOS that Apple supports on this Mac gets fixes); `os-latest` `fixable`;
-  `encryption` `home` or `suspended` (paused, also while it was still encrypting); `firewall`
+  updated, others have an update or are out of date; one from before the last version for this system is
+  out of date: it can still get that one); `old-software` `update` (all are old versions
+  that a free update fixes: something is waiting) or `mixed` (some are); `os-support` `esu`,
+  `enroll` (Windows 10 that can still sign up for Microsoft's extended security fixes) or
+  `last` (a Mac with no newer macOS to move to that gets fixes: `fail` when its own gets none any
+  more, `warn` when it soon will not); `os-latest` `fixable`;
+  `encryption` `home` or `suspended` (paused, also while it was still encrypting, not when it was
+  never turned on: encrypted, but without protectors); `firewall`
   `partial`; `antivirus` `defender` or `last` (Mac: XProtect is old because this Mac is on its last
   macOS; not a second score limit); `updates-auto` `paused` (Windows: updates paused until a date;
-  resume them, not "turn them back on"); `auto-login` `stored` (Windows: automatic sign-in is off but
+  resume them, not "turn them back on") or `notify` (Windows only tells about updates);
+  `auto-login` `stored` (Windows: automatic sign-in is off but
   an old copy of the password is still stored: a warning);
   `secure-boot` and `tpm` `legacy` (legacy BIOS: not changed by the person); `mac-parts` `newest`
-  (already on its newest macOS); `backup` `stale` (Time Machine set up, not backing up);
+  (already on its newest macOS); `backup` `stale` (Time Machine or File History set up,
+  no backup lately; since July 2026 File History's date can stand still, so a later one is `unknown`);
   `battery` `service` (the system says it needs service, not worn); `wifi-security` `wep`.
   Some checks use other words for their `action` (or heading) when those fit better, for example a
   remote-control or unwanted program found only among what starts with the computer ("not
-  installed"), an old program the updater cannot update, a program installed for another account,
-  Homebrew command-line tools, or a browser left as it is by choice. These words never change
-  `variant`: the pages read `variant` as before.
+  installed"), an old program the Updates page cannot update, an old Office (it still works: plan for
+  a newer one), a program installed for another account, Homebrew command-line tools, or a browser
+  left as it is by choice. These words never change `variant`: the pages read `variant` as before.
 - `unknown` (not counted in the score) means the check could not tell: nothing was read, or the
   list it needs could not be read. Missing data is never "fine". This includes: no automatic-update
   settings read (`updates-auto`), no remote-access settings read (`remote-services`), SmartScreen
   not read or an unknown value, and an empty or unreadable list of programs (`pups`,
-  `unusual-apps`, `old-software`, and `remote-tools` when nothing else found one), and
-  `app-updates` when its list is empty and part of the check failed.
+  `unusual-apps`, `old-software`, and `remote-tools` when nothing else found one),
+  `app-updates` when its list is empty and part of the check failed, and `backup` (File History, when no
+  other backup was found), `dns` and `shares` when Windows gave no answer.
 - `attention` is every warn/fail check: fails first, then by weight (as the score weighs them),
   then report order. Everything in it counts toward the score.
 - Each program is named under one item only. Unwanted and unusual programs, remote-control apps,
@@ -81,14 +91,18 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
   note). With nothing left to list it says "No other programs to update" when the list named
   any, "No updates found" when some programs could not be checked, else "All up to date".
 - `optional`: steps that can be taken but are not expected, shown apart and never scored. Today
-  only disk encryption that is off (BitLocker / Device Encryption, FileVault), where it can be
+  only disk encryption that is not on (BitLocker / Device Encryption, FileVault), where it can be
   turned on, or paused (variant `suspended`: resume it); most people never use it, so it is not
   counted in the score either way.
-- `programs.flagged`: `kind` pup | remote | old | flag | unknown; `verdict` remove | ask | update.
+- `programs.flagged`: `kind` pup | remote | old | flag | unknown; `verdict` remove | ask | update |
+  keep (old, but paid for and still working, such as an old Office: only the reason is shown;
+  remove where it no longer opens: Office 2011 on macOS 10.15 and later).
   `leftAlone`: programs the person chose to leave as they are (not flagged anywhere).
-- `changes`: newest check against the one before; `afterUpdate` when an update run finished
+- `changes`: newest check against the one before it of the same computer (`scan.device.key`; a check
+  without one counts as this computer's); `afterUpdate` when an update run finished
   between them (`updated` then lists what it did, only real changes: no "Updated Microsoft Office"
-  or "Updated drivers" when there was nothing to update). `null` with only one check. When not
+  or "Updated drivers" when there was nothing to update). A run that did nothing is no update: its restore
+  point could not be made, or everything was skipped. `null` with no such check. When not
   null, every list is there (an empty list when there is nothing in it). Every change of the score
   has a named cause in one of these lists:
   - `fixed`: a check that was warn/fail and is now pass, and not only because the person chose
@@ -102,6 +116,8 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
     part of this check), and a browser whose update could not be looked for this time.
   - `nowCounted`: not counted before (unknown, a note, or not there) and pass now.
 - `history`: every check (score, grade) and update run, newest first; ties: check before update.
+  `summary`: "3 to fix, 17 to look at" or "Nothing to look at" for a check; what a run did and left
+  ("Updated 2 programs, installed Windows updates (1 thing could not be finished)").
 - `condition` and `headline` follow the grade (grade A is 90 and up, B 80, C 65, D 50), never only
   whether something is left to do: "something left" is any item at warn or fail, and exactly one
   such item uses the "one thing" headline. With no score,

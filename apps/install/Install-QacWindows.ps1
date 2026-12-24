@@ -114,7 +114,7 @@ if ($askReminder -and -not $newerInstalled) {
     (El 'OptionCard').Visibility = 'Visible'
     (El 'OptionCheck').Content = 'Remind me once a month to check this computer'
     (El 'OptionText').Visibility = 'Visible'
-    (El 'OptionText').Text = 'You can change this or turn it off in Settings.'
+    (El 'OptionText').Text = 'Everyone who uses this computer sees it. You can change this or turn it off in Settings.'
 }
 
 $sampleWin11 = ($Preview -like 'welcome*' -and $Preview -ne 'welcome-plain')
@@ -158,7 +158,12 @@ function Start-Install {
         'welcome' { Start-Install }
         'error' { Start-Install }
         'done' {
-            try { Start-Process -FilePath $paths.Exe -WorkingDirectory $paths.Install } catch { }
+            try {
+                # (Started directly: Start-Process goes by Windows' file types, which any program can change.)
+                $start = New-Object Diagnostics.ProcessStartInfo $paths.Exe
+                $start.UseShellExecute = $false; $start.WorkingDirectory = $paths.Install
+                [void][Diagnostics.Process]::Start($start)
+            } catch { }
             $win.Close()
         }
     }

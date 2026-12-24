@@ -1,8 +1,8 @@
 #!/bin/bash
 #
-# Guard & Guide for Mac, for a release: signs the Mac installer with the Developer ID, has Apple notarize
-# it, staples the ticket and zips it. Runs on the build Mac; tools\qac-build\release-mac.ps1 copies
-# the installer there, starts this in an ssh session and fetches the zip.
+# Guard & Guide for Mac, for a release: signs the Mac installer and the app in it with the Developer ID, has
+# Apple notarize both, staples the tickets and zips the installer. Runs on the build Mac;
+# tools\qac-build\release-mac.ps1 copies the installer there, starts this in an ssh session and fetches the zip.
 #
 #   bash sign-release.sh "<Install Guard & Guide.app>" <out.zip>
 #
@@ -84,34 +84,42 @@ if [ -z "$PROFILE" ]; then
 fi
 echo "Notarizing with the profile $PROFILE"
 
-# --- sign, inner app first ----------------------------------------------------------------------
-# A copy made on Windows has no permissions and may carry Finder or download marks: the programs and
+# --- sign, notarize, staple: inner app first ----------------------------------------------------
+# A copy made on Windows has no permissions (its folders are closed to all but their owner) and may carry
+# Finder or download marks: every account on a Mac must be able to open the app, the programs and
 # scripts must be able to run, and stray extended attributes make codesign refuse.
+chmod -R u=rwX,go=rX "$INST"
 chmod 755 "$INST"/Contents/MacOS/* "$INNER"/Contents/MacOS/*
 find "$INST" -type f -name '*.sh' -exec chmod 755 {} +
 xattr -cr "$INST"
 SIGN=(codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$ID")
+# notarize APP: sends it to Apple, waits for the answer and staples the ticket to it.
+notarize() {
+  SUBMIT="$WORK/notarize.zip"
+  rm -f "$SUBMIT"
+  ditto -c -k --keepParent "$1" "$SUBMIT"
+  echo "Sent to Apple to be notarized (this takes a few minutes): $(basename "$1")"
+  RESULT="$(xcrun notarytool submit "$SUBMIT" --keychain-profile "$PROFILE" --wait --output-format json)" || {
+    echo "notarytool submit failed: $RESULT" >&2; exit 1; }
+  rm -f "$SUBMIT"
+  STATUS="$(printf '%s' "$RESULT" | sed -n 's/.*"status" *: *"\([^"]*\)".*/\1/p')"
+  SUBID="$(printf '%s' "$RESULT" | sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p')"
+  if [ "$STATUS" != "Accepted" ]; then
+    echo "Apple did not accept it (status: ${STATUS:-unknown}). Apple's log:" >&2
+    [ -n "$SUBID" ] && xcrun notarytool log "$SUBID" --keychain-profile "$PROFILE" >&2 || true
+    exit 1
+  fi
+  xcrun stapler staple "$1"
+  xcrun stapler validate "$1"
+}
+# The app has a ticket of its own, so that the installer (and the Mac, when the app is opened) can check it
+# without the internet too. It goes in before the installer around it is signed.
 "${SIGN[@]}" "$INNER"
+notarize "$INNER"
 "${SIGN[@]}" "$INST"
 codesign --verify --deep --strict --verbose=1 "$INST"
-
-# --- notarize, staple, zip ----------------------------------------------------------------------
-SUBMIT="$WORK/notarize.zip"
-rm -f "$SUBMIT" "$OUTZIP"
-ditto -c -k --keepParent "$INST" "$SUBMIT"
-echo "Sent to Apple to be notarized (this takes a few minutes)..."
-RESULT="$(xcrun notarytool submit "$SUBMIT" --keychain-profile "$PROFILE" --wait --output-format json)" || {
-  echo "notarytool submit failed: $RESULT" >&2; exit 1; }
-rm -f "$SUBMIT"
-STATUS="$(printf '%s' "$RESULT" | sed -n 's/.*"status" *: *"\([^"]*\)".*/\1/p')"
-SUBID="$(printf '%s' "$RESULT" | sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p')"
-if [ "$STATUS" != "Accepted" ]; then
-  echo "Apple did not accept it (status: ${STATUS:-unknown}). Apple's log:" >&2
-  [ -n "$SUBID" ] && xcrun notarytool log "$SUBID" --keychain-profile "$PROFILE" >&2 || true
-  exit 1
-fi
-xcrun stapler staple "$INST"
-xcrun stapler validate "$INST"
+notarize "$INST"
+rm -f "$OUTZIP"
 ditto -c -k --keepParent "$INST" "$OUTZIP"
 
 # --- check what a person gets: unzip a copy and ask Gatekeeper ----------------------------------

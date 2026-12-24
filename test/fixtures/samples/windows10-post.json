@@ -275,8 +275,8 @@
         "icon": null
       },
       {
-        "name": "WinRAR 7.13 (64-bit)",
-        "version": "7.13.0",
+        "name": "WinRAR 7.30 (64-bit)",
+        "version": "7.30.0",
         "publisher": "win.rar GmbH",
         "icon": "data:image/png;base64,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"
       },
@@ -395,10 +395,10 @@
           "available": "12.13.9.1"
         },
         {
-          "name": "WinRAR 7.13 (64-bit)",
+          "name": "WinRAR 7.30 (64-bit)",
           "id": "RARLab.WinRAR",
-          "version": "7.13.0",
-          "available": "7.23.0"
+          "version": "7.30.0",
+          "available": "7.31.0"
         }
       ]
     }

@@ -56,18 +56,12 @@
     d = toDate(d);
     return d ? MON[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() : '';
   }
-  // Counted in days on the calendar, not in 24 hours: a restart last night was "yesterday".
+  // " (3 months ago)", for after a date. Nothing in the first weeks: the report is also read later,
+  // and "yesterday" would be wrong then.
   function ago(d, ref) {
-    d = toDate(d);
-    ref = toDate(ref) || new Date();
-    if (!d) return '';
-    const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-    const n = Math.round((day(ref) - day(d)) / DAY);
-    if (n < 1) return 'today';
-    if (n < 2) return 'yesterday';
-    if (n < 45) return n + ' days ago';
-    if (n < 548) return Math.round(n / 30.4) + ' months ago';
-    return Math.round(n / 365) + ' years ago';
+    const n = Math.round((ref - d) / DAY);
+    if (n < 46) return '';
+    return ' (' + (n < 548 ? Math.round(n / 30.4) + ' months' : Math.round(n / 365) + ' years') + ' ago)';
   }
   function cmpVer(a, b) {
     const pa = String(a == null ? '' : a).split(/[^0-9]+/).filter(Boolean).map(Number);
@@ -153,7 +147,9 @@
     if (num(st.freeGB) == null && num(st.freeKB) != null) st.freeGB = num(st.freeKB) / 1048576;
     if (num(st.diskSizeGB) == null && num(st.diskBytes) != null) st.diskSizeGB = num(st.diskBytes) / 1e9;
 
-    s.updates.pending = s.updates.pending.map((p) => (typeof p === 'string' ? { title: p } : Object.assign({}, p, { title: p.title || p.label || '' })));
+    s.updates.pending = s.updates.pending.map((p) => (typeof p === 'string' ? { title: p } : Object.assign({}, p, { title: p.title || p.label || '' })))
+      // Not the virus list: a new one comes several times a day and installs by itself.
+      .filter((p) => !/KB2267602|Definition Updates/i.test([p.title, p.kb, p.categories].join(' ')));
     if (s.isMac) {
       // Older kits kept Apple's whole line: "NAME, Version: 1.2, Size: 123KiB, Recommended: YES".
       s.updates.pending = s.updates.pending.map((p) => {
@@ -226,8 +222,9 @@
       if (def.platform && def.platform !== s.platform) return;
       const rx = new RegExp(def.re, 'i');
       const app = s.software.apps.find((a) => rx.test(a.name) &&
-        (!def.minVersion || (a.version && cmpVer(a.version, def.minVersion) < 0)));
-      if (app) found.push({ name: def.name, app: app.name, version: app.version || '', why: def.why });
+        (!def.minVersion || (a.version && cmpVer(a.version, def.minVersion) < 0 && cmpVer(a.version, def.fromVersion) >= 0)));
+      // keep: not on a macOS that no longer opens it (Office 2011 on 10.15 and later).
+      if (app) found.push({ name: def.name, app: app.name, version: app.version || '', why: def.why, keep: !!def.keep && !(def.worksBelow && cmpVer(s.os.version, def.worksBelow) >= 0) });
     });
     const plug = s.software.plugins.map(String);
     if (anyMatch(plug, /flash player/i) && !found.some((f) => /flash/i.test(f.name))) found.push({ name: 'Adobe Flash Player', app: 'Flash Player browser plug-in', why: 'discontinued in 2020 and no longer safe' });
@@ -264,16 +261,15 @@
   // tampered file can't put anything else into the app.
   const ICON_RX = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
   function safeIcon(v) { return typeof v === 'string' && v.length < 40000 && ICON_RX.test(v) ? v : null; }
-  // Apple's own apps, and Guard & Guide itself (its signature is not a known developer's, so
-  // it would otherwise be listed as an unusual program).
+  // Apple's own apps.
   function isSystemApp(a) {
-    return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple' || (a.bundleId === 'com.qac.macupdater' && (a.name === 'Guard & Guide' || a.name === 'QAC Mac Guardian' || a.name === 'QAC Mac Updater'));
+    return /^com\.apple\./.test(a.bundleId || '') || a.signer === 'Apple';
   }
 
-  // Every program worth a second look: known unwanted programs, remote-control apps, outdated
+  // Every program worth a second look: programs many people do not want, remote-control apps, old
   // ones, programs matching KB.appFlags, and programs whose maker is unknown (no publisher on
   // Windows; not signed by a known developer on a Mac). Each item:
-  // { name, version, icon, kind: pup|remote|old|flag|unknown, verdict: remove|ask|update, why }.
+  // { name, version, icon, kind: pup|remote|old|flag|unknown, verdict: remove|ask|update|keep, why }.
   // "Uninstall Torch" or "Torch Uninstaller" beside Torch: part of that app, not an app of its own.
   function uninstallerOf(a, apps) {
     const m = /^(?:uninstall(?:er)?\s+(.+?)|(.+?)\s+uninstall(?:er)?)$/i.exec(String(a.name || '').trim());
@@ -283,25 +279,40 @@
   }
   function appReview(s) {
     const items = [];
-    const taken = new Set();
+    const taken = new Map();
     const apps = s.software.apps;
     // leftover: no installed program was found, only items that start with the computer or a browser plug-in.
     const push = (a, name, kind, verdict, why) => {
       const key = lc(a ? a.name : name);
-      if (taken.has(key)) return;
-      taken.add(key);
+      const had = taken.get(key);
+      // (Office 2011's Word and Office 2016's have one name: two old copies, two items.)
+      if (had && !(a && kind === 'old' && had.kind === 'old' && had.a !== a)) return;
+      taken.set(key, { a, kind });
       items.push({ name: a ? a.name : name, version: a && a.version ? String(a.version) : '', icon: safeIcon(a && a.icon), kind, verdict, why, leftover: !a });
     };
     const appFor = (re) => { const rx = new RegExp(re, 'i'); return apps.find((a) => rx.test(a.name)); };
     const names = allNames(s);
-    // Other programs that a pattern found here also names ("TeamViewer Host" beside "TeamViewer") are part of it.
+    // Other programs that a remote-control pattern found here also names ("TeamViewer Host" beside "TeamViewer") are
+    // part of it. Every program that an unwanted pattern finds is named (two driver updaters are two programs), except a
+    // part of one: a program whose name begins the same as one named before, and on a Mac an app's own uninstaller.
     const found = [];
-    KB.pups.forEach((d) => { if (anyMatch(names, d[1])) { found.push(new RegExp(d[1], 'i')); push(appFor(d[1]), d[0], 'pup', 'remove', 'slows the computer down, shows ads or pushes paid upgrades'); } });
-    KB.remoteTools.forEach((d) => { if (anyMatch(names, d[1])) { found.push(new RegExp(d[1], 'i')); push(appFor(d[1]), d[0], 'remote', 'ask', 'lets someone control the computer from far away. Scammers use these'); } });
+    const pups = [];
+    const isPart = (a) => { const n = lc(a.name); return (s.isMac && uninstallerOf(a, apps)) || pups.some((p) => n.indexOf(p) === 0 || p.indexOf(n) === 0); };
+    KB.pups.forEach((d) => {
+      if (!anyMatch(names, d[1])) return;
+      const rx = new RegExp(d[1], 'i');
+      const hits = apps.filter((a) => rx.test(a.name));
+      (hits.length ? hits : [null]).forEach((a) => {
+        if (a && isPart(a)) return;
+        if (a) pups.push(lc(a.name));
+        push(a, d[0], 'pup', 'remove', 'Many people do not want this kind of program: it may show ads, change browser settings or push paid upgrades. Keep it if you use it.');
+      });
+    });
+    KB.remoteTools.forEach((d) => { if (anyMatch(names, d[1])) { found.push(new RegExp(d[1], 'i')); push(appFor(d[1]), d[0], 'remote', 'ask', 'Helpers and IT companies use programs like this, and so do scammers. If you do not know who put it there, uninstall it.'); } });
     oldSoftware(s).forEach((o) => {
       const def = KB.oldSoftware.find((d) => d.name === o.name);
       // The copy that was found (Office 2011's "Microsoft Excel" 14.7, not a current Excel 16 of the same name).
-      push(apps.find((a) => a.name === o.app && String(a.version || '') === String(o.version || '')) || null, o.name, 'old', def && def.update ? 'update' : 'remove', o.why);
+      push(apps.find((a) => a.name === o.app && String(a.version || '') === String(o.version || '')) || null, o.name, 'old', def && def.update ? 'update' : o.keep ? 'keep' : 'remove', o.why);
     });
     const flags = KB.appFlags.map((d) => ({ rx: new RegExp(d[1], 'i'), verdict: d[2], why: d[3] }));
     // The virus protection Windows Security Center names (Malwarebytes, Norton, ...) is known: not
@@ -309,7 +320,7 @@
     const avNames = s.isMac ? [] : s.security.antivirus.map((v) => lc(v && v.name).trim()).filter((n) => n.length >= 3 && n.indexOf('defender') < 0);
     const isAv = (a) => avNames.some((v) => lc(a.name).indexOf(v) === 0 || sameProgram(a, { name: v }));
     apps.forEach((a) => {
-      if (isSystemApp(a) || (s.isMac && uninstallerOf(a, apps)) || isAv(a) || found.some((rx) => rx.test(a.name))) return;
+      if (isSystemApp(a) || isAv(a) || found.some((rx) => rx.test(a.name)) || isPart(a)) return;
       const f = flags.find((x) => x.rx.test(a.name));
       if (f) push(a, a.name, 'flag', f.verdict, f.why);
       else if (s.isMac && a.signer === 'unsigned') push(a, a.name, 'unknown', 'ask', 'not signed by a known developer, so the Mac cannot check who made it');
@@ -319,7 +330,7 @@
     return items.filter((x) => !isIgnored(s, x));
   }
   const isUnwanted = (x) => x.kind === 'pup' || (x.kind === 'flag' && x.verdict === 'remove');
-  // A name that a KB unwanted program or a KB.appFlags program to remove has.
+  // A name that a KB.pups program or a KB.appFlags program to remove has.
   function unwantedName(n) {
     return KB.pups.some((d) => new RegExp(d[1], 'i').test(String(n || ''))) || KB.appFlags.some((d) => d[2] === 'remove' && new RegExp(d[1], 'i').test(String(n || '')));
   }
@@ -460,12 +471,17 @@
   const KNOWN_DNS = [
     ['Google', /^(8\.8\.8\.8|8\.8\.4\.4|2001:4860:4860::88(88|44))$/i],
     ['Cloudflare', /^(1\.1\.1\.[123]|1\.0\.0\.[123]|2606:4700:4700::(1111|1001|1112|1002|1113|1003))$/i],
-    ['Quad9', /^(9\.9\.9\.(9|10|11)|149\.112\.112\.(112|10|11)|2620:fe::(fe|9|10|11))$/i],
-    ['OpenDNS', /^(208\.67\.(222|220)\.(222|220|123)|2620:119:(35|53)::(35|53))$/i],
-    ['AdGuard DNS', /^94\.140\.1[45]\.(1[456]|140|141)$/],
-    ['CleanBrowsing', /^185\.228\.16[89]\.\d+$/],
-    ['NextDNS', /^45\.90\.(28|30)\.\d+$/],
-    ['Control D', /^76\.76\.(2|10)\.\d+$/]
+    ['Quad9', /^(9\.9\.9\.(9|1[0-2])|149\.112\.112\.(112|1[0-2])|2620:fe::(fe|9|(fe:)?1[0-2]))$/i],
+    ['OpenDNS', /^(208\.67\.(222|220)\.(222|220|123|2)|2620:119:(35|53)::(35|53|123)|2620:0:cc[cd]::2)$/i],
+    ['AdGuard DNS', /^(94\.140\.1[45]\.(1[456]|140|141)|2a10:50c0::(b?ad)?[12]:ff)$/i],
+    ['CIRA Canadian Shield', /^(149\.112\.12[12]\.[123]0|2620:10a:80b[bc]::[123]0)$/i],
+    ['CleanBrowsing', /^(185\.228\.16[89]\.\d+|2a0d:2a00:[12]::[12]?)$/i],
+    ['NextDNS', /^(45\.90\.(28|30)\.\d+|2a07:a8c[01]:[0-9a-f:]*)$/i],
+    ['Control D', /^(76\.76\.(2|10)\.\d+|2606:1a40:[01]?:[0-9a-f:]*)$/i],
+    ['Comodo Secure DNS', /^(8\.26\.56\.(26|10)|8\.20\.247\.[12]0)$/],
+    ['Level 3', /^4\.2\.2\.[1-6]$/],
+    ['NordVPN', /^103\.86\.(96|99)\.100$/],
+    ['Surfshark', /^(162\.252\.172\.57|149\.154\.159\.92|194\.169\.169\.169|2a09:a707:169::)$/i]
   ];
   const LOCAL_IP = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|127\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
   function dnsName(ip) {
@@ -534,9 +550,9 @@
     // A value of only spaces is no value (macOS 10.12's awk once turned an empty one into " ").
     const pxVal = (v) => (typeof v === 'string' ? v.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') : (v ? String(v) : ''));
     const pxServer = pxVal(px.server), pxPac = pxVal(px.autoConfigUrl);
-    const on = px.enabled === true || !!pxPac;
     return {
-      proxy: on ? (pxServer || pxPac || 'a proxy') : null,
+      // Switched on without an address (what a removed program can leave): nothing is sent anywhere else.
+      proxy: (px.enabled === true && pxServer) || pxPac || null,
       known: px.enabled != null || px.autoConfigUrl != null || h.total != null || entries.length > 0,
       redirects, local, blocked: Math.max(0, total - redirects.length - local)
     };
@@ -572,7 +588,8 @@
     const id = s.device.modelId || '';
     const m = KB.macModels[id];
     const fallback = s.device.marketingName || s.device.model || 'Mac';
-    if (m) return { id, name: s.device.marketingName || m[0], maxOS: m[1], note: m[2] || null, appleSilicon: false };
+    // A Mac already on the newer macOS it runs only with other parts (m[3]) is on its newest.
+    if (m) return { id, name: s.device.marketingName || m[0], maxOS: m[3] && macKey(s.os.version) === m[3] ? m[3] : m[1], note: m[2] || null, appleSilicon: false };
     if (isAppleSilicon(s)) return { id, name: fallback, maxOS: KB.macCurrent, appleSilicon: true };
     return { id, name: fallback, maxOS: null, appleSilicon: false };
   }
@@ -600,10 +617,12 @@
     }
     const ed = lc((s.os.edition || '') + ' ' + (s.os.name || ''));
     const ltsc = /ltsc|ltsb|enterprises\b/.test(ed);
-    const ent = !ltsc && /enterprise|education/.test(ed);
+    // Pro Education has the dates of Home and Pro.
+    const ent = !ltsc && /enterprise|education/.test(ed) && !/pro(fessional)? ?education/.test(ed);
     const home = /\bhome\b|^core/.test(ed);
     let endSpec = rel.end;
-    if (ltsc && rel.ltscEnd) endSpec = rel.ltscEnd;
+    if (ltsc && rel.iotLtscEnd && /iot/.test(ed)) endSpec = rel.iotLtscEnd;
+    else if (ltsc && rel.ltscEnd) endSpec = rel.ltscEnd;
     else if (ent && rel.entEnd) endSpec = rel.entEnd;
     return { rel, newer, ltsc, ent, home, endSpec, build };
   }
@@ -611,8 +630,12 @@
   function cpuWin11(cpu) {
     const c = lc(cpu).replace(/\(r\)|\(tm\)|®|™/g, '').replace(/\s+/g, ' ');
     if (!c) return null;
+    // Microsoft's list starts at the Snapdragon 850.
+    if (/snapdragon 835/.test(c)) return false;
     if (/core ultra|snapdragon|ryzen ai|qualcomm|apple m\d/.test(c)) return true;
     if (/intel.*core [3579] \d{3}[a-z]/.test(c) || /\b(n100|n200|n95|n97|n150|n250|n300|n305|n355)\b/.test(c)) return true;
+    // The Core X desktop processors of the 7th generation (i7-7800X, i9-7980XE) are on the list too.
+    if (/core i[79]-7[89]\d\dx/.test(c)) return true;
     let m = c.match(/core i[3579]-(\d{3,5})/);
     if (m) {
       const n = m[1];
@@ -623,8 +646,9 @@
       return gen >= 8;
     }
     if (/core i[3579] cpu|core2|core 2|pentium (dual|d |4)|celeron m|athlon (ii|64)|phenom|opteron|sempron|turion|\bfx-|\ba\d{1,2}-\d{4}|\be\d-\d{4}/.test(c)) return false;
-    m = c.match(/ryzen.*?\b(\d)\d{3}[a-z]*\b/);
-    if (m) return parseInt(m[1], 10) >= 2;
+    m = c.match(/ryzen.*?\b(\d)\d{3}([a-z]*)\b/);
+    // Of the 2000 series, those with built-in graphics (2400G, 2500U) are not on Microsoft's list.
+    if (m) return parseInt(m[1], 10) >= 2 && !(m[1] === '2' && /^(ge?|u|h)$/.test(m[2]));
     return null;
   }
 
@@ -688,8 +712,9 @@
     const ram = num(s.device.ramGB);
     if (ram != null && ram < 3.8) blockers.push('less than 4 GB of memory');
     const disk = num(s.storage.system.diskSizeGB) || num(s.storage.system.sizeGB);
-    if (disk != null && disk < 60) blockers.push('drive smaller than 64 GB');
-    if (cpu === false && !blockers.some((b) => /processor/.test(b))) blockers.push('processor (' + s.device.cpu + ') is not on Microsoft\'s supported list');
+    // A drive sold as 64 GB is 58 to 60 here (in units of 1024). Windows' own "ready" goes before both rules.
+    if (disk != null && disk < 55 && windowsSays !== 'green') blockers.push('drive smaller than 64 GB');
+    if (cpu === false && windowsSays !== 'green' && !blockers.some((b) => /processor/.test(b))) blockers.push('processor (' + s.device.cpu + ') is not on Microsoft\'s supported list');
     if (cpu === null && windowsSays !== 'green') notes.push('processor support could not be confirmed');
 
     let verdict = 'unknown';
@@ -732,12 +757,19 @@
     if (w.newer) support = { state: 'yes', text: '', newer: true };
     else {
       support = supportState(w.endSpec, ref, rel.approx);
-      const lic = arr(s.os.esuLicenses).some((l) => l && l.licensed);
-      if (support.state === 'no' && rel.esuEnd && ((!w.ent && !w.ltsc) || lic)) {
-        const esuEnd = endOf(rel.esuEnd);
-        const last = toDate(s.updates.lastInstalled);
-        const active = lic || (last && last > endOf(rel.end) && (ref - last) / DAY <= 75);
-        if (ref <= esuEnd) support = { state: active ? 'esu' : 'no', text: fmtEnd(rel.end), esuText: fmtEnd(rel.esuEnd), esuAvailable: true };
+      const lics = arr(s.os.esuLicenses).filter((l) => l && l.licensed);
+      if (support.state === 'no' && rel.esuEnd) {
+        const company = w.ent || w.ltsc || lics.length > 0;
+        // A company's licence is for the year in its name. Home cannot have one: signed up, it is until esuEnd.
+        let until = lics.map((l) => (!w.home && rel.esuYears[(/year ?([123])/i.exec(l.name) || [])[1] - 1]) || rel.esuEnd).sort().pop() || '';
+        // Without one that still runs, what the others do not get tells: a newer build, or a newer monthly update
+        // that waits, or is installed and waits for the restart. Never a date alone: the others get updates too.
+        const from = company ? rel.lastYear1 : rel.lastFree;
+        const newer = (u) => (/^(20\d\d-\d\d) (?:Cumulative Update for Windows |Security Update \(KB|.*\(\d{5}\.\d+\)$)/.exec(u && u.title) || [])[1] > from.month;
+        const given = s.updates.pending.concat(s.updates.rebootPending ? s.updates.recent : []);
+        if (until < rel.esuEnd && (num(s.os.ubr) > from.ubr || given.some(newer))) until = rel.esuEnd;
+        if (until && ref <= endOf(until)) support = { state: 'esu', text: fmtEnd(rel.end), esuText: fmtEnd(until) };
+        else if (!company && ref <= endOf(rel.esuEnd)) support.esuAvailable = true;
       }
     }
     const up = { known: true };
@@ -799,7 +831,9 @@
     const major = parseInt(version, 10);
     const out = { name, short: shortBrowser(name), version, state: 'ok', note: '', icon: safeIcon(b.icon) };
     if (name === 'Safari') {
-      if (os.support.state === 'no') { out.state = 'frozen'; out.note = 'no longer updated on ' + os.short; }
+      // Its fixes can end before those of macOS itself (KB safari).
+      const rel = macRel(os.key);
+      if (os.support.state === 'no' || (rel && rel.safari && ref > endOf(rel.safari))) { out.state = 'frozen'; out.note = 'no longer updated on ' + os.short; }
       return out;
     }
     const plat = s.isMac ? 'macos' : 'windows';
@@ -813,6 +847,13 @@
     }
     if (lim) {
       const extra = lim[3];
+      // One older than the last version for this system can still get that one. (Opera and Vivaldi count their
+      // versions in another way than Chrome, whose limits they have.)
+      if (major < parseInt(lim[1], 10) && name !== 'Opera' && name !== 'Vivaldi') {
+        out.state = 'old';
+        out.note = 'update to ' + out.short + ' ' + lim[1] + ', the last version for this system';
+        return out;
+      }
       if (extra && extra.esr) {
         const until = endOf(extra.until);
         if (ref <= until) {
@@ -842,7 +883,8 @@
       const behind = expected - major;
       if (name === 'Mozilla Firefox' && isFirefoxEsr(b)) {
         out.esr = true;
-        if (behind > 26) { out.state = 'old'; out.note = 'very old ESR version; update it'; }
+        const line = KB.firefoxEsr.find((x) => x[0] >= major);
+        if (line && (line[0] > major || ref > endOf(line[1]))) { out.state = 'old'; out.note = 'this ESR version gets no more security fixes; update it'; }
       } else if (behind > 3) {
         out.state = 'old';
         out.note = 'about ' + behind + ' versions behind (current is about ' + expected + ')';
@@ -864,7 +906,9 @@
       (n.indexOf(full) === 0 && BROWSER_TAIL.test(n.slice(full.length)));
   }
   function browserUpdate(b, list) {
-    return list.find((x) => isBrowserEntry(b, x) && x.available && /^\d/.test(x.available) && cmpVer(x.available, b.version.split(' ')[0]) > 0) || null;
+    // Brave has Chromium's main number in front of its own version (158.1.100.120); Homebrew's list does not (1.101.68.0).
+    const v = b.version.split(' ')[0], own = v.replace(/^\d+\.(?=\d+\.\d+\.\d+$)/, '');
+    return list.find((x) => isBrowserEntry(b, x) && x.available && /^\d/.test(x.available) && cmpVer(x.available, lc(x.id) === 'brave-browser' ? own : v) > 0) || null;
   }
   // A browser the person chose to leave as it is ("Ignore" in the Updates page) is left as it is, as
   // every other program: ignored (with the state it would have).
@@ -920,10 +964,10 @@
     'os-support': { no: [35], esu: [69], ending: [84] },
     antivirus: { fail: [39, 'there is no working virus protection'], warn: [64, 'virus protection is out of date'] },
     firewall: { fail: [59] },
-    'disk-health': { fail: [39, 'the drive is failing'], warn: [69, 'the drive is showing signs of trouble'] },
+    'disk-health': { fail: [39, 'a drive is failing'], warn: [69, 'a drive is showing signs of trouble'] },
     'updates-auto': { fail: [59, 'automatic updates are turned off'] },
     'updates-recent': { fail: [59, 'no system updates have been installed for months'] },
-    backup: { fail: [74, 'there is no backup'] },
+    backup: { fail: [74, 'no backup was found'] },
     uac: { fail: [59, 'a Windows safety prompt (User Account Control) is off'] },
     gatekeeper: { fail: [59, 'the Mac\'s app safety check is off'] },
     sip: { fail: [59, 'the Mac\'s system protection is off'] },
@@ -943,7 +987,8 @@
     const list = s.accounts.filter((a) => a.admin && a.enabled !== false).map((a) => {
       const times = [toDate(a.lastLogon), toDate(a.profileLastUsed)].filter(Boolean).map((d) => d.getTime());
       const last = times.length ? new Date(Math.max.apply(null, times)) : null;
-      const created = toDate(a.created);
+      // Older checks did not save when an account was made: for one never used, when its password was set.
+      const created = toDate(a.created) || (!last && !a.builtin ? toDate(a.passwordLastSet) : null);
       const r = { name: String(a.name), builtin: !!a.builtin, last, state: 'unknown', text: 'last use not recorded' };
       if (last) {
         r.state = (ref - last) / DAY > UNUSED_DAYS ? 'old' : 'used';
@@ -981,6 +1026,8 @@
     const os = osInfo(s, ref);
     const sec = s.security;
     const mac = s.isMac;
+    // Windows gave the check no answer (what it saved is null or missing): not known, neither good nor bad.
+    const noAnswer = 'Not checked: Windows did not answer';
 
     // System & updates
     add('os-support', 'system', 'System still gets security fixes',
@@ -992,12 +1039,14 @@
     out[out.length - 1].level = os.support.state;
     out[out.length - 1].hold = os.support.state === 'no' ? sysName + ' no longer gets security fixes'
       : os.support.state === 'esu' ? sysName + ' only gets extended security fixes, until ' + os.support.esuText
-        : os.support.state === 'ending' ? sysName + ' stops getting security fixes on ' + os.support.text : '';
+        : os.support.state === 'ending' ? sysName + ' stops getting security fixes ' + (/,/.test(os.support.text) ? 'on ' : 'in ') + os.support.text : '';
     // The QAC apps head and advise each kind of problem in its own words (KB.qacProblems/qacActions "id/variant").
     if (os.support.state === 'esu') out[out.length - 1].variant = 'esu';
-    // A Mac whose newest macOS (as Apple supports it) gets no security fixes either cannot "move to a version that does".
-    else if (mac && os.support.state === 'no' && os.upgrade.known && (os.upgrade.atNewest || (os.upgrade.targetSupport && os.upgrade.targetSupport.state === 'no'))) out[out.length - 1].variant = 'last';
-    const osLast = out[out.length - 1].variant === 'last';
+    // It can still sign up for the extended security fixes.
+    else if (os.support.esuAvailable) out[out.length - 1].variant = 'enroll';
+    // A Mac whose newest macOS (as Apple supports it) gets no security fixes either, or soon will not, cannot "move to a version that does".
+    else if (mac && /^(no|ending)$/.test(os.support.state) && os.upgrade.known && (os.upgrade.atNewest || (os.upgrade.targetSupport && os.upgrade.targetSupport.state === 'no'))) out[out.length - 1].variant = 'last';
+    const osLast = os.support.state === 'no' && out[out.length - 1].variant === 'last';
     // Programs and apps: the check could read the list of installed programs (an empty list, or the
     // collector's error for that part, means it could not).
     const appsRead = s.software.apps.length > 0 && !s.errors.some((e) => /^(installed programs|apps|applications)\b/i.test(String(e)));
@@ -1026,16 +1075,20 @@
       const up = os.upgrade;
       if (up.elig) {
         const v = up.elig.verdict;
-        if (v === 'yes') add('os-latest', 'system', 'Newest system this computer can run', 'warn', 'Windows 11 upgrade available (free)');
+        // As on a Mac: a Windows 10 that still gets security fixes (LTSC) has a note, not something to do.
+        const st = os.support.state === 'yes' ? 'info' : 'warn';
+        if (v === 'yes') add('os-latest', 'system', 'Newest system this computer can run', st, 'Windows 11 upgrade available' + (os.edition.ltsc ? '' : ' (free)'));
         else if (v === 'fixable') {
           // Leaving legacy BIOS mode needs the drive converted first (or Windows stops starting).
-          add('os-latest', 'system', 'Newest system this computer can run', 'warn', s.device.firmwareMode === 'Legacy BIOS'
+          add('os-latest', 'system', 'Newest system this computer can run', st, s.device.firmwareMode === 'Legacy BIOS'
             ? 'Windows 11 possible after the drive is converted to the newer startup mode (UEFI)'
             : 'Windows 11 possible after a settings change: ' + joinList(up.elig.fixable));
           out[out.length - 1].variant = 'fixable';
         } else if (v === 'no' && up.elig.blockers.every((b) => b === TPM_OFF_TEXT)) add('os-latest', 'system', 'Newest system this computer can run', 'info', 'Windows 11 not possible yet: ' + TPM_OFF_TEXT);
         else if (v === 'no') add('os-latest', 'system', 'Newest system this computer can run', 'info', 'Windows 11 not supported: ' + joinList(up.elig.blockers));
         else add('os-latest', 'system', 'Newest system this computer can run', 'unknown', 'Windows 11 support unclear');
+        // Moving off LTSC takes Windows setup and a product key of the normal edition.
+        if (os.edition.ltsc) out[out.length - 1].words = 'ltsc';
       } else if (up.atNewest) add('os-latest', 'system', 'Newest system this computer can run', 'pass', 'Yes (' + os.label + ')');
       else add('os-latest', 'system', 'Newest system this computer can run', os.support.state === 'yes' ? 'info' : 'warn', 'Newer version available: ' + up.target);
     }
@@ -1049,17 +1102,20 @@
       // Only what says the computer was offline: a Mac that is online but whose update server did
       // not answer is told so (the collector's words for that also mention the internet).
       const apple = /could not reach apple|apple did not answer/i.test(err);
-      const offline = !apple && (/could not be reached|not connected|offline|no internet/i.test(err) || (err.match(/0x[0-9a-f]{8}|-214\d{7}/gi) || []).some(offlineCode));
+      const codes = err.match(/0x[0-9a-f]{8}|-214\d{7}/gi) || [];
+      const offline = !apple && (/could not be reached|not connected|offline|no internet/i.test(err) || codes.some(offlineCode));
       add('updates-pending', 'system', 'Updates waiting to install', 'unknown',
         offline ? 'Not checked: the ' + (mac ? 'Mac' : 'PC') + ' was not connected to the internet'
-          : apple ? 'Not checked: Apple\'s update server did not answer' : 'Not checked' + (err ? ' (' + err + ')' : ''));
+          : apple ? 'Not checked: Apple\'s update server did not answer' : 'Not checked' + (codes.length && !mac ? ' (Windows Update gave an error)' : err ? ' (' + err + ')' : ''));
     }
 
     const last = toDate(u.lastInstalled);
     if (last) {
       const age = (ref - last) / DAY;
-      const when = fmtDay(last) + ' (' + ago(last, ref) + ')';
-      const waiting = u.scanned === true && u.pending.length > 0;
+      const when = fmtDay(last) + ago(last, ref);
+      // Updates of the system itself: not a driver, Microsoft's monthly removal tool, nor what the collector
+      // does not count as one either (.NET, Office, ...; on a Mac Apple's tools for programmers).
+      const waiting = u.scanned === true && u.pending.some((p) => p.driver !== true && !/KB890830|KB5072653|KB5126256|Malicious Software Removal|\.NET|Office|Visual|SQL|Skype|Servicing Stack|Licensing Preparation|for Microsoft (?!Windows)|Command Line Tools/i.test([p.title, p.kb].join(' ')));
       // A system that no longer gets updates cannot be brought up to date by updating (os-support
       // says so); one that was just checked and has nothing waiting is up to date, as Apple and
       // Microsoft can go a couple of months between updates.
@@ -1069,8 +1125,13 @@
       if (os.support.state === 'no' && !waiting) add('updates-recent', 'system', 'Last system update installed', 'info', when + (canMove ? '; this version no longer gets updates' : '; this system no longer gets updates'));
       else {
         const upToDate = u.scanned === true && !waiting && /^(yes|ending|esu)$/.test(os.support.state);
-        // Long ago, but the check just asked and nothing is waiting: nothing to run the updater for.
-        if (upToDate && age > 120) add('updates-recent', 'system', 'Last system update installed', 'info', when + '; none are waiting');
+        // Extended updates come every month. None for months, and none waiting: the sign-up may have ended (a free
+        // one lasts only while the PC stays signed in with the same Microsoft account).
+        if (upToDate && os.support.state === 'esu' && age > 75 && !u.rebootPending) {
+          add('updates-recent', 'system', 'Last system update installed', 'warn', when + '; no system updates are waiting');
+          out[out.length - 1].words = 'esu';
+        // Long ago, but the check just asked and nothing is waiting: nothing to open Updates for.
+        } else if (upToDate && age > 120) add('updates-recent', 'system', 'Last system update installed', 'info', when + '; no system updates are waiting');
         else add('updates-recent', 'system', 'Last system update installed', age <= (upToDate ? 120 : 45) ? 'pass' : age <= 120 ? 'warn' : 'fail', when);
       }
     } else add('updates-recent', 'system', 'Last system update installed', 'unknown', 'Unknown');
@@ -1093,11 +1154,16 @@
       if ((sc === 'mobiledevice' || sc === 'broken') && os.upgrade.known && os.upgrade.atNewest) out[out.length - 1].variant = 'newest';
     } else {
       const paused = toDate(u.pausedUntil);
-      if (String(u.policyNoAutoUpdate) === '1' || lc(u.serviceStartMode) === 'disabled' || String(u.notificationLevel) === '1') add('updates-auto', 'system', 'Automatic updates', 'fail', 'Turned off');
+      // 1: off, 2 and 3: Windows tells about updates (before it downloads, or installs, them), 4: it installs them.
+      const isLevel = (n) => String(u.notificationLevel) === n || String(u.policyAUOptions) === n;
+      if (String(u.policyNoAutoUpdate) === '1' || lc(u.serviceStartMode) === 'disabled' || isLevel('1')) add('updates-auto', 'system', 'Automatic updates', 'fail', 'Turned off');
       else if (paused && paused > ref) {
         // Paused: they are on, and come back by themselves on that day (or with Resume updates).
         add('updates-auto', 'system', 'Automatic updates', 'warn', 'Paused until ' + fmtDay(paused));
         out[out.length - 1].variant = 'paused';
+      } else if (isLevel('2') || isLevel('3')) {
+        add('updates-auto', 'system', 'Automatic updates', 'warn', 'Windows only tells you about updates; it does not install them');
+        out[out.length - 1].variant = 'notify';
       } else if (u.policyNoAutoUpdate == null && u.serviceStartMode == null && u.notificationLevel == null && u.pausedUntil == null) add('updates-auto', 'system', 'Automatic updates', 'unknown', 'Unknown');
       else add('updates-auto', 'system', 'Automatic updates', 'pass', 'On');
       // Under a problem heading the bare "Yes" or "No" goes (qacDetail), so the QAC words say what was found.
@@ -1115,7 +1181,7 @@
     if (mac) {
       const xp = sec.xprotectVersion;
       const xpd = toDate(sec.xprotectUpdated);
-      // Not one of the KB's unwanted programs (McAfee WebAdvisor): that is under "Unwanted programs".
+      // Not one of the KB's unwanted programs (McAfee WebAdvisor): that is under "Programs you may not want".
       const av = s.software.apps.map((a) => a.name).filter((n) => KB.macAntivirus.some((k) => lc(n).indexOf(k) >= 0) && !unwantedName(n));
       const extra = av.length ? '; also ' + joinList(av) : '';
       if (!xp) add('antivirus', 'security', 'Built-in malware protection (XProtect)', 'unknown', 'Not found' + extra);
@@ -1140,14 +1206,14 @@
       const stale = avs.filter((a) => a.enabled && !a.upToDate);
       const off = avs.filter((a) => !a.enabled && !/defender/i.test(a.name));
       const offText = (off.length ? ' (also installed but off/expired: ' + joinList(off.map((a) => a.name)) + ')' : '') +
-        (fake.length ? '; ' + joinList(fake.map((a) => a.name)) + ' is not counted: it is a known unwanted program' : '');
+        (fake.length ? '; ' + joinList(fake.map((a) => a.name)) + ' is not counted: it is a program you may not want' : '');
       // Defender's own report counts too: Security Center can list it as off or not at all.
       const defOn = !!(def.antivirusEnabled && def.realtime);
       const age = num(def.signatureAgeDays);
       const isDefender = (a) => /defender/i.test(a.name);
       // Defender on with an old virus list is not the same as no protection: it only needs to update.
       const oldList = () => {
-        add('antivirus', 'security', 'Antivirus', 'warn', 'Microsoft Defender is on, but ' + (age > 1 ? 'its virus list is ' + age + ' days old' : 'its virus list is out of date') + offText);
+        add('antivirus', 'security', 'Antivirus', 'warn', 'Microsoft Defender is on, but ' + (age > 1 && age < 65535 ? 'its virus list is ' + age + ' days old' : 'its virus list is out of date') + offText);
         out[out.length - 1].defender = true;
         out[out.length - 1].variant = 'defender';
       };
@@ -1218,6 +1284,11 @@
       out[out.length - 1].variant = 'suspended';
     }
     else if (/progress|encrypting/i.test(e.status || '')) add('encryption', 'security', encTitle, 'info', 'Encrypting now');
+    // Encrypted when Windows was set up, but nothing locks it yet (no protectors): there is nothing to resume.
+    else if (lc(e.protection) === 'off' && /fullyencrypted/i.test(e.status || '') && Array.isArray(e.protectors) && !e.protectors.length) {
+      add('encryption', 'security', encTitle, 'info', 'Not turned on yet (encrypted, but not protecting)');
+      if (winHome) out[out.length - 1].variant = 'home';
+    }
     // Paused: like off, an optional step (resume it), with its own advice.
     else if (/suspend/i.test(e.status || '') || (lc(e.protection) === 'off' && /fullyencrypted/i.test(e.status || ''))) {
       add('encryption', 'security', encTitle, 'info', 'Suspended (not protecting)');
@@ -1260,15 +1331,15 @@
 
     // Accounts & remote access
     const al = sec.autoLogin;
-    if (al.storedPassword && !mac && al.enabled) add('auto-login', 'access', 'Password needed to sign in', 'fail', 'No: signs in automatically and the password is stored in plain text');
-    else if (al.enabled) add('auto-login', 'access', 'Password needed to sign in', 'warn', 'No: signs in automatically' + (al.user ? ' as ' + al.user : ''));
+    if (al.storedPassword && !mac && al.enabled) add('auto-login', 'access', 'Automatic sign-in', 'fail', 'Signs in automatically and the password is stored in plain text');
+    else if (al.enabled) add('auto-login', 'access', 'Automatic sign-in', 'warn', 'Signs in automatically' + (al.user ? ' as ' + al.user : ''));
     // It asks for a password, but an old copy of it (from an earlier automatic sign-in) is still saved.
     else if (al.storedPassword && !mac) {
-      add('auto-login', 'access', 'Password needed to sign in', 'warn', 'Yes, but an old copy of the password is stored in plain text');
+      add('auto-login', 'access', 'Automatic sign-in', 'warn', 'Off, but an old copy of the password is stored in plain text');
       out[out.length - 1].variant = 'stored';
       out[out.length - 1].plain = 'An old copy of the sign-in password is saved where other programs can read it';
     }
-    else if (al.enabled === false) add('auto-login', 'access', 'Password needed to sign in', 'pass', 'Yes');
+    else if (al.enabled === false) add('auto-login', 'access', 'Automatic sign-in', 'pass', 'Off');
 
     if (sec.guestEnabled != null) add('guest', 'access', 'Guest account', sec.guestEnabled ? 'warn' : 'pass', sec.guestEnabled ? 'On' : 'Off');
 
@@ -1360,28 +1431,31 @@
     const notRead = 'Not checked: the list of programs could not be read';
     const unwanted = review.filter(isUnwanted);
     if (unwanted.length) {
-      add('pups', 'software', 'Unwanted programs', 'warn', found(unwanted, [], (x) => x.name + leftNote(x)));
+      add('pups', 'software', 'Programs you may not want', 'warn', found(unwanted, [], (x) => x.name + leftNote(x)));
       leftWords(unwanted);
-    } else add('pups', 'software', 'Unwanted programs', appsRead ? 'pass' : 'unknown', appsRead ? found(unwanted, allReview.filter(isUnwanted)) : notRead);
+    } else add('pups', 'software', 'Programs you may not want', appsRead ? 'pass' : 'unknown', appsRead ? found(unwanted, allReview.filter(isUnwanted)) : notRead);
     const unusual = review.filter(isUnusual);
     if (appsRead) add('unusual-apps', 'software', 'Unusual programs to ask about', unusual.length ? 'warn' : 'pass', found(unusual, allReview.filter(isUnusual)));
     else add('unusual-apps', 'software', 'Unusual programs to ask about', 'unknown', notRead);
     const old = oldSoftware(s);
     const allOld = oldSoftware(all);
     // Advice that fits: old versions that a free update fixes (KB update), retired programs, or both
-    // (mixed: the ones an update fixes are marked "old version", as the advice says).
+    // (mixed: the names of the ones an update fixes end in "(old version)", as the advice says).
     const canUpdate = (o) => KB.oldSoftware.some((d) => d.name === o.name && d.update);
     const mixedOld = old.some(canUpdate) && !old.every(canUpdate);
-    if (old.length || appsRead) add('old-software', 'software', 'Outdated, unsafe software', old.length ? 'warn' : 'pass', found(old, allOld, (o) => o.name + (mixedOld && canUpdate(o) ? ' (old version)' : '')));
-    else add('old-software', 'software', 'Outdated, unsafe software', 'unknown', notRead);
+    if (old.length || appsRead) add('old-software', 'software', 'Programs that no longer get security fixes', old.length ? 'warn' : 'pass', found(old, allOld));
+    else add('old-software', 'software', 'Programs that no longer get security fixes', 'unknown', notRead);
     if (old.length && old.every(canUpdate)) out[out.length - 1].variant = 'update';
     else if (mixedOld) out[out.length - 1].variant = 'mixed';
     const au = appUpdateReview(s);
-    // "The updater can do it for you" only when the update list (winget) has each one a free update fixes.
+    // "The Updates page can do it for you" only when the update list (winget) has each one a free update fixes.
     const oldVariant = out[out.length - 1].variant;
     if (oldVariant && !old.filter(canUpdate).every((o) => au && au.checked && oldListed(o, au.list))) out[out.length - 1].words = oldVariant + '-manual';
     // Only browser plug-ins (no installed program): removed in another way.
     else if (!oldVariant && old.length && appsRead && old.every((o) => !s.software.apps.some((a) => a.name === o.app))) out[out.length - 1].words = 'plugin';
+    // Programs that were paid for and still work (KB keep, such as an old Office): never just "uninstall".
+    else if (!oldVariant && old.length && old.every((o) => o.keep)) out[out.length - 1].words = 'keep';
+    else if (!oldVariant && old.some((o) => o.keep)) out[out.length - 1].words = 'keep-some';
     // The words for the people using the computer (the QAC apps): the same, without the names of
     // the tools the check used (Homebrew), which mean nothing to them.
     const plainAs = (text) => { if (text !== out[out.length - 1].value) out[out.length - 1].plain = text; };
@@ -1448,21 +1522,22 @@
         add('wifi-security', 'network', 'Wi-Fi security', net.security.status, net.security.value + (net.wifi.ssid ? ' on "' + net.wifi.ssid + '"' : ''));
         if (net.security.level === 'wep') out[out.length - 1].variant = 'wep';
       }
-      else if (net.wifiBlocked && (!net.active || /wi-?fi|wireless|wlan|airport/i.test(net.active))) add('wifi-security', 'network', 'Wi-Fi security', 'unknown', 'Not checked: Windows only shows Wi-Fi details when location is turned on');
-      else if (net.active && !net.wifi) add('wifi-security', 'network', 'Wi-Fi security', 'info', 'Not on Wi-Fi (connected by ' + net.active + ')');
+      else if (net.wifiBlocked) add('wifi-security', 'network', 'Wi-Fi security', 'unknown', 'Not checked: Windows only shows Wi-Fi details when location is turned on');
+      else if (net.wifi || /wi-?fi|wireless|wlan|airport/i.test(net.active || '')) add('wifi-security', 'network', 'Wi-Fi security', 'unknown', 'Not checked: the details of this Wi-Fi could not be read');
+      else if (net.active) add('wifi-security', 'network', 'Wi-Fi security', 'info', 'Not on Wi-Fi (connected by ' + net.active + ')');
       if (net.signal) add('wifi-signal', 'network', 'Wi-Fi signal where the computer is', net.signal.status, net.signal.value);
       if (net.dns) {
         const name = (ip) => dnsName(ip) + ' (' + ip + ')';
         add('dns', 'network', 'Website address lookup (DNS)', net.dns.odd.length ? 'warn' : 'pass',
           net.dns.odd.length ? 'Set by hand to ' + joinList(net.dns.odd, 3) + ', which is not a well-known service'
             : net.dns.known.length ? 'Set by hand to ' + joinList(net.dns.known.map(name), 3) : 'Automatic');
-      }
+      } else if (s.network.dns === null) add('dns', 'network', 'Website address lookup (DNS)', 'unknown', noAnswer);
       if (net.shares) {
         const sh = net.shares;
         const label = (x) => x.name + (x.path ? ' (' + x.path + ')' : '');
         add('shares', 'network', 'Folders shared on the network', sh.risky.length ? 'warn' : sh.list.length ? 'info' : 'pass',
           sh.list.length ? joinList(sh.list.map(label), 4) : 'None');
-      }
+      } else if (s.network.shares === null) add('shares', 'network', 'Folders shared on the network', 'unknown', noAnswer);
     }
 
     // Hardware health
@@ -1473,13 +1548,23 @@
       else if (/fail/i.test(h)) add('disk-health', 'health', 'Drive health', 'fail', 'Failing');
       else add('disk-health', 'health', 'Drive health', 'unknown', h ? 'Not reported by this drive' : 'Unknown');
     } else {
-      const sysDisk = s.storage.disks.find((d) => d.system) || {};
-      const wear = num(sysDisk.wearPct);
-      if (st.predictFailure === true || s.storage.smartPredictFailure === true) add('disk-health', 'health', 'Drive health', 'fail', 'Drive is warning that it may fail');
-      else if (/unhealthy|pred ?fail|bad/i.test(st.health || '')) add('disk-health', 'health', 'Drive health', 'fail', st.health);
-      else if (/warning|degraded/i.test(st.health || '') || (wear != null && wear >= 90)) add('disk-health', 'health', 'Drive health', 'warn', wear != null && wear >= 90 ? 'Worn (' + wear + '% of rated life used)' : st.health);
-      else if (/healthy|^ok$/i.test(st.health || '')) add('disk-health', 'health', 'Drive health', 'pass', 'Healthy' + (wear != null ? ' (' + wear + '% wear)' : ''));
-      else add('disk-health', 'health', 'Drive health', 'unknown', 'Unknown');
+      // The drive Windows is on, then the others in the computer (not on USB), each named.
+      const disks = s.storage.disks.map(obj);
+      const main = disks.find((d) => d.system) || disks[0] || {};
+      const drive = (d, name) => {
+        const h = String(d.health || '');
+        const wear = num(d.wearPct);
+        const pre = name ? name + ': ' : '';
+        if (d.predictFailure === true) return ['fail', (name || 'Drive') + ' is warning that it may fail'];
+        if (/unhealthy|pred ?fail|bad/i.test(h)) return ['fail', pre + h];
+        if (wear != null && wear >= 90) return ['warn', pre + 'Worn (' + wear + '% of rated life used)'];
+        if (/warning|degraded/i.test(h)) return ['warn', pre + h];
+        return /healthy|^ok$/i.test(h) ? ['pass', 'Healthy' + (wear != null ? ' (' + wear + '% wear)' : '')] : ['unknown', 'Unknown'];
+      };
+      const own = drive({ health: st.health, wearPct: main.wearPct, predictFailure: st.predictFailure === true || s.storage.smartPredictFailure === true });
+      const bad = [own].concat(disks.filter((d) => d !== main && !/usb/i.test(d.bus || '')).map((d) => drive(d, 'Another drive' + (d.name ? ' (' + d.name + ')' : ''))))
+        .filter((x) => x[0] === 'fail' || x[0] === 'warn');
+      add('disk-health', 'health', 'Drive health', bad.some((x) => x[0] === 'fail') ? 'fail' : bad.length ? 'warn' : own[0], bad.length ? bad.map((x) => x[1]).join('; ') : own[1]);
     }
     const free = num(st.freeGB);
     const size = num(st.sizeGB);
@@ -1504,8 +1589,10 @@
       else if (meh || (bh.pct != null && bh.pct < 80)) status = 'warn';
       else if (bh.pct != null || /normal|good/i.test(cond)) status = 'pass';
       const parts = [];
-      if (bh.pct != null) parts.push(bh.pct + '% of original capacity');
-      if (bh.cycles != null) parts.push(bh.cycles + ' charge cycles');
+      const count = num(s.battery.batteries);
+      if (bh.pct != null) parts.push(bh.pct + '% of original capacity' + (count > 1 ? ' (the weaker of ' + count + ' batteries)' : ''));
+      // Windows writes 0 when the battery does not say.
+      if (bh.cycles) parts.push(plural(bh.cycles, 'charge cycle'));
       if (cond && !/normal|good/i.test(cond)) parts.push((mac ? 'macOS' : 'Windows') + ' says "' + cond + '"');
       add('battery', 'health', 'Battery', status, parts.join(', ') || 'Present');
       // The system says it needs service while it still holds most of its charge: not "worn".
@@ -1524,7 +1611,7 @@
       if (latest && (ref - latest) / DAY <= 14) add('backup', 'backup', 'Backups', 'pass', 'Time Machine, last backup ' + fmtDay(latest));
       // A full backup app is a backup (as when there is no Time Machine), whatever Time Machine's state.
       else if (full.length) add('backup', 'backup', 'Backups', 'pass', joinList(full) + ' installed (check it is running)' + (latest ? '; Time Machine last backed up ' + fmtDay(latest) : ''));
-      else if (latest) add('backup', 'backup', 'Backups', 'warn', 'Time Machine last backed up ' + fmtDay(latest) + ' (' + ago(latest, ref) + ')');
+      else if (latest) add('backup', 'backup', 'Backups', 'warn', 'Time Machine last backed up ' + fmtDay(latest) + ago(latest, ref));
       // macOS's privacy protection can hide the date (the check is not allowed to read it): that is
       // not "no recent backup".
       else if (dests > 0 && tm.dateUnreadable === true) add('backup', 'backup', 'Backups', 'unknown', 'Time Machine is set up; macOS did not let the check read when it last backed up');
@@ -1534,11 +1621,24 @@
       // Time Machine is set up but has not backed up lately: the drive needs connecting, not setting up.
       if (out[out.length - 1].status === 'warn' && /^Time Machine/.test(out[out.length - 1].value)) out[out.length - 1].variant = 'stale';
     } else {
-      if (b.fileHistoryConfigured) add('backup', 'backup', 'Backups', 'pass', 'File History set up');
-      else if (b.oneDriveFolderBackup) add('backup', 'backup', 'Backups', 'pass', 'OneDrive backs up Desktop/Documents');
+      const fileHistory = b.fileHistoryConfigured && b.fileHistoryOn !== false;
+      const saved = toDate(b.fileHistoryLast);
+      // Below 0: not known, or a date that cannot be right (in the future).
+      const days = saved ? (ref - saved) / DAY : -1;
+      if (fileHistory && days <= 14) add('backup', 'backup', 'Backups', 'pass', days >= 0 ? 'File History, last backup ' + fmtDay(saved) : 'File History set up (check it is running)');
+      // The folders can stay inside OneDrive's after signing out of it: then nothing is copied.
+      else if (b.oneDriveFolderBackup && b.oneDriveSignedIn) add('backup', 'backup', 'Backups', 'pass', 'OneDrive backs up Desktop/Documents');
       else if (full.length) add('backup', 'backup', 'Backups', 'pass', joinList(full) + ' installed (check it is running)');
+      // Windows updates since July 2026 can leave this date standing still while files are still copied: with a date
+      // from then on it is not known, never a warning.
+      else if (fileHistory && saved >= Date.UTC(2026, 6, 1)) add('backup', 'backup', 'Backups', 'unknown', 'File History is set up; Windows shows no backup since ' + fmtDay(saved));
+      else if (fileHistory) {
+        add('backup', 'backup', 'Backups', 'warn', 'File History: Windows shows no backup since ' + fmtDay(saved));
+        out[out.length - 1].variant = 'stale';
+      }
+      else if (b.fileHistoryConfigured == null) add('backup', 'backup', 'Backups', 'unknown', noAnswer);
       else if (b.oneDriveSignedIn || sync.length) add('backup', 'backup', 'Backups', 'warn', 'Only cloud sync (' + joinList((b.oneDriveSignedIn ? ['OneDrive'] : []).concat(sync)) + '); Desktop/Documents not backed up');
-      else add('backup', 'backup', 'Backups', 'fail', 'No backup found');
+      else add('backup', 'backup', 'Backups', 'fail', b.fileHistoryConfigured ? 'File History is turned off' : 'No backup found');
     }
     return out;
   }
@@ -1583,7 +1683,7 @@
     const known = [[/^dell/i, 'Dell'], [/hewlett|^hp\b/i, 'HP'], [/lenovo/i, 'Lenovo'], [/asus/i, 'ASUS'], [/^acer/i, 'Acer'],
       [/micro-star|^msi\b/i, 'MSI'], [/^microsoft/i, 'Microsoft'], [/samsung/i, 'Samsung'], [/toshiba/i, 'Toshiba'], [/gigabyte/i, 'Gigabyte']];
     for (const [re, name] of known) if (re.test(v)) return name;
-    if (/system manufacturer|to be filled|default string|^o\.?e\.?m/i.test(v)) return '';
+    if (/system manufacturer|to be filled|default string|^o\.?e\.?m|^(none|n\/a)$/i.test(v)) return '';
     return v.replace(/,?\s+(inc\.?|corporation|corp\.?|co\.,? ?ltd\.?|ltd\.?|llc)$/i, '').trim();
   }
 
@@ -1611,7 +1711,7 @@
     return !!(a.id && p.id && lc(a.id) === lc(p.id));
   }
   // Error codes (hex, or winget's negative decimals) that mean the internet could not be reached.
-  const OFFLINE_CODES = /^(8024402c|80072ee7|80072efd|80072ee2|80072efe|80072f8f|80240438|80244007|80244010|80244016|80244017|8024401b|8024401c|80244022|8024402f)$/;
+  const OFFLINE_CODES = /^(8024402c|80072ee7|80072efd|80072ee2|80072efe|80240438|8024401b|8024401c|8024402f)$/;
   function offlineCode(tok) {
     const n = /^0x/i.test(tok) ? parseInt(tok, 16) : Number(tok) >>> 0;
     return OFFLINE_CODES.test(n.toString(16));
@@ -1622,7 +1722,8 @@
   function deviceSummary(s, ref) {
     const os = osInfo(s, ref);
     const mk = vendor(s.device.manufacturer);
-    const md = String(s.device.model || '').trim();
+    // A PC put together from parts can have the maker's placeholder here.
+    const md = String(s.device.model || '').trim().replace(/^(system product name|system version|to be filled.*|default string|o\.?e\.?m\.?|none|n\/a)$/i, '');
     const name = s.isMac ? os.upgrade.model.name : (mk && lc(md).indexOf(lc(mk)) !== 0 ? mk + ' ' + md : md || mk).trim() || 'PC';
     return { name, modelId: s.device.modelId || '' };
   }
@@ -1640,10 +1741,10 @@
   const QAC_HEADLINE = {
     great: 'Your computer is in great shape', greatLeft: 'Your computer is in great shape: a few things can make it even better',
     good: 'Your computer is in good shape', goodLeft: 'Your computer is in good shape: a few things can make it better',
-    fair: 'Your computer is in fair shape: a few things need attention', poor: 'Your computer has some important problems',
+    fair: 'Your computer is in fair shape: a few things need attention', poor: 'Your computer needs a few important fixes',
     // With one thing left to do.
     greatOne: 'Your computer is in great shape: one thing can make it even better', goodOne: 'Your computer is in good shape: one thing can make it better',
-    fairOne: 'Your computer is in fair shape: one thing needs attention', poorOne: 'Your computer has an important problem'
+    fairOne: 'Your computer is in fair shape: one thing needs attention', poorOne: 'Your computer needs one important fix'
   };
   const QAC_BAD = (st) => st === 'warn' || st === 'fail';
   // The QAC model's words for a check come from KB.qacProblems (heading) and KB.qacActions (what to
@@ -1690,8 +1791,11 @@
   function qacRunTime(r) { return qacTime(r.finishedAt) || qacTime(r.startedAt) || 0; }
   function qacRuns(updates) {
     const list = Array.isArray(updates) ? updates : obj(updates).runs;
-    return arr(list).filter((r) => r && typeof r === 'object' && !Array.isArray(r) && r.dryRun !== true);
+    return arr(list).filter((r) => r && typeof r === 'object' && !Array.isArray(r) && (r.dryRun !== true || r.id === 'choices'));
   }
+  // Whether a run did anything. One that could not make its restore point, or whose every part was skipped, is no update.
+  const qacRan = (r) => arr(r.programs).some((p) => p && (p.action === 'update' || p.action === 'remove') && p.result !== 'skipped') ||
+    arr(r.steps).some((st) => st && st.key && st.key !== 'restore-point' && st.state !== 'skipped');
   // Programs the person chose to leave alone: "ignore" done, until a later run does something else with it.
   function qacIgnored(runs, upTo) {
     const out = [];
@@ -1705,61 +1809,79 @@
     }));
     return out;
   }
+  // Only choices of what to leave alone: not a run. Made before the first run ("choices"), or (Mac) saved with
+  // nothing else to do.
+  function qacOnlyChoices(r) {
+    const programs = arr(r.programs);
+    return r.dryRun === true || (!arr(r.steps).length && programs.length > 0 && programs.every((p) => p && (p.action === 'ignore' || p.action === 'keep')));
+  }
   // A step that found nothing to do (already up to date, nothing installed): not an update. The same
   // words as the Windows updater's (UpdateCore.ps1 NoopPattern) and more.
-  const QAC_NOOP = /^bypassed\b|already (up to date|there|on the newest)|no (office )?change was needed|found no (\w+ )*updates|found nothing|nothing to (do|install|download)|had started no update|no install(ation)? was started|^no updates|none were/i;
-  const QAC_STEP = { 'restore-point': 'a restore point', winget: 'programs', office: 'Microsoft Office', 'windows-updates': 'Windows updates', drivers: 'drivers', win11: 'Windows 11', 'macos-updates': 'macOS updates', 'app-store': 'App Store apps', homebrew: 'Homebrew' };
+  const QAC_NOOP = /^bypassed\b|(already|is|are) up to date|already (there|on (the newest|this mac))|no (office )?change was needed|found no (\w+ )*updates|\bnothing\b|had started no update|no install(ation)? was started|^no updates|none were|serviced by|does not cover this model/i;
+  // A step that did put something in, although it is not "done": a part failed, or it waits for a restart.
+  // (Dell's exit 5 is not one: an earlier restart is waiting, so nothing was installed.)
+  const QAC_PUT_IN = /\binstalled [1-9]|\b[1-9]\d* installed\b|\b(updates|softpaqs)( are)? installed\b|\binstalled eligible\b|(\(exit 1\)|succeeded) and requires a restart/i;
+  // What a step of an update run did, or only started or opened (the rest is done in its own window).
+  const QAC_STEP = { office: 'updated Microsoft Office', 'windows-updates': 'installed Windows updates', drivers: 'updated drivers', 'macos-updates': 'installed macOS updates', homebrew: 'installed Homebrew' };
+  const QAC_OPENED = { win11: 'started the Windows 11 upgrade', 'macos-updates': 'opened Software Update', 'app-store': 'opened the App Store' };
   // What an update run did, in a few plain lines: { summary, updated: [text], failed: n }.
   function qacRunLines(run) {
     const lines = [];
     let updated = 0;
     let removed = 0;
     let failed = 0;
+    let look = 0;
     arr(run.programs).forEach((p) => {
       if (!p || !p.name) return;
       if (p.action === 'update' && p.result === 'done') { updated += 1; lines.push('Updated ' + p.name); }
       else if (p.action === 'remove' && p.result === 'done') { removed += 1; lines.push('Removed ' + p.name); }
       else if (p.result === 'failed' && p.action !== 'ignore') failed += 1;
     });
-    const steps = [];
-    arr(run.steps).forEach((st) => {
-      if (!st || !QAC_STEP[st.key] || st.state !== 'done') return;
-      const noop = QAC_NOOP.test(String(st.message || ''));
-      if (st.key === 'restore-point') lines.push('Made a restore point');
-      else if (st.key === 'windows-updates' || st.key === 'macos-updates' || st.key === 'win11') {
-        if (!noop && !/nothing/i.test(String(st.message || ''))) { steps.push(st.key === 'macos-updates' ? 'macOS' : st.key === 'win11' ? 'Windows 11' : 'Windows'); lines.push('Installed ' + QAC_STEP[st.key]); }
-      } else if ((st.key === 'office' || st.key === 'drivers') && !noop) lines.push('Updated ' + QAC_STEP[st.key]);
-      else if (st.key === 'homebrew' && /^Installed /.test(String(st.message || ''))) lines.push('Installed Homebrew');
-    });
     const parts = [];
     if (updated) parts.push('updated ' + plural(updated, 'program'));
     if (removed) parts.push('removed ' + plural(removed, 'program'));
-    steps.forEach((x) => parts.push('installed ' + x + ' updates'));
+    const sentence = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    arr(run.steps).forEach((st) => {
+      if (!st) return;
+      if (st.key === 'restore-point') { if (st.state === 'done') lines.push('Made a restore point'); return; }
+      const msg = String(st.message || '');
+      const put = QAC_PUT_IN.test(msg) || (st.state === 'done' && !QAC_NOOP.test(msg));
+      if (put && QAC_STEP[st.key]) { parts.push(QAC_STEP[st.key]); lines.push(sentence(QAC_STEP[st.key])); }
+      if (st.state === 'started') {
+        // An older macOS gets its updates in the App Store.
+        const what = QAC_OPENED[/^opened the app store/i.test(msg) ? 'app-store' : st.key];
+        if (what && parts.indexOf(what) < 0) parts.push(what);
+      } else if (st.state === 'failed') failed += 1;
+      // Not when only a restart is left, as older versions saved it (now such a step is "done").
+      else if (st.state === 'attention' && !(put && /requires a restart|restart is required/i.test(msg))) look += 1;
+    });
     const text = parts.join(', ');
     // No restore point, so nothing else ran.
     if (!text && arr(run.steps).some((st) => st && st.key === 'restore-point' && st.state === 'failed')) return { summary: 'Nothing was updated: no restore point could be made', updated: lines, failed: 1 };
-    return { summary: (text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Ran the updater') + (failed ? ' (' + plural(failed, 'thing') + ' could not be finished)' : ''), updated: lines, failed };
+    const open = [failed ? plural(failed, 'thing') + ' could not be finished' : '', look ? plural(look, 'thing needs', 'things need') + ' attention' : ''].filter(Boolean).join(', ');
+    return { summary: sentence(text || (qacRan(run) ? 'ran the updates' : 'nothing was updated')) + (open ? ' (' + open + ')' : ''), updated: lines, failed };
   }
 
   function reportModel(checksIn, updatesIn, opts) {
     opts = obj(opts);
-    const runs = qacRuns(updatesIn).slice().sort((a, b) => qacRunTime(a) - qacRunTime(b));
+    const all = qacRuns(updatesIn).slice().sort((a, b) => qacRunTime(a) - qacRunTime(b));
+    const runs = all.filter((r) => !qacOnlyChoices(r));
     const list = arr(checksIn).filter((c) => c && c.scan && typeof c.scan === 'object' && qacTime(c.at) != null);
     list.sort((a, b) => qacTime(a.at) - qacTime(b.at));
     const done = list.map((c) => {
       const s = prepare(c.scan);
       const t = qacTime(c.at);
       const ref = toDate(s.collectedAt) || toDate(c.at);
-      s.ignored = qacIgnored(runs, t);
+      s.ignored = qacIgnored(all, t);
       const cks = checks(s, ref);
-      return { at: c.at, t, s, ref, cks, sc: score(cks) };
+      return { at: c.at, t, s, ref, cks, sc: score(cks), key: String(s.device.key || '') };
     });
     const history = [];
     done.forEach((c, i) => {
       const prevT = i ? done[i - 1].t : null;
       const between = i ? runs.filter((r) => qacRunTime(r) > prevT && qacRunTime(r) <= c.t) : [];
-      const bad = c.cks.filter((k) => QAC_BAD(k.status)).length;
-      history.push({ kind: 'check', at: c.at, score: c.sc.pct, grade: c.sc.grade, summary: (bad ? plural(bad, 'thing') + ' to look at' : 'Nothing to look at') + (between.length ? ' (after an update)' : ''), t: c.t, rank: 0 });
+      const open = [c.sc.fail ? c.sc.fail + ' to fix' : '', c.sc.warn ? c.sc.warn + ' to look at' : ''].filter(Boolean).join(', ');
+      history.push({ kind: 'check', at: c.at, score: c.sc.pct, grade: c.sc.grade, summary: (open || 'Nothing to look at') + (between.some(qacRan) ? ' (after an update)' : ''), t: c.t, rank: 0 });
     });
     runs.forEach((r) => {
       const at = r.finishedAt || r.startedAt;
@@ -1771,7 +1893,8 @@
     if (!done.length) return { version: 1, platform: '', score: null, grade: '', headline: 'No check yet', condition: '', heldDownBy: [], lastChecked: null, computer: null, counts: null, attention: [], optional: [], sections: [], programs: null, changes: null, history: hist };
 
     const cur = done[done.length - 1];
-    const prev = done.length > 1 ? done[done.length - 2] : null;
+    // The check before it of this same computer: the checks of an old one can come along to a new one.
+    const prev = done.slice(0, -1).reverse().find((c) => !c.key || !cur.key || c.key === cur.key) || null;
     const s = cur.s;
     const t = { two: false, left: cur.cks.filter((k) => QAC_BAD(k.status)).length };
     const g = cur.sc.grade;
@@ -1786,7 +1909,7 @@
       .sort((a, b) => (a.k.status === b.k.status ? 0 : a.k.status === 'fail' ? -1 : 1) || (WEIGHTS[b.k.id] || 1) - (WEIGHTS[a.k.id] || 1) || a.i - b.i);
     const attention = order.map((x) => qacItem(x.k, where));
     // Extra steps that can be taken but are not expected (and not scored): encryption that is off or paused.
-    const optional = cur.cks.filter((k) => UNSCORED[k.id] && k.status === 'info' && (/^off$/i.test(k.value) || k.variant === 'suspended'))
+    const optional = cur.cks.filter((k) => UNSCORED[k.id] && k.status === 'info' && (/^(off$|not turned on)/i.test(k.value) || k.variant === 'suspended'))
       .map((k) => ({ id: k.id, title: k.title, detail: qacDetail(k), explain: KB.checkHelp[k.id] || '', action: qacText(KB.qacActions, k, where) }));
     const sections = [];
     AREAS.forEach((a) => {
@@ -1794,9 +1917,12 @@
       if (items.length) sections.push({ key: a[0], title: a[1], items });
     });
     const review = appReview(s);
+    // Only a part of a remote-control program was found (the check of them says so): there is nothing to uninstall.
+    const partOnly = (x) => x.kind === 'remote' && x.leftover && cur.cks.some((k) => k.id === 'remote-tools' && /leftover$/.test(k.words || ''));
+    const partWhy = 'It is not installed, but part of it still starts with the ' + (s.isMac ? 'Mac' : 'computer') + '. If you do not know who put it there, ask someone who knows ' + (s.isMac ? 'Macs' : 'computers') + ' to remove what is left.';
     const programs = {
       total: s.software.apps.filter((a) => !isSystemApp(a)).length,
-      flagged: review.map((x) => ({ name: x.name, version: x.version, kind: x.kind, verdict: x.verdict, why: x.why })),
+      flagged: review.map((x) => ({ name: x.name, version: x.version, kind: x.kind, verdict: x.verdict, why: partOnly(x) ? partWhy : x.why })),
       leftAlone: s.ignored.map((x) => x.name)
     };
     let changes = null;
@@ -1819,20 +1945,22 @@
       // The same browsers at the same versions, but their update could not be looked for this time.
       const unsure = (k) => k.id === 'browsers' && was[k.id].updOnly && now[k.id].unsure && String(was[k.id].value).split(' (update available)').join('') === now[k.id].value;
       const toPass = prev.cks.filter((k) => QAC_BAD(k.status) && now[k.id] && now[k.id].status === 'pass');
+      // By the check's name; but old programs by the problem that it was (an old WinRAR never "no longer gets security fixes").
+      const passName = (k) => (k.id === 'old-software' ? qacTitle(k, where) : k.title);
       // A worse or better kind of the same problem (warn to fail, or a lower or higher score limit).
       const limit = (k) => { const h = (CAPS[k.id] || {})[k.id === 'os-support' ? k.level : k.status]; return h && !k.nocap ? h[0] : 101; };
       const rank = (k) => (k.status === 'fail' ? 2 : 1);
       const moved = cur.cks.filter((k) => QAC_BAD(k.status) && was[k.id] && QAC_BAD(was[k.id].status));
       changes = {
-        from: prev.at, afterUpdate: between.length > 0,
+        from: prev.at, afterUpdate: between.some(qacRan),
         scoreBefore: prev.sc.pct, scoreAfter: cur.sc.pct, gradeBefore: prev.sc.grade, gradeAfter: cur.sc.grade,
-        fixed: toPass.filter((k) => !still[k.id] && !unsure(k)).map((k) => k.title),
+        fixed: toPass.filter((k) => !still[k.id] && !unsure(k)).map(passName),
         // Anything that is a problem now and was not one before (fine, a note, unknown or not checked),
         // under the same heading as in "what needs attention": the check's name says what is wanted.
         newProblems: cur.cks.filter((k) => QAC_BAD(k.status) && !(was[k.id] && QAC_BAD(was[k.id].status))).map((k) => qacTitle(k, where)),
         worse: moved.filter((k) => rank(k) > rank(was[k.id]) || (rank(k) === rank(was[k.id]) && limit(k) < limit(was[k.id]))).map((k) => qacTitle(k, where)),
         better: moved.filter((k) => rank(k) < rank(was[k.id]) || (rank(k) === rank(was[k.id]) && limit(k) > limit(was[k.id]))).map((k) => qacTitle(k, where)),
-        leftAlone: toPass.filter((k) => still[k.id]).map((k) => k.title),
+        leftAlone: toPass.filter((k) => still[k.id]).map(passName),
         // Counted in the score before (fine or a problem), not this time: unknown, only a note now (info),
         // or not part of this check; and a browser whose update could not be looked for.
         notCounted: prev.cks.filter((k) => scored(k) && !(now[k.id] && scored(now[k.id]))).map((k) => k.title)

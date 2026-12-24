@@ -72,7 +72,7 @@ static NSDictionary *Read(QApp *a) {
     NSView *c = a.pwViews[@"card"], *f = a.pwViews[@"found"], *k = a.pwViews[@"foundCard"];
     NSRect r = [c convertRect:c.bounds toView:a.scroll.contentView];
     NSRange sel = Editor(a).selectedRange;
-    [o addEntriesFromDictionary:@{@"shown": a.pwPlain.stringValue, @"hidden": a.pwSecure.stringValue, @"button": ((NSButton *)a.pwViews[@"showBtn"]).title, @"sel": @[@(sel.location), @(sel.length)], @"found": found,
+    [o addEntriesFromDictionary:@{@"shown": a.pwPlain.stringValue, @"hidden": a.pwSecure.stringValue, @"name": [NSAccessibilityUnignoredDescendant(a.pwPlain.hidden ? a.pwSecure : a.pwPlain) accessibilityLabel] ?: @"", @"button": ((NSButton *)a.pwViews[@"showBtn"]).title, @"sel": @[@(sel.location), @(sel.length)], @"found": found,
       @"card": @[@(NSMinY(r) - NSMinY(a.scroll.contentView.bounds)), @(NSMaxY(r) - NSMinY(a.scroll.contentView.bounds)), @(a.scroll.contentView.bounds.size.height)],
       @"inside": @(NSMaxY([f.subviews.lastObject frame]) <= f.frame.size.height && NSMaxY(f.frame) <= k.frame.size.height)}];
   }
@@ -149,7 +149,8 @@ test('Mac password page: a chosen example comes into view; what is typed or past
     ['do', 'pwexample 0'], ['accent', '\u00b4'], ['read', 'accent'], ['type', '\u00e9'], ['read', 'letter'],
     ['do', 'pwexample 0'], ['paste', 'Moon!Kettle7-Grape-Socks'.repeat(3)], ['read', 'long'],
     ['do', 'pwshow'], ['do', 'pwexample 0'], ['type', 'mine'], ['read', 'asked'],
-    ['caret', 2], ['do', 'pwhide'], ['type', '7'], ['type', '!'], ['read', 'hid']]);
+    ['caret', 2], ['do', 'pwhide'], ['type', '7'], ['type', '!'], ['read', 'hid'],
+    ['on', 'Show'], ['space'], ['read', 'key'], ['space'], ['read', 'key again']]);
   const box = (o) => [o.shown, o.hidden, o.button, o.focus];
   assert.ok(out.far.card[1] < 0, 'at the examples the box is out of sight: ' + out.far.card);
   assert.ok(out.chosen.card[0] >= 0 && out.chosen.card[1] <= out.chosen.card[2], 'the box and its rating are in view: ' + out.chosen.card);
@@ -165,6 +166,8 @@ test('Mac password page: a chosen example comes into view; what is typed or past
   assert.deepEqual(out.long.heard, ['Strength: Very weak. This is based on a commonly used password.', 'Strength: Fair. Repeating the same text adds length without much extra protection.'], 'the example, then the person\'s own');
   assert.deepEqual(box(out.asked), ['mine', '', 'Hide', 'shown box'], 'Show was pressed: it stays shown');
   assert.deepEqual(box(out.hid), ['', 'mi7!ne', 'Show', 'hidden box'], 'typing goes on where the caret was');
+  assert.deepEqual(box(out.key), ['mi7!ne', '', 'Hide', 'Hide'], 'Show pressed with the keyboard keeps it');
+  assert.deepEqual(box(out['key again']).concat(out['key again'].top), ['', 'mi7!ne', 'Show', 'Show', out.key.top], 'so the next press hides it again');
 });
 
 test('Mac password page: shortcut examples explain risk without a countdown', { skip }, () => {
@@ -191,8 +194,9 @@ test('Mac password page: VoiceOver is told the result and whether each check is 
     assert.ok(out.weak.said.includes(t), t + ' in ' + out.weak.said.slice(0, 18));
   }
   assert.deepEqual(out.weak.heard, ['Strength: Very weak. This is based on a commonly used password.'], 'said when it changes');
+  for (const [k, q] of Object.entries(out)) assert.equal(q.name, 'Type a password', k + ': the box keeps its name once something is typed');
   assert.equal(out.short.found[0], 'Try a longer, randomly generated password.');
-  assert.deepEqual(out.same.found, ['A common word or name (4 times)', 'Next step: Use a passphrase generator to pick five unrelated words. Picture them together to remember them.']);
+  assert.deepEqual(out.same.found, ['Easy to guess:', 'A common word or name (4 times)', 'Next step: Use a passphrase generator to pick five unrelated words. Picture them together to remember them.']);
   assert.equal(out.strong.found[0], 'No obvious pattern found.');
 });
 

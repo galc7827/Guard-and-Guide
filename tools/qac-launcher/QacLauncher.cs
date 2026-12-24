@@ -31,9 +31,9 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Guard & Guide")]
 [assembly: AssemblyCompany("Craft and Logic Studio")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Craft and Logic Studio. MIT License.")]
-[assembly: AssemblyVersion("2.8.3.0")]
-[assembly: AssemblyFileVersion("2.8.3.0")]
-[assembly: AssemblyInformationalVersion("2.8.3")]
+[assembly: AssemblyVersion("2.8.4.0")]
+[assembly: AssemblyFileVersion("2.8.4.0")]
+[assembly: AssemblyInformationalVersion("2.8.4")]
 
 internal static class QacLauncher
 {
@@ -300,8 +300,9 @@ internal static class QacLauncher
 
     // ---------------------------------------------------------------- reminder --
 
-    // The newest check: the newest folder in checks\ named yyyy-MM-dd HHmmss that holds scan.json. A
-    // date that cannot be right (saved while the clock was wrong, or in another calendar) does not count.
+    // The newest check: the newest folder in checks\ named yyyy-MM-dd HHmmss that holds scan.json. A name that
+    // cannot be right (in another calendar), or is later than its file (another time zone), gives way to the
+    // file's own time, and one still ahead does not count (as Get-QacCheckList in QacCommon.ps1).
     private static DateTime? LastCheck(string data)
     {
         DateTime? best = null;
@@ -312,11 +313,14 @@ internal static class QacLauncher
             foreach (string d in Directory.GetDirectories(checks))
             {
                 string name = Path.GetFileName(d);
+                string f = Path.Combine(d, "scan.json");
                 DateTime t;
                 if (name.Length >= 17 && DateTime.TryParseExact(name.Substring(0, 17), "yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)
-                    && t.Year > 2000 && t < DateTime.Now.AddDays(1) && File.Exists(Path.Combine(d, "scan.json")))
+                    && File.Exists(f))
                 {
-                    if (!best.HasValue || t > best.Value) { best = t; }
+                    DateTime saved = File.GetLastWriteTime(f);
+                    if (t.Year < 2020 || saved < t) { t = saved; }
+                    if (t <= DateTime.Now && (!best.HasValue || t > best.Value)) { best = t; }
                 }
             }
         }
@@ -380,7 +384,24 @@ internal static class QacLauncher
             days = DaysWhenDue(data);
         }
         if (days < 0) { return 0; }
-        if (Dialogs.Ask("Time to check your computer", ReminderText(days), "Check now", "Not now", true))
+        bool check;
+        using (Form f = Dialogs.MakeDialog("Time to check your computer", ReminderText(days), "Check now", "Not now", true))
+        using (System.Windows.Forms.Timer look = new System.Windows.Forms.Timer())
+        {
+            // It can stay open for days. Once a minute it looks again: when the computer was checked, or the
+            // reminder turned off, it closes; when another day has passed, its words say so.
+            look.Interval = minute;
+            look.Tick += delegate
+            {
+                int now = DaysWhenDue(data);
+                if (now < 0) { f.Close(); return; }
+                foreach (Control c in f.Controls) { if (c.Text == ReminderText(days)) { c.Text = ReminderText(now); } }
+                days = now;
+            };
+            look.Start();
+            check = f.ShowDialog() == DialogResult.OK;
+        }
+        if (check)
         {
             ProcessStartInfo go = new ProcessStartInfo(self);
             go.UseShellExecute = true;

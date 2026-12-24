@@ -21,8 +21,9 @@ const onWindows = process.platform === 'win32';
 const APP_VERSION = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
 const KV = APP_VERSION.split('.').map(Number);
 const KV_RX = APP_VERSION.replace(/\./g, '\\.');
+const RELEASE_YEAR = require('../tools/set-version.js').changelogDate(APP_VERSION).slice(0, 4);
 // The Windows installer's file name carries the version.
-const INSTALLER = 'Install Guard and Guide ' + APP_VERSION + '.exe';
+const INSTALLER = 'Install Guard and Guide ' + APP_VERSION + ' (not signed).exe';   // the signed one, for people, has the plain name
 const psRaw = (cmd) => spawnSync('powershell.exe', ['-NoProfile', '-Command', cmd], { encoding: 'utf8', timeout: 60000 });
 const isAdmin = onWindows && psRaw('([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)').stdout.trim() === 'True';
 // An elevated installer ignores every QAC_* test override (on purpose), so these tests would touch
@@ -89,7 +90,7 @@ test('the built installer matches its source: after a change, run tools/qac-inst
   for (const l of lines) {
     const file = l.slice(66);
     let b = read(path.join(ROOT, file));
-    if (/\.(cs|manifest|ps1|json)$/.test(file)) b = Buffer.from(b.filter((x) => x !== 13));
+    if (/\.(cs|manifest|ps1|json)$|^LICENSE$/.test(file)) b = Buffer.from(b.filter((x) => x !== 13));
     assert.equal(sha(b), l.slice(0, 64), file + ' changed: run tools/qac-installer/build.ps1');
   }
 });
@@ -145,7 +146,7 @@ test('the build puts the two installers in its Guard and Guide folder, each one 
   if (fs.existsSync(path.join(ROOT, 'apps', 'mac', 'bin', 'Guard & Guide.app'))) has(macApp, ['Contents/Resources/qac/mac/bin/Guard & Guide.app/Contents/Info.plist']);
   assert.ok(!fs.existsSync(path.join(macApp, 'Contents', 'Resources', 'qac', 'mac', 'src')), 'the prebuilt app holds what it needs: nothing is built on the Mac');
   // What the Windows installer exe carries and unpacks (windows-payload.ps1).
-  has(s.win, ['Guard and Guide.exe', 'qac.ico', 'collect/Assess-Windows.ps1', 'collect/WindowParts.ps1',
+  has(s.win, ['Guard and Guide.exe', 'qac.ico', 'LICENSE.txt', 'collect/Assess-Windows.ps1', 'collect/WindowParts.ps1',
     'collect/Update-Windows.ps1', 'collect/UpdateCore.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json', 'collect/update/windows_update.ps1',
     'qac/shared/kb.json', 'qac/shared/password.json', 'qac/shared/lessons.json', 'qac/windows/QacApp.ps1', 'qac/windows/QacAiPage.ps1', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1', 'qac/install/QacInstallWindow.ps1']);
   for (const gone of ['app', 'lib', 'WebView2', 'qac/windows/bin', 'collect/StartWindow.ps1', 'qac/install/install-qac-mac.sh']) assert.ok(!fs.existsSync(path.join(s.win, gone)), gone + ' is not installed on Windows');
@@ -182,8 +183,8 @@ test('the build leaves files it does not make (such as a note) alone and replace
     fs.mkdirSync(path.join(q, 'qac', 'shared'), { recursive: true });
     fs.mkdirSync(path.join(q, 'collect'), { recursive: true });
     for (const f of ['qac/shared/kb.json', 'collect/Assess-Windows.ps1', 'qac.ico', 'Guard and Guide.exe']) fs.writeFileSync(path.join(q, f), 'old');
-    // Windows installers an earlier build put there: before 2.4.0 (no version in the name), and another version.
-    for (const f of ['Install Guard and Guide.exe', 'Install Guard and Guide 2.3.9.exe']) fs.writeFileSync(path.join(q, f), 'old');
+    // Windows installers an earlier build put there: before 2.4.0 (no version in the name), and other versions.
+    for (const f of ['Install Guard and Guide.exe', 'Install Guard and Guide 2.3.9.exe', 'Install Guard and Guide 2.3.9 (not signed).exe']) fs.writeFileSync(path.join(q, f), 'old');
     // A "Need a hand?" file, at the top of the folder and in the installers' folder: left alone.
     fs.writeFileSync(path.join(out, 'QAC helper.json'), '{"name":"Alex Example","contact":"alex@example.com"}');
     fs.writeFileSync(path.join(q, 'QAC helper.json'), '{"name":"Sam","contact":"sam@example.com"}');
@@ -202,6 +203,30 @@ test('the build leaves files it does not make (such as a note) alone and replace
     assert.deepEqual(fs.readdirSync(q).sort(), [INSTALLER, 'QAC helper.json', 'note.txt']);
     assert.ok(s);
   } finally { rm(out); }
+});
+
+// Built here in a copy of the files it needs. Signing is a stand-in: it needs the studio's own account.
+test('the Windows installer: one that is not signed says so in its name, only a signed one has the name people download', { skip: winOnly, timeout: 240000 }, () => {
+  const dir = tmpdir('qac-make');
+  try {
+    for (const f of ['VERSION', 'LICENSE', 'apps/brand/qac.ico', 'apps/core/collect', 'apps/shared', 'apps/windows', 'tools/qac-build', 'tools/qac-installer', 'tools/qac-launcher']) fs.cpSync(path.join(ROOT, f), path.join(dir, f), { recursive: true });
+    const out = path.join(dir, 'apps', 'install');
+    fs.mkdirSync(out);
+    for (const f of fs.readdirSync(INSTALL).filter((n) => n.endsWith('.ps1'))) fs.copyFileSync(path.join(INSTALL, f), path.join(out, f));
+    for (const f of ['Install Guard and Guide 2.3.9.exe', 'Install Guard and Guide 2.3.9 (not signed).exe']) fs.writeFileSync(path.join(out, f), 'old');
+    const exes = () => fs.readdirSync(out).filter((n) => n.endsWith('.exe'));
+    const make = path.join(dir, 'tools', 'qac-installer', 'build.ps1');
+    const r = ps(['-File', make]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(exes(), [INSTALLER]);
+    assert.ok(read(path.join(out, INSTALLER)).includes(Buffer.from('payload/LICENSE.txt')), 'the licence is inside');
+    fs.mkdirSync(path.join(dir, 'tools', 'signing'));
+    fs.writeFileSync(path.join(dir, 'tools', 'signing', 'sign-windows.ps1'), 'param([string[]]$Files)\r\n');
+    const s = psCmd("function Get-AuthenticodeSignature { @{ Status = 'Valid' } }; & '" + make + "' -Sign");
+    assert.equal(s.status, 0, s.stdout + s.stderr);
+    assert.deepEqual(exes(), [INSTALLER.replace(' (not signed)', '')]);
+  } finally { rm(dir); }
+  assert.ok(read(path.join(ROOT, 'tools', 'qac-build', 'release-windows.ps1')).toString().includes("$name = 'Install Guard and Guide ' + $version + '.exe'"), 'a release takes the signed one');
 });
 
 // A set of test folders and the variables that point the installer at them.
@@ -376,6 +401,54 @@ test('Windows: an update that cannot finish (a file of the program is in use) le
   } finally { if (release) release(); sb.clean(); }
 });
 
+// A virus scan or a backup can hold a file just when the old program goes back. Small stand-ins for the files, and a
+// wait between two tries that takes no time: one file is in use from the start of the change-over, another from the
+// first wait until wait number $free (0: all the time).
+test('Windows: when an update fails, the old program goes back whole, or what could not go back is kept; a first install takes back what it put there', { skip: winOnly, timeout: 120000 }, () => {
+  const dir = tmpdir('qac-back');
+  try {
+    const r = psCmd('. ' + COMMON + "; $inst = '" + dir + "\\pf'" + `
+function Write-Set([string]$To, [string]$Word) { foreach ($f in 'collect\\rules.json', 'collect\\update\\x.ps1', 'qac\\kb.json', $script:QacExeName) { $t = Join-Path $To $f; [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($t)); [IO.File]::WriteAllText($t, $Word) } }
+function Hold([string]$File) { [IO.File]::Open((Join-Path $inst $File), 'Open', 'Read', 'Read') }
+function Copy-QacNewFiles([string]$Source, [string]$Install) { if (-not $first) { throw 'no room' }; Write-Set $Install 'new'; if ($first -ne 'none') { $script:held += Hold $first } }
+function Start-Sleep { $script:waits++; if ($waits -eq 1) { $script:held += Hold $second }; if ($waits -eq $free) { $held[1].Dispose() } }
+function Try-It([string]$Case, [string]$first, [string]$second, [int]$free) {
+    $script:waits = 0; $script:held = @()
+    $how = $(try { Copy-QacProgramFiles '' $inst; 'copied' } catch { 'failed' })
+    $there = @(Get-ChildItem -LiteralPath $inst -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($inst.Length + 1) + '=' + [IO.File]::ReadAllText($_.FullName) } | Sort-Object)
+    $Case + ': ' + $how + ': ' + ($there -join ' ')
+    foreach ($h in $held) { $h.Dispose() }
+}
+Write-Set $inst 'old'
+Try-It 'old, a while' 'qac\\kb.json' '.old\\collect\\rules.json' 12
+Try-It 'old, all the time' 'qac\\kb.json' '.old\\collect\\rules.json'
+Try-It 'then no room'
+Try-It 'new, a while' '.new\\qac\\kb.json' 'collect\\rules.json' 12
+Try-It 'new, all the time' '.new\\qac\\kb.json' 'collect\\rules.json'
+Try-It 'then no room too'
+Try-It 'nothing in use' 'none'
+Remove-QacTree $inst
+Try-It 'first install' '.new\\qac\\kb.json' 'collect\\rules.json' 12
+Try-It 'first install, then no room'
+'folder: ' + (Test-Path -LiteralPath $inst)`);
+    const said = Object.fromEntries(r.stdout.trim().split(/\r?\n/).map((l) => [l.slice(0, l.indexOf(': ')), l.slice(l.indexOf(': ') + 2)]));
+    const rest = (word) => ' Guard and Guide.exe=' + word + ' qac\\kb.json=' + word;
+    const collect = (word, where) => (where || '') + 'collect\\rules.json=' + word + ' ' + (where || '') + 'collect\\update\\x.ps1=' + word;
+    assert.deepEqual(said, {
+      'old, a while': 'failed: ' + collect('old') + rest('old'),
+      'old, all the time': 'failed: ' + collect('old', '.old\\') + rest('old'),
+      'then no room': 'failed: ' + collect('old') + rest('old'),
+      'new, a while': 'failed: .new\\qac\\kb.json=new ' + collect('old') + rest('old'),
+      'new, all the time': 'failed: .new\\qac\\kb.json=new ' + collect('old', '.old\\') + ' ' + collect('new') + rest('old'),
+      'then no room too': 'failed: ' + collect('old', '.old\\') + ' ' + collect('new') + rest('old'),
+      'nothing in use': 'copied: ' + collect('new') + rest('new'),
+      'first install': 'failed: .new\\qac\\kb.json=new',
+      'first install, then no room': 'failed: ',
+      folder: 'False',
+    }, r.stderr);
+  } finally { rm(dir); }
+});
+
 test('Windows: when a program of an earlier name cannot be updated, it keeps its past checks and settings', { skip: winOnly, timeout: 240000 }, () => {
   const sb = sandbox();
   let release = null;
@@ -414,7 +487,7 @@ test('Windows: the installer says in plain words why it stopped, and nothing is 
     assert.equal(said("function Initialize-QacDataFolder { throw (New-Object IO.IOException 'raw words of Windows') }"), 'The folder for your checks could not be set up. Run the installer again.');
     assert.equal(said("function Copy-QacNewFiles { throw (New-Object IO.IOException 'raw words of Windows', 0x80070070) }"), 'The program files could not be copied. This computer\'s disk is full. Free up some space, then try again.');
     assert.equal(said("function Get-QacNewerInstalled { throw (New-Object IO.IOException 'raw words of Windows') }"), 'something else', 'Windows\' own words are never shown');
-    assert.deepEqual(fs.existsSync(sb.install) ? fs.readdirSync(sb.install) : [], [], 'no program was installed');
+    assert.ok(!fs.existsSync(sb.install) && !fs.existsSync(sb.data), 'no program was installed, and no folder for its checks stays');
     assert.ok(!fs.existsSync(path.join(sb.dir, 'Programs', 'Guard & Guide.lnk')));
   } finally { sb.clean(); }
 });
@@ -435,7 +508,7 @@ test('Windows: the box on the installer\'s first page decides about the reminder
   } finally { sb.clean(); }
   const w = read(path.join(INSTALL, 'Install-QacWindows.ps1')).toString();
   assert.ok(w.includes("(El 'OptionCheck').Content = 'Remind me once a month to check this computer'"));
-  assert.ok(w.includes("(El 'OptionText').Text = 'You can change this or turn it off in Settings.'"));
+  assert.ok(w.includes("(El 'OptionText').Text = 'Everyone who uses this computer sees it. You can change this or turn it off in Settings.'"));
 });
 
 test('Windows: the installer says plainly when its files are missing or the app is open', { skip: winOnly, timeout: 240000 }, () => {
@@ -492,24 +565,37 @@ test('Windows: a copy of the Windows 11 files that was cut off or stopped never 
   try {
     fs.mkdirSync(path.join(w11, 'sources'), { recursive: true });
     fs.writeFileSync(path.join(w11, 'setup.exe'), 'setup');
-    fs.writeFileSync(path.join(w11, 'sources', 'install.wim'), 'the whole wim');
-    // Stopped by the person: nothing of it stays.
+    // As large as the real one (over 2 GB). A sparse file: it takes no room on the disk.
+    const wim = path.join(w11, 'sources', 'install.wim');
+    fs.writeFileSync(wim, '');
+    spawnSync('fsutil.exe', ['sparse', 'setflag', wim], { windowsHide: true });
+    fs.truncateSync(wim, 2200 * 1024 * 1024);
+    // Stopped by the person after its first part: nothing of it stays.
     const src = s.win.replace(/'/g, "''");
-    const r = psCmd('. ' + COMMON + "; (Invoke-QacInstall '" + src + "' $true $null '' $false { $true }).warnings -join '|'", on10);
-    assert.equal(r.stdout.trim(), 'You stopped the copying of the Windows 11 files, so they are not on this computer.', r.stderr);
+    const run = (pre, stop) => psCmd("$ErrorActionPreference = 'Stop'; . " + COMMON + '; $n = 0; $said = New-Object Collections.Generic.List[string]; ' + pre + "; $r = Invoke-QacInstall '" + src + "' $true { param($p, $t) if ($t -match 'Windows 11') { $said.Add($t) } } '' $false { $script:n++; $script:n -gt " + stop + ' }; $said; $r.warnings', on10).stdout.trim().split(/\r?\n/);
+    const said = run('$null', 2);
+    assert.match(said[0], /^Copying the Windows 11 files \(2.1 GB\)\. This can take a while$/, said.join('|'));
+    assert.match(said[2], /^Copying the Windows 11 files \(4 MB of 2.1 GB\)$/, said.join('|'));
+    assert.deepEqual(said.slice(3), ['You stopped the copying, so the Windows 11 files next to the installer were not copied.']);
     assert.deepEqual(fs.readdirSync(sb.install).filter((n) => /Windows 11/.test(n)), []);
+    // The program is installed by then: a problem with these files is only something to know.
+    assert.deepEqual(run("function Find-QacWindows11 { throw 'raw words' }", 0), ['The Windows 11 files could not be copied. Run the installer again to try once more.']);
+    fs.writeFileSync(wim, 'the whole wim');
+    const size = () => Number(psCmd("(Get-ItemProperty -LiteralPath '" + sb.env.QAC_UNINSTALL_KEY + "').EstimatedSize").stdout);
+    const before = size();
     // The computer was switched off while an earlier version copied them (setup.exe is there, the big
     // file only in part), and while this one did (.part).
     fs.mkdirSync(path.join(dest, 'sources'), { recursive: true });
     fs.writeFileSync(path.join(dest, 'setup.exe'), 'setup');
     fs.writeFileSync(path.join(dest, 'sources', 'install.wim'), 'the wh');
     fs.mkdirSync(dest + '.part');
-    fs.writeFileSync(path.join(dest + '.part', 'setup.exe'), 'se');
+    fs.writeFileSync(path.join(dest + '.part', 'install.wim'), Buffer.alloc(5 * 1024 * 1024));
     const r2 = runInstall(sb, ['-CopyWindows11'], on10);
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
     assert.doesNotMatch(r2.stdout, /already on this computer/);
     assert.equal(fs.readFileSync(path.join(dest, 'sources', 'install.wim'), 'utf8'), 'the whole wim');
     assert.deepEqual(fs.readdirSync(sb.install).filter((n) => /Windows 11/.test(n)), ['Windows 11']);
+    assert.equal(size(), before, 'neither they nor what was left count as the size of the app in the list of installed apps');
   } finally { rm(w11); sb.clean(); }
 });
 
@@ -790,6 +876,7 @@ test('Windows: a standard user (no special rights) can see that a check exists, 
     assert.match(strip.stdout, /stripped/, strip.stdout + strip.stderr);
     try {
       assert.ok(fs.existsSync(path.join(t, 'scan.json')), 'the reminder can see that the check is there');
+      assert.equal(psCmd("[IO.File]::GetLastWriteTime('" + path.join(t, 'scan.json') + "').Year").stdout.trim(), String(new Date().getFullYear()), 'and when it was saved, for a name in another calendar');
       assert.deepEqual(fs.readdirSync(path.join(sb.data, 'checks')), ['2026-12-01 100000']);
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(sb.data, 'settings.json'), 'utf8')), { reminder: true, reminderDay: 1 }, 'settings are readable');
       assert.throws(() => fs.readFileSync(path.join(t, 'scan.json')), /EPERM|EACCES/, 'the check itself is not readable');
@@ -850,6 +937,29 @@ test('Windows: the uninstaller never empties a data folder that a stranger owns,
     assert.ok(!fs.existsSync(sb2.data), 'the junction is gone');
     assert.equal(fs.readFileSync(path.join(tmp, 'victim', 'precious.txt'), 'utf8'), 'keep me');
   } finally { rm(tmp); sb2.clean(); }
+});
+
+test('Windows: the uninstaller also removes what the updates from the PC maker downloaded, only from a folder that nobody else can change', { skip: winOnly, timeout: 240000 }, () => {
+  const sb = sandbox();
+  let release = null;
+  try {
+    assert.equal(runInstall(sb).status, 0);
+    const pd = path.dirname(sb.data);
+    const own = path.join(pd, 'QacCoreLenovo'), open = path.join(pd, 'QacCoreDell'), link = path.join(pd, 'QacCoreHP'), target = path.join(sb.dir, 'elsewhere');
+    for (const d of [path.join(own, 'PayloadCache'), open, target]) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'driver.exe'), 'x'); }
+    // The permissions the app gives it (lenovo_client_update.ps1: others may read and start what is in it), and in a test this person's own.
+    const acl = psCmd("$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; icacls.exe '" + own + "' /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' ('*' + $me + ':(OI)(CI)F') | Out-Null; $LASTEXITCODE; New-Item -ItemType Junction -Path '" + link + "' -Target '" + target + "' | Out-Null");
+    assert.equal(acl.stdout.trim(), '0', acl.stdout + acl.stderr);
+    const uninstall = (keep) => psCmd('. ' + COMMON + '; $r = Invoke-QacUninstall ' + keep + "; @([string]$r.done; $r.warnings) -join '|'", sb.env).stdout.trim();
+    // Also when the past checks are kept. One that is in use is for the next time.
+    release = holdOpen(sb, path.join(own, 'PayloadCache', 'driver.exe'));
+    assert.equal(uninstall('$true'), 'False|Some of the downloaded updates could not be removed from ' + own + '.');
+    release(); release = null;
+    assert.equal(uninstall('$true'), 'True');
+    assert.ok(!fs.existsSync(own), 'the packages are gone');
+    assert.ok(fs.existsSync(path.join(open, 'driver.exe')), 'a folder that others can change is left as it is');
+    assert.ok(!fs.existsSync(link) && fs.existsSync(path.join(target, 'driver.exe')), 'a link goes, never what it points to');
+  } finally { if (release) release(); sb.clean(); }
 });
 
 test('Windows: an uninstall that a file in use stops keeps its place in the list of installed apps, and finishes when it is run again', { skip: winOnly, timeout: 240000 }, () => {
@@ -938,6 +1048,7 @@ test('Windows: the install window and uninstall window code have no console and 
   const w = read(path.join(INSTALL, 'Install-QacWindows.ps1')).toString();
   assert.match(read(path.join(INSTALL, 'QacInstallWindow.ps1')).toString(), /WindowParts\.ps1/, 'uses the shared window parts');
   assert.match(w, /Open Guard & Guide/);
+  assert.match(w, /ProcessStartInfo \$paths\.Exe\r?\n\s+\$start\.UseShellExecute = \$false/, 'it opens the app directly, never by Windows\' file types, which any program can change');
   assert.ok(w.includes("'Guard & Guide checks this computer, helps keep it up to date, and teaches how to stay safe online. It is free, with no ads and nothing to buy.'"));
   // Esc closes both windows, Enter installs; removing needs a click (or Tab and Space).
   assert.match(read(path.join(INSTALL, 'QacInstallWindow.ps1')).toString(), /x:Name="BtnSecondary"[^>]* IsCancel="True"/);
@@ -998,7 +1109,7 @@ test('the Mac installer app opens with no Terminal and the right icon', () => {
   assert.doesNotMatch(sh, /codesign [^\n]*--(force|sign)/);
   assert.doesNotMatch(sh, /build-app\.sh|osacompile/, 'nothing is built on the Mac');
   assert.match(sh, /com\.qac\.macupdater\.reminder/);
-  assert.match(plist, /<key>NSHumanReadableCopyright<\/key>\s*<string>Copyright \(c\) 2026 Craft and Logic Studio\. MIT License\.<\/string>/);
+  assert.match(plist, new RegExp('<key>NSHumanReadableCopyright</key>\\s*<string>Copyright \\(c\\) ' + RELEASE_YEAR + ' Craft and Logic Studio\\. MIT License\\.</string>'));
   // The dialogs show the logo in the installer app (in the uninstaller a copy, because the app goes), and
   // the names of their buttons are apart at |, because one of them has a comma.
   assert.ok(sh.includes('"$SRC/AppIcon.icns"'));
@@ -1015,7 +1126,7 @@ test('Mac scripts have valid bash syntax', { skip: bashOnly }, () => {
 });
 
 function macSandbox() {
-  const dir = tmpdir('qac-mac');
+  const dir = tmpdir('qac-macinst');   // (never qac-mac-...: the app clears left work folders of that name when it starts)
   const src = path.join(dir, 'Guard and Guide');
   fs.mkdirSync(path.join(src, 'qac', 'install'), { recursive: true });
   for (const f of ['install-qac-mac.sh', 'uninstall-qac-mac.sh']) fs.copyFileSync(path.join(INSTALL, f), path.join(src, 'qac', 'install', f));
@@ -1144,8 +1255,9 @@ test('Mac: install, upgrade and uninstall in test folders', { skip: bashOnly }, 
     assert.ok(!fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'settings.json')) && !fs.existsSync(m.uninstall));
     assert.ok(!fs.existsSync(path.join(m.env.QAC_DATA_DIR, 'lessons-progress.json')), 'lesson progress goes with the settings');
     assert.ok(!fs.existsSync(contact), 'who to ask for help goes too');
-    // And once more, removing everything.
+    // And once more, removing everything, with a copy that an update had to leave in Applications (hidden).
     assert.equal(bash(inst, [], m.env).status, 0);
+    fs.mkdirSync(path.join(m.env.QAC_APPS_DIR, '.Guard & Guide.old-1766500000-123.app', 'Contents'), { recursive: true });
     r = bash(m.uninstall, ['--quiet'], m.env);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(r.stderr, 'Guard & Guide has been removed.\n');
@@ -1203,12 +1315,16 @@ test('Mac: the installer says what it does, by the name the person knows, and wh
     r = bash(inst, [], env);
     assert.match(r.stderr, /Failed: The app could not be put in [^\n]*Applications\. Make sure you are signed in as an administrator of this Mac, then open the installer again\./);
     assert.ok(fs.existsSync(path.join(m.app, 'Contents', 'MacOS', 'Guard and Guide')), 'the app that was there stays');
-    // macOS did not take the reminder: the app is installed all the same.
+    // macOS did not take the reminder: the app is installed all the same, and its Settings show the reminder as off.
     fs.writeFileSync(path.join(m.pre, 'Contents', 'Resources', 'qac', 'mac', 'reminder.sh'), 'exit 1\n');
     m.seal();
+    const settings = path.join(m.env.QAC_DATA_DIR, 'settings.json');
+    fs.writeFileSync(settings, '{"reminder":true,"reminderEvery":"week","reminderDay":5,"reminderWeekday":3}\n');
     r = bash(inst, [], m.env);
     assert.equal(r.status, 0);
     assert.match(r.stderr, /Applications folder\.\n\nThe reminder could not be set up\. You can turn it on later in the app's Settings\.\n$/);
+    assert.equal(fs.readFileSync(settings, 'utf8'), '{"reminder":false,"reminderEvery":"week","reminderDay":5,"reminderWeekday":3}\n');
+    assert.deepEqual(fs.readdirSync(m.env.QAC_DATA_DIR).sort(), ['checks', 'settings.json', 'uninstall-qac-mac.sh']);
   } finally { rm(m.dir); }
 });
 
@@ -1237,7 +1353,21 @@ test('Mac: an app that was changed inside the installer is not installed, and no
 // An app that another account on the Mac installed cannot be deleted without a password (it can be
 // renamed). An app nobody may write in acts like one here.
 const ownFolders = bashOnly || (process.platform === 'win32' && 'needs real folder permissions') || (process.getuid && process.getuid() === 0 && 'root ignores folder permissions');
-const lock = (app, on) => assert.equal(spawnSync('chmod', ['-R', on ? 'a-w' : 'u+w', app]).status, 0);
+const lock = (app, on) => assert.equal(spawnSync('chmod', ['-R', on ? 'a-w' : 'u+rwX', app]).status, 0);
+
+test('Mac: every account on the Mac can open the app, and only the one that installed it can change it', { skip: ownFolders }, () => {
+  const m = macSandbox();
+  try {
+    // As in a release: put together on Windows, its folders are closed to all but their owner.
+    assert.equal(spawnSync('chmod', ['-R', 'go=', path.join(m.src, 'qac', 'mac')]).status, 0);
+    const r = bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], m.env);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const mode = (f) => (fs.statSync(path.join(m.app, f)).mode & 0o777).toString(8);
+    for (const f of ['', ...fs.readdirSync(m.app, { recursive: true })]) {
+      assert.equal(mode(f), fs.statSync(path.join(m.app, f)).isDirectory() || /MacOS\/|\.sh$/.test(f) ? '755' : '644', f || 'the app');
+    }
+  } finally { rm(m.dir); }
+});
 
 test('Mac: an app that another account installed can be updated again and again; an old one that stays is named', { skip: ownFolders }, () => {
   const m = macSandbox();
@@ -1251,6 +1381,7 @@ test('Mac: an app that another account installed can be updated again and again;
     for (let i = 0; i < 3; i++) {
       fs.writeFileSync(path.join(m.app, 'Contents', 'old-marker'), 'old');
       lock(m.app, true);
+      if (i === 1) fs.chmodSync(m.app, 0);   // closed to this account, as releases up to 2.8.3 are
       const r = bash(inst, [], m.env);
       assert.equal(r.status, 0, 'update ' + (i + 1) + ': ' + r.stderr);
       assert.ok(!fs.existsSync(path.join(m.app, 'Contents', 'old-marker')), 'the new app is in place');
@@ -1259,9 +1390,13 @@ test('Mac: an app that another account installed can be updated again and again;
     fs.mkdirSync(path.join(old, 'Contents'), { recursive: true });
     fs.writeFileSync(path.join(old, 'Contents', 'Info.plist'), '<plist><dict><key>CFBundleIdentifier</key><string>com.qac.macupdater</string></dict></plist>\n');
     lock(old, true);
-    const r = bash(inst, [], m.env);
-    assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stderr, /\n\nQAC Mac Guardian could not be removed, because another account on this Mac installed it\. You can drag it from your Applications folder to the Trash\.\n$/);
+    // (and once closed to this account, as the releases of that name are)
+    for (const closed of [false, true]) {
+      if (closed) fs.chmodSync(old, 0);
+      const r = bash(inst, [], m.env);
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stderr, /\n\nQAC Mac Guardian could not be removed, because another account on this Mac installed it\. You can drag it from your Applications folder to the Trash\.\n$/);
+    }
     // When that account installs, what was left goes.
     for (const n of fs.readdirSync(apps)) lock(path.join(apps, n), false);
     assert.equal(bash(inst, [], m.env).status, 0);
@@ -1271,6 +1406,7 @@ test('Mac: an app that another account installed can be updated again and again;
 
 test('Mac: when the app cannot be removed, the uninstaller says so and keeps everything else', { skip: ownFolders }, () => {
   const m = macSandbox();
+  const old = path.join(m.env.QAC_APPS_DIR, 'QAC Mac Guardian.app');
   try {
     assert.equal(bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], m.env).status, 0);
     const scan = path.join(m.env.QAC_DATA_DIR, 'checks', '2026-12-01 100000', 'scan.json');
@@ -1286,7 +1422,89 @@ test('Mac: when the app cannot be removed, the uninstaller says so and keeps eve
     r = bash(m.uninstall, ['--quiet', '--remove-checks'], m.env);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(!fs.existsSync(m.app) && !fs.existsSync(m.env.QAC_DATA_DIR) && !fs.existsSync(m.plist));
-  } finally { if (fs.existsSync(m.app)) lock(m.app, false); rm(m.dir); }
+    // When only one under an earlier name cannot be removed, all the rest goes, and the message names it
+    // (once more when it is closed to this account, as the releases of that name are).
+    fs.mkdirSync(path.join(old, 'Contents'), { recursive: true });
+    fs.writeFileSync(path.join(old, 'Contents', 'Info.plist'), '<plist><dict><key>CFBundleIdentifier</key><string>com.qac.macupdater</string></dict></plist>\n');
+    lock(old, true);
+    for (const closed of [false, true]) {
+      if (closed) fs.chmodSync(old, 0);
+      assert.equal(bash(path.join(m.src, 'qac', 'install', 'install-qac-mac.sh'), [], m.env).status, 0);
+      r = bash(m.uninstall, ['--quiet'], m.env);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.equal(r.stderr, 'Guard & Guide has been removed.\n\nQAC Mac Guardian could not be removed, because another account on this Mac installed it. You can drag it from your Applications folder to the Trash.\n');
+      assert.deepEqual(fs.readdirSync(m.env.QAC_APPS_DIR), ['QAC Mac Guardian.app']);
+      assert.ok(!fs.existsSync(m.env.QAC_DATA_DIR) && !fs.existsSync(m.plist));
+    }
+  } finally { for (const a of [m.app, old]) if (fs.existsSync(a)) lock(a, false); rm(m.dir); }
+});
+
+test('Mac: an app that was locked in the Finder is updated and removed like any other', { skip: process.platform !== 'darwin' && 'Mac only' }, () => {
+  const m = macSandbox();
+  const apps = m.env.QAC_APPS_DIR;
+  const inst = path.join(m.src, 'qac', 'install', 'install-qac-mac.sh');
+  const marker = path.join(m.app, 'Contents', 'old-marker');
+  const old = path.join(apps, 'QAC Mac Guardian.app');
+  const locked = (...f) => assert.equal(spawnSync('/usr/bin/chflags', ['uchg', ...f]).status, 0);
+  try {
+    assert.equal(bash(inst, [], m.env).status, 0);
+    fs.writeFileSync(marker, 'old');
+    fs.mkdirSync(path.join(old, 'Contents'), { recursive: true });
+    fs.writeFileSync(path.join(old, 'Contents', 'Info.plist'), '<plist><dict><key>CFBundleIdentifier</key><string>com.qac.macupdater</string></dict></plist>\n');
+    locked(marker, m.app, old);
+    let r = bash(inst, [], m.env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /\nGuard & Guide is updated\. You can find it in your Applications folder\.\n$/);
+    assert.deepEqual(fs.readdirSync(apps), ['Guard & Guide.app']);
+    assert.ok(!fs.existsSync(marker), 'the new app is in place');
+    locked(path.join(m.app, 'Contents', 'Info.plist'), m.app);
+    r = bash(m.uninstall, ['--quiet'], m.env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, 'Guard & Guide has been removed.\n');
+    assert.deepEqual(fs.readdirSync(apps), []);
+  } finally { spawnSync('/usr/bin/chflags', ['-R', 'nouchg', m.dir]); rm(m.dir); }
+});
+
+test('Mac: when the app is open in another account, the installer and the uninstaller say so and change nothing', { skip: bashOnly }, () => {
+  const m = macSandbox();
+  const scripts = path.join(m.src, 'qac', 'install');
+  const inst = path.join(scripts, 'install-qac-mac.sh');
+  const bin = path.join(m.dir, 'openbin');
+  let app = null;
+  try {
+    // Nothing real is asked to quit, and nobody waits.
+    for (const f of fs.readdirSync(scripts)) fs.writeFileSync(path.join(scripts, f), fs.readFileSync(path.join(scripts, f), 'utf8').replaceAll('/usr/bin/osascript', '/usr/bin/true'));
+    fs.mkdirSync(bin);
+    const tool = (name, text) => { fs.writeFileSync(path.join(bin, name), '#!/bin/bash\n' + text + '\n'); fs.chmodSync(path.join(bin, name), 0o755); };
+    tool('sleep', 'exit 0');
+    const env = Object.assign({}, m.env, { PATH: bin + path.delimiter + process.env.PATH });
+    assert.equal(bash(inst, [], env).status, 0);
+    const marker = path.join(m.app, 'Contents', 'old-marker');
+    fs.writeFileSync(marker, 'old');
+    // A stand-in "ps": the notice of the reminder waits in another account.
+    tool('ps', 'printf "%5d %s\\n" $(($(id -u) + 1)) "$QAC_APPS_DIR/Guard & Guide.app/Contents/MacOS/Guard and Guide --reminder"');
+    let r = bash(inst, [], env);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /Failed: Guard & Guide is open in another account on this Mac\. Close it there, or restart the Mac, then open the installer again\.\n/);
+    r = bash(m.uninstall, ['--quiet'], env);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /^Failed: Guard & Guide is open in another account on this Mac\. Close it there, or restart the Mac, then choose Uninstall again\.\n/);
+    for (const f of [marker, m.plist, m.uninstall, path.join(m.env.QAC_DATA_DIR, 'settings.json')]) assert.ok(fs.existsSync(f), f);
+    fs.unlinkSync(path.join(bin, 'ps'));
+    // Really open in this account (on Windows its processes look different): this person can close it.
+    if (!onWindows) {
+      fs.writeFileSync(path.join(m.app, 'Contents', 'MacOS', 'Guard and Guide'), '#!/bin/bash\n/bin/sleep 60\n');
+      app = spawn(path.join(m.app, 'Contents', 'MacOS', 'Guard and Guide'), ['--reminder'], { stdio: 'ignore', detached: true });
+      r = bash(inst, [], env);
+      assert.equal(r.status, 1, r.stderr);
+      assert.match(r.stderr, /Failed: Guard & Guide is open\. Close it, then open the installer again\.\n/);
+      assert.ok(fs.existsSync(marker));
+      process.kill(-app.pid);
+      app = null;
+    }
+    assert.equal(bash(inst, [], env).status, 0);
+    assert.ok(!fs.existsSync(marker), 'closed: it is updated');
+  } finally { if (app) process.kill(-app.pid); rm(m.dir); }
 });
 
 // A stand-in "uname" and "mv" in front of PATH, to act like a Mac and to make the final move fail.
@@ -1491,7 +1709,7 @@ test('Windows: the install copies every file the app needs, identical to the rep
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const want = [];
     for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'windows'))) if (fs.statSync(path.join(ROOT, 'apps', 'windows', f)).isFile()) want.push(['apps/windows/' + f, 'qac/windows/' + f]);
-    want.push(['apps/shared/kb.json', 'qac/shared/kb.json'], ['apps/shared/password.json', 'qac/shared/password.json'], ['apps/shared/lessons.json', 'qac/shared/lessons.json'], ['apps/brand/qac.ico', 'qac.ico']);
+    want.push(['apps/shared/kb.json', 'qac/shared/kb.json'], ['apps/shared/password.json', 'qac/shared/password.json'], ['apps/shared/lessons.json', 'qac/shared/lessons.json'], ['apps/brand/qac.ico', 'qac.ico'], ['LICENSE', 'LICENSE.txt']);
     for (const f of ['Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json']) want.push(['apps/core/collect/' + f, 'collect/' + f]);
     for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'core', 'collect', 'update'))) want.push(['apps/core/collect/update/' + f, 'collect/update/' + f]);
     if (fs.existsSync(path.join(ROOT, 'apps', 'windows', 'bin', 'Guard and Guide.exe'))) want.push(['apps/windows/bin/Guard and Guide.exe', 'Guard and Guide.exe']);

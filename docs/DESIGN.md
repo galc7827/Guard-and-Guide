@@ -16,7 +16,9 @@ Computer Guardian and QAC Mac Guardian (2.0.0 to 2.6.x), QAC Computer Updater an
 
 - Installed with a downloaded installer: one file on Windows, a zipped installer app on the Mac.
   Both are named with the release version (`Install Guard and Guide X.Y.Z.exe`, `Install Guard and
-  Guide for Mac X.Y.Z.zip`) and attached to the matching GitHub release.
+  Guide for Mac X.Y.Z.zip`) and attached to the matching GitHub release. Only the signed Windows
+  installer has that name: the one kept in the repository, for developers, is not signed and says so
+  (`Install Guard and Guide X.Y.Z (not signed).exe`).
 - A reminder to check the computer: every day, every week or every month (the default).
 - Nothing about the computer or the person leaves it. No sending, no telemetry. Checking and
   updating reach Microsoft, Apple, winget and Homebrew the way updating by hand does. "Save report"
@@ -30,8 +32,14 @@ Computer Guardian and QAC Mac Guardian (2.0.0 to 2.6.x), QAC Computer Updater an
   checked (Developer ID Installer of Homebrew's team 927JGANW46, notarized, accepted by Gatekeeper)
   before and again as root on a copy only root can change, and installed with macOS's own password
   window. Apps that a cask only puts in place, exactly where the old one is in /Applications, are
-  then handed over: old one to the Trash, `brew install --cask`, put back if that fails or if
+  then handed over: new one downloaded, old one to the Trash, `brew install --cask`, put back if that
+  fails or if
   Homebrew's app has another bundle id (a different app with the same name; Homebrew's is removed).
+  Homebrew updates nothing by itself, so no words say that it keeps an app up to date: the Updates page
+  uses it.
+  Only an administrator of the Mac is offered this. For any other account Homebrew counts as not
+  there, as it could not change an app: each app says how it updates itself, and is removed by way of
+  the Trash.
 
 ## The one window
 
@@ -52,7 +60,9 @@ strength**, **Learn about AI**. Right: the page.
   check. Below, the heading **Training** and three tiles (icon, name, one line, an arrow), each
   opening its page. Checking always comes first: Start, Update now and Updates check the computer
   first unless it was checked in the last hour, or the last page of an update run still waits for an
-  answer ("Restart now"). Start's check says "Step 1 of 2: when the check is
+  answer ("Restart now"). A list of updates more than an hour old is made again, also when Updates is
+  pressed on that page itself.
+  Start's check says "Step 1 of 2: when the check is
   done, you see your score, then the updates." and ends on the report with a card at the top ("Your
   check is done", "Step 2 of 2: choose your updates.", **Continue to updates** and **Save health report (PDF)**).
   The first check also shows this card when started from Updates. On later visits, the check from
@@ -62,24 +72,39 @@ strength**, **Learn about AI**. Right: the page.
   with what to do, plain), **Update now** and **Check again**. The PDF button appears here when the
   card above is absent. It opens the save dialog in Downloads, then opens the saved PDF for printing. When a recorded update ran between
   the last two checks, **Save update results (PDF)** compares the scores, separates confirmed improvements
-  from work recorded by the updater, and explains remaining steps and limits. Below is the full report for
+  from work done on the Updates page, and explains remaining steps and limits (a drive that may be failing is
+  the first step, never a limit; a browser that gets no more updates is a limit only on a Mac that cannot
+  run a macOS that still gets security fixes). Below is the full report for
   the latest check. First run (no check yet): a welcome and **Check my computer** (Mac: **Check my Mac**).
 - **Checking** (while a check runs): progress steps and an overall bar. Usually a few minutes. Ends on Overview with the report updated. On Windows a
   person can look at other pages meanwhile and stays there; when the check ends, a line under that page
   says so ("Your check is done.", **See your report**; "The check did not finish.", **See what
-  happened**). **Try again** does the same check, with the updates after it when it was begun that way.
+  happened**), and an Updates page that waited for it opens the updates. Meanwhile **Last report** shows the
+  check, and **See the last report** (Home) the report from before it.
+  **Try again** does the same check, with the updates after it when it was begun that way.
   On the Mac the sidebar waits until the check or update is done.
 - **Updates**: the update screens (choose, confirm, work, done):
   programs Update/Remove/Keep (on Windows, "Don't suggest it again" is in each row's ... menu;
   the Mac has an Ignore choice), Windows/macOS updates, Office, drivers, Windows 11,
-  restore point, skip menu, "Close it for me", stages and time. When the updates finish, the app
-  checks the computer again by itself ("Checking your computer again") and Overview then shows
+  restore point, skip menu, "Close it for me", stages and time. Without the internet, Start asks the
+  person to connect first; on Windows, when the check fails twice in a row, it also offers **Go on anyway**
+  (some networks block only the check). The check is then not asked again, and a step or program that
+  fails keeps its own reason. When the updates finish, the app
+  checks the computer again by itself ("Checking your computer again"; the Mac also when another page is
+  opened first) and Overview then shows
   what changed (before and after). Nothing is ever set to Remove for the person: a program the
   rules suggest removing shows why and starts on Keep, and only the person chooses Remove. An old
   Office is said to be out of support but still working (never offered an update: a newer Office is
-  a purchase).
+  a purchase; on the Mac the last free updates Microsoft AutoUpdate has for Office 2016 can be chosen);
+  the report says to plan for a newer one, never to uninstall it (Office 2011 only where
+  it opens: macOS 10.14 and older).
+- **Driver and BIOS updates** (part of the updates) come from the PC maker's own tool: Dell, HP or
+  Lenovo. A BIOS update waits while the drive is encrypted, a restart is pending, the PC is not
+  plugged in or the battery is under half full. The result then says what it waits for or where to
+  get it, only when there is one, and never suggests turning encryption off.
 - **History**: past checks (Windows: the newest 100) and update runs, newest first. A check opens to
-  its report and what changed since the one before, an update run to what was done.
+  its report and what changed since the one before, an update run to what was done. Words about that moment
+  only ("Do not restart or turn off this PC") are told there, from a day later, as what happened.
 - **Password strength**: a password checker that teaches (meter, lock, reason for the rating, checklist,
   what makes it guessable, next step, examples, good habits). Contract and privacy rules: `apps/shared/PASSWORD.md`.
 - **Scam safety**: short lessons on AI-era scams (copied voices, fake videos, perfect emails, scam
@@ -92,8 +117,8 @@ strength**, **Learn about AI**. Right: the page.
   Guide is part of neither, and the free courses for students and teachers. Words, links and rules:
   `apps/shared/AI.md`.
 - **Settings**: the reminder on/off, how often (every day, every week on a chosen weekday, or every
-  month on a chosen day 1 to 28; always at 10:00) and the saved note saying when it shows (Windows: it
-  shows as off when Windows no longer has its task), "Save report (PDF)" (through a save dialog: a local PDF on Windows and Mac with a score graphic,
+  month on a chosen day 1 to 28; always at 10:00) and the saved note saying when it shows (it
+  shows as off when Windows no longer has its task, or the Mac its LaunchAgent), "Save report (PDF)" (through a save dialog: a local PDF on Windows and Mac with a score graphic,
   prioritized steps, changes and detailed checks), who to ask for help ("Need a hand?" below), privacy, About (version), how to uninstall.
   Privacy's words, exact (on Windows):
   - "Your checks stay on this computer and are never sent anywhere, not even to the makers of this app."
@@ -194,9 +219,11 @@ Accessibility) larger, the whole page is drawn larger, as far as the window has 
   the Windows cards two to a row, then the programs. Start stays at the bottom.
 - Rows of tiles go to fewer per row as the page narrows: the report's four tiles to two, Home's
   three training tiles to one under another. A line with two things (the page footer, Settings'
-  last line) puts the second under the first rather than cutting it off.
+  last line, History's words and its last five scores) puts the second under the first rather than
+  cutting it off or making it too small to read.
 - Mac: the window can be as small as 720 x 560. The page column is 820 wide when there is room and
-  narrows to 560; the sidebar is a rail of icons when the window is less than 960 wide and its list
+  narrows to 560; the sidebar is a rail of icons when the window is less than 960 wide, or less than 560
+  high (on a screen that has no room for more: 1024 x 640 with the Dock), and its list
   is tighter when it is less than 700 high (790 when it shows someone to ask). Tiles go fewer to a row as on Windows; in a narrow column an app's choices go under its
   name, the search box under the tabs, and a report row's detail under its title. While the window
   is resized by hand the page keeps its width (scrolling sideways if it must) and is drawn again
@@ -274,13 +301,30 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   code, also in hex) and after how long, what each printed, and winget's own log of each winget
   command (from that account's `DiagOutputDir`). An update run opened in History links to it
   ("Technical log"): it opens in Notepad.
+- Windows: the updates from the PC's maker keep what they download beside that folder
+  (`QacCoreLenovo`, `QacCoreDell`, `QacCoreHP`), where only administrators can change it. The
+  uninstaller removes these too, also when the past checks are kept.
 - Windows writes and reads every saved time the same way whatever the PC's regional format (a Thai or
   Persian calendar, "10.30"). A check whose folder is named in another calendar (up to 2.7.0) or for
-  later than now (another time zone) is dated by its file; one saved while the clock was ahead is left
-  out until that day.
+  later than its file was saved (another time zone) is dated by its file; one saved while the clock was
+  ahead is left out until that day. The reminder goes by the same dates.
 - Mac: `~/Library/Application Support/Guard and Guide/` with the same layout.
 - A saved check keeps the format it has always had (`"schema": "checkup/1"`, `phase`, an empty
   `visit` record), so every past check still loads in History.
+- `updates.lastInstalled` of a Windows check is the day Windows' own monthly security update went in,
+  from Windows' record of its packages (`Package_for_RollupFix`); the titles of the update history
+  count only on a PC that has none there. Never .NET, Office, the servicing stack or the package that
+  only prepares Windows 10 for paid updates (ESU): a recent date is read as "still gets fixes".
+- When Windows gives no answer, the check does not make it a bad (or a good) one. While another program
+  reads the licence there is none: `os.activated` is then missing. Without an answer in a minute,
+  `backup.fileHistoryConfigured` is missing and `network.dns` and `network.shares` are null; the report
+  says "Not checked: Windows did not answer". A search for updates that failed, or
+  was only partly done and found nothing, has `updates.scanned` false and the reason in `scanError`;
+  an error from Microsoft's server is not called "not connected to the internet", and a wrong date or time
+  on the PC is said to be that.
+- The check looks for waiting updates where the updates of this app do: at the update server set by a work
+  or school, or at Microsoft when nobody manages the PC any more (a former work PC). On the Mac it asks
+  Homebrew only for an administrator, as Updates does.
 - Every path can be overridden for tests: `QAC_DATA_DIR` (both), `QAC_INSTALL_DIR`
   (Windows install folder), `QAC_APPS_DIR` (Mac, instead of /Applications),
   `QAC_AGENTS_DIR` (Mac, instead of ~/Library/LaunchAgents), `QAC_TASK_PREFIX` (Windows,
@@ -289,13 +333,14 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
 ### Installed layout
 
 - Windows: `C:\Program Files\Guard and Guide\` (admin-only writes, which matters because
-  the app runs elevated): `Guard and Guide.exe`, `collect\` (the check and update scripts,
-  `collect\update\` included), `qac\`, `qac.ico`, optional `Windows 11\` (the unpacked files, for
-  the Windows 11 upgrade). Start menu shortcut "Guard & Guide" (with the app's
+  the app runs elevated): `Guard and Guide.exe`, `Uninstall Guard and Guide.exe`, `collect\` (the check and update scripts,
+  `collect\update\` included), `qac\`, `qac.ico`, `LICENSE.txt`, optional `Windows 11\` (the unpacked
+  files, for the Windows 11 upgrade). Start menu shortcut "Guard & Guide" (with the app's
   AppUserModelID `QAC.ComputerUpdater`, so notifications and the taskbar show the app), Apps &
   features entry with an uninstaller.
 - Mac: `/Applications/Guard & Guide.app` (prebuilt; the scripts it uses are inside
-  `Contents/Resources/`), LaunchAgent `com.qac.macupdater.reminder.plist` (for the person who
+  `Contents/Resources/`; every account on the Mac can open it, only the one that installed it can
+  change it), LaunchAgent `com.qac.macupdater.reminder.plist` (for the person who
   installed it; the reminder is off for others on the Mac until they turn it on in Settings).
 - The internal ids keep their first names (`QAC.ComputerUpdater`, `com.qac.macupdater`) so an
   upgrade finds the app it replaces.
@@ -303,18 +348,24 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
 ### Reminder
 
 - Windows: scheduled task `Guard and Guide reminder` at 10:00 every day, every week on the
-  chosen weekday, or every month on the chosen day (run if missed), for any signed-in user, not
+  chosen weekday, or every month on the chosen day (run if missed), for any signed-in user (the
+  installer's first page says it beside the box: "Everyone who uses this computer sees it."), not
   elevated: runs `"...\Guard and Guide.exe" --reminder`. Mac: the LaunchAgent runs the app's own
   program, `Contents/MacOS/Guard and Guide --reminder` (`StartCalendarInterval` Hour 10, with
   Weekday for weekly or Day for monthly; `AssociatedBundleIdentifiers` is the app's id, so macOS
-  lists it under the app's name). When macOS does not take it, Settings says so and shows it as off.
+  lists it under the app's name). When macOS does not take it, Settings (or the installer) says so and
+  it is off.
 - `--reminder`: exit silently if the reminder is off in `settings.json`, or the computer was
   checked recently: every day, a check that same day; every week, under 6 days ago; every month,
   under 25 days ago. Otherwise show a small, friendly notice "Time to check your computer" with
-  **Check now** and **Not now**. Check now opens the app (on Windows through the exe, which asks
-  for admin; on the Mac it also starts the check, in the app that is open or with `--check`). The
-  Mac's notice is a process of its own, with no window or Dock icon. Windows runs a missed reminder when the PC is
+  **Check now** and **Not now**; it says how long ago the last check was, by the calendar
+  ("yesterday", "12 days ago"), and that Settings turns the reminder off. Check now opens the app
+  (on Windows through the exe, which asks for admin; on the Mac it also starts the check, in the app that is open or with `--check`). The
+  Mac's notice is a process of its own, with no window or Dock icon: it goes when the person opens the app
+  or the Mac restarts. Windows runs a missed reminder when the PC is
   next on; the Mac runs it on waking from sleep, but skips it if the Mac was turned off at that time.
+  A notice that stays open looks again once a minute: the days it names stay right, and it
+  closes once the computer was checked or the reminder was turned off.
 
 ### Windows host details
 
@@ -323,21 +374,35 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   if the person says No, it explains plainly that checking and updating need permission and
   offers to try again.
 - Because the window runs elevated: nothing it runs or loads is read from a folder users can
-  write to; links open with `explorer.exe` so the browser is not elevated. PowerShell's modules too:
+  write to, and the library that writes the PDF (`PdfSharp.dll`, PDFsharp 1.50.5147, MIT) only when a
+  report is saved; links open with `explorer.exe` so the browser is not elevated. PowerShell's modules too:
   `PSModulePath` is Windows' own folder, then Program Files, in that order (in Windows' usual order
   PowerShell adds the person's Documents folder again, for every new runspace and child process).
+- `UpdateCore.ps1`, the scripts in `update\`, the app and the installer start programs directly, never by Windows' file types: a
+  program without administrator rights can change what those start. An uninstaller runs as administrator only when nobody else can change
+  it or another file that its commands name, and they name no program without its folder; winget then removes
+  only what is installed for everyone (`--scope machine`). A program whose uninstaller others can change is not
+  updated as administrator either: winget may run that uninstaller first.
+  HP Image Assistant goes into Program Files, not HP's own `C:\SWSetup`, which anyone can change.
 - The window never waits for the report. A second runspace makes it: first the newest check ("Getting
   your report ready"), then all of them, for History ("Getting your past checks ready").
 - While updates run the PC does not go to sleep by itself, Windows asks before it shuts down or
-  restarts, and the window refuses to close.
+  restarts, and the window refuses to close. When a firmware update may still be finishing, it stays awake
+  for one more hour while the app is open, and a run started within that hour offers no restart and does not
+  start Windows 11 setup either, unless Windows was restarted since. Every report made within that hour, also
+  of a past check or after the app was closed, says to leave the PC on, not to restart it.
 - While updates run, and for two minutes after, a window that an installer or uninstaller opens comes to
   the front instead of opening behind the app. It takes the keyboard only from the app, and not while the
   person types there or within 3 seconds of a key pressed there. A program that starts again after its
-  update, and a web page that an uninstaller opens, are left alone. Meanwhile the line under the program's
-  name says "It has a window open. If it asks you something, answer it there."
+  update (from Program Files, AppData, the folder in its uninstall entry or the one its Start menu shortcut
+  leads to), and a web page that an uninstaller opens, are left alone. Meanwhile the line under the program's name says
+  "It has a window open. If it asks you something, answer it there."
 - With the keyboard or a screen reader: a new page takes the focus with its name (unless the sidebar has
-  it), a question box keeps it until it is closed (Esc is its "No") and gives it back, and what changes by
-  itself is said (a check that starts or ends, a report that is ready, a saved note).
+  it), a question box keeps it until it is closed, also after a look at another page (Esc is its "No", and
+  the arrow and page keys scroll a long one), and gives it back, every control says what it is for, what
+  does not show (another page, a closed box) is not given to a screen reader, and
+  what changes by itself is said (a check or a look for updates that starts or ends, updates that end, a
+  report that is ready, a saved note).
 - No console window ever, taskbar identity `QAC.ComputerUpdater` and the app's icon.
 - The update screens run in the window's own process and WPF thread:
 
@@ -349,7 +414,8 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   It returns at once, puts the whole update UI (choose, confirm, work, done) into
   `$contentControl`, shows "Looking for updates" while it gathers (never freezing the window), uses
   `$window` as the owner of its dialogs, calls `-OnBusy` when work starts and ends (the window then
-  refuses to close), and calls `-OnFinished` with `@{ run = <the run object>; restart = [bool] }`
+  refuses to close), and calls `-OnFinished` with `@{ run = <the run object>; restart = [bool];
+  powerHold = [bool] }` (powerHold: a firmware update may still be running, so no restart for an hour)
   when the done screen's main button is pressed (the window then checks the computer again).
   Programs ignored in earlier runs in `$dataDir\update.json` are shown as Keep, with "Won't be
   suggested again." (the row's ... menu suggests it again).
@@ -363,26 +429,58 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   not inside an `@available` check, and the JavaScript it runs (`engine.js`, `kb.js`,
   `password.js`) must parse as ES2017 (Safari 10.1, the JavaScriptCore of macOS 10.12.6). The
   installer stops on an older Mac with a plain explanation.
+- A release is signed by `apps/mac/sign-release.sh`: the app first, notarized and with its own ticket
+  stapled, then the installer around it, so a Mac can check both without the internet. The installer
+  signs nothing: an app whose seal is broken is not installed, and the download mark goes only when
+  Gatekeeper accepts the app.
+- The copyright line (Get Info) of the app and of its installer has the year of the version's release
+  date, as the sidebar has (`build-app.sh`, `tools/set-version.js`).
+- The uninstaller removes the app first. When another account installed it, it asks once for an
+  administrator's password; without it the app and everything else stay, and it says so.
+- When the app is open in another account on the Mac, the installer and the uninstaller stop before they
+  change anything, and say so (as on Windows). In this account they close it.
 - Runs as the person; admin steps ask through the Mac's own password prompt.
 - `update-mac.sh` and `assess-mac.sh` run without opening their own windows. Meanwhile the Mac does
   not go to sleep by itself, and the sidebar and the menus wait.
 - Works from the keyboard and with VoiceOver: every row, switch, page of the sidebar and button is
   reached with Tab (with the Mac's keyboard navigation on) and pressed with Space, shows where the
-  keyboard is, and says its name and its value. The arrow and page keys scroll the page. With the
+  keyboard is, and says its name and its value. The arrow and page keys scroll the page (an arrow opens
+  the list that has the keyboard). With the
   Mac's Increase contrast on, edges are drawn darker.
 - An app ignored in an earlier run shows as Ignore. Keep suggests it again: the plan the app writes
   for `update-mac.sh` then has it with the action `keep`.
+- Homebrew downloads an update before it touches the app; an app opened again meanwhile is waited for
+  like any open one. Skip stops a download. While Homebrew changes or removes an app the row has no
+  Skip (its progress lines have `noSkip`), because stopping then could leave the app missing.
+- Homebrew removes all the apps of a package together, and everything in a folder that it installs
+  (SketchUp): the row and the question before the start name the others, and none of them is updated
+  in the same run. An app that came in an installer package (Office, Zoom) is not changed by Homebrew,
+  which would need the Mac's password: it updates itself, or with Microsoft AutoUpdate, and goes to the
+  Trash alone.
+- A new main version of an app that is paid for by version (`PAID_MAIN` in `mac-update/helper.js`)
+  starts on Keep, and its row says that it may need a new licence.
+- When some apps could not be compared with their newest version, or Homebrew gave no answer, the page
+  says "No newer versions found", never that everything is up to date. A browser whose newest version
+  does not run on this macOS says whether a newer one than it has still does.
+- Without internet the page waits: Check again (the web proxy of this network is read again), Cancel,
+  or Go on anyway, for a network whose proxy is in an automatic proxy file.
 - A check saved while the clock was ahead is left out until that day, as on Windows.
+- A check whose file is older than its name (made before flying west) goes by its file's time. The updates
+  work from the check the app shows.
+- An app that was ended in the middle of the updates leaves their work folder until the script has saved
+  what it did; a later start removes it.
 
 ### What the installers copy
 
-- Windows: `Guard and Guide.exe`, `qac.ico`, `collect\` (Assess-Windows.ps1,
+- Windows: `Guard and Guide.exe`, `Uninstall Guard and Guide.exe`, `qac.ico`, `LICENSE.txt`, `collect\` (Assess-Windows.ps1,
   WindowParts.ps1, Update-Windows.ps1, UpdateCore.ps1, UpdateWindow.ps1, rules.json, `update\`),
-  `qac\shared\kb.json`, `qac\shared\lessons.json`, `qac\windows\` (without `bin`). The list is
-  `tools/qac-build/windows-payload.ps1`; the installer exe carries all of it.
+  `qac\shared\` (kb.json, password.json, lessons.json), `qac\windows\` (without `bin`), `qac\install\` (the
+  four scripts of the installer and the uninstaller). The list is `tools/qac-build/windows-payload.ps1`, and
+  `tools/qac-installer/build.ps1` adds the uninstaller's program; the installer exe carries all of it.
 - Mac: the prebuilt `apps/mac/bin/Guard & Guide.app`, which already holds what it needs
   (`app/engine.js`, `app/kb.js`, `qac/shared/lessons.json`, `collect/assess-mac.sh`,
-  `collect/update-mac.sh`, `collect/mac-update/`) in `Contents/Resources/`.
+  `collect/update-mac.sh`, `collect/mac-update/`) in `Contents/Resources/`, with the licence
+  (`LICENSE.txt`).
 - The apps start with: Windows `Guard and Guide.exe [--reminder]`; Mac
   `open -a "Guard & Guide" [--args --check]`, and for the reminder its own program with `--reminder`.
 
@@ -409,10 +507,24 @@ still be raced and some folders still came from environment variables when eleva
 fixed too (the installer never adopts a folder it did not make or trust, and the launcher and
 installer start PowerShell with a clean environment when elevated). Logged, not fixed (low risk):
 
-- The Save report dialog runs elevated (with a separate admin account it opens that account's
-  Documents and works as a file browser with admin rights). The person already has those rights.
+- Someone with an account on the PC can make the folder `QacCoreHP` or `QacCoreLenovo` in ProgramData
+  first. That folder is refused on purpose, so the maker's own step then stops until an administrator
+  deletes it (Windows Update still brings drivers). Nothing runs with more rights. Later: use a folder
+  of another name.
+- The Save report dialog runs elevated and works as a file browser with admin rights (it opens in the
+  person's own Downloads, with a separate admin account too, also where they moved it, but then never on
+  a server). The person already has those rights.
 - Mac: the app's test hooks (environment variables) stay in the shipped app; they only affect the
   same user, who can already do anything they allow.
 - History's "Technical log" link opens Notepad elevated (the log is in the admin-only data folder),
   so Notepad's Open dialog also browses with admin rights. As with Save report, the person already
   has those rights.
+- Medium: .NET reads `<name of the installer>.config` beside the downloaded installer before the
+  installer's own first line, and it can name a DLL there. Someone who can write to that folder (a
+  shared folder, a USB stick, a child's Downloads) could have their own code run as administrator when
+  the person chooses Yes. The signature does not cover that file, and nothing inside a .NET program can
+  prevent it. Start the installer from a folder that holds nothing else. Later: an MSI, or a small
+  native starter. (The installed app is safe from that file: only administrators can write to its folder.)
+  The person's own environment variables can name such a DLL too (`COR_ENABLE_PROFILING`, `COR_PROFILER`),
+  and any program they run can set those. That reaches the installed app and its uninstaller as well; the
+  PowerShell that they and the installer start never gets them. Later: the same small native starter.

@@ -1217,7 +1217,7 @@ function New-QacScene($Scene) {
     foreach ($it in $items) { if ($null -ne (Get-QacLsValue $it 'flag')) { $flagged = $true } }
     if ($frame -eq 'phone') {
         $screen = New-Object Windows.Controls.Border
-        $screen.Background = Get-Brush '#FFFFFF'; $screen.CornerRadius = 27; $screen.MinHeight = 410
+        $screen.Background = Get-Brush '#FFFFFF'; $screen.CornerRadius = 27; $screen.MinHeight = 360
         $dock = New-Object Windows.Controls.DockPanel
         $dock.LastChildFill = $true
         $hb = New-QacHomeBar '#D0D5DD'

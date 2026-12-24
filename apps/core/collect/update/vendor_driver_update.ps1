@@ -1,10 +1,6 @@
 # Guard & Guide: Dell and HP driver and BIOS updates, run by the update step.
 [CmdletBinding()]
-param(
-    # Fixed mode: download and verify Lenovo updates without installing them,
-    # so they are ready while Office updates. Nothing else is accepted.
-    [switch]$DownloadOnly
-)
+param()
 
 # Only fixed, signed vendor tools may run. This script deliberately has no
 # caller-supplied executable, arguments, URL, catalogue, or output path.
@@ -19,23 +15,32 @@ $script:ApplyAttempted = $false
 # ignores it still treats the stop as uncertain (the firmware safety halt).
 $script:ScanStoppedCleanly = $false
 
-# Pinned Dell Command | Update installer (the only network download in this
-# script). To bump: take the version, InstallerUrl and InstallerSha256 from the
-# public winget-pkgs manifest for Dell.CommandUpdate (or Dell's download page),
-# then update these four values and the tests together. Source: winget-pkgs
-# Dell.CommandUpdate 5.7.0. Never point this at another host.
-$script:DellToolPinnedVersion = '5.7.0'
-$script:DellToolInstallerUrl = 'https://dl.dell.com/FOLDER14424243M/1/Dell-Command-Update-Application_RXT5N_WIN64_5.7.0_A00.EXE'
-$script:DellToolInstallerSha256 = 'B6D0D06EDF25A7D9092208B2686502E031DEDA5CCB2D283BA8A434B27891F3CF'
-$script:DellToolProductCode = '{96322198-2DBD-4C30-8BAA-E61A5340C663}' # informational only
-$script:DellToolDownloadHost = 'dl.dell.com'
+# The pinned installers (the only network downloads in this script): Dell
+# Command | Update, and the Microsoft .NET Desktop Runtime that version of it
+# needs (10.0.8 or later). To bump one: take its version, InstallerUrl and
+# InstallerSha256 from the public winget-pkgs manifest (Dell.CommandUpdate,
+# Microsoft.DotNet.DesktopRuntime.10), then update these values and the tests
+# together. Never point them at another host. The silent arguments are the
+# makers' own, each one fixed quote-free string (ProcessStartInfo.Arguments is
+# used verbatim). Unverified on a real Dell PC.
+$script:DellToolPinnedVersion = '5.7.2'
+$script:DotNetMinimumVersion = '10.0.8'
+$script:DellToolInstallers = @{
+    Dell = @{
+        Host = 'dl.dell.com'
+        Url = 'https://dl.dell.com/FOLDER15013494M/2/Dell-Command-Update-for-Win32_WYJ59_WIN64_5.7.2_A00.EXE'
+        Sha256 = '5C20E1A352FDBC0A9759504DB37C7B8C694F4024F5F5313C5130C0959BE8D484'
+        Arguments = '/passthrough /S /V/quiet /V/norestart'
+    }
+    Microsoft = @{
+        Host = 'download.microsoft.com'
+        Url = 'https://download.microsoft.com/download/91e2a7be-db21-4df0-be3e-56aa8b96af02/5fe82fec-2fb4-4a85-871a-859550d33f4c/windowsdesktop-runtime-10.0.16-win-x64.exe'
+        Sha256 = 'CB64D47D25E65B95D9A33ACACABC8742BF432DB2CC687E0642765566FC3A3FD3'
+        Arguments = '/install /quiet /norestart'
+    }
+}
 $script:DellToolMaxBytes = 250MB
 $script:DellToolInstallDeadlineSeconds = 900
-# The silent arguments exactly as in the winget manifest, one fixed quote-free
-# string (ProcessStartInfo.Arguments is used verbatim). Unverified on a real Dell PC.
-$script:DellToolInstallerArguments = '/passthrough /S /V/quiet /V/norestart'
-# Saved under Dell's own file name so it never matches the DellCommandUpdate.exe busy check.
-$script:DellToolInstallerFileName = 'Dell-Command-Update-Application_RXT5N_WIN64_5.7.0_A00.EXE'
 
 function Write-DriverStep {
     param(
@@ -232,8 +237,8 @@ function Assert-TrustedVendorExecutable {
 }
 
 function Assert-VendorSignature {
-    # Shared by the installed tool check and the one-time Dell installer check.
-    param([ValidateSet('Dell', 'HP')][string]$Vendor, [Parameter(Mandatory=$true)][string]$Path)
+    # Shared by the installed tool check and the check of the pinned installers.
+    param([ValidateSet('Dell', 'HP', 'Microsoft')][string]$Vendor, [Parameter(Mandatory=$true)][string]$Path)
     $signature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
     if ($signature.Status -ne [Management.Automation.SignatureStatus]::Valid -or $null -eq $signature.SignerCertificate) {
         throw 'The vendor executable has no valid Authenticode signature.'
@@ -242,6 +247,7 @@ function Assert-VendorSignature {
     $organization = switch ($Vendor) {
         'Dell' { 'Dell Inc\.|Dell Technologies Inc\.' }
         'HP' { 'HP Inc\.|Hewlett-Packard Company' }
+        'Microsoft' { 'Microsoft Corporation' }
     }
     if ($subject -notmatch "(?:^|,\s*)O=(?:$organization)(?:,|$)") {
         throw 'The vendor executable signer does not match the detected manufacturer.'
@@ -293,9 +299,11 @@ function Get-OsBitLockerProtection {
     return 'Unknown'
 }
 
-function Test-FirmwarePowerReady {
-    # Require confirmed AC and a known, conservative battery reserve where a
-    # battery exists. Dell still performs its own model-specific BIOS checks.
+function Get-VendorPower {
+    # 'unplugged' unless mains power is confirmed: nothing is installed then.
+    # 'battery' when it is under half full or not known: enough for drivers, not
+    # for BIOS or firmware. Otherwise 'ready'. Dell still performs its own
+    # model-specific BIOS checks.
     try {
         if (-not ('WtsVendorPowerStatus' -as [type])) {
             Add-Type -TypeDefinition @'
@@ -317,12 +325,13 @@ public static class WtsVendorPower {
 '@ -ErrorAction Stop | Out-Null
         }
         $status = New-Object WtsVendorPowerStatus
-        if (-not [WtsVendorPower]::GetSystemPowerStatus([ref]$status)) { return $false }
-        if ($status.ACLineStatus -ne 1) { return $false }
-        if ($status.BatteryFlag -eq 128) { return $true } # No battery (desktop).
-        if ($status.BatteryFlag -eq 255 -or $status.BatteryLifePercent -eq 255) { return $false }
-        return ($status.BatteryLifePercent -ge 50)
-    } catch { return $false }
+        if (-not [WtsVendorPower]::GetSystemPowerStatus([ref]$status)) { return 'unplugged' }
+        if ($status.ACLineStatus -ne 1) { return 'unplugged' }
+        if ($status.BatteryFlag -eq 128) { return 'ready' } # No battery (desktop).
+        if ($status.BatteryFlag -eq 255 -or $status.BatteryLifePercent -eq 255) { return 'battery' }
+        if ($status.BatteryLifePercent -lt 50) { return 'battery' }
+        return 'ready'
+    } catch { return 'unplugged' }
 }
 
 function Get-VendorProcessLabel {
@@ -332,6 +341,14 @@ function Get-VendorProcessLabel {
     return 'Dell'
 }
 
+function Get-VendorWorkText {
+    # The update window goes by the last line: when it names BIOS or firmware, one
+    # may still be at work, so nothing offers a restart. Progress lines therefore
+    # use these words while an install that can include one runs, and never else.
+    if ($script:ApplyAttempted) { return 'BIOS, firmware or driver updates' }
+    return 'driver updates'
+}
+
 function Wait-ForPossibleVendorProcess {
     param([Parameter(Mandatory=$true)][string]$Path)
     $imageName = [IO.Path]::GetFileName($Path)
@@ -339,7 +356,7 @@ function Wait-ForPossibleVendorProcess {
         throw 'The vendor process image is not approved.'
     }
     $vendorLabel = Get-VendorProcessLabel -Path $Path
-    # Start-Process may fail after native creation. On that ambiguity, hold the
+    # A start may fail after native creation. On that ambiguity, hold the
     # servicing lease until the exact CLI image is no longer visible; the final
     # result remains a safety halt because broker completion is not proven.
     $notified = $false
@@ -354,7 +371,7 @@ function Wait-ForPossibleVendorProcess {
         }
         if (-not $notified) {
             try {
-                Write-DriverStep -State 'running' -Message "$vendorLabel process status is uncertain; continuing to monitor before stopping this workflow."
+                Write-DriverStep -State 'running' -Message "Making sure that the $vendorLabel $(Get-VendorWorkText) have ended. Leave the PC on and plugged in."
             } catch { }
             $notified = $true
         }
@@ -383,7 +400,15 @@ function Invoke-VendorProcess {
     $process = $null
     $started = [Diagnostics.Stopwatch]::StartNew()
     try {
-        $process = Start-Process -FilePath $Path -ArgumentList $Arguments -WorkingDirectory (Split-Path -Parent $Path) -WindowStyle Hidden -PassThru -ErrorAction Stop
+        # Started directly: a program without administrator rights can change what
+        # Windows' file types start.
+        $info = New-Object Diagnostics.ProcessStartInfo
+        $info.FileName = $Path
+        $info.Arguments = $Arguments -join ' '
+        $info.WorkingDirectory = Split-Path -Parent $Path
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $process = [Diagnostics.Process]::Start($info)
     } catch {
         if ($Apply) { Wait-ForPossibleVendorProcess -Path $Path }
         return $script:SafetyHaltCode
@@ -408,7 +433,7 @@ function Invoke-VendorProcess {
         if ($Apply) {
             if (-not $noticeShown -and $started.Elapsed.TotalSeconds -ge $script:VendorApplyNoticeSeconds) {
                 try {
-                    Write-DriverStep -State 'running' -Message "$(Get-VendorProcessLabel -Path $Path) update is taking longer than expected; still monitoring the vendor process. Do not interrupt or restart."
+                    Write-DriverStep -State 'running' -Message "Still installing $(Get-VendorProcessLabel -Path $Path) $(Get-VendorWorkText). This can take a while: leave the PC on and plugged in."
                 } catch { }
                 $noticeShown = $true
             }
@@ -459,8 +484,12 @@ function Invoke-LenovoProvider {
 }
 
 function Get-VendorFirmwareHold {
-    if (Get-PendingRestart) { return 'a restart' }
-    if ((Get-OsBitLockerProtection) -ne 'Off') { return 'BitLocker to be off' }
+    # What keeps BIOS and firmware from being installed now, or $null. Drivers
+    # need only the plug. Encryption comes first: the others pass by themselves.
+    if ((Get-OsBitLockerProtection) -ne 'Off') { return 'encryption' }
+    if (Get-PendingRestart) { return 'restart' }
+    $power = Get-VendorPower
+    if ($power -ne 'ready') { return $power }
     return $null
 }
 
@@ -471,43 +500,103 @@ function Get-DellScanArguments {
     )
     $arguments = @('/scan', "-updateType=$Types", '-silent')
     if (-not [string]::IsNullOrEmpty($ReportDirectory)) {
-        # Start-Process (Windows PowerShell 5.1) joins arguments without quoting,
-        # so the report folder must be a space-free, quote-free local path.
+        # The arguments are joined without quoting, so the report folder must be a
+        # space-free, quote-free local path.
         if ($ReportDirectory -notmatch '\A[A-Za-z]:\\[^\s"]+\z') { throw 'The Dell report folder is not an approved space-free path.' }
-        $arguments += "-report=$ReportDirectory"
+        # Dell's guide asks for the path of an .xml file, not a folder.
+        $arguments += "-report=$ReportDirectory\DCUApplicableUpdates.xml"
     }
     return $arguments
 }
 
-function Get-VendorScanArguments {
-    param([ValidateSet('Dell', 'HP')][string]$Vendor, [bool]$FirmwareScope, [string]$ReportDirectory)
-    if ($Vendor -eq 'Dell') {
-        $types = if ($FirmwareScope) { 'bios,firmware,driver' } else { 'driver' }
-        return (Get-DellScanArguments -Types $types -ReportDirectory $ReportDirectory)
-    }
-    $category = if ($FirmwareScope) { '/Category:BIOS,Drivers,Firmware' } else { '/Category:Drivers' }
-    return @('/Operation:Analyze', $category, '/Selection:All', '/Action:List', '/Silent', '/Wait:0')
+function Get-HpArguments {
+    # HP's tool writes its reports to this private folder, and downloads and runs
+    # HP's installers there. Without it, it would use the person's own Downloads
+    # folder, where any program of theirs can change them.
+    param(
+        [Parameter(Mandatory=$true)][string]$Path,
+        [Parameter(Mandatory=$true)][string]$Category,
+        [Parameter(Mandatory=$true)][string]$Directory,
+        [switch]$Install
+    )
+    $arguments = @('/Operation:Analyze', "/Category:$Category", '/Selection:All', '/Silent', '/Wait:0',
+        "/ReportFolder:$Directory", "/SoftPaqDownloadFolder:$Directory")
+    $arguments += if ($Install) { @('/InstallType:AutoInstallable', '/Action:Install', '/AutoCleanup') } else { @('/Action:List') }
+    # Since 5.1.11 the tool answers 4104, not its usual codes, on a Windows version
+    # HP has no list for, unless told not to. An older one does not know the option.
+    if ((Get-VendorToolVersion -Path $Path) -ge [version]'5.1.11') { $arguments += '/IgnoreGenericOsError' }
+    return $arguments
 }
 
-function Write-VendorFirmwareWait {
+function Complete-VendorDriversOnly {
+    # The drivers are done; BIOS and firmware were held back. One more scan, which
+    # installs nothing, tells whether there is one at all, so nobody is told to
+    # wait for an update that does not exist. Returns the exit code.
     param(
-        [string]$Vendor,
-        [string]$Hold,
-        [Parameter(Mandatory=$true)][ValidateSet('installed', 'none', 'remaining')][string]$Outcome,
-        [int]$Count = 0
+        [Parameter(Mandatory=$true)][ValidateSet('Dell', 'HP')][string]$Vendor,
+        [Parameter(Mandatory=$true)][string]$Path,
+        [Parameter(Mandatory=$true)][string]$Hold,
+        [string]$Directory,
+        [bool]$Installed
     )
-    # 'installed' is only for an outcome the vendor tool itself confirmed (HP's
-    # follow-up scan, Dell's rescan returning 500). 'remaining' never claims it.
-    $drivers = switch ($Outcome) {
-        'installed' { "$Vendor driver updates installed." }
-        'none' { "$Vendor found no driver updates." }
-        default { if ($Count -gt 0) { "$Count $Vendor driver updates remain." } else { "$Vendor driver updates remain." } }
-    }
-    if ($Hold -eq 'a restart') {
-        Write-DriverStep -State 'attention' -RestartRequired $true -Message "$drivers BIOS and firmware updates wait for a restart; restart, then run setup again."
+    Write-DriverStep -State 'running' -Message "Looking at what else $Vendor has for this PC."
+    if ($Vendor -eq 'Dell') {
+        $code = (Invoke-DellScan -Path $Path -Types 'bios,firmware' -Label 'BIOS and firmware scan').Code
+        $nothing = @(500)
+        $tool = 'Dell Command | Update'
     } else {
-        Write-DriverStep -State 'attention' -Message "$drivers BIOS and firmware updates wait for BitLocker to be off; review them manually."
+        $code = Invoke-VendorProcess -Path $Path -Arguments (Get-HpArguments -Path $Path -Category 'BIOS,Firmware' -Directory $Directory)
+        [Console]::Out.WriteLine(('HP BIOS and firmware scan finished with exit code {0}.' -f [int]$code))
+        $nothing = @(256, 257)
+        $tool = 'HP Image Assistant'
     }
+    # Dell 6 and 3005: another Dell window, or Dell's own service, is at work, maybe on the BIOS.
+    if (($code -eq $script:SafetyHaltCode -and -not $script:ScanStoppedCleanly) -or ($Vendor -eq 'Dell' -and $code -in @(6, 3005))) {
+        Write-DriverStep -State 'attention' -Message 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'
+        return 70
+    }
+    $restart = (Get-PendingRestart) -or ($Vendor -eq 'Dell' -and $code -in @(1, 5))
+    $drivers = if ($Installed) { "$Vendor driver updates are installed." } else { "$Vendor found no driver updates." }
+    if ($code -in $nothing -or ($code -ne 0 -and $restart)) {
+        $later = if ($code -in $nothing) { '' } else { ' After the restart, run the updates again to look for BIOS updates.' }
+        if ($Installed) {
+            Write-DriverStep -State 'done' -RestartRequired $restart -Message ($drivers + $later)
+        } elseif ($later) {
+            Write-DriverStep -State 'bypassed' -RestartRequired $restart -Message ("Bypassed - $drivers" + $later)
+        } else {
+            Write-DriverStep -State 'bypassed' -RestartRequired $restart -Message "Bypassed - $Vendor found no updates for this PC."
+        }
+        return 0
+    }
+    $next = if ($code -ne 0) {
+        "The check for $Vendor BIOS updates did not finish. Run the updates again later."
+    } elseif ($Hold -eq 'restart') {
+        'A BIOS or firmware update can be installed after a restart. Restart the PC, then run the updates again.'
+    } elseif ($Hold -eq 'unplugged') {
+        'A BIOS or firmware update needs the PC to be plugged in. Plug it in, then run the updates again.'
+    } elseif ($Hold -eq 'battery') {
+        'BIOS updates wait until the battery is at least half full. Leave the PC plugged in and run the updates again later.'
+    } else {
+        "A BIOS or firmware update is also available. To be safe with drive encryption, get it with $tool or from $Vendor's website."
+    }
+    Write-DriverStep -State 'attention' -RestartRequired $restart -Message "$drivers $next"
+    return 2
+}
+
+function Write-VendorNotCovered {
+    param([string]$Vendor)
+    Write-DriverStep -State 'bypassed' -Message "Bypassed - The $Vendor update tool does not cover this model. Its drivers come through Windows Update."
+}
+
+function Write-VendorRestart {
+    # Installed: only the restart that finishes it is left, so this is not a problem.
+    param([string]$Vendor, [bool]$FirmwareScope)
+    $text = if ($FirmwareScope) {
+        "$Vendor updates are installed. Restart the PC to finish them."
+    } else {
+        "$Vendor driver updates are installed. Restart the PC to finish them, then run the updates again to look for BIOS updates."
+    }
+    Write-DriverStep -State 'done' -RestartRequired $true -Message $text
 }
 
 function Limit-StepText {
@@ -517,11 +606,12 @@ function Limit-StepText {
 }
 
 function Get-DellReportRoot {
+    param([ValidateSet('Dell', 'HP')][string]$Vendor = 'Dell')
     $programData = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
     if ($programData -notmatch '\A[A-Za-z]:\\[^\s"]*\z' -or -not (Test-SafePathComponents $programData)) {
         throw 'The ProgramData location is unavailable or contains spaces.'
     }
-    return (Join-Path $programData 'QacCoreDell')
+    return (Join-Path $programData "QacCore$Vendor")
 }
 
 function New-DellReportSecurity {
@@ -551,9 +641,10 @@ function New-DellReportDirectory {
     # A fresh, private, space-free folder per scan under %ProgramData%\QacCoreDell.
     # Each level is created with its DACL in one call; a folder that already
     # exists with another owner, or the per-scan folder already existing, is refused.
-    # The same helper makes the private Install-<guid> folder for the Dell tool installer.
-    param([string]$Root, [ValidateSet('Scan', 'Install')][string]$Prefix = 'Scan')
-    if ([string]::IsNullOrEmpty($Root)) { $Root = Get-DellReportRoot }
+    # The same helper makes the private Install-<guid> folder for the Dell tool installer,
+    # and the one HP's tool works in (under %ProgramData%\QacCoreHP).
+    param([string]$Root, [ValidateSet('Scan', 'Install')][string]$Prefix = 'Scan', [ValidateSet('Dell', 'HP')][string]$Vendor = 'Dell')
+    if ([string]::IsNullOrEmpty($Root)) { $Root = Get-DellReportRoot -Vendor $Vendor }
     if (-not (Test-Path -LiteralPath $Root)) {
         [void][IO.Directory]::CreateDirectory($Root, (New-DellReportSecurity))
     }
@@ -566,16 +657,19 @@ function New-DellReportDirectory {
 }
 
 function Remove-DellReportDirectory {
-    # Deletes only a per-scan folder directly under the QacCoreDell root; never a
-    # reparse point. Best effort: a leftover report is harmless private data.
+    # Deletes only a per-scan folder directly under the QacCoreDell or QacCoreHP
+    # root, and then the root once it is empty; never a reparse point. Best
+    # effort: a leftover report is harmless private data.
     param([string]$Directory)
     try {
         if ([string]::IsNullOrEmpty($Directory)) { return }
         $full = [IO.Path]::GetFullPath($Directory)
-        if ($full -notmatch '(?i)\\QacCoreDell\\(?:Scan|Install)-[0-9a-f]{32}\z') { return }
+        if ($full -notmatch '(?i)\\QacCore(?:Dell|HP)\\(?:Scan|Install)-[0-9a-f]{32}\z') { return }
         $item = Get-Item -LiteralPath $full -Force -ErrorAction Stop
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
-        [IO.Directory]::Delete($full, $true)
+        # Read-only files too, and as much as can be when one is in use.
+        Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue
+        [IO.Directory]::Delete((Split-Path -Parent $full))
     } catch { }
 }
 
@@ -726,7 +820,8 @@ function Invoke-DellScanWithRetry {
         if ($code -eq $script:SafetyHaltCode -or $code -notin @(6, 3003, 3004, 3005) -or $attempt -ge 3) { return $code }
         $attempt++
         [Console]::Out.WriteLine(('Dell exit {0}: another Dell Command | Update window or task was running (busy codes: 6, 3003, 3004, 3005).' -f [int]$code))
-        Write-DriverStep -State 'running' -Message "Dell Command | Update is busy (exit $code); close its window. Retrying $attempt of 3."
+        $busy = if ($script:ApplyAttempted) { "is still busy with $(Get-VendorWorkText) (exit $code)." } else { "is busy (exit $code); close its window." }
+        Write-DriverStep -State 'running' -Message "Dell Command | Update $busy Retrying $attempt of 3."
         Start-Sleep -Seconds 60
     }
 }
@@ -803,7 +898,7 @@ function Join-StepNote {
     return $Message
 }
 
-function Get-DellToolVersion {
+function Get-VendorToolVersion {
     param([Parameter(Mandatory=$true)][string]$Path)
     try {
         $info = (Get-Item -LiteralPath $Path -Force -ErrorAction Stop).VersionInfo
@@ -822,21 +917,28 @@ function Test-DellToolFilePresent {
     return $false
 }
 
+function Get-InstalledEntries {
+    # The programs Windows lists as installed. Each is read by itself: a damaged
+    # number in any of them makes Get-ItemProperty fail for the whole list.
+    foreach ($list in @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+    )) {
+        foreach ($key in @(Get-ChildItem -LiteralPath $list -ErrorAction SilentlyContinue)) {
+            [pscustomobject]@{
+                Key = $key.PSChildName; Name = [string]$key.GetValue('DisplayName'); Publisher = [string]$key.GetValue('Publisher')
+                Version = [string]$key.GetValue('DisplayVersion'); Msi = ($key.GetValue('WindowsInstaller') -eq 1)
+            }
+        }
+    }
+}
+
 function Test-DellUniversalEdition {
     # The Universal edition is what Dell preinstalls on many PCs. An old one is
     # replaced (ADR-061). Fails closed: any error counts as present.
     try {
         if (@(Get-AppxPackage -AllUsers -Name 'DellInc.DellCommandUpdate*' -ErrorAction Stop).Count -gt 0) { return $true }
-        foreach ($key in @(
-            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
-        )) {
-            foreach ($entry in @(Get-ItemProperty -Path $key -ErrorAction SilentlyContinue)) {
-                $name = if ($entry.PSObject.Properties['DisplayName']) { [string]$entry.DisplayName } else { '' }
-                if ($name -match 'Dell Command.*Universal') { return $true }
-            }
-        }
-        return $false
+        return (@(Get-InstalledEntries | Where-Object { $_.Name -match 'Dell Command.*Universal' }).Count -gt 0)
     } catch { return $true }
 }
 
@@ -868,23 +970,14 @@ function Remove-DellUniversalEdition {
     $restart = $false
     try {
         $codes = @()
-        foreach ($key in @(
-            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
-        )) {
-            foreach ($entry in @(Get-ItemProperty -Path $key -ErrorAction SilentlyContinue)) {
-                $name = if ($entry.PSObject.Properties['DisplayName']) { [string]$entry.DisplayName } else { '' }
-                if ($name -notmatch '\ADell Command.*Universal') { continue }
-                $publisher = if ($entry.PSObject.Properties['Publisher']) { [string]$entry.Publisher } else { '' }
-                if ($publisher -notmatch '\ADell\b') { return 'failed' }
-                # A setup wrapper entry beside the MSI one: the final check decides.
-                if (-not ($entry.PSObject.Properties['WindowsInstaller'] -and [int]$entry.WindowsInstaller -eq 1)) { continue }
-                $code = [string]$entry.PSChildName
-                if ($code -notmatch '\A\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}\z') { return 'failed' }
-                $version = if ($entry.PSObject.Properties['DisplayVersion']) { [string]$entry.DisplayVersion } else { '' }
-                if (-not (Test-DellOlderThanPinned $version)) { return 'newer' }
-                $codes += $code
-            }
+        foreach ($entry in @(Get-InstalledEntries)) {
+            if ($entry.Name -notmatch '\ADell Command.*Universal') { continue }
+            if ($entry.Publisher -notmatch '\ADell\b') { return 'failed' }
+            # A setup wrapper entry beside the MSI one: the final check decides.
+            if (-not $entry.Msi) { continue }
+            if ($entry.Key -notmatch '\A\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}\z') { return 'failed' }
+            if (-not (Test-DellOlderThanPinned $entry.Version)) { return 'newer' }
+            $codes += $entry.Key
         }
         $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object { $_.DisplayName -like 'DellInc.DellCommandUpdate*' })
         $installed = @(Get-AppxPackage -AllUsers -Name 'DellInc.DellCommandUpdate*' -ErrorAction Stop)
@@ -912,13 +1005,44 @@ function Remove-DellUniversalEdition {
     }
 }
 
-function Test-DotNet8DesktopRuntime {
-    # Read-only check; nothing is installed here.
+function Test-DotNetDesktopRuntime {
+    # Read-only check; nothing is installed here. On an Arm PC the x64 runtime has
+    # its own folder.
+    param([string]$ProgramFiles = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles))
     try {
-        $base = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) 'dotnet\shared\Microsoft.WindowsDesktop.App'
-        if (-not (Test-Path -LiteralPath $base -PathType Container)) { return $false }
-        return (@([IO.Directory]::GetDirectories($base, '8.*')).Count -gt 0)
+        foreach ($shared in @('dotnet\shared', 'dotnet\x64\shared')) {
+            $base = Join-Path $ProgramFiles "$shared\Microsoft.WindowsDesktop.App"
+            if (-not (Test-Path -LiteralPath $base -PathType Container)) { continue }
+            foreach ($folder in [IO.Directory]::GetDirectories($base, '10.*')) {
+                $version = $null
+                if ([version]::TryParse([IO.Path]::GetFileName($folder), [ref]$version) -and
+                    $version -ge [version]$script:DotNetMinimumVersion) { return $true }
+            }
+        }
+        return $false
     } catch { return $false }
+}
+
+function Install-DotNetDesktopRuntime {
+    # Dell Command | Update does not start without it. $true only when it is there afterwards.
+    $directory = $null
+    $lock = $null
+    $exitCode = 0
+    try {
+        $directory = New-DellReportDirectory -Prefix 'Install'
+        $installer = Save-DellToolInstaller -Directory $directory -Maker 'Microsoft'
+        $lock = [IO.File]::Open($installer, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        if (-not (Test-DellToolInstaller -Path $installer -Stream $lock -Maker 'Microsoft')) { return $false }
+        $exitCode = Invoke-DellToolInstaller -Path $installer -Lock $lock -Maker 'Microsoft'
+        [Console]::Out.WriteLine(('Microsoft .NET installer finished with exit code {0}.' -f $exitCode))
+        return ($null -ne $exitCode -and (Test-DotNetDesktopRuntime))
+    } catch {
+        return $false
+    } finally {
+        if ($null -ne $lock) { try { $lock.Dispose() } catch { } }
+        # An installer that may still be running owns its folder.
+        if ($null -ne $exitCode) { Remove-DellReportDirectory -Directory $directory }
+    }
 }
 
 function Test-DellToolRunning {
@@ -930,15 +1054,17 @@ function Test-DellToolRunning {
 }
 
 function Remove-StaleDellInstallFolders {
-    # An installer still running at its deadline leaves its private folder; sweep
-    # such folders (strict name, older than a day, private owner/DACL, not a
-    # reparse point) at the start of the next run. Best effort.
+    # An installer still running at its deadline leaves its private folder, and so
+    # does a step that was stopped; sweep such folders (strict name, older than a
+    # day, private owner/DACL, not a reparse point) at the start of the next run.
+    # Best effort.
+    param([ValidateSet('Dell', 'HP')][string]$Vendor = 'Dell')
     try {
-        $root = Get-DellReportRoot
+        $root = Get-DellReportRoot -Vendor $Vendor
         if (-not (Test-Path -LiteralPath $root -PathType Container)) { return }
         Assert-DellReportFolder -Path $root
         foreach ($entry in @([IO.Directory]::GetDirectories($root))) {
-            if ([IO.Path]::GetFileName($entry) -notmatch '\AInstall-[0-9a-f]{32}\z') { continue }
+            if ([IO.Path]::GetFileName($entry) -notmatch '\A(?:Scan|Install)-[0-9a-f]{32}\z') { continue }
             try {
                 $item = Get-Item -LiteralPath $entry -Force -ErrorAction Stop
                 if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
@@ -973,20 +1099,21 @@ function Invoke-DellToolHttp {
 }
 
 function Save-DellToolInstaller {
-    # The only download: the one fixed URL, https, exactly dl.dell.com, no
+    # The only download: the maker's one fixed URL, https, exactly its own host, no
     # redirects, size-capped and time-limited. Throws on any problem. Saved under
     # its original file name (never DellCommandUpdate.exe, which the busy check
     # looks for).
-    param([Parameter(Mandatory=$true)][string]$Directory)
-    $uri = [Uri]$script:DellToolInstallerUrl
-    if ($uri.Scheme -ne 'https' -or $uri.Host -ne $script:DellToolDownloadHost) { throw 'The Dell download address is not approved.' }
-    $target = Join-Path $Directory $script:DellToolInstallerFileName
+    param([Parameter(Mandatory=$true)][string]$Directory, [ValidateSet('Dell', 'Microsoft')][string]$Maker = 'Dell')
+    $pin = $script:DellToolInstallers[$Maker]
+    $uri = [Uri]$pin.Url
+    if ($uri.Scheme -ne 'https' -or $uri.Host -ne $pin.Host) { throw 'The Dell download address is not approved.' }
+    $target = Join-Path $Directory ([IO.Path]::GetFileName($uri.AbsolutePath))
     $response = $null
     $source = $null
     $output = $null
     try {
         $response = Invoke-DellToolHttp -Uri $uri
-        if ([int]$response.StatusCode -ne 200 -or $response.ResponseUri.Host -ne $script:DellToolDownloadHost) { throw 'Dell did not return the installer directly.' }
+        if ([int]$response.StatusCode -ne 200 -or $response.ResponseUri.Host -ne $pin.Host) { throw 'Dell did not return the installer directly.' }
         if ($response.ContentLength -gt $script:DellToolMaxBytes) { throw 'The Dell installer is larger than allowed.' }
         $source = $response.GetResponseStream()
         $output = New-Object IO.FileStream($target, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
@@ -1010,10 +1137,10 @@ function Save-DellToolInstaller {
 function Test-DellToolInstaller {
     # Hash first (read through the caller's locked stream), then signature; never
     # runs the file. Returns $false on any failure.
-    param([Parameter(Mandatory=$true)][string]$Path, [Parameter(Mandatory=$true)][IO.Stream]$Stream)
+    param([Parameter(Mandatory=$true)][string]$Path, [Parameter(Mandatory=$true)][IO.Stream]$Stream, [ValidateSet('Dell', 'Microsoft')][string]$Maker = 'Dell')
     try {
-        if ((Get-StreamSha256Text -Stream $Stream).ToUpperInvariant() -ne $script:DellToolInstallerSha256) { return $false }
-        Assert-VendorSignature -Vendor 'Dell' -Path $Path
+        if ((Get-StreamSha256Text -Stream $Stream).ToUpperInvariant() -ne $script:DellToolInstallers[$Maker].Sha256) { return $false }
+        Assert-VendorSignature -Vendor $Maker -Path $Path
         return $true
     } catch { return $false }
 }
@@ -1023,11 +1150,11 @@ function Invoke-DellToolInstaller {
     # its state cannot be proven. The installer is never stopped. $Lock is the
     # verified file's read-lock stream; it is released as soon as the process has
     # started. TEMP/TMP point at the private install folder.
-    param([Parameter(Mandatory=$true)][string]$Path, [IO.Stream]$Lock)
+    param([Parameter(Mandatory=$true)][string]$Path, [IO.Stream]$Lock, [ValidateSet('Dell', 'Microsoft')][string]$Maker = 'Dell')
     try {
         $info = New-Object Diagnostics.ProcessStartInfo
         $info.FileName = $Path
-        $info.Arguments = $script:DellToolInstallerArguments
+        $info.Arguments = $script:DellToolInstallers[$Maker].Arguments
         $info.WorkingDirectory = Split-Path -Parent $Path
         $info.UseShellExecute = $false
         $info.CreateNoWindow = $true
@@ -1042,15 +1169,33 @@ function Invoke-DellToolInstaller {
     } catch { return $null }
 }
 
+function Stop-DellToolPrepare {
+    # The pinned version could not be installed. An older 5.x tool that is here
+    # still does the job, so go on with it ($true); without one, stop ($false).
+    param([Parameter(Mandatory=$true)][string]$Message)
+    $path = Resolve-VendorExecutable -Vendor 'Dell'
+    if ($path -and (Test-DellSupportedVersion -Path $path)) {
+        [Console]::Out.WriteLine("$Message The Dell Command | Update that is here is used.")
+        return $true
+    }
+    Write-DriverStep -State 'attention' -Message $Message
+    return $false
+}
+
 function Invoke-DellToolPrepare {
     # Returns $true to continue with the normal Dell flow, or $false after
     # writing an Attention step. Never downgrades. An old Universal edition is
     # removed only once the replacement is downloaded and verified (ADR-061).
     try {
         Remove-StaleDellInstallFolders
+        # The pinned files are for Intel and AMD processors; 12 is ARM64. (The environment can say
+        # AMD64 there: the app that starts this runs as an Intel program.)
+        if (12 -in @(Get-CimInstance -ClassName Win32_Processor -Property Architecture -ErrorAction SilentlyContinue | ForEach-Object { $_.Architecture })) {
+            return (Stop-DellToolPrepare 'This PC has an ARM processor. Dell has its own version of Dell Command | Update for it: get it from Dell''s website, then run the updates again.')
+        }
         $pinned = [version]$script:DellToolPinnedVersion
         $path = Resolve-VendorExecutable -Vendor 'Dell'
-        $oldVersion = if ($path) { Get-DellToolVersion -Path $path } else { $null }
+        $oldVersion = if ($path) { Get-VendorToolVersion -Path $path } else { $null }
         if ($null -ne $oldVersion -and $oldVersion -ge $pinned) {
             [Console]::Out.WriteLine(('Dell Command | Update {0} is current.' -f $oldVersion))
             return $true
@@ -1066,11 +1211,13 @@ function Invoke-DellToolPrepare {
             Write-DriverStep -State 'attention' -Message 'Close Dell Command | Update, then recheck.'
             return $false
         }
-        if (-not (Test-DotNet8DesktopRuntime)) {
-            Write-DriverStep -State 'attention' -Message 'Dell Command | Update needs the Microsoft .NET 8 Desktop Runtime first; install it and recheck.'
-            return $false
+        if (-not (Test-DotNetDesktopRuntime)) {
+            Write-DriverStep -State 'running' -Message 'Installing Microsoft .NET, which Dell Command | Update needs. This can take a few minutes.'
+            if (-not (Install-DotNetDesktopRuntime)) {
+                return (Stop-DellToolPrepare 'Microsoft .NET, which Dell Command | Update needs, could not be installed. Check the internet connection, then run the updates again.')
+            }
         }
-        Write-DriverStep -State 'running' -Message 'Updating Dell Command | Update (download and install; no percentage available).'
+        Write-DriverStep -State 'running' -Message 'Installing Dell Command | Update from Dell. This can take a few minutes.'
         $directory = $null
         $keepFolder = $false
         $lock = $null
@@ -1080,14 +1227,12 @@ function Invoke-DellToolPrepare {
             $installer = $null
             try { $installer = Save-DellToolInstaller -Directory $directory } catch { $installer = $null }
             if ([string]::IsNullOrEmpty($installer)) {
-                Write-DriverStep -State 'attention' -Message 'Dell Command | Update could not be downloaded; check the internet connection and recheck, or update it manually.'
-                return $false
+                return (Stop-DellToolPrepare 'Dell Command | Update could not be downloaded. Check the internet connection, then run the updates again.')
             }
             # Keep a read-lock on the file from the hash check until the process has started.
             $lock = [IO.File]::Open($installer, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
             if (-not (Test-DellToolInstaller -Path $installer -Stream $lock)) {
-                Write-DriverStep -State 'attention' -Message 'The downloaded Dell installer failed its hash or signature check and was not run. Recheck later.'
-                return $false
+                return (Stop-DellToolPrepare 'Dell Command | Update was downloaded, but it could not be confirmed that it is the right file from Dell, so it was not installed. Run the updates again later.')
             }
             if (Test-DellToolRunning) {
                 Write-DriverStep -State 'attention' -Message 'Close Dell Command | Update, then recheck.'
@@ -1133,40 +1278,23 @@ function Invoke-DellToolPrepare {
             return $false
         }
         if ([int]$exitCode -ne 0) {
-            Write-DriverStep -State 'attention' -Message "Dell Command | Update installer ended with exit code $exitCode. Recheck or update it manually.$removedNote"
-            return $false
+            return (Stop-DellToolPrepare "Dell Command | Update installer ended with exit code $exitCode. Recheck or update it manually.$removedNote")
         }
         $newPath = Resolve-VendorExecutable -Vendor 'Dell'
-        $newVersion = if ($newPath) { Get-DellToolVersion -Path $newPath } else { $null }
+        $newVersion = if ($newPath) { Get-VendorToolVersion -Path $newPath } else { $null }
         if ($null -eq $newVersion -or $newVersion -lt $pinned) {
-            Write-DriverStep -State 'attention' -Message ('Dell Command | Update is still not at the required version after the install. Restart this PC and recheck.' + $removedNote)
-            return $false
+            return (Stop-DellToolPrepare ('Dell Command | Update is still not at the required version after the install. Restart this PC and recheck.' + $removedNote))
         }
         $oldText = if ($null -ne $oldVersion) { [string]$oldVersion } else { 'none' }
         [Console]::Out.WriteLine(('Dell Command | Update updated from {0} to {1}.' -f $oldText, $newVersion))
         return $true
     } catch {
-        Write-DriverStep -State 'attention' -Message 'Dell Command | Update could not be updated; recheck or update it manually.'
-        return $false
+        return (Stop-DellToolPrepare 'Dell Command | Update could not be installed. Run the updates again later.')
     }
-}
-
-function Invoke-DriverDownload {
-    # Download-ahead never installs, so it can never change firmware state; a
-    # failure only means the servicing step downloads the update itself.
-    try {
-        if ((Get-CurrentVendor) -ne 'Lenovo') { return 0 }
-        $helper = Join-Path $PSScriptRoot 'lenovo_client_update.ps1'
-        if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { return 0 }
-        . $helper
-        [void](Invoke-LenovoClientDownload)
-    } catch {
-        Write-DriverStep -State 'running' -Message 'Lenovo updates will download during their own step.'
-    }
-    return 0
 }
 
 function Invoke-DriverUpdate {
+    $hpFolder = $null
     try {
         $vendor = Get-CurrentVendor
         if ($vendor -eq 'Surface') {
@@ -1177,10 +1305,10 @@ function Invoke-DriverUpdate {
             return (Invoke-LenovoProvider)
         }
         if ($vendor -eq 'Unknown') {
-            Write-DriverStep -State 'attention' -Message 'This manufacturer has no approved unattended driver, firmware, or BIOS action. Review manually.'
-            return 2
+            Write-VendorNotCovered -Vendor "maker's"
+            return 0
         }
-        Write-DriverStep -State 'running' -Message "Checking the $vendor update tool, trust, and system readiness."
+        Write-DriverStep -State 'running' -Message "Checking the $vendor update tool."
         if ($vendor -eq 'Dell') {
             # Fixed, pinned update of the Dell tool itself; Attention (never the
             # firmware halt) when it cannot be done. No firmware is involved.
@@ -1188,18 +1316,16 @@ function Invoke-DriverUpdate {
         }
         $path = Resolve-VendorExecutable -Vendor $vendor
         if ([string]::IsNullOrWhiteSpace($path)) {
-            Write-DriverStep -State 'attention' -Message "$vendor update utility is not installed at an approved protected location. Review the installation and retry."
+            # Missing, or in a folder that other programs can change (HP's own default, C:\SWSetup).
+            Write-DriverStep -State 'attention' -Message "The $vendor update tool could not be installed safely, so it was not used. Run the updates again later. If it keeps happening, ask someone you trust to look at it."
             return 2
         }
         Assert-TrustedVendorExecutable -Vendor $vendor -Path $path
-        # BIOS and firmware need no pending restart and BitLocker off; drivers
-        # need neither (same rule as Lenovo). With either present, only drivers
-        # are serviced now and BIOS/firmware wait for the next run.
+        # When something holds BIOS and firmware back (same rules as Lenovo), only
+        # drivers are serviced now.
         $hold = Get-VendorFirmwareHold
         $firmwareScope = $null -eq $hold
-        $scanArguments = Get-VendorScanArguments -Vendor $vendor -FirmwareScope $firmwareScope
-        $scope = if ($firmwareScope) { 'BIOS, firmware, and driver' } else { 'driver' }
-        Write-DriverStep -State 'running' -Message "Scanning $vendor $scope recommendations; no native percentage is available."
+        Write-DriverStep -State 'running' -Message "Looking for $vendor updates. This can take a few minutes."
         $firstUpdates = $null
         if ($vendor -eq 'Dell') {
             $dellTypes = if ($firmwareScope) { 'bios,firmware,driver' } else { 'driver' }
@@ -1207,7 +1333,10 @@ function Invoke-DriverUpdate {
             $scanCode = $firstScan.Code
             $firstUpdates = $firstScan.Updates
         } else {
-            $scanCode = Invoke-VendorProcess -Path $path -Arguments $scanArguments
+            Remove-StaleDellInstallFolders -Vendor 'HP'
+            $hpFolder = New-DellReportDirectory -Vendor 'HP' -Prefix 'Install'
+            $category = if ($firmwareScope) { 'BIOS,Drivers,Firmware' } else { 'Drivers' }
+            $scanCode = Invoke-VendorProcess -Path $path -Arguments (Get-HpArguments -Path $path -Category $category -Directory $hpFolder)
             [Console]::Out.WriteLine(('{0} scan finished with exit code {1}.' -f $vendor, [int]$scanCode))
         }
         # By design: only this first, read-only scan may end
@@ -1223,6 +1352,7 @@ function Invoke-DriverUpdate {
         }
         if ($vendor -eq 'Dell' -and $scanCode -eq 500) {
             [Console]::Out.WriteLine('Dell scan: 0 updates in scope.')
+            if (-not $firmwareScope) { return (Complete-VendorDriversOnly -Vendor $vendor -Path $path -Hold $hold) }
             # The outcome is fixed and no apply can follow, so the informational
             # application/utility scan may run now (never before an apply).
             $other = Get-DellOtherUpdates -Path $path
@@ -1230,40 +1360,30 @@ function Invoke-DriverUpdate {
                 Write-DriverStep -State 'attention' -Message 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'
                 return 70
             }
-            $otherNote = $other.Note
-            if ($firmwareScope) {
-                Write-DriverStep -State 'bypassed' -Message (Join-StepNote -Message 'Dell found no BIOS, firmware, or driver updates to install (scan exit 500); no install was started.' -Note $otherNote)
-                return 0
-            }
-            Write-VendorFirmwareWait -Vendor $vendor -Hold $hold -Outcome 'none'
-            return 2
+            Write-DriverStep -State 'bypassed' -Message (Join-StepNote -Message 'Bypassed - Dell found no BIOS, firmware or driver updates for this PC.' -Note $other.Note)
+            return 0
         }
         if ($vendor -eq 'HP' -and $scanCode -in @(256, 257)) {
-            if ($firmwareScope) {
-                Write-DriverStep -State 'bypassed' -Message "$vendor found no applicable BIOS, firmware, or driver updates; no install was started."
-                return 0
-            }
-            Write-VendorFirmwareWait -Vendor $vendor -Hold $hold -Outcome 'none'
-            return 2
+            if (-not $firmwareScope) { return (Complete-VendorDriversOnly -Vendor $vendor -Path $path -Hold $hold -Directory $hpFolder) }
+            Write-DriverStep -State 'bypassed' -Message 'Bypassed - HP found no BIOS, firmware or driver updates for this PC.'
+            return 0
         }
-        if ($vendor -eq 'Dell' -and $scanCode -eq 6) {
-            [Console]::Out.WriteLine('Dell exit 6: another Dell Command | Update window or task was running.')
+        if ($vendor -eq 'Dell' -and $scanCode -in @(6, 3005)) {
+            # 3005: Dell's own service is installing updates.
+            [Console]::Out.WriteLine(('Dell exit {0}: another Dell Command | Update window or task was running.' -f [int]$scanCode))
             Write-DriverStep -State 'attention' -Message 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'
             return 70
         }
+        if (($vendor -eq 'Dell' -and $scanCode -eq 7) -or ($vendor -eq 'HP' -and $scanCode -eq 4096)) {
+            Write-VendorNotCovered -Vendor $vendor
+            return 0
+        }
+        if ($vendor -eq 'Dell' -and $scanCode -in @(1, 5)) {
+            Write-DriverStep -State 'attention' -RestartRequired $true -Message 'An earlier Dell update needs a restart first. Restart the PC, then run the updates again.'
+            return 2
+        }
         if ($scanCode -ne 0) {
-            $reason = if ($vendor -eq 'Dell' -and $scanCode -eq 7) {
-                'Dell does not support this model in its update catalog; review manually.'
-            } elseif ($vendor -eq 'Dell' -and $scanCode -eq 5) {
-                'A prior update needs a restart before retry.'
-            } elseif ($vendor -eq 'HP' -and $scanCode -eq 4096) {
-                'HP Image Assistant does not support this model; review manually.'
-            } elseif ($vendor -eq 'HP' -and $scanCode -eq 4098) {
-                'Internet access is unavailable; restore connectivity, then retry.'
-            } else {
-                'Check vendor support, connectivity, and any pending restart.'
-            }
-            Write-DriverStep -State 'attention' -Message "$vendor update scan failed (exit $scanCode). $reason"
+            Write-DriverStep -State 'attention' -Message "The $vendor update tool could not look for updates (exit $scanCode). Check the internet connection, restart the PC, then run the updates again."
             return 2
         }
         if ($vendor -eq 'Dell') {
@@ -1283,19 +1403,15 @@ function Invoke-DriverUpdate {
             Write-DriverStep -State 'attention' -Message "$tool. Update the utility before automatic servicing."
             return 2
         }
-        if (-not (Test-FirmwarePowerReady)) {
-            Write-DriverStep -State 'attention' -Message "$vendor updates skipped: AC power and safe battery reserve could not be confirmed. Connect power and recheck."
-            return 2
-        }
         # Revalidate custody immediately before the first mutating launch.
         Assert-TrustedVendorExecutable -Vendor $vendor -Path $path
-        if (-not (Test-FirmwarePowerReady)) {
-            Write-DriverStep -State 'attention' -Message "$vendor apply skipped: AC/battery readiness changed during verification. Review and retry."
+        if ((Get-VendorPower) -eq 'unplugged') {
+            Write-DriverStep -State 'attention' -Message "$vendor updates need the PC to be plugged in. Plug it in, then run the updates again."
             return 2
         }
         if ($firmwareScope) {
-            # A restart or BitLocker that appeared since the scan narrows the
-            # apply to drivers; BIOS/firmware then wait for the next run.
+            # A hold that appeared since the scan narrows the apply to drivers;
+            # BIOS/firmware then wait for the next run.
             $lateHold = Get-VendorFirmwareHold
             if ($null -ne $lateHold) {
                 $hold = $lateHold
@@ -1303,32 +1419,31 @@ function Invoke-DriverUpdate {
             }
         }
         $script:ApplyAttempted = $firmwareScope
+        $scope = if ($firmwareScope) { 'BIOS, firmware, and driver' } else { 'driver' }
         if ($vendor -eq 'Dell') {
             $types = if ($firmwareScope) { 'bios,firmware,driver' } else { 'driver' }
-            $message = if ($firmwareScope) { 'Applying Dell BIOS, firmware, and driver updates; required vendor dependencies may also be installed.' } else { 'Applying Dell driver updates; BIOS and firmware wait for a later run.' }
+            $message = if ($firmwareScope) { 'Installing Dell BIOS, firmware and driver updates. This can take a while: leave the PC on and plugged in.' } else { 'Installing Dell driver updates. This can take a while: leave the PC on and plugged in.' }
             Write-DriverStep -State 'running' -Message $message
             $applyCode = Invoke-VendorProcess -Path $path -Arguments @(
                 '/applyUpdates', "-updateType=$types", '-reboot=disable',
                 '-autoSuspendBitLocker=disable', '-silent'
             ) -Apply
             [Console]::Out.WriteLine(('Dell apply finished with exit code {0}.' -f [int]$applyCode))
-            if ($applyCode -eq 0) {
-                # Exit 0 from the apply never proves that anything was installed.
-                # Only a fresh scan that finds nothing left can say so.
-                $installedCount = if ($null -ne $firstUpdates) { @($firstUpdates).Count } else { 0 }
-                Write-DriverStep -State 'running' -Message 'Dell apply command finished; scanning again to confirm what is left.'
+            if ($applyCode -in @(0, 500)) {
+                # Exit 0 from the apply never proves that anything was installed (and
+                # 500 says that it found nothing to install). Only a fresh scan that
+                # finds nothing left can say so.
+                $installedCount = if ($applyCode -eq 0 -and $null -ne $firstUpdates) { @($firstUpdates).Count } else { 0 }
+                Write-DriverStep -State 'running' -Message "Checking whether any Dell $(Get-VendorWorkText) are left."
                 $rescan = Invoke-DellScan -Path $path -Types $types -Label 'rescan'
                 $rescanCode = $rescan.Code
                 if ($rescanCode -eq 500) {
+                    if (-not $firmwareScope) { return (Complete-VendorDriversOnly -Vendor $vendor -Path $path -Hold $hold -Installed ($applyCode -eq 0)) }
                     # Outcome fixed, nothing left to apply: informational scan only now.
                     $other = Get-DellOtherUpdates -Path $path
                     if ($other.Halt) {
                         Write-DriverStep -State 'attention' -Message 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'
                         return 70
-                    }
-                    if (-not $firmwareScope) {
-                        Write-VendorFirmwareWait -Vendor $vendor -Hold $hold -Outcome 'installed'
-                        return 2
                     }
                     $installedText = if ($installedCount -gt 0) { "Dell installed $installedCount updates;" } else { 'Dell ran its updates;' }
                     Write-DriverStep -State 'done' -Message (Limit-StepText (Join-StepNote -Message "$installedText a fresh Dell scan finds no BIOS, firmware, or driver updates left." -Note $other.Note))
@@ -1344,11 +1459,6 @@ function Invoke-DriverUpdate {
                         Write-DriverStep -State 'attention' -RestartRequired $true -Message (Limit-StepText "Dell reported success, but the same $(@($remaining).Count) updates are still listed; none were installed. Restart, then Recheck.")
                         return 2
                     }
-                    if (-not $firmwareScope) {
-                        $leftCount = if ($null -ne $remaining) { @($remaining).Count } else { 0 }
-                        Write-VendorFirmwareWait -Vendor $vendor -Hold $hold -Outcome 'remaining' -Count $leftCount
-                        return 2
-                    }
                     $text = if ($null -ne $remaining -and @($remaining).Count -gt 0) {
                         "A fresh Dell scan still lists $(@($remaining).Count) $kindText updates ($(Get-DellNameSummary -Updates $remaining)). Restart, then Recheck."
                     } else {
@@ -1361,7 +1471,7 @@ function Invoke-DriverUpdate {
                     Write-DriverStep -State 'attention' -RestartRequired $true -Message "Dell asks for a restart (exit $rescanCode) before it can confirm the result. Restart, then Recheck."
                     return 2
                 }
-                if (-not $firmwareScope) {
+                if (-not $firmwareScope -and $rescanCode -notin @(6, 3005)) {
                     Write-DriverStep -State 'attention' -Message "Dell's follow-up driver check ended with exit $rescanCode. Review drivers in Dell Command Update."
                     return 2
                 }
@@ -1370,16 +1480,22 @@ function Invoke-DriverUpdate {
                 Write-DriverStep -State 'attention' -Message 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'
                 return 70
             }
-            if ($applyCode -in @(1, 5)) {
-                Write-DriverStep -State 'attention' -RestartRequired $true -Message "Dell update operation ended (exit $applyCode) and requires a restart to complete. Restart, then recheck."
+            if ($applyCode -eq 1) {
+                Write-VendorRestart -Vendor $vendor -FirmwareScope $firmwareScope
+                return 0
+            }
+            if ($applyCode -eq 5) {
+                # A restart was already waiting, so these may not have been installed.
+                Write-DriverStep -State 'attention' -RestartRequired $true -Message 'An earlier Dell update needs a restart first. Restart the PC, then run the updates again.'
                 return 2
             }
             if ($applyCode -eq 7) {
-                Write-DriverStep -State 'attention' -Message 'Dell reports this model is unsupported (exit 7). Review vendor updates manually.'
-                return 2
+                Write-VendorNotCovered -Vendor $vendor
+                return 0
             }
-            if (-not $firmwareScope) {
-                # Only drivers were in scope, so firmware cannot be mid-update.
+            if (-not $firmwareScope -and $applyCode -notin @(6, 3005)) {
+                # Only drivers were in scope, so firmware cannot be mid-update, unless another
+                # Dell window (6) or Dell's own service (3005) is at work.
                 Write-DriverStep -State 'attention' -Message "Dell driver updates ended with exit $applyCode. Review them in Dell Command Update."
                 return 2
             }
@@ -1393,16 +1509,14 @@ function Invoke-DriverUpdate {
             # SoftPaqs. HP's SSM deliverable contract requires automated setup
             # and controlled reboot, never a reboot by default. No unsupported
             # /NoReboot switch or direct SoftPaq launch is used here.
-            $category = if ($firmwareScope) { '/Category:BIOS,Drivers,Firmware' } else { '/Category:Drivers' }
-            $message = if ($firmwareScope) { 'Installing HP AutoInstallable BIOS, firmware, and driver SoftPaqs; other recommendations remain for review.' } else { 'Installing HP AutoInstallable driver SoftPaqs; BIOS and firmware wait for a later run.' }
+            $category = if ($firmwareScope) { 'BIOS,Drivers,Firmware' } else { 'Drivers' }
+            $message = if ($firmwareScope) { 'Installing HP BIOS, firmware and driver updates. This can take a while: leave the PC on and plugged in.' } else { 'Installing HP driver updates. This can take a while: leave the PC on and plugged in.' }
             Write-DriverStep -State 'running' -Message $message
-            $hpCode = Invoke-VendorProcess -Path $path -Arguments @(
-                '/Operation:Analyze', $category, '/Selection:All',
-                '/InstallType:AutoInstallable', '/Action:Install', '/Silent', '/Wait:0'
-            ) -Apply
+            $hpCode = Invoke-VendorProcess -Path $path -Arguments (Get-HpArguments -Path $path -Category $category -Directory $hpFolder -Install) -Apply
+            [Console]::Out.WriteLine(('HP apply finished with exit code {0}.' -f [int]$hpCode))
             if ($hpCode -eq 3010) {
-                Write-DriverStep -State 'attention' -RestartRequired $true -Message 'HP reports eligible SoftPaqs installed; restart is required. Recheck remaining recommendations afterward.'
-                return 2
+                Write-VendorRestart -Vendor $vendor -FirmwareScope $firmwareScope
+                return 0
             }
             if ($hpCode -in @(256, 257)) {
                 Write-DriverStep -State 'attention' -Message "HP found recommendations but none qualified for AutoInstallable application (exit $hpCode). Review manually."
@@ -1415,16 +1529,14 @@ function Invoke-DriverUpdate {
                 }
                 # 3011/3020: other SoftPaqs may already have changed firmware,
                 # while these codes do not establish whether a restart is safe.
+                $hpFolder = $null # Kept: an installer may still be using it.
                 Write-DriverStep -State 'attention' -Message 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'
                 return 70
             }
-            Write-DriverStep -State 'running' -Message 'HP install command finished; scanning for recommendations not covered by AutoInstallable selection.'
-            $remainingCode = Invoke-VendorProcess -Path $path -Arguments (Get-VendorScanArguments -Vendor $vendor -FirmwareScope $firmwareScope)
+            Write-DriverStep -State 'running' -Message "Checking whether any HP $(Get-VendorWorkText) are left."
+            $remainingCode = Invoke-VendorProcess -Path $path -Arguments (Get-HpArguments -Path $path -Category $category -Directory $hpFolder)
             if ($remainingCode -in @(256, 257)) {
-                if (-not $firmwareScope) {
-                    Write-VendorFirmwareWait -Vendor $vendor -Hold $hold -Outcome 'installed'
-                    return 2
-                }
+                if (-not $firmwareScope) { return (Complete-VendorDriversOnly -Vendor $vendor -Path $path -Hold $hold -Directory $hpFolder -Installed $true) }
                 Write-DriverStep -State 'done' -Message 'HP reports eligible installation succeeded and no BIOS, firmware, or driver recommendations remain.'
                 return 0
             }
@@ -1436,6 +1548,7 @@ function Invoke-DriverUpdate {
                 Write-DriverStep -State 'attention' -Message "HP's follow-up driver check ended with exit $remainingCode. Review drivers in HP Image Assistant."
                 return 2
             }
+            $hpFolder = $null
             Write-DriverStep -State 'attention' -Message 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'
             return 70
         }
@@ -1445,15 +1558,15 @@ function Invoke-DriverUpdate {
         # Exception details can include paths or native metadata. Keep general
         # activity bounded; the signed native exit is the only success authority.
         if ($script:ApplyAttempted) {
+            $hpFolder = $null
             Write-DriverStep -State 'attention' -Message 'Firmware update status is uncertain. Do not restart or turn off this PC. Check the vendor tool before continuing.'
             return 70
         }
-        Write-DriverStep -State 'attention' -Message 'Vendor driver servicing could not pass its trust or process check. Verify the utility and review this PC manually.'
+        Write-DriverStep -State 'attention' -Message 'The update tool from the maker of this PC could not be used safely. Run the updates again later. If it keeps happening, ask someone you trust to look at it.'
         return 2
+    } finally {
+        Remove-DellReportDirectory -Directory $hpFolder
     }
 }
 
-if ($MyInvocation.InvocationName -ne '.') {
-    if ($DownloadOnly) { exit (Invoke-DriverDownload) }
-    exit (Invoke-DriverUpdate)
-}
+if ($MyInvocation.InvocationName -ne '.') { exit (Invoke-DriverUpdate) }

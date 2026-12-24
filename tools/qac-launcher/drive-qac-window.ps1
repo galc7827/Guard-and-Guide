@@ -6,6 +6,8 @@
 #
 # The data folder must already exist (the installer makes it). The program is started with
 # QAC_NO_ELEVATE=1 (no permission prompt), QAC_DATA_DIR and -UpdateDryRun (Updates change nothing).
+# A copy installed in Program Files never takes -UpdateDryRun: its updates are real. For that one add
+# -RealUpdates, only on a PC made for tests, as administrator and with no saved checks.
 # Steps: check -> Overview (real model) -> Update now (choose, confirm, work, done) -> checks again,
 # "what changed" -> History and one entry -> Settings (reminder day) -> close, nothing left over.
 param(
@@ -13,7 +15,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Data,
     [Parameter(Mandatory = $true)][string]$Shots,
     [string]$AssessArgs = '-SkipUpdateScan',
-    [string]$TaskPrefix = 'QACTEST-ui '
+    [string]$TaskPrefix = 'QACTEST-ui ',
+    [switch]$RealUpdates
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
@@ -22,6 +25,7 @@ using System; using System.Runtime.InteropServices;
 public class QacShot {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   public struct RECT { public int L, T, R, B; }
 }
 '@
@@ -65,6 +69,12 @@ function Get-Win {
         if ($script:AppPid -and $w.Current.ProcessId -eq $script:AppPid) { return $w }
     }
     return $null
+}
+# Asks the window to close, as Windows does. (On a screen that is never shown, the window pattern's
+# Close does nothing after a list was open.)
+function Close-Win {
+    $w = Get-Win
+    if ($w) { [void][QacShot]::PostMessage([IntPtr]$w.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
 }
 function Find-Id($Id) {
     $w = Get-Win; if (-not $w) { return $null }
@@ -130,6 +140,8 @@ function Check-Run([string]$Title) {
 
 # ---------------------------------------------------------------- start
 if (-not (Test-Path -LiteralPath $Data -PathType Container)) { Write-Host "FAIL: the data folder must exist: $Data"; exit 1 }
+$installed = $Exe -like ($env:ProgramFiles + '\*')
+if ($installed -and -not $RealUpdates) { Write-Host 'FAIL: this installed copy would update the PC for real. See -RealUpdates.'; exit 1 }
 $env:QAC_NO_ELEVATE = '1'
 $env:QAC_DATA_DIR = $Data
 $env:QAC_TASK_PREFIX = $TaskPrefix
@@ -153,26 +165,33 @@ Press (Find-Id 'Btn-start') 'Start'
 Check-Run 'Checking your computer'
 if (-not (Find-Name 'Step 1 of 2*' 'Text')) { Note '(the check finished before its words could be read)' }
 
-# ---------------------------------------------------------------- 2. then straight on to the updates (dry run)
-Wait-For { $b = Find-Id 'BtnMain'; $b -and $b.Current.Name -eq 'Start' -and -not $b.Current.IsOffscreen } 'the Updates choose page, straight after the check' 120 | Out-Null
+# ---------------------------------------------------------------- 2. the report, then on to the updates (dry run)
+Press (Wait-For { $b = Find-Id 'Btn-next'; if ($b -and -not $b.Current.IsOffscreen) { $b } } 'the report, with Continue to updates' 120) 'Continue to updates'
+Wait-For { $b = Find-Id 'BtnMain'; $b -and $b.Current.Name -eq 'Start' -and -not $b.Current.IsOffscreen } 'the Updates choose page' 120 | Out-Null
 if (@(Get-ChildItem -LiteralPath (Join-Path $Data 'checks') -Directory).Count -ne 1) { Fail 'one check should be saved before the updates open' }
 Save-Shot 'updates-choose'
-$rows = Wait-For { $w = Get-Win; $r = $w.FindAll($TS::Descendants, (New-Object Windows.Automation.PropertyCondition($AE::NameProperty, 'Update'))); if ($r.Count) { $r } } 'a program to update' 30
-$picked = $false
-foreach ($r in $rows) {
-    $sp = $null
-    if ($r.Current.ControlType.ProgrammaticName -eq 'ControlType.RadioButton' -and $r.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$sp)) { $sp.Select(); $picked = $true; break }
-}
-if ($picked) { Note 'chose Update for the first program' } else { Note 'no program to pick (nothing to update on this computer)' }
+$row = Find-Name 'Update *' 'RadioButton'
+if ($row) { Press $row $row.Current.Name } else { Note 'no program to pick (nothing to update on this computer)' }
 Press (Find-Id 'BtnMain') 'Start'
-Wait-For { $b = Find-Id 'DlgYes'; $b -and -not $b.Current.IsOffscreen } 'the Ready to start question' 20 | Out-Null
+$ask = { $b = Find-Id 'DlgYes'; if ($b -and -not $b.Current.IsOffscreen) { $b } }
+$yes = Wait-For $ask 'a question after Start' 60
+# Without the internet the app says so first. It offers Check again, and from the second time also Go on anyway.
+for ($n = 0; $n -lt 3 -and $yes.Current.Name -eq 'Check again'; $n++) {
+    if (-not (Find-Name '*not connected to the internet*')) { Fail 'Check again without a word about the internet' }
+    Save-Shot 'updates-offline'
+    $go = Find-Id 'DlgGoOn'
+    if ($go -and -not $go.Current.IsOffscreen) { Press $go 'Go on anyway' } else { Press $yes 'Check again' }
+    Start-Sleep -Seconds 1
+    $yes = Wait-For $ask 'the next question' 120
+}
+if ($yes.Current.Name -ne 'Start') { Fail "the question should be Ready to start?, its button says $($yes.Current.Name)" }
 Save-Shot 'updates-confirm'
 Press (Find-Id 'DlgYes') 'Start (confirm)'
 Wait-For { $b = Find-Id 'WorkScreen'; $b -and -not $b.Current.IsOffscreen } 'the working page' 30 | Out-Null
 Save-Shot 'updates-working'
 Wait-For { $b = Find-Id 'BtnMain'; $b -and $b.Current.Name -eq 'Continue' -and -not $b.Current.IsOffscreen } 'the Done page' 240 | Out-Null
 Save-Shot 'updates-done'
-if (-not (Find-Name 'Dry run*')) { Fail 'the Done page does not say it was a dry run' }
+if (-not $installed -and -not (Find-Name '*Dry run: nothing was changed*')) { Fail 'the Done page does not say it was a dry run' }
 Press (Find-Id 'BtnMain') 'Continue'
 
 # ---------------------------------------------------------------- 3. checks again, what changed
@@ -200,7 +219,8 @@ Wait-For { Find-Name 'Every check and update on this computer*' 'Text' } 'the Hi
 $w = Get-Win
 $entries = @($w.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.AutomationId -like 'History-*' })
 Save-Shot 'history'
-if ($entries.Count -ne 2) { Fail "History should list 2 checks, it lists $($entries.Count)" }
+$want = 2 + [int]$installed   # (a dry run is not kept)
+if ($entries.Count -ne $want) { Fail "History should list $want entries, it lists $($entries.Count)" }
 Press $entries[0] 'the newest check'
 Wait-For { Find-Id 'Btn-history' } 'the check opened' 15 | Out-Null
 if (-not (Find-Name 'Your computer *' 'Text')) { Fail 'the opened check has no report' }
@@ -212,22 +232,23 @@ Press (Find-Id 'NavSettings') 'Settings'
 Wait-For { Find-Id 'DayBox' } 'the Settings page' 15 | Out-Null
 $day = Find-Id 'DayBox'
 $before = (Get-Content -LiteralPath (Join-Path $Data 'settings.json') -Raw -ErrorAction SilentlyContinue)
+$pick = $(if ("$before" -match '"reminderDay":\s*15\b') { '16' } else { '15' })   # (the day that is saved already changes nothing)
 $ec = $day.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
 $ec.Expand()
 Start-Sleep -Milliseconds 600
 $item = $null
-foreach ($e in $day.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name -eq '15') { $item = $e; break } }
+foreach ($e in $day.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name -eq $pick) { $item = $e; break } }
 if (-not $item) {
     $c = New-Object Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $script:AppPid)
-    foreach ($e in $AE::RootElement.FindAll($TS::Descendants, $c)) { if ($e.Current.Name -eq '15' -and $e.Current.ControlType.ProgrammaticName -eq 'ControlType.ListItem') { $item = $e; break } }
+    foreach ($e in $AE::RootElement.FindAll($TS::Descendants, $c)) { if ($e.Current.Name -eq $pick -and $e.Current.ControlType.ProgrammaticName -eq 'ControlType.ListItem') { $item = $e; break } }
 }
-if (-not $item) { Fail 'day 15 is not in the list' }
+if (-not $item) { Fail "day $pick is not in the list" }
 $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-Note 'chose day 15'
+Note "chose day $pick"
 Wait-For { $n = Find-Id 'ReminderNote'; $n -and $n.Current.Name -like 'Saved*' } 'the reminder note' 30 | Out-Null
 Save-Shot 'settings'
 $after = Get-Content -LiteralPath (Join-Path $Data 'settings.json') -Raw
-if ($after -notmatch '"reminderDay":\s*15') { Fail "settings.json did not change (was: $before; now: $after)" }
+if ($after -notmatch ('"reminderDay":\s*' + $pick + '\b')) { Fail "settings.json did not change (was: $before; now: $after)" }
 Note "settings.json: $($after.Trim())"
 # A person closes the list before the window (the first click on X only closes the list).
 try { $ec.Collapse() } catch {}
@@ -235,12 +256,12 @@ Start-Sleep -Milliseconds 800
 
 # ---------------------------------------------------------------- 5. close
 $cb = Find-Name 'Close' 'Button'
-if ($cb) { Press $cb 'Close (title bar)' } else { (Get-Win).GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); Note 'closed the window (window pattern)' }
+if ($cb) { Press $cb 'Close (title bar)' } else { Close-Win; Note 'closed the window' }
 foreach ($try in 1, 2) {
     $t0 = Get-Date
     while (((Get-Date) - $t0).TotalSeconds -lt 12 -and (Get-Process -Id $script:AppPid -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 300 }
     if (-not (Get-Process -Id $script:AppPid -ErrorAction SilentlyContinue)) { break }
-    if ($try -eq 1) { Note 'the window did not close; pressing Close again'; $w = Get-Win; if ($w) { $w.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close() } }
+    if ($try -eq 1) { Note 'the window did not close; pressing Close again'; Close-Win }
 }
 if (Get-Process -Id $script:AppPid -ErrorAction SilentlyContinue) { Fail 'the app did not close' }
 $script:Launcher.WaitForExit(15000) | Out-Null

@@ -139,7 +139,7 @@ static NSTextField *Box(NSView *parent, NSString *value, NSString *label, NSUInt
   f.target = target;
   f.action = action;
   f.stringValue = value ?: @"";
-  [f setAccessibilityLabel:label];
+  [f.cell setAccessibilityLabel:label];   // (VoiceOver reads the cell)
   CGFloat fh = ceil([f.cell cellSizeForBounds:NSMakeRect(0, 0, w - 24, 100)].height);
   f.frame = NSMakeRect(12, floor((44 - fh) / 2), w - 24, fh);
   [box addSubview:f];
@@ -240,13 +240,12 @@ static QCard *Plate(NSRect r, CGFloat radius) {
   QCard *s = Plate(NSMakeRect(0, 0, 44, 44), 12);
   NSTextField *q = QLine(s, @"?", QSignFont(20), QC(kQGreen), 0, 0, 44, NSTextAlignmentCenter);
   [q setFrameOrigin:NSMakePoint(0, floor((44 - q.frame.size.height) / 2))];
-  [q setAccessibilityElement:NO];
   NSString *tip = [NSString stringWithFormat:@"Need a hand? %@, %@", self.contactInfo[@"name"], self.contactInfo[@"email"]];
   s.toolTip = tip;
   [s setAccessibilityElement:YES];
   [s setAccessibilityRole:NSAccessibilityStaticTextRole];
   [s setAccessibilityLabel:tip];
-  [s setAccessibilityValue:tip];
+  [s setAccessibilityChildren:@[]];   // (its words once, and not the "?")
   return s;
 }
 

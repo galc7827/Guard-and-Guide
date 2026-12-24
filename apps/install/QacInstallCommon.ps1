@@ -13,7 +13,7 @@
 #   QAC_FAKE_BUILD      pretend the Windows build number (a Windows 10 PC is below 22000)
 #   QAC_FAKE_FREE_BYTES pretend the free space on the install drive
 
-$script:QacVersion = '2.8.3'
+$script:QacVersion = '2.8.4'
 # The name people see. File, folder, task and process names use $script:QacName, which has no
 # '&' (an '&' breaks command lines).
 $script:QacDisplayName = 'Guard & Guide'
@@ -350,10 +350,10 @@ function Clear-QacFolder([string]$Dir, [string[]]$Except) {
 
 # Renames a file or folder on the same drive. A file in it that is in use for a moment (a virus
 # scan, a backup) makes that fail: it is tried again for a few seconds, then it throws.
-function Move-QacItem([string]$From, [string]$To) {
+function Move-QacItem([string]$From, [string]$To, [int]$Tries = 6) {
     for ($try = 1; ; $try++) {
         try { [IO.Directory]::Move($From, $To); return }
-        catch { if ($try -ge 6) { throw }; Start-Sleep -Milliseconds 800 }
+        catch { if ($try -ge $Tries) { throw }; Start-Sleep -Milliseconds 800 }
     }
 }
 
@@ -421,34 +421,41 @@ function Copy-QacBig([string]$From, [string]$To, [scriptblock]$OnBytes, [scriptb
 }
 
 # Everything is copied into a folder of its own first (.new), so a problem while copying leaves the
-# installed program as it was. Then the old files go aside (.old) and the new ones take their place,
-# by renaming; when that fails (a file in use), the old ones go back. The Windows 11 folder stays.
+# installed program as it was. Then all the old files go aside (.old), and the new ones take their
+# place, by renaming; when that fails (a file in use), they go back the same way, and .old keeps what
+# could not go back. The Windows 11 folder stays.
 function Copy-QacProgramFiles([string]$Source, [string]$Install) {
     [void][IO.Directory]::CreateDirectory($Install)
     $new = Join-Path $Install '.new'
     $old = Join-Path $Install '.old'
     # ('app' and 'lib' are folders of earlier versions.)
-    $parts = 'app', 'lib', 'collect', 'qac', 'qac.ico', $script:QacExeName, $script:QacUninstallExeName
+    $parts = 'app', 'lib', 'collect', 'qac', 'qac.ico', 'LICENSE.txt', $script:QacExeName, $script:QacUninstallExeName
     try {
-        foreach ($d in $new, $old) { Remove-QacTree $d }   # left by an install that was cut off
+        # Left by an install that was cut off, or that could not put them back: old files with nothing in their place.
+        foreach ($n in $parts) { if ((Test-QacExists (Join-Path $old $n)) -and -not (Test-QacExists (Join-Path $Install $n))) { Move-QacItem (Join-Path $old $n) (Join-Path $Install $n) } }
+        Remove-QacTree $new
         Copy-QacNewFiles $Source $new
+        Remove-QacTree $old
         [void][IO.Directory]::CreateDirectory($old)
+        $placed = @()
+        $whole = $true
         try {
-            foreach ($n in $parts) {
-                if (Test-QacExists (Join-Path $Install $n)) { Move-QacItem (Join-Path $Install $n) (Join-Path $old $n) }
-                if (Test-QacExists (Join-Path $new $n)) { Move-QacItem (Join-Path $new $n) (Join-Path $Install $n) }
-            }
+            foreach ($n in $parts) { if (Test-QacExists (Join-Path $Install $n)) { Move-QacItem (Join-Path $Install $n) (Join-Path $old $n) } }
+            foreach ($n in $parts) { if (Test-QacExists (Join-Path $new $n)) { Move-QacItem (Join-Path $new $n) (Join-Path $Install $n); $placed += $n } }
         } catch {
             $why = $_
             foreach ($n in $parts) {
-                if (-not (Test-QacExists (Join-Path $old $n))) { continue }
-                try { Remove-QacTree (Join-Path $Install $n); Move-QacItem (Join-Path $old $n) (Join-Path $Install $n) } catch { }
+                try {
+                    if ($placed -contains $n) { Move-QacItem (Join-Path $Install $n) (Join-Path $new $n) 30 }
+                    if (Test-QacExists (Join-Path $old $n)) { Move-QacItem (Join-Path $old $n) (Join-Path $Install $n) 30 }
+                } catch { $whole = $false }
             }
             throw $why
-        }
+        } finally { if ($whole) { try { Remove-QacTree $old } catch { } } }
     } finally {
-        # (.old goes too: its files are back in place, or no longer needed.)
-        foreach ($d in $new, $old) { try { Remove-QacTree $d } catch { } }
+        try { Remove-QacTree $new } catch { }
+        # (a first install that failed)
+        try { if (-not [IO.Directory]::GetFileSystemEntries($Install)) { [IO.Directory]::Delete($Install) } } catch { }
     }
 }
 
@@ -458,6 +465,7 @@ function Copy-QacNewFiles([string]$Source, [string]$Install) {
     Copy-QacFile $f.Exe (Join-Path $Install $script:QacExeName)
     Copy-QacFile $f.UninstallExe (Join-Path $Install $script:QacUninstallExeName)
     if ($f.Icon) { Copy-QacFile $f.Icon (Join-Path $Install 'qac.ico') }
+    Copy-QacFile (Join-Path $Source 'LICENSE.txt') (Join-Path $Install 'LICENSE.txt')
     $col = Join-Path $Install 'collect'
     foreach ($c in 'Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json') {
         $src = Join-Path $Source "collect\$c"
@@ -573,14 +581,15 @@ function New-QacSecurity([bool]$IsDirectory, [string]$Users, [bool]$Inherit) {
 }
 
 # $true when the permissions of a folder or file are what this installer would have set: nobody but
-# Administrators, SYSTEM (and, in a test, the person running it) can change it, and Users only read.
+# Administrators, SYSTEM (and, in a test, the person running it) can change it, and Users only read (and
+# start what is in it).
 function Test-QacAclSafe([string]$Path, [bool]$IsDirectory) {
     try {
         if ($IsDirectory) { $acl = (New-Object IO.DirectoryInfo($Path)).GetAccessControl() } else { $acl = (New-Object IO.FileInfo($Path)).GetAccessControl() }
         if (-not $acl.AreAccessRulesProtected) { return $false }
         $me = $null
         if (-not (Test-QacAdmin)) { $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
-        $readOnly = [int][Security.AccessControl.FileSystemRights]'ReadData, ReadExtendedAttributes, ReadAttributes, ReadPermissions, Synchronize'
+        $readOnly = [int][Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize'
         foreach ($r in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
             if ($r.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
             $sid = $r.IdentityReference.Value
@@ -795,8 +804,8 @@ function Get-QacShortcutAppId {
 function Get-QacFolderKb([string]$Path) {
     $n = [long]0
     foreach ($f in (Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue)) {
-        # The Windows 11 files are not part of the app's size.
-        if ($f.FullName -like (Join-Path $Path 'Windows 11\*')) { continue }
+        # The Windows 11 files, and what a copy of them that was cut off left, are not part of the app's size.
+        if ($f.FullName -like (Join-Path $Path 'Windows 11*\*')) { continue }
         $n += $f.Length
     }
     return [int]([Math]::Ceiling($n / 1KB))
@@ -986,6 +995,7 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     if ((Get-QacFreeBytes $p.Install) -lt 50MB) { throw ('There is not enough room on this computer: ' + $script:QacDisplayName + ' needs about 50 MB. Free up some space, then try again.') }
 
     Step 10 'Setting up the folder for your checks'
+    $hadData = Test-QacExists $p.Data
     $moved = $null
     try { $moved = Move-QacOldData $p }
     catch { throw ('Your past checks could not be moved from the earlier version''s folder, because a file in it is in use. Nothing was changed. Restart the computer, then run the installer again.') }
@@ -997,9 +1007,11 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
         try { Copy-QacProgramFiles $Source $p.Install }
         catch { throw ('The program files could not be copied. ' + (Get-QacWhy $_)) }
     } catch {
-        # The earlier program is still there: it gets its past checks back.
+        # The earlier program is still there: it gets its past checks back. The empty folder that a first
+        # install made for them goes.
         $why = $_
         if ($moved) { try { Move-QacItem $p.Data $moved } catch { } }
+        elseif (-not $hadData -and (Test-QacFolderTrusted $p.Data (Get-QacTrustedOwners))) { try { Remove-QacTree $p.Data } catch { } }
         throw $why
     }
 
@@ -1028,25 +1040,26 @@ function Invoke-QacInstall([string]$Source, [bool]$CopyWindows11 = $false, [scri
     $part = $dest + '.part'
     try { Remove-QacTree $part } catch { }
     if ($CopyWindows11 -and (Test-QacWindows10)) {
-        $w = Find-QacWindows11 $near
-        $have = [long]0
-        try { if (Test-Path -LiteralPath $dest) { $have = Measure-QacWindows11 $dest } } catch { }
-        if (-not $w) {
-            $warnings.Add('The Windows 11 files were not found next to the installer, so they were not copied.')
-        } elseif ($have -ge $w.Bytes) {
-            $warnings.Add('The Windows 11 files were already on this computer, so they were not copied again.')
-        } elseif ((Get-QacFreeBytes $p.Install) -lt ($w.Bytes + 1GB)) {
-            $warnings.Add('There was not enough room on this computer for the Windows 11 files (' + (Format-QacSize $w.Bytes) + '), so they were not copied.')
-        } else {
-            Step 75 ('Copying the Windows 11 files (' + (Format-QacSize $w.Bytes) + '). This can take a while')
-            $total = [Math]::Max(1, $w.Bytes)
-            $onBytes = { param($b) $pct = 75 + [int](20 * $b / $total); Step $pct ('Copying the Windows 11 files (' + (Format-QacSize $b) + ' of ' + (Format-QacSize $total) + ')') }
-            try {
+        # (The program is installed by now: a problem here is only something to know.)
+        try {
+            $w = Find-QacWindows11 $near
+            $have = [long]0
+            try { if (Test-Path -LiteralPath $dest) { $have = Measure-QacWindows11 $dest } } catch { }
+            if (-not $w) {
+                $warnings.Add('The Windows 11 files were not found next to the installer, so they were not copied.')
+            } elseif ($have -ge $w.Bytes) {
+                $warnings.Add('The Windows 11 files were already on this computer, so they were not copied again.')
+            } elseif ((Get-QacFreeBytes $p.Install) -lt ($w.Bytes + 1GB)) {
+                $warnings.Add('There was not enough room on this computer for the Windows 11 files (' + (Format-QacSize $w.Bytes) + '), so they were not copied.')
+            } else {
+                Step 75 ('Copying the Windows 11 files (' + (Format-QacSize $w.Bytes) + '). This can take a while')
+                $total = $w.Bytes
+                $onBytes = { param($b) $pct = 75 + [int](20 * $b / $total); Step $pct ('Copying the Windows 11 files (' + (Format-QacSize $b) + ' of ' + (Format-QacSize $total) + ')') }
                 if (Copy-QacBig $w.Dir $part $onBytes $Stop) { Remove-QacTree $dest; Move-QacItem $part $dest }
-                else { $warnings.Add('You stopped the copying of the Windows 11 files, so they are not on this computer.') }
-            } catch { $warnings.Add('The Windows 11 files could not be copied. Run the installer again to try once more.') }
-            try { Remove-QacTree $part } catch { }
-        }
+                else { $warnings.Add('You stopped the copying, so the Windows 11 files next to the installer were not copied.') }
+            }
+        } catch { $warnings.Add('The Windows 11 files could not be copied. Run the installer again to try once more.') }
+        try { Remove-QacTree $part } catch { }
     }
 
     Step 100 'Done'
@@ -1103,6 +1116,16 @@ function Invoke-QacUninstall([bool]$KeepChecks, [scriptblock]$Report = $null) {
                 else { $warnings.Add('An earlier version''s folder was left as it is, because others can change it: ' + $o.Data + '.') }
             } catch { $left = $true; $warnings.Add('Some of an earlier version''s saved settings could not be removed from ' + $o.Data + '.') }
         }
+    }
+    # What the updates from the PC's maker left beside the data folder (the packages they downloaded):
+    # the same care, and one that others can change is left as it is.
+    foreach ($n in 'QacCoreLenovo', 'QacCoreDell', 'QacCoreHP') {
+        $d = Join-Path ([IO.Path]::GetDirectoryName($p.Data)) $n
+        try {
+            if (-not (Test-QacExists $d)) { continue }
+            if (([IO.File]::GetAttributes($d) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Remove-QacLink $d }
+            elseif ((Test-QacFolderTrusted $d (Get-QacTrustedOwners)) -and (Test-QacAclSafe $d $true)) { Remove-QacTree $d }
+        } catch { $left = $true; $warnings.Add('Some of the downloaded updates could not be removed from ' + $d + '.') }
     }
     Step 80 'Removing its saved settings'
     try {

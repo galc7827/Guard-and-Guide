@@ -11,7 +11,8 @@
  *   node tools/set-version.js --check  only check that every place has the version in VERSION
  *
  * The release date shown in each app's About is written too: the date of the version's heading in
- * CHANGELOG.md ("## 1.7.0 - 2026-12-20"), or today for a new version that has no notes yet.
+ * CHANGELOG.md ("## 1.7.0 - 2026-12-20"), or today for a new version that has no notes yet. So is its
+ * year, in the copyright line of the Mac installer (apps/mac/build-app.sh puts it in the Mac app).
  *
  * After a new version: add its notes at the top of CHANGELOG.md, rebuild the programs
  * (tools\qac-launcher\build.ps1, then tools\qac-installer\build.ps1 on Windows;
@@ -49,10 +50,14 @@ const PLACES = [
   ['README.md', /\*\*Install Guard and Guide for Mac ([0-9.]+)\.zip\*\*/]
 ];
 
-// Every place the release date is written (YYYY-MM-DD), the same way.
+// Every place the release date is written (YYYY-MM-DD), or only its year, the same way.
+const year = (d) => d.slice(0, 4);
 const DATE_PLACES = [
+  ['apps/install/Install Guard & Guide.app/Contents/Info.plist', /<string>Copyright \(c\) (\d{4}) Craft and Logic Studio\b/, year],
   ['apps/windows/QacCommon.ps1', /^\$script:QacReleaseDate = '([^']*)'$/m],
-  ['apps/mac/src/Qac.h', /^#define QAC_RELEASE_DATE @"([^"]*)"/m]
+  ['apps/mac/src/Qac.h', /^#define QAC_RELEASE_DATE @"([^"]*)"/m],
+  ['tools/qac-installer/Installer.cs', /^\[assembly: AssemblyCopyright\("Copyright \(c\) (\d{4}) /m, year],
+  ['tools/qac-launcher/QacLauncher.cs', /^\[assembly: AssemblyCopyright\("Copyright \(c\) (\d{4}) /m, year]
 ];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -79,7 +84,7 @@ function readVersion() {
 // [{ file, want, found }] for every place.
 function survey(version, date) {
   const places = PLACES.map((p) => [p[0], p[1], p[2], version]);
-  if (date) for (const [file, re] of DATE_PLACES) places.push([file, re, null, date]);
+  if (date) for (const [file, re, form] of DATE_PLACES) places.push([file, re, form, date]);
   return places.map(([file, re, form, value]) => {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
     const all = text.match(new RegExp(re.source, re.flags.replace('g', '') + 'g')) || [];

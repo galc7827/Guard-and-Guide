@@ -64,9 +64,10 @@ try {
     [AppContext]::SetSwitch('Switch.System.Windows.DoNotScaleForDpiChanges', $false)
     [void][QacApp.Taskbar]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
 } catch {}
-# A screen reader hears what the window says by itself (Invoke-QacSay) only with WPF's newer accessibility
-# features, which are off in a PowerShell program unless asked for before WPF loads.
-try { [AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures', $false) } catch {}
+# A screen reader hears what the window says by itself (Invoke-QacSay), and is not given what is hidden (another
+# page, a closed part of the report), only with WPF's newer accessibility features. All three sets are off in a
+# PowerShell program unless asked for before WPF loads.
+try { foreach ($n in '', '.2', '.3') { [AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures' + $n, $false) } } catch {}
 # This file's own settings are kept in $script:Q before the update script is dot-sourced (at the
 # bottom, in this scope): it has parameters with the same names as some of ours.
 # A part that is missing or damaged, or a PC that does not let the app run: it ends here, and the program that
@@ -274,6 +275,7 @@ function Show-QacDialog([string]$Title, [string]$Text, [string]$YesText, [string
     if ($NoText) { $S.DlgNo.Content = $NoText; $S.DlgNo.Visibility = 'Visible' } else { $S.DlgNo.Visibility = 'Collapsed' }
     $S.dialogYes = $OnYes
     $S.Overlay.Visibility = 'Visible'
+    if ($S.DlgScroll) { $S.DlgScroll.ScrollToTop() }
     # (A screen reader says the question with the button.)
     [Windows.Automation.AutomationProperties]::SetHelpText($S.DlgYes, $Title + "`n" + $Text)
     [void]$S.DlgYes.Focus()
@@ -286,6 +288,10 @@ function Show-QacAbout {
     $S = $script:QS
     $S.AboutVersion.Text = Get-QacVersionLine
     $S.AboutOverlay.Visibility = 'Visible'
+    # (It opens at its first line, and a screen reader says its words with the button.)
+    $words = $S.AboutVersion.Parent
+    $words.Parent.ScrollToTop()
+    [Windows.Automation.AutomationProperties]::SetHelpText($S.BtnAboutClose, (@($words.Children | Where-Object { $_ -is [Windows.Controls.TextBlock] } | ForEach-Object { $_.Text }) -join "`n"))
     [void]$S.BtnAboutClose.Focus()
 }
 
@@ -405,6 +411,8 @@ function Set-QacFocus($To) {
     if ($S.Overlay.Visibility -eq 'Visible') { return }
     $at = [Windows.Input.Keyboard]::FocusedElement
     if ($at -is [Windows.UIElement] -and $at.IsVisible -and ($S.SidebarGrid.IsAncestorOf($at) -or $To.IsAncestorOf($at))) { return }
+    # (The update screens cannot take it while they are greyed: then their item in the sidebar.)
+    if (-not $To.IsEnabled) { $To = $S.NavUpdates }
     [void]$To.Focus()
 }
 
@@ -432,9 +440,9 @@ function Invoke-QacNav([string]$Name) {
     if ($Name -eq 'overview' -and $S.checking) { Show-Page 'checking'; return }
     # A check that went wrong while another page was being looked at: Overview shows that, once.
     if ($Name -eq 'overview' -and $S.errorUnseen) { $S.errorUnseen = $false; Show-Page 'checking'; return }
-    # Checking always comes before updating (Start-QacCheckThenUpdate). Pressed again on its own page:
-    # another try, when they could not open.
-    if ($Name -eq 'updates' -and $S.page -ne 'updates') { Start-QacCheckThenUpdate 'updates'; return }
+    # Checking always comes before updating (Start-QacCheckThenUpdate). Pressed again on its own page, a list
+    # made in the last hour stays (Start-QacUpdates looks once more when looking failed).
+    if ($Name -eq 'updates' -and -not ($S.page -eq 'updates' -and (Test-QacUpdatesFresh))) { Start-QacCheckThenUpdate 'updates'; return }
     if ($Name -eq 'updates') { Start-QacUpdates; return }
     # The page already shown: Overview and History are drawn again (from one past check, History
     # goes back to the list), and so is Scam safety (from a lesson back to the list); the others stay
@@ -472,7 +480,9 @@ $script:QacModelCache = [hashtable]::Synchronized(@{})
 # Get-QacReportModel (QacEngine.ps1). It throws when the report cannot be made; the callers say so.
 function Get-QacModelFor($Checks, $Updates) {
     if (@($Checks).Count -eq 0) { return $null }
-    return (Get-QacReportModel -Checks @($Checks) -Updates @($Updates) -Options @{ Cache = $script:QacModelCache })
+    $m = Get-QacReportModel -Checks @($Checks) -Updates @($Updates) -Options @{ Cache = $script:QacModelCache }
+    Hide-QacRestart $m $Updates
+    return $m
 }
 
 # Reads the saved checks and update runs again and makes the report. A second runspace of this
@@ -512,7 +522,7 @@ $script:QacReportWork = {
     $saved = @(Get-QacCheckList $Paths).Count
     foreach ($most in 2, $script:QacMostChecks) {
         $r = @{ checks = @(Get-QacChecks $Paths $most); updates = $runs; model = $null; failed = $false; cut = ($saved -gt $most); all = ($most -gt 2 -or $saved -le 2) }
-        if ($r.checks.Count) { try { $r.model = Get-QacReportModel -Checks $r.checks -Updates $runs -Options @{ Cache = $Cache } } catch {}; $r.failed = ($null -eq $r.model.score) }
+        if ($r.checks.Count) { try { $r.model = Get-QacReportModel -Checks $r.checks -Updates $runs -Options @{ Cache = $Cache }; Hide-QacRestart $r.model $runs } catch {}; $r.failed = ($null -eq $r.model.score) }
         $Out.report = $r
         if ($r.all) { return }
         # The older checks can wait: the rest of the computer goes first.
@@ -620,7 +630,8 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
         # Continue to updates (on the report of the check that Start just made): the updates, never
         # another check, however long the person read the report.
         'next' { if (-not $S.checking) { Show-Page 'updates' } }
-        'report' { Invoke-QacNav 'overview' }
+        # (While a check runs, the sidebar's Last report shows the check: this button still opens the report.)
+        'report' { if ($S.checking) { Show-Page 'overview' } else { Invoke-QacNav 'overview' } }
         'score' { Show-QacDialog 'How the score works' ($script:QacScoreWords[0..1] -join "`n`n") 'Close' '' $null 'score' }
         'page' { if (@('lessons', 'passwords', 'ai') -contains $Arg) { Show-Page $Arg } }
         'history' { Show-Page 'history' }
@@ -641,7 +652,13 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
             # Notepad from Windows' own folder. It runs as administrator, as this window does: the
             # log is in the data folder, which only administrators can read.
             $p = Get-QacUpdateLogPath $Arg
-            if ($p) { try { Start-Process -FilePath ([IO.Path]::Combine([Environment]::SystemDirectory, 'notepad.exe')) -ArgumentList ('"' + $p + '"') } catch {} }
+            if (-not $p) { return }
+            try {
+                # (Started directly: Start-Process goes by Windows' file types, which any program can change.)
+                $start = New-Object Diagnostics.ProcessStartInfo ([IO.Path]::Combine([Environment]::SystemDirectory, 'notepad.exe')), ('"' + $p + '"')
+                $start.UseShellExecute = $false
+                [void][Diagnostics.Process]::Start($start)
+            } catch {}
         }
         'printReport' { [void](Save-QacReportFile $S.model $true) }
         'saveReport' {
@@ -653,6 +670,20 @@ function Invoke-QacAction([string]$Action, [string]$Arg) {
 }
 
 function Get-QacDownloadsFolder {
+    # With a separate administrator account, this app runs as that account on the person's desktop
+    # (Explorer is theirs): their Downloads, not the administrator's.
+    try {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+        $desktop = Get-Process explorer -IncludeUserName -ErrorAction Stop | Where-Object { $_.SessionId -eq $session -and $_.UserName -ne $me } | Select-Object -First 1
+        $sid = ([Security.Principal.NTAccount]$desktop.UserName).Translate([Security.Principal.SecurityIdentifier]).Value
+        $user = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+        # Where they moved it, read as it is written: %USERPROFILE% in it is theirs, not this account's.
+        $moved = ''
+        try { $moved = (Get-Item "Registry::HKEY_USERS\$sid\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders").GetValue('{374DE290-123F-4565-9164-39C4925E467B}', '', 'DoNotExpandEnvironmentNames').Replace('%USERPROFILE%', $user) } catch {}
+        # (Never a folder on a server: this account would sign in to it.)
+        foreach ($theirs in $moved, [IO.Path]::Combine($user, 'Downloads')) { if ($theirs -match '^[A-Za-z]:\\' -and [IO.Directory]::Exists($theirs)) { return $theirs } }
+    } catch {}
     # FOLDERID_Downloads follows the user's redirected or renamed Downloads folder.
     $id = [Guid]'374DE290-123F-4565-9164-39C4925E467B'
     [string]$folder = ''
@@ -680,7 +711,13 @@ function Save-QacReportFile($Model, [bool]$Print = $false) {
     try {
         $dlg = New-QacReportDialog $Model $Print
         if ($dlg.ShowDialog($S.win) -ne $true) { return $false }
-        Write-QacReportPdf $Model $dlg.FileName
+        if ([IO.Path]::GetExtension($dlg.FileName) -ine '.pdf') {
+            Show-QacDialog 'The report could not be saved' 'Choose a file name ending in .pdf. Then try again.' 'OK' ''
+            return $false
+        }
+        # (On an old computer it takes a few seconds.)
+        [Windows.Input.Mouse]::OverrideCursor = [Windows.Input.Cursors]::Wait
+        try { Write-QacReportPdf $Model $dlg.FileName } finally { [Windows.Input.Mouse]::OverrideCursor = $null }
         if ($Print) {
             try {
                 # Use the desktop shell to open only the PDF just saved, with no print job sent.
@@ -701,7 +738,7 @@ function Save-QacReportFile($Model, [bool]$Print = $false) {
         }
         return $true
     } catch {
-        Show-QacDialog 'The report could not be saved' (Add-QacDetails 'Choose another folder and try again.' $_.Exception.Message) 'OK' ''
+        Show-QacDialog 'The report could not be saved' (Add-QacDetails 'Close the report if it is open, or choose another folder. Then try again.' $_.Exception.Message) 'OK' ''
         return $false
     }
 }
@@ -716,13 +753,23 @@ function Save-QacReportFile($Model, [bool]$Print = $false) {
 # was checked in the last hour.
 function Start-QacCheckThenUpdate([string]$Nav = 'home') {
     $S = $script:QS
-    if ($S.updateBusy -or ($S.updatesStarted -and $script:UW.finished) -or $S.checking -or (Test-QacCheckedLately)) { Show-Page 'updates'; return }
-    # The updates found after an older check may not be the right ones any more.
-    Clear-QacUpdates
+    if ($S.updateBusy -or ($S.updatesStarted -and $script:UW.finished)) { Show-Page 'updates'; return }
+    $lately = ($S.checking -or (Test-QacCheckedLately))
+    # Updates found after an older check, or more than an hour ago, may not be the right ones any more.
+    if (-not $lately -or -not (Test-QacUpdatesFresh)) { Clear-QacUpdates }
+    if ($lately) { Show-Page 'updates'; return }
     $S.thenUpdate = $true
     $S.thenUpdateNav = $Nav
+    # The report, with its score, comes before the updates after Start, and after the first check ever.
+    $S.scoreFirst = ($Nav -eq 'home' -or -not @(Get-QacCheckList $S.paths).Count)
     Start-QacCheck $false
     if (-not $S.checking) { $S.thenUpdate = $false }
+}
+
+# True when the update screens were opened less than an hour ago.
+function Test-QacUpdatesFresh {
+    $S = $script:QS
+    return ($S.updatesStarted -and ((Get-Date) - $S.updatesAt).TotalMinutes -lt 60)
 }
 
 # True when the newest saved check is less than an hour old.
@@ -774,7 +821,7 @@ function Start-QacCheck([bool]$Again) {
     Set-BigIcon $S.BigIcon 'running'
     if ($Again) { $S.ChkTitle.Text = 'Checking your computer again' } else { $S.ChkTitle.Text = 'Checking your computer' }
     $S.ChkSub.Text = 'This usually takes a few minutes. Nothing on your computer is changed, and you can keep using it.'
-    if ($S.thenUpdate -and ($S.thenUpdateNav -eq 'home' -or $null -eq $S.model.score)) { $S.ChkSub.Text = 'Step 1 of 2: when the check is done, you see your score, then the updates. ' + $S.ChkSub.Text }
+    if ($S.thenUpdate -and $S.scoreFirst) { $S.ChkSub.Text = 'Step 1 of 2: when the check is done, you see your score, then the updates. ' + $S.ChkSub.Text }
     elseif ($S.thenUpdate) { $S.ChkSub.Text = 'Step 1 of 2: when the check is done, the updates open. ' + $S.ChkSub.Text }
     Invoke-QacSay ($S.ChkTitle.Text + '. ' + $S.ChkSub.Text)
     $S.groupState = @()
@@ -866,9 +913,8 @@ function Complete-QacCheck {
     # Updates, Settings) is left there.
     $onCheck = ($S.page -eq 'checking')
     # A check started by Start (or Update now, or Updates) goes on to the updates; after Start, the
-    # report comes first, with its score and "Continue to updates".
+    # report comes first, with its score and "Continue to updates" (not when they open at once, on their page).
     $then = [bool]$S.thenUpdate
-    $fromStart = ("$($S.thenUpdateNav)" -eq 'home' -or $null -eq $S.model.score)
     $S.thenUpdate = $false
     if ($c.stopped) {
         try { $dir = [IO.Path]::GetDirectoryName($c.file); if ([IO.Directory]::Exists($dir) -and @([IO.Directory]::GetFileSystemEntries($dir)).Count -eq 0) { [IO.Directory]::Delete($dir) } } catch {}
@@ -880,8 +926,8 @@ function Complete-QacCheck {
         if ($S.autoClose) { $S.closing = $true; $S.win.Close(); return }
         # The page it goes on to, or the one being looked at, shows the new report when it is ready.
         Update-QacData
-        $S.nextUpdates = ($then -and $fromStart)
-        if ($onCheck) { Show-Page $(if ($then -and -not $fromStart) { 'updates' } else { 'overview' }) }
+        $S.nextUpdates = ($then -and $S.scoreFirst -and $S.page -ne 'updates')
+        if ($onCheck) { Show-Page $(if ($then -and -not $S.scoreFirst) { 'updates' } else { 'overview' }) }
         elseif ($S.page -eq 'updates' -and -not $S.updatesStarted) { Start-QacUpdates }
         else { Show-QacCheckNote 'Your check is done.' 'See your report' }
         return
@@ -1003,16 +1049,17 @@ function Show-UpdatesNote([string]$Title, [string]$Text, [bool]$Again = $false) 
     }
     [void]$g.Children.Add($sp)
     $S.UpdatesHost.Content = $g
+    Invoke-QacSay ($Title + '. ' + $Text)
 }
 
 # While a check runs, updates cannot start: the update screens are greyed, with a note saying why
-# (before they are opened, Start-QacUpdates says it instead). And a check never starts while
-# updates run (Start-QacCheck).
+# (before they are opened, Start-QacUpdates says it instead, on a page that still takes the keyboard).
+# And a check never starts while updates run (Start-QacCheck).
 function Set-QacUpdatesLock {
     $S = $script:QS
-    $lock = [bool]$S.checking
+    $lock = ([bool]$S.checking -and [bool]$S.updatesStarted)
     $S.UpdatesHost.IsEnabled = -not $lock
-    $S.UpdatesLock.Visibility = $(if ($lock -and $S.updatesStarted) { 'Visible' } else { 'Collapsed' })
+    $S.UpdatesLock.Visibility = $(if ($lock) { 'Visible' } else { 'Collapsed' })
 }
 
 # Opening the Updates page builds the update screens inside it (once per run). The update
@@ -1024,7 +1071,7 @@ function Start-QacUpdates {
     # Show-EmbedLoading in UpdateWindow.ps1: then this looks once more.)
     $E = $script:UWE
     if ($S.updatesStarted -and $E -and $E.timer -and -not $E.timer.IsEnabled -and $S.UpdatesHost.Content -eq $E.loading) { Clear-QacUpdates }
-    if ($S.updatesStarted) { return }
+    if ($S.updatesStarted) { if ($S.checking) { Invoke-QacSay $S.UpdatesLock.Child.Text }; return }
     if ($S.checking) {
         Show-UpdatesNote 'Your computer is being checked' 'Updates can start when the check has finished.'
         return
@@ -1045,7 +1092,7 @@ function Start-QacUpdates {
         Show-UpdatesNote 'Updates could not open' $problem
         return
     }
-    $S.updatesStarted = $true
+    $S.updatesStarted = $true; $S.updatesAt = Get-Date
     Set-QacUpdatesLock
     $S.wantUpdates = $true
     $S.frame.Continue = $false
@@ -1063,6 +1110,7 @@ function Clear-QacUpdates {
     try { $script:UWE.timer.Stop() } catch {}
     $S.UpdatesHost.Content = $null
     $S.updatesStarted = $false
+    Set-QacUpdatesLock
 }
 
 # While updates run, Windows asks before it shuts down or restarts. (The update run keeps the computer awake.)
@@ -1244,8 +1292,8 @@ function Update-QacSidebarFit {
     $S = $script:QS
     if (-not $S -or -not $S.NavList -or -not $S.SidebarGrid) { return }
     $contact = [bool]"$($S.contactText)"
-    # Short: the list would not fit with its full spacing (sooner with the card under it).
-    $tight = ($S.win.ActualHeight -gt 0 -and $S.win.ActualHeight / [Math]::Max(1.0, $S.scale) -lt $(if ($contact) { 770 } else { 690 }))
+    # Short: the list would not fit with its full spacing (sooner with the card under it, by the card's height).
+    $tight = ($S.win.ActualHeight -gt 0 -and $S.win.ActualHeight / [Math]::Max(1.0, $S.scale) -lt $(if ($contact) { 710 + [Math]::Max(93, $S.ContactCard.ActualHeight) } else { 694 }))
     $lw = $(if ($S.Root) { $S.Root.ActualWidth } else { 0 })
     $rail = ($lw -gt 0 -and $lw -lt 960)
     $key = "$tight/$rail/$contact"
@@ -1381,7 +1429,7 @@ function Update-QacScale {
 function Initialize-QacWindow {
     $win = [Windows.Markup.XamlReader]::Parse($script:QacXaml)
     $paths = $script:Paths
-    $S = @{ win = $win; paths = $paths; page = 'home'; thenUpdate = $false; thenUpdateNav = ''; nextUpdates = $false; checking = $false; updateBusy = $false; updatesStarted = $false; wantUpdates = $false
+    $S = @{ win = $win; paths = $paths; page = 'home'; thenUpdate = $false; thenUpdateNav = ''; scoreFirst = $false; nextUpdates = $false; checking = $false; updateBusy = $false; updatesStarted = $false; wantUpdates = $false
             data = $null; model = $null; detailModel = $null; frac = 0.0; closing = $false; exit = $false; navQuiet = $false; quiet = $false
             frame = $null; child = $null; dialogYes = $null; dialogMode = ''; autoOk = $false; autoClose = $false; previewHold = $false
             settings = (Read-QacSettings $paths); fit = 1.0; textSize = 1.0; scale = 1.0 }
@@ -1393,7 +1441,7 @@ function Initialize-QacWindow {
             'CheckScreen', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'OverallBox', 'OverallFill', 'OverallText', 'ListCard', 'ListRows', 'BtnStop', 'BtnRetry',
             'CheckNote', 'CheckNoteText', 'BtnCheckNote', 'UpdatesBorder', 'UpdatesHost', 'SettingsScreen', 'ReminderBox', 'DayRow', 'EveryBox', 'DayOnText', 'DayBox', 'WeekdayBox', 'ReminderNote', 'BtnSave', 'SaveNote', 'AboutName', 'AboutFolder', 'BtnAbout', 'AboutOverlay', 'AboutVersion', 'BtnAboutClose',
             'ContactNameBox', 'ContactEmailBox', 'BtnContactSave', 'BtnContactRemove', 'ContactNote',
-            'Overlay', 'DlgTitle', 'DlgText', 'GradeScale', 'DlgNo', 'DlgYes', 'BtnBackReport', 'UpdatesLock')) {
+            'Overlay', 'DlgTitle', 'DlgScroll', 'DlgText', 'GradeScale', 'DlgNo', 'DlgYes', 'BtnBackReport', 'UpdatesLock')) {
         $S[$n] = $win.FindName($n)
     }
     $icon = Get-QacFrame $paths.Icon 32
@@ -1416,6 +1464,7 @@ function Initialize-QacWindow {
     $win.Add_SizeChanged({ Update-QacScale; Update-QacSidebarFit })
     # The page's width (its own units: on a short screen it is drawn a touch smaller) decides the rail.
     $S.Root.Add_SizeChanged({ Update-QacSidebarFit })
+    $S.ContactCard.Add_SizeChanged({ Update-QacSidebarFit })
     # The check page keeps the part being checked in view, but never fights the person's scrolling.
     $S.checkFollow = New-QacFollow $S.CheckScreen
     # With the keyboard, the "Need a hand?" sign's words show while it has the focus.
@@ -1638,23 +1687,20 @@ function Save-QacPictureSoon {
 
 function Save-QacPicture {
     $S = $script:QS
-    $S.win.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Background)
-    if (-not (Test-QacMotion)) { Set-Bar $S.frac $true }
-    $S.win.UpdateLayout()
     $root = $S.win.Content
     # On a short screen the page is drawn a touch smaller (its LayoutTransform): the picture is the
     # window's size, not the page's own.
     $sc = 1.0
     if ($root.LayoutTransform -is [Windows.Media.ScaleTransform]) { $sc = $root.LayoutTransform.ScaleY }
-    $w = [int][Math]::Round($root.ActualWidth * $sc); $h = [int][Math]::Round($root.ActualHeight * $sc)
-    # A picture taller than the screen (QAC_PREVIEW_SIZE): Windows keeps the window to the screen,
-    # so the page is laid out again at the size asked for, just for the picture.
-    if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$' -and [int]$Matches[2] -gt $h) {
-        $h = [int]$Matches[2]
-        $root.Measure((New-Object Windows.Size($w, $h)))
-        # (No layout pass after this: the window would put the page back to its own size.)
-        $root.Arrange((New-Object Windows.Rect(0, 0, $w, $h)))
+    # A picture wider or taller than the screen (QAC_PREVIEW_SIZE): Windows keeps the window to the screen,
+    # so the page is laid out past the window's edges, at the size asked for, just for the picture.
+    if ($env:QAC_PREVIEW_SIZE -match '^(\d+)x(\d+)$') {
+        $root.Margin = New-Object Windows.Thickness(0, 0, [Math]::Min(0, $S.win.ActualWidth - [int]$Matches[1]), [Math]::Min(0, $root.ActualHeight * $sc - [int]$Matches[2]))
     }
+    $S.win.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Background)
+    if (-not (Test-QacMotion)) { Set-Bar $S.frac $true }
+    $S.win.UpdateLayout()
+    $w = [int][Math]::Round($root.ActualWidth * $sc); $h = [int][Math]::Round($root.ActualHeight * $sc)
     $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
     $bmp.Render($root)
     $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder
@@ -1705,6 +1751,7 @@ while (-not $script:QS.exit) {
             # What the last check found about Windows support and Windows 11, so the Updates page says the same as the report.
             $ua.WindowsSupport = Get-QacWindowsSupport $script:QS.model
             $ua.Windows11 = Get-QacWindows11 $script:QS.model
+            $ua.CheckedAt = "$($script:QS.model.lastChecked)"
             # Pictures of the update screens (never an installed copy: it takes no -Preview): sample programs, a dry run.
             $fx = "$env:QAC_PREVIEW_UPDATES"
             if ($script:Q.Preview -and $script:QS.previewUpd -and $script:QS.previewUpd -ne 'live' -and $fx -and [IO.Directory]::Exists($fx)) {

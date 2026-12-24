@@ -6,7 +6,7 @@
 $script:QacXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Guard &amp; Guide" Width="1180" Height="800" MinWidth="720" MinHeight="600"
+        Title="Guard &amp; Guide" Width="1180" Height="810" MinWidth="720" MinHeight="600"
         WindowStartupLocation="CenterScreen" Background="#F7F8FA"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="#101828"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -42,13 +42,13 @@ $script:QacXaml = @'
     </Style>
     <Style x:Key="H1" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{StaticResource Sign}"/>
-      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="FontSize" Value="34"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
     <Style x:Key="H2" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{StaticResource Sign}"/>
-      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="FontSize" Value="20"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
@@ -224,7 +224,8 @@ $script:QacXaml = @'
     <!-- The sidebar's pages: a line icon (Tag: path data in a 24 x 24 box) and the name. -->
     <Style x:Key="Nav" TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{StaticResource RingLight}"/>
+      <!-- Inside the item: the list scrolls, and would cut off a ring around it. -->
+      <Setter Property="FocusVisualStyle" Value="{StaticResource RingRow}"/>
       <!-- Enter opens a page, as Space does. -->
       <Setter Property="KeyboardNavigation.AcceptsReturn" Value="True"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
@@ -275,7 +276,6 @@ $script:QacXaml = @'
                   <Ellipse.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="1" Direction="270" Opacity="0.25"/></Ellipse.Effect>
                 </Ellipse>
               </Grid>
-              <ContentPresenter Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Background" Value="#667085"/></Trigger>
@@ -491,10 +491,17 @@ $script:QacXaml = @'
               <TextBlock x:Name="ContactEmail" FontSize="14" Foreground="#475467" Margin="0,2,0,0" TextWrapping="Wrap"/>
             </StackPanel>
           </Border>
-          <!-- In a narrow window (the sidebar a rail of icons): "Need a hand?" as a small sign, its words in a tooltip. -->
-          <Border x:Name="ContactMini" Grid.Row="2" Background="White" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="12" Width="44" Height="44" HorizontalAlignment="Center" Margin="0,0,0,12" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{StaticResource RingLight}">
-            <TextBlock Text="?" FontFamily="{StaticResource Sign}" FontWeight="Bold" FontSize="20" Foreground="#0F766E" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          </Border>
+          <!-- In a narrow window (the sidebar a rail of icons): "Need a hand?" as a small sign, its words in a tooltip.
+               (A Label: a screen reader finds it by those words. It finds no Border, and leaves out a template's "?".) -->
+          <Label x:Name="ContactMini" Grid.Row="2" Width="44" Height="44" HorizontalAlignment="Center" Margin="0,0,0,12" Visibility="Collapsed" Focusable="True" IsTabStop="True" FocusVisualStyle="{StaticResource RingLight}">
+            <Label.Template>
+              <ControlTemplate TargetType="Label">
+                <Border Background="White" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="12">
+                  <TextBlock Text="?" FontFamily="{StaticResource Sign}" FontWeight="Bold" FontSize="20" Foreground="#0F766E" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+              </ControlTemplate>
+            </Label.Template>
+          </Label>
           <StackPanel Grid.Row="3">
             <TextBlock x:Name="RailStudio" Text="Craft and Logic Studio" FontSize="12" Foreground="#667085" Margin="6,0,6,2"/>
             <TextBlock x:Name="RailVersion" FontSize="12" Foreground="#667085" Margin="6,0,6,0"/>
@@ -550,7 +557,7 @@ $script:QacXaml = @'
           <Border x:Name="UpdatesLock" DockPanel.Dock="Top" Visibility="Collapsed" Background="#FEF0C7" BorderBrush="#FEDF89" BorderThickness="0,0,0,1" Padding="24,12">
             <TextBlock Text="Your computer is being checked. Updates can start when the check has finished." FontSize="15" Foreground="#93370D" TextWrapping="Wrap"/>
           </Border>
-          <ContentControl x:Name="UpdatesHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False" FocusVisualStyle="{StaticResource RingRow}"/>
+          <UserControl x:Name="UpdatesHost" Focusable="True" FocusVisualStyle="{StaticResource RingRow}"/>
         </DockPanel>
       </Border>
 
@@ -690,14 +697,20 @@ $script:QacXaml = @'
     <!-- Settings > About: the app's name, its version and release date, and what it does. Nothing
          personal (no email, phone or web address). Close or Esc closes it. Under the questions
          (Overlay), so a question asked while it is open shows on top. In a window too short for the
-         words, they scroll and the button stays. -->
+         words, they scroll (with the arrow and page keys too) and the button stays. -->
     <Grid x:Name="AboutOverlay" Grid.ColumnSpan="2" Background="#66101828" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+      <Grid.InputBindings>
+        <KeyBinding Key="Down" Command="ScrollBar.LineDownCommand" CommandTarget="{Binding ElementName=AboutScroll}"/>
+        <KeyBinding Key="Up" Command="ScrollBar.LineUpCommand" CommandTarget="{Binding ElementName=AboutScroll}"/>
+        <KeyBinding Key="PageDown" Command="ScrollBar.PageDownCommand" CommandTarget="{Binding ElementName=AboutScroll}"/>
+        <KeyBinding Key="PageUp" Command="ScrollBar.PageUpCommand" CommandTarget="{Binding ElementName=AboutScroll}"/>
+      </Grid.InputBindings>
       <Border Background="White" CornerRadius="16" Width="440" Margin="0,16" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="28,26">
         <Border.Effect><DropShadowEffect BlurRadius="34" ShadowDepth="8" Direction="270" Opacity="0.22"/></Border.Effect>
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <!-- (A scroll bar, in a short window, stands beside the words.) -->
-          <ScrollViewer Margin="0,0,-14,0" Padding="0,0,14,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+          <ScrollViewer x:Name="AboutScroll" Margin="0,0,-14,0" Padding="0,0,14,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel>
               <Image x:Name="AboutLogo" Width="56" Height="56" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
               <TextBlock x:Name="AboutTitle" Text="Guard &amp; Guide for Windows" Style="{StaticResource H2}" FontSize="22" Margin="0,16,0,0"/>
@@ -716,15 +729,21 @@ $script:QacXaml = @'
       </Border>
     </Grid>
 
-    <!-- A question or notice (Show-QacDialog). While it is open, Tab stays inside it and Esc is its "No"
-         (or its only button). -->
+    <!-- A question or notice (Show-QacDialog). While it is open, Tab stays inside it, Esc is its "No"
+         (or its only button), and the arrow and page keys scroll its words. -->
     <Grid x:Name="Overlay" Grid.ColumnSpan="2" Background="#66101828" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+      <Grid.InputBindings>
+        <KeyBinding Key="Down" Command="ScrollBar.LineDownCommand" CommandTarget="{Binding ElementName=DlgScroll}"/>
+        <KeyBinding Key="Up" Command="ScrollBar.LineUpCommand" CommandTarget="{Binding ElementName=DlgScroll}"/>
+        <KeyBinding Key="PageDown" Command="ScrollBar.PageDownCommand" CommandTarget="{Binding ElementName=DlgScroll}"/>
+        <KeyBinding Key="PageUp" Command="ScrollBar.PageUpCommand" CommandTarget="{Binding ElementName=DlgScroll}"/>
+      </Grid.InputBindings>
       <Border Background="White" CornerRadius="16" Width="520" Margin="0,16" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="28,26">
         <Border.Effect><DropShadowEffect BlurRadius="34" ShadowDepth="8" Direction="270" Opacity="0.22"/></Border.Effect>
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <TextBlock x:Name="DlgTitle" Style="{StaticResource H2}" FontSize="22"/>
-          <ScrollViewer Grid.Row="1" Margin="0,10,-14,0" Padding="0,0,14,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+          <ScrollViewer x:Name="DlgScroll" Grid.Row="1" Margin="0,10,-14,0" Padding="0,0,14,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel>
               <TextBlock x:Name="DlgText" Style="{StaticResource Body}" Foreground="#344054"/>
               <UniformGrid x:Name="GradeScale" Columns="5" Rows="1" Margin="-3,18,-3,0" Visibility="Collapsed"/>

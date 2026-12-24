@@ -70,10 +70,15 @@ const OLD_SAMPLE = {
   'Microsoft Silverlight': ['Microsoft Silverlight', '5.1.50918.0'], 'Adobe Shockwave Player': ['Adobe Shockwave Player 12.3', '12.3.5.205'],
   'Old Java runtime': ['Java 7 Update 80', '7.0.800'], 'Python 2': ['Python 2.7.18', '2.7.18150'], 'Skype (classic)': ['Skype version 8.29', '8.29'],
   'Teams Machine-Wide Installer': ['Teams Machine-Wide Installer', '1.7.0.1864'], 'Microsoft Teams classic': ['Microsoft Teams', '1.6.00.4472'],
+  'Microsoft Office 2003 or older': ['Microsoft Office Professional Edition 2003', '11.0.8173.0'], 'Older Microsoft Visio': ['Microsoft Visio Professional 2016 - en-us', '16.0.4266.1001'],
+  'Older Microsoft Project': ['Microsoft Project Standard 2019 - en-us', '16.0.10417.20030'], 'Older Microsoft Word': ['Microsoft Word 2016 - en-us', '16.0.4266.1001'], 'Older Microsoft Excel': ['Microsoft Excel 2010', '14.0.7015.1000'],
+  'Older Microsoft PowerPoint': ['Microsoft PowerPoint 2013', '15.0.4569.1506'], 'Older Microsoft Outlook': ['Microsoft Outlook 2016 - en-us', '16.0.4266.1001'], 'Older Microsoft Access': ['Microsoft Access 2010', '14.0.7015.1000'],
+  'Microsoft Publisher': ['Microsoft Publisher 2016 - en-us', '16.0.4266.1001'],
   'Microsoft Office 2007': ['Microsoft Office Home and Student 2007', '12.0.6612.1000'], 'Microsoft Office 2010': ['Microsoft Office Home and Business 2010', '14.0.7015.1000'],
   'Microsoft Office 2013': ['Microsoft Office Professional Plus 2013', '15.0.4569.1506'], 'Microsoft Office 2016': ['Microsoft Office Home and Student 2016 - en-us', '16.0.4266.1001'],
   'Microsoft Office 2019': ['Microsoft Office Home and Student 2019 - en-us', '16.0.10417.20030'], 'Microsoft Office 2021': ['Microsoft Office Home and Business 2021 - en-us', '16.0.14332.20145'],
-  'Microsoft Office 2011 for Mac': ['Microsoft Word', '14.7.7'], 'Adobe Reader (old)': ['Adobe Reader XI (11.0.23)', '11.0.23'],
+  'Microsoft Office 2011 for Mac': ['Microsoft Word', '14.7.7'], 'Microsoft Office 2016 for Mac': ['Microsoft Word', '16.16.27'],
+  'Adobe Acrobat XI or older': ['Adobe Acrobat Pro', '11.0.23'], 'Adobe Acrobat 2020 or older': ['Adobe Acrobat', '20.005.30803'], 'Adobe Reader (old)': ['Adobe Reader XI (11.0.23)', '11.0.23'], 'Adobe Acrobat (old)': ['Adobe Acrobat XI Pro', '11.0.23'],
   'WinRAR (old version)': ['WinRAR 6.02 (64-bit)', '6.02.0'], '7-Zip (old version)': ['7-Zip 19.00 (x64)', '19.00']
 };
 // Every program the KB names: { list, label, re, name, version, verdict, def, platform }.
@@ -182,6 +187,50 @@ function kbScenarios() {
       check('2026-12-20T10:00:00Z', mutate(wPost, (s) => { s.collectedAt = '2026-12-20T10:00:00Z'; s.security.antivirus = []; s.security.defender = { antivirusEnabled: false, realtime: false }; }))], []]
   ];
 }
+// What an update run is called: [its steps as [key, state, the script's own message], its programs as [name, action, result], History's words, the lines of what was updated].
+const RUN_WORDS = [
+  [[['windows-updates', 'attention', 'Installed 2 update(s); 1 need attention. Restart, then run setup again.']], [], 'Installed Windows updates (1 thing needs attention)', ['Installed Windows updates']],
+  [[['windows-updates', 'attention', 'No update was installed. 2 update(s) did not finish downloading.'], ['office', 'failed', 'It stopped before it finished. Restart the PC, then run the update step again.']], [],
+    'Ran the updates (1 thing could not be finished, 1 thing needs attention)', []],
+  [[['office', 'done', 'Microsoft 365 installed version changed from 16.0.1.1 to 16.0.2.2. A restart is required.'], ['drivers', 'done', 'HP reports eligible installation succeeded and no BIOS, firmware, or driver recommendations remain.']], [],
+    'Updated Microsoft Office, updated drivers', ['Updated Microsoft Office', 'Updated drivers']],
+  // Only a restart is left: not something that needs attention.
+  [[['restore-point', 'done', 'Made a restore point'], ['drivers', 'attention', 'HP reports eligible SoftPaqs installed; restart is required. Recheck remaining recommendations afterward.']], [],
+    'Updated drivers', ['Made a restore point', 'Updated drivers']],
+  [[['drivers', 'attention', 'Dell update operation ended (exit 1) and requires a restart to complete. Restart, then recheck.']], [], 'Updated drivers', ['Updated drivers']],
+  [[['drivers', 'done', 'HP driver updates are installed. Restart the PC to finish them, then run the updates again to look for BIOS updates.']], [], 'Updated drivers', ['Updated drivers']],
+  // More than a restart is left; and (exit 5) an earlier restart was waiting, so nothing was installed.
+  [[['drivers', 'attention', 'Dell driver updates are installed. A BIOS or firmware update can be installed after a restart. Restart the PC, then run the updates again.']], [], 'Updated drivers (1 thing needs attention)', ['Updated drivers']],
+  [[['drivers', 'attention', 'Lenovo: 3 installed, 1 need review. Restart the PC to finish. Review: n2ixr23w.']], [], 'Updated drivers (1 thing needs attention)', ['Updated drivers']],
+  [[['drivers', 'attention', 'Dell update operation ended (exit 5) and requires a restart to complete. Restart, then recheck.']], [], 'Ran the updates (1 thing needs attention)', []],
+  [[['drivers', 'attention', 'Lenovo: 3 installed, 1 need review. Review: n2ixr23w.']], [['Zoom Workplace', 'update', 'done'], ['CCleaner', 'remove', 'failed']],
+    'Updated 1 program, updated drivers (1 thing could not be finished, 1 thing needs attention)', ['Updated Zoom Workplace', 'Updated drivers']],
+  [[['drivers', 'attention', 'Lenovo: 0 installed, 2 need review.'], ['windows-updates', 'attention', 'Windows Update could search only partly.']], [], 'Ran the updates (2 things need attention)', []],
+  // Nothing to do.
+  [[['office', 'done', 'Bypassed - Click-to-Run Office (Microsoft 365, 2021 or later) is not installed, so no Office change was needed.'], ['drivers', 'done', 'Surface drivers are serviced by the separate Windows Update step.'],
+    ['windows-updates', 'done', 'Bypassed - Windows found no updates for this PC.']], [], 'Ran the updates', []],
+  // Every part skipped: no update.
+  [[['restore-point', 'done', 'Made a restore point']], [['Git', 'update', 'skipped'], ['VLC', 'update', 'skipped']], 'Nothing was updated', ['Made a restore point']],
+  // Started or opened: the rest is done in its own window.
+  [[['win11', 'started', 'Windows 11 setup is open in its own window. Follow it to the end: it can take an hour or more, and the PC restarts during it.']], [], 'Started the Windows 11 upgrade', []],
+  [[['win11', 'failed', 'Windows 11 setup could not start.']], [], 'Ran the updates (1 thing could not be finished)', []],
+  [[['homebrew', 'done', 'Installed Homebrew 7.0.21. It keeps the apps it installs up to date.'], ['macos-updates', 'started', 'Opened Software Update in System Settings. Install the updates there; it may ask for the Mac\'s password, and the Mac may restart.'],
+    ['app-store', 'started', 'Opened the App Store\'s Updates page. Click Update All there.']], [], 'Installed Homebrew, opened Software Update, opened the App Store', ['Installed Homebrew']],
+  [[['homebrew', 'done', 'Homebrew is already on this Mac.'], ['macos-updates', 'started', 'Opened the App Store\'s Updates page, where this Mac gets macOS updates. Install them there; the Mac may restart.'],
+    ['app-store', 'started', 'Opened the App Store\'s Updates page. Click Update All there.']], [], 'Opened the App Store', []]
+];
+const runOf = (steps, programs, i) => {
+  const at = '2026-12-10T17:' + (10 + (i || 0)) + ':00Z';
+  return { startedAt: at, finishedAt: at, steps: steps.map((x) => ({ key: x[0], state: x[1], message: x[2] })), programs: programs.map((x) => ({ name: x[0], id: '', action: x[1], result: x[2], message: '' })) };
+};
+// Programs left alone before there was any update run (UpdateCore.ps1, Save-Choice).
+const CHOICES = { id: 'choices', dryRun: true, programs: [{ name: 'uTorrent', id: 'BitTorrent.uTorrent', action: 'ignore', result: 'done', message: '' }] };
+// Only choices, saved like a run (the Mac's update-mac.sh).
+const ONLY_CHOICES = { startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T16:12:00Z', steps: [], programs: [{ name: 'uTorrent', id: '', action: 'ignore', result: 'done', message: 'Ignored: not suggested again' },
+  { name: 'CCleaner', id: '', action: 'keep', result: 'done', message: 'Suggested again' }] };
+// A choice made on the report of the check of SCAN (its startedAt is that check's time), and an update run after it.
+const LATER_CHOICES = (scan) => [Object.assign({}, CHOICES, { startedAt: scan.collectedAt, finishedAt: '2026-12-20T09:00:00Z' }),
+  { startedAt: '2026-12-20T10:00:00Z', finishedAt: '2026-12-20T10:05:00Z', steps: [{ key: 'restore-point', state: 'done', message: 'Made a restore point' }], programs: [] }];
 // The reviewed contradictions, one scenario each (also run on the PowerShell port and the invariants).
 function findingScenarios() {
   const w = (fn) => bareScan(false, fn);
@@ -194,8 +243,21 @@ function findingScenarios() {
   const mPost = sample('mac-2011-post.json');
   const later = (scan, fn) => mutate(scan, (s) => { s.collectedAt = '2026-12-20T10:00:00Z'; fn(s); });
   const two = (a, b) => [check(a.collectedAt, a), check(b.collectedAt, b)];
+  const ESU_TITLE = '2026-12 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5143583)';
+  // A long-term Windows 10 on a PC that can run Windows 11.
+  const ltsc = (s, edition) => {
+    Object.assign(s.os, { name: 'Windows 10 Enterprise LTSC', edition, version: '10.0.19044', build: 19044, displayVersion: '21H2' });
+    s.device.cpu = 'Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz'; s.device.firmwareMode = 'UEFI'; s.security.tpm = { present: true, version: '2.0' }; s.security.secureBoot = true; s.win11.indicators = [];
+  };
   const battery = (pct) => (s) => { s.battery = { present: true, designCapacity: 50000, fullChargeCapacity: 500 * pct, cycleCount: 400 }; };
   const macOn = (s) => { MAC_NEW(s); s.security.xprotectFileDate = '2026-12-01T10:00:00Z'; };
+  const brave = (s, version) => { addBrowser(s, true, BROWSERS[3], version); Object.assign(s.software.appUpdates.list[0], { name: 'Brave Browser', version: version.replace(/^\d+\./, ''), available: '1.101.68.0', kind: 'app' }); };
+  const iobit = (s) => { addProgram(s, false, 'IObit Malware Fighter 11', '11.2.0', false); addProgram(s, false, 'IObit Uninstaller 13', '13.6.0'); };
+  const browsersOn = (scan, at, list) => mutate(scan, (s) => { s.collectedAt = at; s.software.browsers = list.map((b) => ({ name: b[0], version: b[1], channel: null, icon: null })); });
+  const catalina = m((s) => { s.os.version = '10.15.7'; s.os.build = '19H2026'; s.device.modelId = 'MacBookPro11,1'; });
+  const OLD_MAC = (s) => { addProgram(s, true, 'Microsoft Word', '14.7.7', false); addProgram(s, true, 'Adobe Acrobat Pro', '11.0.23', false); };
+  const fileHistory = (last, more) => (s) => { s.backup = Object.assign({ oneDriveSignedIn: false, oneDriveFolderBackup: false, fileHistoryConfigured: true, fileHistoryOn: true, fileHistoryLast: last }, more); };
+  const bitLocker = (more) => (s) => { s.device.chassis = 'laptop'; s.security.encryption = Object.assign({ enabled: false, status: 'FullyEncrypted', protection: 'Off', protectors: [] }, more); };
   // 200 programs: some listed with an update, some unwanted or old, some only at startup.
   const many = w((s) => {
     for (let i = 0; i < 200; i++) addProgram(s, false, 'Example Program ' + i + ' ' + (1 + (i % 7)) + '.' + (i % 10), (1 + (i % 7)) + '.' + (i % 10) + '.0', i % 3 === 0);
@@ -206,23 +268,109 @@ function findingScenarios() {
   return [
     // Engine review 1 and Mac review 8: every change of the score is named.
     ['finding: battery worn further (warn, then fail)', two(mutate(wPost, battery(70)), later(wPost, battery(55))), []],
+    // Every drive in the computer, not only the one with Windows; the weaker of two batteries.
+    ['finding: a second drive warns, a third is worn, a USB drive is left out', two(mutate(wPost, (s) => {
+      s.storage.disks.push({ name: 'Example Disk 2TB', type: 'HDD', bus: 'SATA', health: 'Healthy', system: false, predictFailure: true }, { name: '', type: 'SSD', bus: 'NVMe', health: 'Healthy', system: false, wearPct: 96 },
+        { name: 'Example Stick', type: 'Unspecified', bus: 'USB', health: 'Unhealthy', system: false });
+    }), later(wPost, (s) => { s.storage.disks[0].wearPct = 93; s.storage.disks.push({ name: 'Example Disk 2TB', type: 'HDD', bus: 'SATA', health: 'Warning', system: false }); })), []],
+    ['finding: a drive not in the list warns, then no drive is marked as the one with Windows', two(mutate(wPost, (s) => { s.storage.smartPredictFailure = true; }), later(wPost, (s) => {
+      s.storage.disks = [{ name: 'A', bus: 'RAID', health: 'Unhealthy' }, { name: 'B', health: 'Unhealthy' }, null]; s.storage.system.health = 'Unhealthy';
+    })), []],
+    ['finding: two batteries and no count of charges, then one charge', two(mutate(wPost, (s) => { battery(70)(s); s.battery.batteries = 2; s.battery.cycleCount = 0; }), later(wPost, (s) => { battery(85)(s); s.battery.batteries = 1; s.battery.cycleCount = 1; })), []],
+    // File History by its last copy (not known with a date since July 2026); OneDrive's folders only while signed in.
+    ['finding: File History with a copy last week, then none for months', two(mutate(wPost, fileHistory('2026-12-07T10:00:00Z')), later(wPost, fileHistory('2026-08-01T10:00:00Z'))), []],
+    ['finding: File History with no copy for years', one(mutate(wPost, fileHistory('2024-03-04T10:00:00Z'))), []],
+    ['finding: File History with a date in the future, then turned off', two(mutate(wPost, fileHistory('2027-06-01T10:00:00Z')), later(wPost, fileHistory('2026-12-07T10:00:00Z', { fileHistoryOn: false }))), []],
+    ['finding: File History with no date, then OneDrive folders without a sign-in', two(mutate(wPost, fileHistory(null, { fileHistoryOn: null })), later(wPost, fileHistory(null, { fileHistoryConfigured: false, oneDriveFolderBackup: true }))), []],
+    // On Wi-Fi, but it could not be read; Wi-Fi under a VPN.
+    ['finding: Wi-Fi in use but not read, then hidden by Windows under a VPN', two(mutate(wPost, (s) => { s.network.wifi = null; }), later(wPost, (s) => { Object.assign(s.network, { wifi: null, active: 'Example VPN', wifiBlocked: 'location' }); })), []],
+    ['finding: Wi-Fi read without its security, then a cable', two(mutate(wPost, (s) => { s.network.wifi.security = null; }), later(wPost, (s) => { Object.assign(s.network, { wifi: null, active: 'Ethernet' }); })), []],
+    // Encrypted when Windows was set up, but never turned on.
+    ['finding: encrypted when Windows was set up, never turned on (Home, then Pro)', two(mutate(wPost, bitLocker()), later(wPost, (s) => { s.os.name = 'Windows 10 Pro'; s.os.edition = 'Professional'; bitLocker()(s); })), []],
+    ['finding: BitLocker with its keys but paused', one(mutate(wPost, bitLocker({ protectors: ['Tpm', 'RecoveryPassword'] }))), []],
+    ['finding: Defender never updated its virus list', one(mutate(wPost, (s) => { s.security.antivirus = []; s.security.defender = { antivirusEnabled: true, realtime: true, signatureAgeDays: 65535 }; })), []],
+    ['finding: an administrator made this week, from a check that did not save when', one(mutate(wPost, (s) => {
+      s.accounts.push({ name: 'Pat', enabled: true, admin: true, lastLogon: null, passwordLastSet: '2026-12-08T10:00:00Z', builtin: false }, { name: 'Administrator', enabled: true, admin: true, lastLogon: null, passwordLastSet: '2026-12-08T10:00:00Z', builtin: true });
+    })), []],
+    ['finding: a PC put together from parts, its model and maker placeholders', two(mutate(wPost, (s) => { Object.assign(s.device, { manufacturer: 'ASUSTeK COMPUTER INC.', model: 'System Product Name' }); }),
+      later(wPost, (s) => { Object.assign(s.device, { manufacturer: '', model: 'To be filled by O.E.M.' }); })), []],
+    ['finding: a PC whose maker is "None"', one(mutate(wPost, (s) => { Object.assign(s.device, { manufacturer: 'None', model: 'N/A' }); })), []],
     ['finding: firewall could not be read the second time', two(wPost, later(wPost, (s) => { s.security.firewall = {}; })), []],
     ['finding: mac browser update, then the update list could not be checked', two(m((s) => { macOn(s); addBrowser(s, true, BROWSERS[0], '999.0'); }),
       later(m((s) => { macOn(s); addBrowser(s, true, BROWSERS[0], '999.0'); s.software.appUpdates = { tool: 'homebrew', checked: false, reason: 'failed', list: [] }; }), () => {})), []],
     ['finding: mac browser updated, then the update list could not be checked', two(m((s) => { macOn(s); addBrowser(s, true, BROWSERS[0], '999.0'); }),
       later(m((s) => { macOn(s); addBrowser(s, true, BROWSERS[0], '1000.5'); s.software.appUpdates = { tool: 'homebrew', checked: false, reason: 'failed', list: [] }; }), () => {})), []],
+    // Brave's file has Chromium's main number in front of its own version; Homebrew's list has only its own.
+    ['finding: mac Brave with an update in the list from Homebrew, then with that version', two(m((s) => { macOn(s); brave(s, '158.1.100.120'); }), later(m((s) => { macOn(s); brave(s, '159.1.101.68'); }), () => {})), []],
     // Engine review 2: 200 programs (timing).
     ['finding: 200 programs', one(many), []],
     // Engine review 3: Windows 11 24H2 after its support ended, with 26H2 available.
     ['finding: windows 11 24H2 after its support ended', one(mutate(wPost, (s) => {
       Object.assign(s.os, { name: 'Windows 11 Home', version: '10.0.26100', build: 26100, displayVersion: '24H2', ubr: 7000 });
     })), []],
+    // Support dates by edition.
+    ['finding: windows 11 Pro Education 24H2', one(mutate(wPost, (s) => {
+      Object.assign(s.os, { name: 'Windows 11 Pro Education', edition: 'ProfessionalEducation', version: '10.0.26100', build: 26100, displayVersion: '24H2', ubr: 7000 });
+    })), []],
+    ['finding: windows 10 IoT Enterprise LTSC 2021', one(mutate(wPost, (s) => {
+      Object.assign(s.os, { name: 'Windows 10 IoT Enterprise LTSC', edition: 'IoTEnterpriseS', version: '10.0.19044', build: 19044, displayVersion: '21H2' });
+    })), []],
+    ['finding: windows 10 LTSC that can run Windows 11, supported until 2032', one(mutate(wPost, (s) => { ltsc(s, 'IoTEnterpriseS'); })), []],
+    ['finding: windows 10 LTSC that can run Windows 11, support ends soon', one(mutate(wPost, (s) => { ltsc(s, 'EnterpriseS'); })), []],
+    // Not signed up for the extended updates, with a new date; a virus list, a driver and the removal tool waiting.
+    ['finding: windows 10 not on extended updates, no system update waiting', two(wPost, later(wPre, (s) => {
+      s.os.ubr = 6466; s.updates.lastInstalled = '2026-12-19T10:00:00Z';
+      s.updates.pending = ['Security Intelligence Update - KB2267602 (Version 1.441.210.0)', { title: 'List', categories: 'Definition Updates', kb: '', driver: false },
+        { title: 'Intel - System - 10.1.1.42', categories: 'Drivers', kb: '', driver: true }, { title: 'Windows Malicious Software Removal Tool x64 - v5.137', categories: 'Update Rollups', kb: 'KB890830', driver: false },
+        { title: 'Package de preparation des licences ESU pour Windows 10', categories: '', kb: 'KB5072653', driver: false }];
+    })), []],
+    // Signed up for them: not used for three months; then just now, with the first one waiting and then waiting for the restart.
+    ['finding: windows 10 on extended updates, off for three months, a .NET update waiting', one(mutate(wPost, (s) => {
+      s.os.ubr = 7663; s.updates.lastInstalled = '2026-09-01T10:00:00Z'; s.updates.pending = [{ title: '2026-12 .NET 10.0.16 Security Update for x64 Client (KB5137383)', kb: 'KB5137383', driver: false }];
+    })), []],
+    ['finding: windows 10 just signed up for extended updates, the first one waits, then waits for the restart', two(mutate(wPost, (s) => {
+      s.collectedAt = '2026-12-10T19:00:00Z'; s.os.ubr = 6466; s.updates.lastInstalled = '2025-11-12T10:00:00Z'; s.updates.recent = []; s.updates.pending = [{ title: ESU_TITLE, kb: 'KB5143583', driver: false }];
+    }), mutate(wPost, (s) => { s.os.ubr = 6466; s.updates.rebootPending = true; s.updates.recent = [{ title: ESU_TITLE, date: s.collectedAt }]; })), []],
+    ['finding: windows 10 Pro with only the first year of extended updates, which is over', one(mutate(wPost, (s) => {
+      Object.assign(s.os, { name: 'Windows 10 Pro', edition: 'Professional', ubr: 7807, esuLicenses: [{ name: 'Windows(R), Client-ESU-Year1 add-on', licensed: true }] }); s.updates.lastInstalled = '2026-10-14T10:00:00Z';
+    })), []],
+    ['finding: windows 10 Education on the second year of extended updates, no licence in the list', one(mutate(wPost, (s) => {
+      Object.assign(s.os, { name: 'Windows 10 Education', edition: 'Education', ubr: 7943, esuLicenses: [] });
+    })), []],
+    // An old check with Windows' own error in it: the update server answered with an error; then no internet.
+    ['finding: looking for updates failed, an error from the server, then no internet', two(mutate(wPost, (s) => { s.updates.scanned = false; s.updates.scanError = 'Exception from HRESULT: 0x80244022'; }),
+      later(wPost, (s) => { s.updates.scanned = false; s.updates.scanError = 'Exception from HRESULT: 0x8024402C'; })), []],
+    // Windows 11 on a 64 GB drive, by processor, with and without Windows' own result.
+    ['finding: windows 11 readiness, 64 GB drive and Core X', one(mutate(wPre, (s) => {
+      s.device.cpu = 'Intel(R) Core(TM) i9-7980XE CPU @ 2.60GHz'; s.storage.system.diskSizeGB = 58.2; s.security.tpm = { present: true, version: '2.0' }; s.security.secureBoot = true; s.win11.indicators = [];
+    })), []],
+    ['finding: windows 11 readiness, Snapdragon 835', one(mutate(wPre, (s) => {
+      s.device.cpu = 'Snapdragon (TM) 835 @ 2.21 GHz'; s.security.tpm = { present: true, version: '2.0' }; s.security.secureBoot = true; s.win11.indicators = [];
+    })), []],
+    ['finding: windows 11 readiness, Ryzen 2500U', one(mutate(wPre, (s) => {
+      s.device.cpu = 'AMD Ryzen 5 2500U with Radeon Vega Mobile Gfx'; s.storage.system.diskSizeGB = 29.1; s.security.tpm = { present: true, version: '2.0' }; s.security.secureBoot = true; s.win11.indicators = [];
+    })), []],
+    ['finding: windows 11 readiness, Windows says ready for a 7820HQ on a small drive', one(mutate(wPre, (s) => {
+      s.device.cpu = 'Intel(R) Core(TM) i7-7820HQ CPU @ 2.90GHz'; s.storage.system.diskSizeGB = 54; s.security.tpm = { present: true, version: '2.0' }; s.security.secureBoot = true;
+      s.win11.indicators = [{ key: 'GE25H2', upgEx: 'Green', redReason: 'None' }];
+    })), []],
     // Engine review 4: a Mac on its newest macOS (no supported one), browsers no longer updated, XProtect old.
     ['finding: mac on its last macOS, browsers no longer updated, old XProtect', one(mutate(mPost, (s) => {
       s.software.browsers = [{ name: 'Google Chrome', version: '116.0.5845.187', channel: null, icon: null }]; s.security.xprotectFileDate = '2021-06-03T10:00:00Z';
     })), []],
+    ['finding: mac that can only move to a macOS without fixes, a browser no longer updated, old XProtect', one(m((s) => {
+      s.os.version = '12.7.6'; s.os.build = '21H1320'; s.device.modelId = 'MacBookPro14,1'; s.security.xprotectFileDate = '2025-06-03T10:00:00Z'; addBrowser(s, true, BROWSERS[0], '150.0.7871.115');
+    })), []],
+    // Browsers from before the last version for this system, then that one (Opera and Vivaldi count theirs in another way).
+    ['finding: mac 10.15, browsers from before their last versions for it, then those', two(browsersOn(catalina, '2026-12-13T10:00:00Z', [['Safari', '15.6'], ['Google Chrome', '100.0.4896.60'],
+      ['Microsoft Edge', '100.0.1185.36'], ['Brave Browser', '100.1.37.109'], ['Opera', '96.0.4693.31'], ['Vivaldi', '6.2.3105.58']]),
+      browsersOn(catalina, '2026-12-20T10:00:00Z', [['Safari', '15.6'], ['Google Chrome', '128.0.6613.138'], ['Microsoft Edge', '128.0.2739.42'], ['Brave Browser', '128.1.69.153']])), []],
+    ['finding: windows 7 after its last Firefox ended, browsers from before their last versions for it, then those', two(browsersOn(w(WIN7), '2027-05-01T10:00:00Z', [['Google Chrome', '100.0.4896.60'], ['Mozilla Firefox', '102.0.1']]),
+      browsersOn(w(WIN7), '2027-05-08T10:00:00Z', [['Google Chrome', '109.0.5414.120'], ['Mozilla Firefox', '115.36.0']])), []],
     // Engine review 5: updates paused.
     ['finding: windows updates paused', one(mutate(wPost, (s) => { s.updates.pausedUntil = '2027-01-04T00:00:00Z'; })), []],
+    ['finding: windows only tells about updates', one(mutate(wPost, (s) => { s.updates.policyAUOptions = 3; })), []],
+    ['finding: windows updates turned off by a policy option', one(mutate(wPost, (s) => { s.updates.policyAUOptions = 1; })), []],
     // Engine review 6: automatic sign-in off, an old password still stored.
     ['finding: automatic sign-in off, an old password stored', one(mutate(wPost, (s) => { s.security.autoLogin = { enabled: false, storedPassword: true }; })), []],
     // Engine review 7: the built-in Administrator turned on and never used.
@@ -241,6 +389,34 @@ function findingScenarios() {
       s.security.antivirus = [{ name: 'PC Protect', enabled: true, upToDate: false }]; s.security.defender = { antivirusEnabled: false, realtime: false };
       s.software.apps.push({ name: 'PC Protect', version: '1.0', publisher: 'PC Protect Ltd', icon: null }, { name: 'Dell Optimizer', version: '4.0', publisher: 'Dell Inc.', icon: null });
     })), []],
+    // Makers' own tools, other makers' Office and small parts of Office: none is a cleaner, a remote-control app or an old Office.
+    ['finding: programs named like a cleaner, a remote-control app or an old Office', one(w((s) => {
+      ['HP Connection Optimizer', 'Dell Precision Optimizer', 'ASUS DriverHub', 'EverythingToolbar', 'LogMeIn Hamachi', 'Splashtop Wired XDisplay Agent', 'GoTo Opener', 'WordPerfect Office 2021',
+        'SoftMaker FreeOffice 2021', 'WPS Office (12.2.0.20190)', 'Microsoft Office 2010 Primary Interop Assemblies', 'Microsoft Office Proofing Tools 2016 - English', 'Microsoft Visio Viewer 2016',
+        'Microsoft Office Professional Plus 2024 - en-us'].forEach((n) => addProgram(s, false, n, '4.0', false));
+    })), []],
+    // Paid for and still working: replaced in time, never uninstalled.
+    ['finding: only old programs that still work (Office, Visio, Project, Acrobat)', one(w((s) => {
+      ['Microsoft Office Home and Business 2021 - en-us', 'Microsoft Project Professional 2013', 'Microsoft Visio Professional 2016 - en-us', 'Adobe Acrobat XI Pro'].forEach((n) => addProgram(s, false, n, '16.0', false));
+    })), []],
+    // Office 2011 and Acrobat XI are 32-bit: macOS 10.15 and later do not open them.
+    ['finding: mac Office 2011 and Acrobat XI on macOS 10.14', one(m((s) => { s.os.version = '10.14.6'; OLD_MAC(s); })), []],
+    ['finding: mac Office 2011 and Acrobat XI on macOS 10.15', one(m((s) => { s.os.version = '10.15.7'; OLD_MAC(s); })), []],
+    ['finding: mac Office 2016', one(m((s) => { macOn(s); addProgram(s, true, 'Microsoft Word', '16.16.27', false); })), []],
+    // An old version an update fixed (or left as it is): never as a program that no longer gets fixes.
+    ['finding: old WinRAR, then the newest', two(w((s) => addProgram(s, false, 'WinRAR 6.02 (64-bit)', '6.02.0')), later(w((s) => addProgram(s, false, 'WinRAR 7.30 (64-bit)', '7.30.0', false)), () => {})), []],
+    ['finding: old WinRAR, then left as it is', two(w((s) => addProgram(s, false, 'WinRAR 6.02 (64-bit)', '6.02.0')), later(w((s) => addProgram(s, false, 'WinRAR 6.02 (64-bit)', '6.02.0')), () => {})),
+      [Object.assign(ignore(['WinRAR 6.02 (64-bit)'])[0], { startedAt: '2026-12-15T10:00:00Z', finishedAt: '2026-12-15T10:01:00Z' })]],
+    // Firefox ESR: the 140 line got its last fixes in September 2026, the 153 line still gets them.
+    ['finding: Firefox ESR 140, then ESR 153', two(w((s) => { addBrowser(s, false, BROWSERS[2], '140.15.0'); s.software.appUpdates.list = []; }),
+      later(w((s) => { addBrowser(s, false, BROWSERS[2], '153.9.0'); s.software.appUpdates.list = []; }), () => {})), []],
+    // Well-known address services set by hand, and a proxy switched on without an address.
+    ['finding: well-known DNS services set by hand, a proxy without an address', one(mutate(wPost, (s) => {
+      const ips = ['149.112.121.10', '149.112.122.30', '2620:10A:80BB::20', '103.86.96.100', '103.86.99.100', '9.9.9.12', '2620:fe::fe:10', '2a10:50c0::ad1:ff', '2A10:50C0::BAD2:FF', '2620:119:35::123', '2620:0:ccc::2',
+        '8.26.56.26', '8.20.247.20', '4.2.2.2', '162.252.172.57', '2a09:a707:169::',
+        '2a0d:2a00:1::', '2A0D:2A00:2::1', '2606:1a40::5', '2606:1A40:1::32', '2606:1a40:0:6:7:8:9:0', '2a07:a8c0::', '2A07:A8C1::AB:CDEF'];
+      s.network.dns = { servers: ips, manual: ips }; s.network.proxy = { enabled: true, server: null, autoConfigUrl: null };
+    })), []],
     ['finding: mac cleaner named like an antivirus', one(m((s) => { macOn(s); addProgram(s, true, 'Avast Cleanup Pro', '1.2', false); })), []],
     // Engine review 11: a full backup app beside an old Time Machine backup.
     ['finding: mac Backblaze beside an old Time Machine backup', one(mutate(mPost, (s) => {
@@ -257,8 +433,15 @@ function findingScenarios() {
     ['finding: Apple silicon on a macOS newer than this app knows', one(mutate(mPost, (s) => {
       s.device.modelId = 'Mac14,2'; s.device.cpu = 'Apple M2'; s.device.arch = 'arm64'; s.os.version = '28.0'; s.os.build = '27A100'; s.security.xprotectFileDate = '2026-12-01T10:00:00Z';
     })), []],
+    ['finding: mac pro from 2010 on Mojave', one(mutate(mPost, (s) => { s.device.modelId = 'MacPro5,1'; s.os.version = '10.14.6'; s.os.build = '18G9323'; })), []],
+    ['finding: mac on its last macOS, only the Command Line Tools waiting', one(mutate(mPost, (s) => {
+      s.updates.scanned = true; s.updates.pending = [{ label: 'Command Line Tools (macOS High Sierra version 10.13) for Xcode-10.1', title: 'Command Line Tools (macOS High Sierra version 10.13) for Xcode', version: '10.1', restart: false }];
+    })), []],
+    // Safari got its last fixes there in August.
+    ['finding: mac whose macOS gets its last fixes this month, in August and now', ['2026-08-25T10:00:00Z', mPost.collectedAt].map((at) => check(at, mutate(mPost, (s) => { s.collectedAt = at; s.device.modelId = 'MacBookAir8,1'; s.os.version = '14.8.10'; s.os.build = '23J800'; }))), []],
     // Engine review 15: nothing read is not "fine".
-    ['finding: nothing read about automatic updates, remote access or SmartScreen', one(mutate(wPost, (s) => {
+    ['finding: nothing read about automatic updates, remote access, SmartScreen, File History, DNS or shared folders', one(mutate(wPost, (s) => {
+      s.backup = { oneDriveSignedIn: true, oneDriveFolderBackup: false }; Object.assign(s.network, { dns: null, shares: null });
       Object.assign(s.updates, { policyNoAutoUpdate: null, policyAUOptions: null, pausedUntil: null, serviceStartMode: null, notificationLevel: null });
       s.security.remoteAccess = { rdp: null, remoteAssistance: null }; s.security.smartScreen = 'Unreadable';
     })), []],
@@ -272,10 +455,28 @@ function findingScenarios() {
         { name: 'Google Chrome Beta', id: 'Google.Chrome.Beta', version: '999.1', available: '1000.0' });
       addProgram(s, false, 'TeamViewer', '15.40.1', false); s.software.apps.push({ name: 'TeamViewer Host', version: '15.40.1', publisher: '', icon: null });
     })), []],
+    // Two unwanted programs of one kind are both named; a part of one is not, nor a second name of a remote-control app.
+    ['finding: two driver updaters, parts of unwanted programs and two VNC programs, all without a maker', one(w((s) => {
+      ['Avast Driver Updater', 'Avast Driver Updater Service', 'WinZip Driver Updater', 'Wave Browser Helper', 'Wave Browser', 'TightVNC', 'UltraVNC'].forEach((n) => addProgram(s, false, n, '5.1', false));
+      s.software.apps.forEach((a) => { a.publisher = ''; });
+    })), []],
+    ['finding: two IObit programs, one with an update, PDF Hub and PDF Spark without a maker', one(w((s) => {
+      iobit(s); ['PDF Hub', 'PDF Spark'].forEach((n) => s.software.apps.push({ name: n, version: '2.1', publisher: '', icon: null }));
+    })), []],
+    ['finding: two IObit programs, one with an update, the other left as it is', one(w(iobit)), ignore(['IObit Malware Fighter 11'])],
+    ['finding: mac unwanted apps with their own uninstallers', one(m((s) => {
+      ['Uninstall MacKeeper', 'MacKeeper', 'Genieo', 'Genieo Uninstaller'].forEach((n) => addProgram(s, true, n, '5.1', false));
+    })), []],
     // The dotted capital I lower-cases as in JavaScript.
     ['turkish: an app named with a dotted capital I, left as it is', one(w((s) => {
       addProgram(s, false, 'Notepad++', '8.6', false); s.software.apps.push({ name: '\u0130stanbul Maps', version: '2.0', publisher: '', icon: null });
     })), ignore(['Istanbul Maps'])],
+    ['finding: update runs with every kind of step', two(wPre, wPost), RUN_WORDS.map((r, i) => runOf(r[0], r[1], i))],
+    ['finding: a program left alone before the first update run', one(wPost), { version: 1, runs: [CHOICES] }],
+    ['finding: only choices of what to leave alone between two checks', two(wPre, wPost), [ONLY_CHOICES]],
+    ['finding: a program left alone at the last check, then an update run', two(wPre, wPost), { version: 1, runs: LATER_CHOICES(wPost) }],
+    ['finding: checks of another computer in between', [[wPre, 'pc-1'], [wPost, 'pc-2'], [later(wPost, () => {}), 'pc-1']].map((x) => check(x[0].collectedAt, mutate(x[0], (s) => { s.device.key = x[1]; }))), []],
+    ['finding: only checks of another computer before this one', [[wPre, 'pc-2'], [wPost, 'pc-1']].map((x) => check(x[0].collectedAt, mutate(x[0], (s) => { s.device.key = x[1]; }))), []],
     // Windows review 3: "Updated" only for real updates.
     ['finding: an update run where Office and drivers had nothing to do', two(wPre, wPost), [{
       startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T16:40:00Z', restartNeeded: false,
@@ -284,7 +485,7 @@ function findingScenarios() {
         { key: 'drivers', state: 'done', message: 'Dell found no driver updates.' },
         { key: 'windows-updates', state: 'done', message: 'Installed 2 updates.' }],
       programs: [] }]],
-    // Windows review 9: "the updater can do it" only where it can.
+    // Windows review 9: "the Updates page can do it" only where it can.
     ['finding: old WinRAR not in the update list, a program installed for one account', one(w((s) => {
       addProgram(s, false, 'WinRAR 6.02 (64-bit)', '6.02.0', false);
       s.software.apps.push({ name: 'Spotify', version: '1.2.40', publisher: 'Spotify AB', icon: null, scope: 'user' });
@@ -313,6 +514,7 @@ function findingScenarios() {
     ['finding: mac Word 2011 beside a current Word with an update', one(m((s) => {
       macOn(s); addProgram(s, true, 'Microsoft Word', '14.7.7', false); addProgram(s, true, 'Microsoft Word', '16.80');
     })), []],
+    ['finding: mac Word 2011 beside Word 2016', one(m((s) => { macOn(s); addProgram(s, true, 'Microsoft Word', '14.7.7', false); addProgram(s, true, 'Microsoft Word', '16.16.27', false); })), []],
     // Mac: Homebrew's command-line tools have no menu.
     ['finding: mac Homebrew command-line tools with updates', one(m((s) => {
       macOn(s); addProgram(s, true, 'Pages', '14.0', false);
@@ -389,7 +591,7 @@ function scenarios() {
       w8(s); s.security.tpm = { present: false }; s.win11.indicators = [{ key: 'GE25H2', upgEx: 'Green', redReason: 'None' }, { key: 'NI23H2', upgEx: 'Red', redReason: 'TpmVersion UefiSecureBoot' }];
     }))], []],
     ['windows: open Wi-Fi, no backup, no antivirus ("No" kept in the detail)', [check(wPost.collectedAt, mutate(wPost, NO_WORDS))], []],
-    // A retired program that winget still lists with a newer version: only under Outdated, unsafe software.
+    // A retired program that winget still lists with a newer version: only under old programs.
     ['windows: old Teams installer and Office 2021 retired, winget lists the Teams installer', [check(wPost.collectedAt, mutate(wPost, (s) => {
       s.software.apps.push({ name: 'Teams Machine-Wide Installer', version: '1.7.0.1864', publisher: 'Microsoft Corporation', icon: null }, { name: 'Microsoft Office Home and Business 2021 - en-us', version: '16.0.14332.20145', publisher: 'Microsoft Corporation', icon: null });
       s.software.appUpdates.list.push({ name: 'Teams Machine-Wide Installer', id: 'Microsoft.Teams.Classic', version: '1.7.0.1864', available: '1.8.0.1000' });
@@ -431,13 +633,12 @@ function scenarios() {
         { name: 'Uninstall Torch', version: '1.0', bundleId: 'com.torch.uninstall', signer: 'unsigned', location: null },
         { name: 'Paintbrush Uninstaller', version: '1.0', bundleId: 'com.example.pbu', signer: 'unsigned', location: null }]);
     }))], []],
-    // macOS 10.12's awk once turned an empty proxy into " "; Guard & Guide itself (not signed by a known
-    // developer) on the Mac; a Time Machine date macOS would not let the check read.
-    ['mac: blank proxy values, Guard & Guide itself (also by its old name), Time Machine date hidden', [check(mPost.collectedAt, mutate(mPost, (s) => {
+    // macOS 10.12's awk once turned an empty proxy into " "; Guard & Guide itself on the Mac, signed and
+    // not; a Time Machine date macOS would not let the check read.
+    ['mac: blank proxy values, Guard & Guide itself (signed, and an unsigned copy), Time Machine date hidden', [check(mPost.collectedAt, mutate(mPost, (s) => {
       s.network = { proxy: { enabled: false, server: ' ', autoConfigUrl: ' ' }, hosts: { total: 0, entries: [] } };
-      s.software.apps = s.software.apps.concat([{ name: 'Guard & Guide', version: '2.7.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
-        { name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
-        { name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
+      s.software.apps = s.software.apps.concat([{ name: 'Guard & Guide', version: '2.8.4', bundleId: 'com.qac.macupdater', signer: 'Developer ID Application: Example Maker (ABCDE12345)', location: null },
+        { name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
       s.backup = { timeMachine: { destinations: 1, latest: null, dateUnreadable: true }, iCloudSignedIn: false };
     }))], []]
   );
@@ -450,7 +651,9 @@ function scenarios() {
 // types (Dictionary, Int32 and Decimal numbers), not the port's Q-FromJson ones.
 const RAW_CASES = ['check, update, check (windows 10)', 'mac check, update, check', 'windows 10 with extended security updates',
   'a problem appears between two checks', 'windows 11 readiness: newest result by release, TPM turned off',
-  'defender in use: tamper protection off, unwanted apps not blocked, smartscreen off', 'mac 10.15, up to date for two months, Homebrew answered late'];
+  'defender in use: tamper protection off, unwanted apps not blocked, smartscreen off', 'mac 10.15, up to date for two months, Homebrew answered late',
+  'finding: a second drive warns, a third is worn, a USB drive is left out',
+  'finding: encrypted when Windows was set up, never turned on (Home, then Pro)', 'finding: update runs with every kind of step'];
 
 const asJson = (v) => JSON.parse(JSON.stringify(v));
 function firstDiff(a, b, p) {
@@ -493,6 +696,7 @@ test('JS report model: shape, wording and plain content', () => {
   assert.equal(m.changes.gradeAfter, 'C');
   assert.ok(m.changes.fixed.length > 0 && m.changes.updated.some((t) => /Windows updates/.test(t)));
   assert.deepEqual(m.history.map((h) => h.kind), ['check', 'update', 'update', 'check']);
+  assert.equal(m.history[0].summary, m.counts.fail + ' to fix, ' + m.counts.warn + ' to look at (after an update)');
   const text = JSON.stringify(m);
   assert.doesNotMatch(text, /Prepared (for|by)/);
   assert.doesNotMatch(text, /\bI (checked|fixed|did|could|can)\b|call me|ask me/);
@@ -521,6 +725,26 @@ test('JS report model: an update run stopped for want of a restore point says no
   const m = Engine.reportModel([check(w.collectedAt, w)], [{ startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T16:13:00Z', steps: [{ key: 'restore-point', state: 'failed', message: 'x' }],
     programs: [{ name: 'Zoom Workplace', action: 'update', result: 'skipped', message: 'Not started: no restore point could be made' }] }]);
   assert.equal(m.history.find((h) => h.kind === 'update').summary, 'Nothing was updated: no restore point could be made');
+  // The check after a run that did nothing is not "after an update", nor when a choice was saved with that run later.
+  const after = (steps, programs) => {
+    const x = Engine.reportModel([check('2026-12-10T16:00:00Z', w), check('2026-12-10T16:20:00Z', w)], [{ startedAt: '2026-12-10T16:12:00Z', finishedAt: '2026-12-10T16:13:00Z', steps, programs }]);
+    assert.equal(/ \(after an update\)$/.test(x.history[0].summary), x.changes.afterUpdate);
+    return x.changes.afterUpdate;
+  };
+  const point = (state) => ({ key: 'restore-point', state, message: '' });
+  const zoom = (action, result) => ({ name: 'Zoom Workplace', action, result });
+  assert.deepEqual([after([point('failed')], [zoom('update', 'skipped')]), after([point('done')], [zoom('update', 'skipped'), zoom('ignore', 'done')]), after([point('failed')], [zoom('keep', 'done')])], [false, false, false]);
+  assert.deepEqual([after([point('done')], [zoom('update', 'failed')]), after([point('done')], [zoom('remove', 'done')]), after([{ key: 'macos-updates', state: 'started', message: '' }], [])], [true, true, true]);
+});
+
+test('JS report model: History says what each update run did and what it left', () => {
+  const a = sample('windows10-pre.json');
+  const b = sample('windows10-post.json');
+  for (const [steps, programs, words, updated] of RUN_WORDS) {
+    const m = Engine.reportModel([check(a.collectedAt, a), check(b.collectedAt, b)], [runOf(steps, programs)]);
+    assert.equal(m.history.find((h) => h.kind === 'update').summary, words);
+    assert.deepEqual(m.changes.updated, updated, words);
+  }
 });
 
 test('JS report model: the condition and the headline follow the grade, never only what is left', () => {
@@ -528,13 +752,13 @@ test('JS report model: the condition and the headline follow the grade, never on
     A: ['Your computer is in great shape', 'Your computer is in great shape: a few things can make it even better'],
     B: ['Your computer is in good shape', 'Your computer is in good shape: a few things can make it better'],
     C: ['Your computer is in fair shape: a few things need attention', 'Your computer is in fair shape: a few things need attention'],
-    D: ['Your computer has some important problems', 'Your computer has some important problems'],
-    F: ['Your computer has some important problems', 'Your computer has some important problems']
+    D: ['Your computer needs a few important fixes', 'Your computer needs a few important fixes'],
+    F: ['Your computer needs a few important fixes', 'Your computer needs a few important fixes']
   };
   // With exactly one thing left: said as one.
   const ONE = {
     A: 'Your computer is in great shape: one thing can make it even better', B: 'Your computer is in good shape: one thing can make it better',
-    C: 'Your computer is in fair shape: one thing needs attention', D: 'Your computer has an important problem', F: 'Your computer has an important problem'
+    C: 'Your computer is in fair shape: one thing needs attention', D: 'Your computer needs one important fix', F: 'Your computer needs one important fix'
   };
   const COND = { A: 'good', B: 'good', C: 'fair', D: 'poor', F: 'poor' };
   const seen = new Set();
@@ -565,6 +789,19 @@ test('JS report model: first run, one check, ignored programs', () => {
   const m = Engine.reportModel([check(w.collectedAt, w)], ig);
   assert.deepEqual(m.programs.leftAlone, ['uTorrent']);
   assert.ok(!m.programs.flagged.some((x) => /utorrent/i.test(x.name)));
+  // Chosen before there was any update run: left alone at once, and not a run in History.
+  const early = Engine.reportModel([check(w.collectedAt, w)], { version: 1, runs: [CHOICES] });
+  assert.deepEqual(early.programs.leftAlone, ['uTorrent']);
+  assert.deepEqual(early.history.map((h) => h.kind), ['check']);
+  // Only choices, saved like a run: no update ran.
+  const pair = [check(sample('windows10-pre.json').collectedAt, sample('windows10-pre.json')), check(w.collectedAt, w)];
+  const only = Engine.reportModel(pair, [ONLY_CHOICES]);
+  assert.deepEqual([only.programs.leftAlone, only.changes.afterUpdate, only.history.map((h) => h.kind)], [['uTorrent'], false, ['check', 'check']]);
+  assert.doesNotMatch(only.history[0].summary, /after an update/);
+  // A choice made on the last check's report counts from that check on, also once an update ran after it; the check before it stays as it was.
+  const last = Engine.reportModel(pair, { version: 1, runs: LATER_CHOICES(w) });
+  assert.deepEqual([last.programs.leftAlone, last.history.map((h) => h.kind)], [['uTorrent'], ['update', 'check', 'check']]);
+  assert.deepEqual(last.history[2], Engine.reportModel(pair, []).history[1]);
 });
 
 // Runs a program without blocking, so several can run at once; resolves to what spawnSync returns.
@@ -707,21 +944,22 @@ test('actions fit the platform: no Windows steps on a Mac, no Apple steps on Win
   acts(win).forEach((a) => assert.doesNotMatch(a, /Apple menu|macOS|Time Machine|FileVault|Trash|iCloud|Gatekeeper/, a));
 });
 
-test('engine: a blank proxy is no proxy, Guard & Guide (and its old names) is never an unusual program, a hidden Time Machine date is unknown', () => {
+test('engine: a blank proxy is no proxy, Guard & Guide itself is listed like any other app, a hidden Time Machine date is unknown', () => {
   const s = JSON.parse(JSON.stringify(sample('mac-2011-post.json')));
   s.network = { proxy: { enabled: false, server: ' ', autoConfigUrl: ' \t' }, hosts: { total: 0, entries: [] } };
-  s.software.apps = s.software.apps.concat([{ name: 'Guard & Guide', version: '2.7.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
-    { name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
-    { name: 'QAC Mac Updater', version: '1.0.1', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null },
-    { name: 'Not QAC', version: '1.0', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
+  s.software.apps = s.software.apps.concat([{ name: 'Guard & Guide', version: '2.8.4', bundleId: 'com.qac.macupdater', signer: 'Developer ID Application: Example Maker (ABCDE12345)', location: null },
+    { name: 'QAC Mac Guardian', version: '1.0.2', bundleId: 'com.qac.macupdater', signer: 'unsigned', location: null }]);
   s.backup = { timeMachine: { destinations: 1, latest: null, dateUnreadable: true }, iCloudSignedIn: false };
   const by = (id) => Engine.checks(Engine.prepare(s), new Date(s.collectedAt)).find((c) => c.id === id);
   assert.notEqual(by('web-redirect').status, 'warn', 'a proxy of only spaces is no proxy: ' + by('web-redirect').value);
   assert.doesNotMatch(String(by('web-redirect').value), /proxy/);
   const unusual = String(by('unusual-apps').value);
-  assert.doesNotMatch(unusual, /Guard & Guide|QAC Mac Guardian|QAC Mac Updater/);
-  assert.match(unusual, /Not QAC/, 'only Guard & Guide itself (its ID and one of its names) is left out');
+  assert.doesNotMatch(unusual, /Guard & Guide/, 'signed, as every release is');
+  assert.match(unusual, /QAC Mac Guardian/, 'a copy that is not signed is listed: no exception for this app');
   assert.deepEqual([by('backup').status, by('backup').value], ['unknown', 'Time Machine is set up; macOS did not let the check read when it last backed up']);
+  // Switched on without an address: nothing is redirected.
+  s.network.proxy = { enabled: true, server: null, autoConfigUrl: null };
+  assert.equal(by('web-redirect').status, 'pass', by('web-redirect').value);
   // A real proxy is still found, and Time Machine with no destination is still "no backup".
   s.network.proxy = { enabled: true, server: ' 10.0.0.5:3128 ' };
   s.backup.timeMachine = { destinations: 0, latest: null, dateUnreadable: true };
@@ -735,6 +973,7 @@ test('QAC model: a check that is not fine is headed by what is wrong (KB.qacProb
   const m = Engine.reportModel([check(mac.collectedAt, mac)], []);
   const byId = (list, id) => list.find((x) => x.id === id);
   assert.equal(byId(m.attention, 'os-support').title, 'System no longer gets security fixes');
+  assert.doesNotMatch(byId(m.attention, 'os-support').explain, /still sends/, 'the explanation does not say the opposite');
   // Safari and Chrome that macOS 10.12 can no longer update: not "out of date" (there is no update).
   assert.equal(byId(m.attention, 'browsers').title, 'Web browsers can no longer be updated');
   assert.equal(byId(m.attention, 'firewall').title, 'Firewall is off');
@@ -746,7 +985,7 @@ test('QAC model: a check that is not fine is headed by what is wrong (KB.qacProb
     assert.equal(a.title, typeof p === 'string' ? p : p[a.status], a.id);
   }
   const items = m.sections.flatMap((s) => s.items);
-  for (const k of items.filter((x) => x.status === 'pass')) assert.ok(!Object.values(KB.qacProblems).some((p) => p === k.title || (p && p[k.status] === k.title)), 'a fine check keeps its name: ' + k.id);
+  for (const k of items.filter((x) => x.status === 'pass')) assert.equal(k.title, ck.find((x) => x.id === k.id).title, 'a fine check keeps its name: ' + k.id);
   const w = sample('windows10-pre.json');
   const mw = Engine.reportModel([check(w.collectedAt, w)], []);
   assert.equal(byId(mw.attention, 'updates-auto').title, 'Automatic updates are off');
@@ -756,6 +995,7 @@ test('QAC model: a check that is not fine is headed by what is wrong (KB.qacProb
   const src = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'app', 'engine.js'), 'utf8');
   for (const key of Object.keys(KB.qacProblems).concat(Object.keys(KB.qacActions))) {
     const [id, variant] = key.split('/');
+    assert.doesNotMatch(JSON.stringify(KB.qacActions[key] || ''), /the updater/i, 'nothing in the apps has that name: ' + key);
     assert.ok(ids.has(id) || src.includes("add('" + id + "'"), 'names an unknown check: ' + key);
     // "id/words": words the engine sets itself, or a variant it sets with a suffix it adds ("frozen-last").
     const suffix = /^(\w+)-(last|manual)$/.exec(variant || '');
@@ -783,10 +1023,20 @@ test('QAC model: "what changed" names a new problem by the same heading as "what
   assert.ok(m.changes.newProblems.length >= 1, JSON.stringify(m.changes));
   for (const t of m.changes.newProblems) assert.ok(m.attention.some((a) => a.title === t), 'not an attention heading: ' + t);
   assert.ok(m.changes.newProblems.includes('Signs in without a password'), JSON.stringify(m.changes.newProblems));
-  assert.ok(!m.changes.newProblems.includes('Password needed to sign in'));
+  assert.ok(!m.changes.newProblems.includes('Automatic sign-in'));
   // Going back the other way: what was fixed keeps the check's name.
   const back = Engine.reportModel([check(after.collectedAt, after), check('2026-12-21T10:00:00Z', mutate(before, (s) => { s.collectedAt = '2026-12-21T10:00:00Z'; }))], []);
-  assert.ok(back.changes.fixed.includes('Password needed to sign in'), JSON.stringify(back.changes.fixed));
+  assert.ok(back.changes.fixed.includes('Automatic sign-in'), JSON.stringify(back.changes.fixed));
+});
+
+test('QAC model: a check is compared with the one before it of the same computer', () => {
+  const on = (day, key) => check('2026-12-' + day + 'T10:00:00Z', wPostWith((s) => { s.collectedAt = '2026-12-' + day + 'T10:00:00Z'; if (key) s.device.key = key; }));
+  const from = (...checks) => { const m = Engine.reportModel(checks, []); assert.equal(m.history.length, checks.length, 'History keeps them all'); return m.changes && m.changes.from; };
+  assert.equal(from(on(11, 'pc-1'), on(12, 'pc-2'), on(13, 'pc-1')), '2026-12-11T10:00:00Z');
+  assert.equal(from(on(12, 'pc-2'), on(13, 'pc-1')), null, 'nothing to compare with');
+  // Older checks did not save which computer they are of.
+  assert.equal(from(on(11), on(12, 'pc-2'), on(13, 'pc-1')), '2026-12-11T10:00:00Z');
+  assert.equal(from(on(11, 'pc-1'), on(12)), '2026-12-11T10:00:00Z');
 });
 
 test('QAC model: no detail under a problem heading starts with a Yes or No that would read as denying it', () => {
@@ -812,7 +1062,7 @@ test('QAC model: no detail under a problem heading starts with a Yes or No that 
   assert.equal(item(w, 'activation').detail, 'Windows reports that it is not activated');
   // Fine checks keep their answer, and the check's own words stay in its value.
   assert.equal(item(one(sample('windows10-post.json')), 'storage-type').status, 'warn');
-  assert.match(Engine.checks(Engine.prepare(scans[2]), new Date(scans[2].collectedAt)).find((k) => k.id === 'auto-login').value, /^No: /);
+  assert.match(Engine.checks(Engine.prepare(scans[1]), new Date(scans[1].collectedAt)).find((k) => k.id === 'storage-type').value, /^No, /);
 });
 
 test('QAC model: a TPM turned off on a processor Windows 11 supports is in "what needs attention" with the step', () => {
@@ -860,6 +1110,10 @@ test('QAC model: each kind of problem gets advice that can be followed', () => {
   // An upgrade that is itself out of support says so; a Mac with no supported macOS is not told to move to one.
   assert.match(item(mac, 'os-latest').detail, /no longer gets security fixes either/);
   assert.match(item(mac, 'os-support').action, /No macOS that Apple supports on this Mac/);
+  // The last macOS for this Mac, while it still gets fixes: when to replace the Mac, not "move to a version".
+  const soon = one(macWith((s) => { s.device.modelId = 'MacBookAir8,1'; s.os.version = '14.8.10'; s.os.build = '23J800'; }));
+  assert.equal(item(soon, 'os-support').title, 'System stops getting security fixes soon');
+  assert.match(item(soon, 'os-support').action, /^Apple has no newer macOS for this Mac\. Plan to replace it around the date shown/);
   // Part of macOS damaged: what to do, and the program check points at the heading people see.
   const parts = one(macWith((s) => { s.os.scripting = 'broken'; s.software.appUpdates = { tool: 'index', checked: false, reason: 'parts' }; }));
   assert.match(item(parts, 'mac-parts').action, /Recovery/);
@@ -871,19 +1125,40 @@ test('QAC model: each kind of problem gets advice that can be followed', () => {
   assert.match(item(legacy, 'secure-boot').action, /Do not change its startup settings yourself/);
   assert.match(item(legacy, 'os-latest').detail, /drive is converted to the newer startup mode/);
   assert.match(item(legacy, 'os-latest').action, /Ask someone who knows computers/);
+  // A long-term Windows 10 (LTSC) near its end: Windows Update does not offer it Windows 11.
+  const ltsc = one(wPostWith((s) => {
+    Object.assign(s.os, { name: 'Windows 10 Enterprise LTSC', edition: 'EnterpriseS', build: 19044, displayVersion: '21H2' });
+    s.device.cpu = 'Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz'; s.win11.indicators = [];
+  }));
+  assert.match(item(ltsc, 'os-latest').action, /^Windows Update does not offer Windows 11 on this long-term version/);
   // Windows 10 on extended security updates: not "soon".
   const esu = one(sample('windows10-post.json'));
   assert.equal(item(esu, 'os-support').title, 'System only gets extended security fixes');
-  // Antivirus on but out of date: not "turn on"; Defender's own steps for Defender.
+  // Not on them yet: how to sign up, with the day they end as the rules have it.
   const pre = one(sample('windows10-pre.json'));
+  assert.equal(item(pre, 'os-support').variant, 'enroll');
+  assert.match(item(pre, 'os-support').action, /then Enroll now/);
+  assert.match(item(pre, 'os-support').action, /If your work or school looks after this PC, ask them instead\.$/, 'Microsoft does not offer it there');
+  const end = new Date(KB.windows.find((r) => r.build === 19045).esuEnd + 'T12:00:00Z');
+  assert.ok(item(pre, 'os-support').action.includes(end.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })), item(pre, 'os-support').action);
+  // Antivirus on but out of date: not "turn on"; Defender's own steps for Defender.
   assert.match(item(pre, 'antivirus').action, /^Let your virus protection update/);
   const def = one(wPostWith((s) => { s.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDate: true }]; s.security.defender = { antivirusEnabled: true, realtime: true, signatureAgeDays: 30 }; }));
   assert.match(item(def, 'antivirus').action, /Protection updates/);
+  // No updates for a long time, or only told about them: where in this app to get them.
+  assert.match(item(pre, 'updates-recent').action, /^Open Updates in this app and press Start/);
+  // On extended updates, none for months and none waiting: the updater finds nothing, so check the sign-up.
+  const lapsed = one(wPostWith((s) => { s.updates.lastInstalled = '2026-09-01T10:00:00Z'; }));
+  assert.match(item(lapsed, 'updates-recent').action, /Check that it is still signed up: Start, then Settings, then Update & Security, then Windows Update\./);
+  assert.match(item(one(wPostWith((s) => { s.updates.notificationLevel = 2; })), 'updates-auto').action, /^Windows waits for you to install each update/);
   // Automatic sign-in with the password stored: the real steps, and the stored password named.
   const al = one(wPostWith((s) => { s.security.autoLogin = { enabled: true, storedPassword: true }; }));
   assert.match(item(al, 'auto-login').action, /netplwiz/);
   assert.match(item(al, 'auto-login').action, /saved where other programs can read it/);
   assert.match(one(wPostWith((s) => { s.security.guestEnabled = true; })).attention.find((a) => a.id === 'guest').action, /Account is disabled/);
+  // File History that shows no new copies: see that it still runs, not "set up a backup".
+  const fh = one(wPostWith((s) => { s.backup = { fileHistoryConfigured: true, fileHistoryOn: true, fileHistoryLast: '2026-03-04T10:00:00Z' }; }));
+  assert.match(item(fh, 'backup').action, /^Check that File History is still saving your files/);
   // WEP has a password: not "not protected"; and someone else's Wi-Fi gets advice too.
   const wep = one(wPostWith((s) => { s.network.wifi.security = 'WEP'; }));
   assert.equal(item(wep, 'wifi-security').title, 'Wi-Fi protection is easy to break');
@@ -906,6 +1181,10 @@ test('QAC model: Windows Home with encryption off may still have Device Encrypti
   assert.equal(m.optional.length, 1);
   assert.equal(m.optional[0].detail, 'Off');
   assert.match(m.optional[0].action, /^If this PC has Device Encryption/);
+  // Encrypted but never turned on: the same extra step. Really paused: Windows Home has no Manage BitLocker page.
+  const home = (protectors) => one(wPostWith((s) => { s.security.encryption = { enabled: false, status: 'FullyEncrypted', protection: 'Off', protectors }; })).optional;
+  assert.deepEqual(home([]).map((o) => [o.detail, o.action]), [['Not turned on yet (encrypted, but not protecting)', m.optional[0].action]]);
+  assert.match(home(['Tpm'])[0].action, /On Windows Home, look in Settings, .*Device encryption\.$/);
 });
 // ---- one owner per program, advice that fits, and no item contradicting another
 
@@ -926,6 +1205,7 @@ function programAdvice(a, p) {
   if (p.list === 'oldSoftware' && p.def.update) {
     return UPDATE_FIRST.test(a.action) && !REMOVE_WORDS.test(a.action) && a.variant === 'update' ? '' : 'an update fixes it, but the advice is: ' + a.action;
   }
+  if (p.list === 'oldSoftware' && p.def.keep) return a.variant === '' && !UPDATE_FIRST.test(a.action) && !REMOVE_WORDS.test(a.action) ? '' : 'it still works, but the advice is: ' + a.action;
   if (p.list === 'oldSoftware') return !UPDATE_FIRST.test(a.action) && a.variant === '' ? '' : 'it gets no more fixes, but the advice is: ' + a.action;
   return REMOVE_WORDS.test(a.action) && !UPDATE_FIRST.test(a.action) ? '' : 'the advice does not fit: ' + a.action;
 }
@@ -945,7 +1225,7 @@ test('KB: every program the KB names has a sample installed name its own pattern
 });
 
 test('KB: no two lists name the same program, nor a web browser (each program has one report item)', () => {
-  // Unwanted programs (KB.pups) and the patterns of KB.appFlags are one review: the first that
+  // KB.pups and the patterns of KB.appFlags are one review: the first that
   // matches names the program (the KB-wide test below shows it is named once). Any other pair of
   // lists naming one program would put it under two items.
   const ROUTE = { oldSoftware: 'old', remoteTools: 'remote', pups: 'review', appFlags: 'review', browser: 'browser' };
@@ -990,7 +1270,7 @@ test('KB-wide: every program the KB names, also listed with a newer version, is 
   const seen = new Set();
   for (const mac of [false, true]) {
     for (const b of BROWSERS) {
-      for (const [kind, version] of [['current', '999.0'], ['out of date', '1.0'], ['old system', b[0] === 'Mozilla Firefox' ? '100.0' : '109.0.5414.120']]) {
+      for (const [kind, version] of [['current', '999.0'], ['out of date', '1.0'], ['old system', b[0] === 'Mozilla Firefox' ? '100.0' : mac ? '116.0.5845.187' : '109.0.5414.120']]) {
         const scan = bareScan(mac, (s) => { if (kind !== 'old system') { if (mac) MAC_NEW(s); } else if (!mac) WIN7(s); addBrowser(s, mac, b, version); });
         const a = one(b[0] + ' ' + kind + (mac ? ' (Mac)' : ' (Windows)'), scan, [b[0], browserShortName(b[0])], 'browsers', browserAdvice);
         if (a && typeof a === 'object') seen.add((/no longer updated/.test(a.detail) ? 'frozen' : /update available/.test(a.detail) ? 'update' : 'old') + (mac ? ' mac' : ' windows'));
@@ -1054,7 +1334,7 @@ test('QAC model invariants on every scenario: one item per program, advice that 
     if (br && br.variant === 'frozen' && m.heldDownBy.some((h) => /web browser is out of date/.test(h))) say(name, 'held down by "out of date" beside "can no longer be updated"');
     if (it('os-support') && it('os-support').variant === 'last' && m.attention.some((a) => a.id === 'os-latest')) say(name, 'told to install a newer macOS beside "no macOS that Apple supports"');
     const up = it('updates-pending');
-    if (up && up.status === 'pass' && it('os-support') && it('os-support').status !== 'fail' && m.attention.some((a) => a.id === 'updates-recent')) say(name, 'told to run the updater with nothing waiting');
+    if (up && up.status === 'pass' && it('os-support') && it('os-support').status !== 'fail' && m.attention.some((a) => a.id === 'updates-recent' && /press Start/.test(a.action))) say(name, 'told to open Updates with nothing waiting');
     const au = it('app-updates');
     const listed = scan.software && scan.software.appUpdates && Array.isArray(scan.software.appUpdates.list) ? scan.software.appUpdates.list.filter((x) => x && x.name).length : 0;
     if (au && /^All up to date/.test(au.detail) && (/could not/i.test(au.detail) || listed > 0)) say(name, 'app-updates says all up to date: ' + au.detail);
@@ -1077,7 +1357,7 @@ test('QAC model invariants on every scenario: one item per program, advice that 
     const ua = m.attention.find((a) => a.id === 'unusual-apps');
     if (ua && !scan.isMac) ((scan.security && scan.security.antivirus) || []).forEach((v) => { if (v && v.name && !/defender/i.test(v.name) && namesAny(ua, [v.name])) say(name, v.name + ' is the virus protection and an unusual program'); });
     // One thing left: the headline says one, not "a few".
-    if (m.attention.length === 1 && /a few things|some important problems/.test(m.headline)) say(name, 'one thing left, headline: ' + m.headline);
+    if (m.attention.length === 1 && /a few things|a few important fixes/.test(m.headline)) say(name, 'one thing left, headline: ' + m.headline);
     // A system that still gets fixes: a newer one is a note, not a problem (Windows and Mac alike).
     if (it('os-support') && it('os-support').status === 'pass' && it('os-latest') && RANK[it('os-latest').status]) say(name, 'a newer system is a problem while this one is supported');
     // Held down by "<product> no longer gets security fixes" beside a newer release of that product.
@@ -1085,8 +1365,9 @@ test('QAC model invariants on every scenario: one item per program, advice that 
     if (nv) m.heldDownBy.forEach((h) => { const p = /^(.+?) (no longer gets|only gets extended|stops getting)/.exec(h); if (p && nv[1] !== p[1] && nv[1].indexOf(p[1] + ' ') === 0) say(name, 'held by "' + h + '" beside "' + it('os-latest').detail + '"'); });
     // "This system no longer gets updates" while a newer version is offered.
     if (it('updates-recent') && /this system no longer gets updates/.test(it('updates-recent').detail) && it('os-latest') && /^(Newer version available|Can upgrade to [^(]*$|Windows 11 (upgrade available|possible))/.test(it('os-latest').detail)) say(name, '"no longer gets updates" beside a newer version');
-    // A Mac that no supported macOS can run is never told to move to a newer macOS or keep it up to date.
-    if (it('os-support') && it('os-support').variant === 'last') m.attention.forEach((a) => { if (a.id !== 'os-support' && /Move to a newer macOS|keep macOS up to date/i.test(a.action)) say(name, a.id + ' says to move to a newer macOS beside "no macOS that Apple supports"'); });
+    // A Mac on its last macOS is never told to move to another, nor, once that gets no more fixes, to keep it up to date.
+    const last = it('os-support') && it('os-support').variant === 'last' && (it('os-support').status === 'fail' ? /Move to a (newer macOS|version that still)|keep macOS up to date/i : /Move to a version that still/i);
+    if (last) m.attention.forEach((a) => { if (last.test(a.action)) say(name, a.id + ' says to move to a newer macOS, which this Mac cannot run'); });
     // Paused automatic updates are not "turned off".
     const ua2 = m.attention.find((a) => a.id === 'updates-auto');
     if (ua2 && /^Paused until/.test(ua2.detail) && /back on/.test(ua2.action)) say(name, 'paused updates told to be turned back on');
@@ -1104,12 +1385,14 @@ test('QAC model invariants on every scenario: one item per program, advice that 
     if (it('encryption') && scan.security && scan.security.encryption && /decrypt/i.test(scan.security.encryption.status || '') && /^Encrypting/.test(it('encryption').detail)) say(name, 'decrypting called encrypting');
     // What changed: only real fixes; every new problem named; a lower score has a reason.
     if (m.changes && valid.length > 1) {
-      const before = Engine.reportModel(valid.slice(0, -1), updates);
+      const last = valid.findIndex((c) => c.at === m.changes.from);   // of the same computer
+      const before = Engine.reportModel(valid.slice(0, last + 1), updates);
       const was = {};
       before.sections.forEach((s) => s.items.forEach((x) => { was[x.id] = x; }));
       const names = {};
       Engine.checks(Engine.prepare(scan), new Date(scan.collectedAt)).forEach((k) => { names[k.title] = k.id; });
-      Engine.checks(Engine.prepare(valid[valid.length - 2].scan), new Date(valid[valid.length - 2].scan.collectedAt)).forEach((k) => { names[k.title] = k.id; });
+      Engine.checks(Engine.prepare(valid[last].scan), new Date(valid[last].scan.collectedAt)).forEach((k) => { names[k.title] = k.id; });
+      if (was['old-software']) names[was['old-software'].title] = 'old-software';
       m.changes.fixed.forEach((t) => {
         const id = names[t];
         if (!id) return say(name, 'fixed names no check: ' + t);
@@ -1153,18 +1436,43 @@ test('QAC model: the reviewed contradictions are gone', () => {
   expect('mac 8: not fixed when its update could not be looked for', m.changes.fixed.indexOf('Web browsers up to date') < 0 && (m.changes.notCounted || []).indexOf('Web browsers up to date') >= 0);
   m = model('finding: mac browser updated, then the update list could not be checked');
   expect('mac 8: fixed when its version moved on', m.changes.fixed.indexOf('Web browsers up to date') >= 0);
+  // Brave: its own version against the one in Homebrew's list.
+  const brave = cases.get('finding: mac Brave with an update in the list from Homebrew, then with that version')[1];
+  m = Engine.reportModel(brave.slice(0, 1), []);
+  expect('mac: Brave has an update: ' + item(m, 'browsers').detail, item(m, 'browsers').status === 'warn' && /update available/.test(item(m, 'browsers').detail));
+  m = Engine.reportModel(brave, []);
+  expect('mac: Brave is up to date: ' + item(m, 'browsers').detail, item(m, 'browsers').status === 'pass' && m.changes.fixed.indexOf('Web browsers up to date') >= 0);
+  // A browser from before the last version for this system can still get that one, as the Mac's Updates page says.
+  const behind = cases.get('finding: mac 10.15, browsers from before their last versions for it, then those')[1];
+  m = Engine.reportModel(behind.slice(0, 1), []);
+  expect('browsers: ' + item(m, 'browsers').detail, item(m, 'browsers').variant === 'mixed' && /^Update the browsers marked/.test(item(m, 'browsers').action) && item(m, 'browsers').detail === 'Safari 15.6 (no longer updated), Chrome 100.0.4896.60 (out of date), ' +
+    'Edge 100.0.1185.36 (out of date), Brave 100.1.37.109 (out of date), Opera 96.0.4693.31 (no longer updated), Vivaldi 6.2.3105.58 (no longer updated)');
+  m = Engine.reportModel(behind, []);
+  expect('browsers: the last versions for it: ' + item(m, 'browsers').detail, item(m, 'browsers').variant === 'frozen' && m.changes.newProblems.length === 0);
+  const ended = cases.get('finding: windows 7 after its last Firefox ended, browsers from before their last versions for it, then those')[1];
+  m = Engine.reportModel(ended.slice(0, 1), []);
+  expect('browsers: ' + item(m, 'browsers').detail, item(m, 'browsers').variant === '' && item(m, 'browsers').detail === 'Chrome 100.0.4896.60 (out of date), Firefox 102.0.1 (out of date)');
+  m = Engine.reportModel(ended, []);
+  expect('browsers: the last versions for it: ' + item(m, 'browsers').detail, item(m, 'browsers').variant === 'frozen');
   // Engine 3: the hold names the release (26H2 is offered); this version, not the system, gets no updates.
   m = model('finding: windows 11 24H2 after its support ended');
   expect('engine 3: held by the release', m.heldDownBy.indexOf('Windows 11 24H2 no longer gets security fixes') >= 0);
   expect('engine 3: this version no longer gets updates', /; this version no longer gets updates$/.test(item(m, 'updates-recent').detail));
   // Engine 4: no "newer macOS" for a Mac that cannot run one; XProtect not a second limit.
   m = model('finding: mac on its last macOS, browsers no longer updated, old XProtect');
-  expect('engine 4: browsers advice fits', !/newer macOS/.test(item(m, 'browsers').action) && /cannot run a newer one/.test(item(m, 'browsers').action));
+  expect('engine 4: browsers advice fits', !/newer macOS/.test(item(m, 'browsers').action) && /cannot run one that still gets security fixes/.test(item(m, 'browsers').action));
   expect('engine 4: XProtect advice fits', item(m, 'antivirus').variant === 'last' && !/keep macOS up to date/i.test(item(m, 'antivirus').action));
   expect('engine 4: not held by "virus protection is out of date"', m.heldDownBy.indexOf('virus protection is out of date') < 0);
+  m = model('finding: mac that can only move to a macOS without fixes, a browser no longer updated, old XProtect');
+  expect('engine 4: a newer macOS, but none with fixes', /^Can upgrade to macOS Ventura/.test(item(m, 'os-latest').detail) && ['browsers', 'antivirus'].every((id) => /cannot run one that still gets security fixes/.test(item(m, id).action)));
   // Engine 5: paused updates.
   m = model('finding: windows updates paused');
   expect('engine 5: paused, resume advice', item(m, 'updates-auto').variant === 'paused' && /Resume updates/.test(item(m, 'updates-auto').action) && !/back on/.test(item(m, 'updates-auto').action));
+  // Looking for updates failed: only a lost connection is said to be one, and no error code is shown.
+  const failed = cases.get('finding: looking for updates failed, an error from the server, then no internet')[1];
+  const looked = (checks) => item(Engine.reportModel(checks, []), 'updates-pending').detail;
+  expect('updates: ' + looked(failed.slice(0, 1)), looked(failed.slice(0, 1)) === 'Not checked (Windows Update gave an error)');
+  expect('updates: ' + looked(failed), looked(failed) === 'Not checked: the PC was not connected to the internet');
   // Engine 6: an old stored password without automatic sign-in.
   m = model('finding: automatic sign-in off, an old password stored');
   expect('engine 6: a warning, not "signs in without a password"', item(m, 'auto-login').status === 'warn' && item(m, 'auto-login').variant === 'stored' && !/without a password/.test(item(m, 'auto-login').title));
@@ -1182,8 +1490,35 @@ test('QAC model: the reviewed contradictions are gone', () => {
   expect('engine 9: advice for the others only', /marked "left as it is, by choice"/.test(item(m, 'browsers').action));
   // Engine 10: a fake antivirus, Dell Optimizer, a Mac cleaner named like an antivirus.
   m = model('finding: a fake antivirus is on, Dell Optimizer installed');
-  expect('engine 10: a fake antivirus is no protection', item(m, 'antivirus').status === 'fail' && /PC Protect is not counted/.test(item(m, 'antivirus').detail));
+  expect('engine 10: a fake antivirus is no protection', item(m, 'antivirus').status === 'fail' && /PC Protect is not counted: it is a program you may not want$/.test(item(m, 'antivirus').detail));
   expect('engine 10: Dell Optimizer is not a cleaner', !/Dell Optimizer/.test(item(m, 'pups').detail) && !/Dell Optimizer/.test(item(m, 'unusual-apps').detail));
+  m = model('finding: programs named like a cleaner, a remote-control app or an old Office');
+  for (const id of ['pups', 'unusual-apps', 'remote-tools', 'old-software']) expect('programs: ' + id + ' says ' + item(m, id).detail, item(m, id).status === 'pass');
+  m = model('finding: only old programs that still work (Office, Visio, Project, Acrobat)');
+  expect('programs: old ones that still work are named', item(m, 'old-software').detail === 'Microsoft Office 2021, Older Microsoft Visio, Older Microsoft Project and Adobe Acrobat (old)');
+  expect('programs: they are kept until replaced', /still work/.test(item(m, 'old-software').action) && !REMOVE_WORDS.test(item(m, 'old-software').action) && m.programs.flagged.every((x) => x.verdict === 'keep'));
+  m = Engine.reportModel(scenarios().find((c) => c[0] === 'windows: old Teams installer and Office 2021 retired, winget lists the Teams installer')[1], []);
+  expect('programs: an old Office beside a retired program', /^Uninstall these programs, or replace them .* \(such as an old Microsoft Office\) can stay until then\.$/.test(item(m, 'old-software').action));
+  m = model('finding: mac Office 2011 and Acrobat XI on macOS 10.14');
+  expect('programs: Office 2011 is kept where it opens', m.programs.flagged.length === 2 && m.programs.flagged.every((x) => x.verdict === 'keep') && /keep them until then/.test(item(m, 'old-software').action));
+  m = model('finding: mac Office 2011 and Acrobat XI on macOS 10.15');
+  expect('programs: not where it does not open', m.programs.flagged.length === 2 && m.programs.flagged.every((x) => x.verdict === 'remove' && /opens only on macOS 10\.14 and older/.test(x.why)) && /^Drag these apps to the Trash, or replace them/.test(item(m, 'old-software').action));
+  m = model('finding: mac Office 2016');
+  expect('programs: Office 2016 for Mac is never said to still work', m.programs.flagged[0].verdict === 'keep' && !/still works/.test(m.programs.flagged[0].why) && /if they still work/.test(item(m, 'old-software').action));
+  m = model('finding: old WinRAR, then the newest');
+  expect('programs: an update that was made, by its problem', m.changes.fixed.join() === 'Old versions that need an update');
+  m = model('finding: old WinRAR, then left as it is');
+  expect('programs: an old version left as it is, by its problem', m.changes.leftAlone.join() === 'Old versions that need an update');
+  // Firefox ESR: each line until its fixes end.
+  const esr = cases.get('finding: Firefox ESR 140, then ESR 153')[1];
+  m = Engine.reportModel(esr.slice(0, 1), []);
+  expect('browsers: ESR 140 gets no more fixes', item(m, 'browsers').status !== 'pass' && /Firefox 140\.15\.0/.test(item(m, 'browsers').detail));
+  m = Engine.reportModel(esr, []);
+  expect('browsers: ESR 153 is current', item(m, 'browsers').status === 'pass' && m.changes.fixed.indexOf('Web browsers up to date') >= 0);
+  // Network: known services and a proxy without an address are fine.
+  m = model('finding: well-known DNS services set by hand, a proxy without an address');
+  expect('network: ' + item(m, 'dns').detail, item(m, 'dns').status === 'pass');
+  expect('network: ' + item(m, 'web-redirect').detail, item(m, 'web-redirect').status === 'pass');
   m = model('finding: mac cleaner named like an antivirus');
   expect('engine 10: a Mac cleaner is not protection', !/Avast Cleanup/.test(item(m, 'antivirus').detail));
   // Engine 11: a full backup app beside an old Time Machine backup.
@@ -1193,7 +1528,7 @@ test('QAC model: the reviewed contradictions are gone', () => {
   m = model('finding: the list of programs could not be read');
   expect('engine 12: not "none found"', ['unusual-apps', 'old-software'].every((id) => item(m, id).status === 'unknown'));
   m = model('finding: programs read, then not');
-  expect('engine 12: never "fixed"', m.changes.fixed.indexOf('Outdated, unsafe software') < 0 && m.changes.fixed.indexOf('Unusual programs to ask about') < 0);
+  expect('engine 12: never "fixed"', m.changes.fixed.indexOf('Programs that no longer get security fixes') < 0 && m.changes.fixed.indexOf('Unusual programs to ask about') < 0);
   // Engine 13: BitLocker turning off; paused while encrypting.
   m = model('finding: BitLocker decrypting');
   expect('engine 13: decrypting', /decrypting/.test(item(m, 'encryption').detail));
@@ -1203,27 +1538,40 @@ test('QAC model: the reviewed contradictions are gone', () => {
   m = model('finding: Apple silicon on a macOS newer than this app knows');
   expect('engine 14: not "newer than Apple supports"', /newer than this app knows/.test(item(m, 'os-latest').detail));
   // Engine 15: nothing read is not "fine".
-  m = model('finding: nothing read about automatic updates, remote access or SmartScreen');
-  expect('engine 15: unknown, not fine (Windows)', ['updates-auto', 'remote-services', 'smartscreen'].every((id) => item(m, id).status === 'unknown'));
+  m = model('finding: nothing read about automatic updates, remote access, SmartScreen, File History, DNS or shared folders');
+  expect('engine 15: unknown, not fine (Windows)', ['updates-auto', 'remote-services', 'smartscreen', 'backup', 'dns', 'shares'].every((id) => item(m, id).status === 'unknown'));
   m = model('finding: mac, nothing read about automatic updates or remote access');
   expect('engine 15: unknown, not fine (Mac)', ['updates-auto', 'remote-services'].every((id) => item(m, id).status === 'unknown'));
   // Engine 16: other programs named like a browser; TeamViewer Host is part of TeamViewer.
   m = model('finding: WebView2 runtime and Chrome Beta listed, TeamViewer Host installed');
   expect('engine 16: WebView2 and Chrome Beta are program updates', /WebView2 Runtime and Google Chrome Beta/.test(item(m, 'app-updates').detail));
   expect('engine 16: TeamViewer Host is not unusual', !/TeamViewer Host/.test(item(m, 'unusual-apps').detail));
+  m = model('finding: two driver updaters, parts of unwanted programs and two VNC programs, all without a maker');
+  expect('programs: ' + item(m, 'pups').detail, item(m, 'pups').detail === 'Avast Driver Updater, WinZip Driver Updater and Wave Browser Helper');
+  expect('programs: ' + item(m, 'unusual-apps').detail, item(m, 'unusual-apps').status === 'pass' && item(m, 'remote-tools').detail === 'VNC');
+  m = model('finding: two IObit programs, one with an update, PDF Hub and PDF Spark without a maker');
+  expect('programs: ' + item(m, 'pups').detail, item(m, 'pups').detail === 'IObit Malware Fighter 11, IObit Uninstaller 13, PDF Hub and PDF Spark' && item(m, 'unusual-apps').status === 'pass');
+  m = model('finding: two IObit programs, one with an update, the other left as it is');
+  expect('programs: the second is still named: ' + item(m, 'pups').detail, item(m, 'pups').detail === 'IObit Uninstaller 13' && item(m, 'app-updates').detail === 'No other programs to update');
+  m = model('finding: mac unwanted apps with their own uninstallers');
+  expect('programs: an uninstaller is part of its app: ' + item(m, 'pups').detail, item(m, 'pups').detail === 'MacKeeper and Genieo' && item(m, 'unusual-apps').status === 'pass');
   // Windows 3: "Updated" only for real updates.
   m = model('finding: an update run where Office and drivers had nothing to do');
   expect('windows 3: no "Updated Microsoft Office" or "Updated drivers"', !m.changes.updated.some((x) => /Office|drivers/.test(x)) && m.changes.updated.indexOf('Installed Windows updates') >= 0);
-  // Windows 9: "the updater can do it" only where it can.
+  // Windows 9: "the Updates page can do it" only where it can.
   m = model('finding: old WinRAR not in the update list, a program installed for one account');
-  expect('windows 9: old WinRAR, how to update it', !/updater can do it/.test(item(m, 'old-software').action) && /maker's website/.test(item(m, 'old-software').action));
+  expect('windows 9: old WinRAR, how to update it', !/Updates page/.test(item(m, 'old-software').action) && /maker's website/.test(item(m, 'old-software').action));
   expect('windows 9: another account', /another person's account/.test(item(m, 'app-updates').action));
   // Windows 18 and Mac 7: found only among what starts with the computer.
   m = model('finding: a remote tool and an unwanted program only at startup');
-  expect('windows 18: remote tool at startup', /not installed/.test(item(m, 'remote-tools').detail) && /Task Manager/.test(item(m, 'remote-tools').action) && !/^If you do not use these remote-control programs, uninstall/.test(item(m, 'remote-tools').action));
+  expect('windows 18: remote tool at startup', /not installed/.test(item(m, 'remote-tools').detail) && /Task Manager/.test(item(m, 'remote-tools').action) && !/uninstall/.test(item(m, 'remote-tools').action));
+  // The list of programs says the same as the check: there is nothing to uninstall.
+  const partOnly = () => m.programs.flagged.filter((x) => x.kind === 'remote').map((x) => x.why).join(' ');
+  expect('windows 18: ' + partOnly(), /^It is not installed, but part of it still starts with the computer\. .* ask someone who knows computers to remove what is left\.$/.test(partOnly()));
   expect('windows 18: unwanted program at startup', /not installed/.test(item(m, 'pups').detail) && /Task Manager/.test(item(m, 'pups').action));
   m = model('finding: mac launch item left by a removed remote tool');
   expect('mac 7: launch item', /not in the Applications folder/.test(item(m, 'remote-tools').action));
+  expect('mac 7: ' + partOnly(), /^It is not installed, but part of it still starts with the Mac\. .* ask someone who knows Macs to remove what is left\.$/.test(partOnly()));
   // Mac 1: a newer macOS while this one is supported is a note.
   m = model('finding: mac on a supported macOS with a newer one available');
   expect('mac 1: os-latest info', item(m, 'os-latest').status === 'info');
@@ -1236,9 +1584,11 @@ test('QAC model: the reviewed contradictions are gone', () => {
   // Mac 5: Office 2011's Word never claims a current Word.
   m = model('finding: mac Word 2011 beside a current Word with an update');
   expect('mac 5: the current Word is a program update', item(m, 'app-updates').status === 'warn' && /Microsoft Word/.test(item(m, 'app-updates').detail));
+  m = model('finding: mac Word 2011 beside Word 2016');
+  expect('mac 5: both old copies are in the list of programs', item(m, 'old-software').detail === 'Microsoft Office 2011 for Mac and Microsoft Office 2016 for Mac' && m.programs.flagged.map((x) => x.version).join() === '14.7.7,16.16.27');
   // Homebrew's command-line tools have no menu.
   m = model('finding: mac Homebrew command-line tools with updates');
-  expect('mac: command-line tools, advice that fits', !/Check for Updates/.test(item(m, 'app-updates').action) && /command-line tools/.test(item(m, 'app-updates').action));
+  expect('mac: command-line tools, advice that fits', !/Check for Updates/.test(item(m, 'app-updates').action) && /command-line tools that Homebrew installed/.test(item(m, 'app-updates').action));
   // The dotted capital I: as in JavaScript (the PowerShell port is compared on this scenario).
   m = model('turkish: an app named with a dotted capital I, left as it is');
   expect('turkish: left as it is', !/stanbul/.test(item(m, 'unusual-apps').detail) || /left as they are/.test(item(m, 'unusual-apps').detail));
@@ -1254,14 +1604,16 @@ test('QAC model: each audit case reads as one story', () => {
   assert.equal(at(m, 'app-updates').detail, '2 programs can be updated: Python 3.12.5 (64-bit) and Zoom Workplace');
   assert.equal(at(m, 'old-software').variant, 'mixed');
   assert.match(at(m, 'old-software').action, /^Update the ones marked "old version"/);
-  assert.match(at(m, 'old-software').detail, /WinRAR \(old version\)/);
+  assert.equal(at(m, 'old-software').detail, 'Python 2, Teams Machine-Wide Installer, Microsoft Office 2016 and WinRAR (old version)');
   assert.match(at(m, 'pups').detail, /CCleaner/);
   assert.match(at(m, 'unusual-apps').detail, /uTorrent/);
   assert.match(at(m, 'unusual-apps').detail, /Mystery Tool/);
   assert.match(at(m, 'remote-tools').detail, /AnyDesk/);
   m = by('kb: windows old WinRAR and 7-Zip only (an update fixes both)');
   assert.equal(at(m, 'old-software').variant, 'update');
-  assert.equal(at(m, 'old-software').title, 'Programs need an update to fix security holes');
+  assert.equal(at(m, 'old-software').title, 'Old versions that need an update');
+  assert.doesNotMatch(at(m, 'old-software').explain, /no longer get/, 'WinRAR and 7-Zip still get fixes');
+  assert.match(at(m, 'old-software').action, /The Updates page in this app can do it for you/);
   assert.ok(!at(m, 'app-updates'));
   assert.equal(m.sections.reduce((a, s) => a.concat(s.items), []).find((x) => x.id === 'app-updates').detail, 'No other programs to update');
   // Browsers: frozen only when every one that is not fine is frozen.
@@ -1287,10 +1639,14 @@ test('QAC model: each audit case reads as one story', () => {
   // A Mac with no supported macOS: not told to install the newer one.
   m = Engine.reportModel([check(sample('mac-2011-pre.json').collectedAt, sample('mac-2011-pre.json'))], []);
   assert.ok(!at(m, 'os-latest'));
-  // Nothing waiting: not "run the updater".
+  // Saving only what to leave alone is no update: History names just the one that ran, and never "the updater".
+  const told = by('ignored programs').history.filter((h) => h.kind === 'update').map((h) => h.summary);
+  assert.equal(told.length, 2, told.join('; '));
+  assert.ok(told.every((x) => !/Ran the|updater/.test(x)), told.join('; '));
+  // Nothing waiting: not "open Updates".
   m = by('windows 11: nothing waiting, last update 200 days ago');
   assert.ok(!at(m, 'updates-recent'));
-  assert.match(m.sections.reduce((a, s) => a.concat(s.items), []).find((x) => x.id === 'updates-recent').detail, /; none are waiting$/);
+  assert.match(m.sections.reduce((a, s) => a.concat(s.items), []).find((x) => x.id === 'updates-recent').detail, /; no system updates are waiting$/);
   m = by('windows: winget answered with nothing, some programs not checked');
   assert.equal(m.sections.reduce((a, s) => a.concat(s.items), []).find((x) => x.id === 'app-updates').detail, 'No updates found. 2 programs could not be checked.');
   // Encryption paused: an optional step with its own advice, never in attention or the score.

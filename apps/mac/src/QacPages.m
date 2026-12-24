@@ -5,7 +5,7 @@
 static NSString *KindLabel(NSString *k, NSString *verdict) {
   if ([k isEqualToString:@"pup"]) return @"You may not want this";
   if ([k isEqualToString:@"remote"]) return @"Remote access";
-  if ([k isEqualToString:@"old"]) return [verdict isEqualToString:@"update"] ? @"Old version" : @"Outdated";
+  if ([k isEqualToString:@"old"]) return [verdict isEqualToString:@"update"] ? @"Old version" : @"No security fixes";
   if ([k isEqualToString:@"unknown"]) return @"Unknown maker";
   if ([k isEqualToString:@"flag"]) return [verdict isEqualToString:@"remove"] ? @"Not needed" : @"Look into it";
   return @"";
@@ -150,7 +150,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
 
 // After Home's Start the report opens first, with this card above the score: the check is done,
 // and Continue to updates opens them (the check was just made, so not again).
-- (CGFloat)nextStepCard:(CGFloat)y {
+- (CGFloat)nextStepCard:(CGFloat)y after:(BOOL)after {
   QCard *c = QMakeCard(self.col, y, QW, 0xFFFFFF, kQLine);
   NSString *bt = @"Continue to updates";
   CGFloat px = 28, x0 = px + 28 + 16, tw = QW - x0 - px;
@@ -158,7 +158,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
   NSTextField *t = QText(c, @"Step 2 of 2: choose your updates. Nothing is changed until you choose.", QF(15, NO), QC(kQText2), x0, NSMaxY(h.frame) + 4, tw);
   QMakeIcon(c, @"pass", px, 24 + floor((h.frame.size.height - 28) / 2), 28);
   QButton *next = QBtn(c, bt, 0, self, @selector(ovContinue:), x0, NSMaxY(t.frame) + 16);
-  NSString *label = @"Save health report (PDF)";
+  NSString *label = after ? @"Save update results (PDF)" : @"Save health report (PDF)";
   BOOL stack = NSMaxX(next.frame) + 12 + QBtnWidth(label) > QW - px;
   QButton *pdf = QBtn(c, label, 1, self, @selector(ovPrint:), stack ? x0 : NSMaxX(next.frame) + 12, stack ? NSMaxY(next.frame) + 8 : NSMinY(next.frame));
   pdf.toolTip = @"Save a copy in Downloads or another folder, then open it for printing.";
@@ -195,7 +195,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
   QMakeLineIcon(self.col, @"lock", kQText4, 0, y + 1, 16);
   QLine(self.col, t, QF(13, NO), QC(kQText4), 24, y, w, NSTextAlignmentLeft);
   NSDictionary *st = [self settingsDict];
-  if (![st[@"reminder"] boolValue]) return y + 20;
+  if (![st[@"reminderOn"] boolValue]) return y + 20;
   t = [@"Next reminder: " stringByAppendingString:QNextReminder(st[@"reminderEvery"], [st[@"reminderDay"] integerValue], [st[@"reminderWeekday"] integerValue], [self lastCheckDate])];
   CGFloat tw = QLabelW(t, QF(13, NO)), x = QW - tw;
   if (24 + w + 24 > x - 24) { x = 24; y += 20; }
@@ -367,7 +367,8 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
     return;
   }
   // ---- after Home's Start: the check is done, the updates next
-  if (!detail && self.nextUpdates) y = [self nextStepCard:y];
+  NSDictionary *delta = [m[@"changes"] isKindOfClass:NSDictionary.class] ? m[@"changes"] : nil;
+  if (!detail && self.nextUpdates) y = [self nextStepCard:y after:[delta[@"afterUpdate"] boolValue]];
   // ---- the score, and what it means
   NSDictionary *cmp = [m[@"computer"] isKindOfClass:[NSDictionary class]] ? m[@"computer"] : @{};
   NSInteger score = [m[@"score"] integerValue];
@@ -406,7 +407,6 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
     QButton *b1 = QBtn(right, @"Update now", 0, self, @selector(ovUpdate:), 0, ry);
     QButton *again = QBtn(right, @"Check again", 1, self, @selector(ovCheck:), NSMaxX(b1.frame) + 12, ry);
     if (!self.nextUpdates) {
-      NSDictionary *delta = [m[@"changes"] isKindOfClass:NSDictionary.class] ? m[@"changes"] : nil;
       NSString *label = [delta[@"afterUpdate"] boolValue] ? @"Save update results (PDF)" : @"Save health report (PDF)";
       CGFloat x = NSMaxX(again.frame) + 12;
       if (x + QBtnWidth(label) > w) { x = 0; ry += kQBtnH + 8; }
@@ -452,7 +452,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
     NSInteger swN = 0;
     for (NSDictionary *it in sw) if ([@[@"warn", @"fail"] containsObject:QStr(it[@"status"])]) swN++;
     NSDictionary *au = ItemOf(m, @"software", @"app-updates");
-    NSString *swV = swN ? (swN == 1 ? @"1 thing to look at" : [NSString stringWithFormat:@"%ld things to look at", (long)swN]) : AppsGood(au);
+    NSString *swV = swN ? (swN == 1 ? ([swW isEqualToString:@"fail"] ? @"1 thing to fix" : @"1 thing to look at") : [NSString stringWithFormat:@"%ld things to look at", (long)swN]) : AppsGood(au);
     // Program updates that were not looked for (no Program updates in the report: a check made with
     // --quick, as the QAC_QUICK test hook does) are not "All up to date" either.
     if (!swN && (HasUnknown(sw) || !au)) {
@@ -520,7 +520,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
       if (more.length && StatusRank(t[3]) >= 2) b = NSMaxY(QText(c, more, QF(13, NO), QC(0x475467), 18, b + 4, tw - 36).frame);
       if (i == 3 && freePct >= 0) {
         QBar *bar = [[QBar alloc] initWithFrame:NSMakeRect(18, b + 10, tw - 36, 6)];
-        bar.fillColor = QStatusColor(t[3]);
+        bar.fillColor = QStatusColor(StatusRank(QStr(disk[@"status"])) >= 2 ? disk[@"status"] : @"pass");   // (the space only, not a slow drive)
         bar.fraction = MAX(0.02, MIN(1, (100 - freePct) / 100));
         [c addSubview:bar];
         b += 16;
@@ -555,7 +555,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
     for (id fx in fixed) if (QStr(fx).length) [items addObject:@[@"pass", [@"Fixed: " stringByAppendingString:QStr(fx)]]];
     // Every change of the score has its cause here (the same words as the Windows app): a problem
     // that got better or worse, a check counted again, one left as it is by choice, one not counted.
-    for (id x in list(@"better")) if (QStr(x).length) [items addObject:@[@"pass", [@"Better: " stringByAppendingString:QStr(x)]]];
+    for (id x in list(@"better")) if (QStr(x).length) [items addObject:@[@"pass", [@"Better, with more to do: " stringByAppendingString:QStr(x)]]];
     for (id x in list(@"nowCounted")) if (QStr(x).length) [items addObject:@[@"pass", [@"Now in the score: " stringByAppendingString:QStr(x)]]];
     // what the updates did: each line as the model says it ("Updated Firefox", "Removed MacKeeper")
     if (upd.count && upd.count <= 3) { for (id u in upd) if (QStr(u).length) [items addObject:@[@"pass", QStr(u)]]; }
@@ -785,7 +785,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
     if (chk) {
       QMakeSign(r, 1, [e[@"score"] integerValue], nil, nil, 20, 22, (84 - 36) / 2, 48);
       NSInteger idx = [checks indexOfObject:e];
-      title = idx == 0 ? @"First check" : i + 1 < (NSInteger)h.count && ![QStr(h[i + 1][@"kind"]) isEqualToString:@"check"] ? @"Check after updates" : @"Check";
+      title = idx == 0 ? @"First check" : [QStr(e[@"summary"]) hasSuffix:@"(after an update)"] ? @"Check after updates" : @"Check";
       if (idx != NSNotFound && idx > 0) {
         NSInteger d = [e[@"score"] integerValue] - [checks[idx - 1][@"score"] integerValue];
         if (d != 0) {
@@ -844,7 +844,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
     }
     else if ([QStr(st) length]) [rows addObject:@[QStr(st), @"", @"done"]];
   }
-  if ([run[@"restartNeeded"] boolValue]) [rows addObject:@[@"Restart", @"The Mac needs a restart to finish.", @"attention"]];
+  if ([run[@"restartNeeded"] boolValue]) [rows addObject:@[@"Restart", @"The Mac needed a restart to finish.", @"attention"]];
   y = [self section:@"What was done" y:y];
   QCard *c = QMakeListCard(col, y, QW);
   CGFloat cy = 0;
@@ -891,7 +891,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
   QCard *c = [self settingsCard:@"Reminder" text:@"A small notice asks if you'd like to check your Mac, unless it was checked recently. It never starts anything by itself." y:y right:90];
   self.remSwitch = [[QSwitch alloc] initWithFrame:NSMakeRect(QW - 28 - 52, 26, 52, 30)];
   self.remSwitch.title = @"Remind me to check this Mac";
-  self.remSwitch.on = [st[@"reminder"] boolValue];
+  self.remSwitch.on = [st[@"reminderOn"] boolValue];
   self.remSwitch.target = self;
   self.remSwitch.action = @selector(remChanged:);
   [c addSubview:self.remSwitch];
@@ -1092,7 +1092,7 @@ static void RowStatus(NSView *r, NSString *state, CGFloat rightX, CGFloat midY) 
     }
   }
   [self endColumn:y];
-  if (failed) [self setBarText:@"Nothing on your Mac was changed." main:@"Try again" mainOn:YES second:[self.model[@"score"] isKindOfClass:[NSNumber class]] ? @"Back to your report" : @"" secondOn:YES visible:YES];
+  if (failed) [self setBarText:@"The check only looks. It changed nothing on your Mac." main:@"Try again" mainOn:YES second:[self.model[@"score"] isKindOfClass:[NSNumber class]] ? @"Back to your report" : @"" secondOn:YES visible:YES];
   else [self setBarText:done ? @"Opening your results..." : @"This only looks; nothing is changed." main:@"" mainOn:NO second:(done ? @"" : @"Stop") secondOn:(!stopped && ![self.groupStates[5] isEqualToString:@"running"]) visible:YES];
 }
 

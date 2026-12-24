@@ -14,7 +14,8 @@
 #             for Office, Teams, Edge and other Microsoft apps. For every other app the page
 #             says whether a newer version exists (from Homebrew's public list of apps, read
 #             from formulae.brew.sh; nothing is sent) and how that app updates itself.
-#   Removing  apps go to the Trash through Finder; Homebrew's apps are uninstalled by Homebrew.
+#   Removing  apps go to the Trash through Finder; Homebrew's apps are uninstalled by Homebrew, except
+#             those from an installer package, for which it would need the Mac's password.
 #   macOS     Software Update and the App Store are opened, to install there.
 #
 # It never restarts the Mac, never types or stores a password, never closes an open app (it
@@ -55,14 +56,15 @@ while [ $# -gt 0 ]; do
     --check-path) shift; CHECK_PATH="${1:-}"; CHECK_PATH_SET=1 ;;
     --embed) shift; EMBED="${1:-}" ;;
     --watch-pid) shift; EMBED_PID="${1:-}" ;;
-    -h|--help) sed -n '3,39p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,40p' "$0"; exit 0 ;;
   esac
   [ $# -gt 0 ] && shift
 done
 
 # Test hooks (leave unset in real use): a root folder for the Applications folders, Homebrew
-# and Microsoft AutoUpdate; the signed-in user's name; time limits; a local copy of Homebrew's
-# app list ("none" skips it); and the PlistBuddy to read app versions with.
+# and Microsoft AutoUpdate; the signed-in user's name; time limits (QAC_TIME_LIMIT: of the work on
+# a program, not of the checks before it); a local copy of Homebrew's app list ("none" skips it);
+# and the PlistBuddy to read app versions with.
 R="${QAC_ROOT:-}"
 SU_TIMEOUT="${QAC_SU_TIMEOUT:-60}"
 OPEN_WAIT="${QAC_OPEN_WAIT:-120}"
@@ -161,10 +163,36 @@ tree_pids() {
   for k in $(child_pids "$1"); do [ "$k" != "$1" ] && tree_pids "$k"; done
   echo "$1"
 }
-# Whether the internet can be reached (5 seconds at most). Without curl, say yes.
+# Whether the internet can be reached (5 seconds at most). Without curl, say yes. Where it can only
+# be reached through the web proxy of the network settings, curl and Homebrew are told of it: they
+# do not look there. (The same functions as in assess-mac.sh.)
+net_page() { curl -fsS --max-time 5 "$NET_URL" 2>/dev/null < /dev/null | grep -q Success; }
+web_proxy() {
+  scutil --proxy 2>/dev/null | awk -v k="$1" '$1 == (k "Enable") { on = $3 } $1 == (k "Proxy") { h = $3 } $1 == (k "Port") { p = $3 }
+    END { if (on == 1 && h ~ /^[A-Za-z0-9._-]+$/ && p ~ /^[0-9]*$/) print "http://" h (p == "" ? "" : ":" p) }'
+}
 net_ok() {
+  local p s
   command -v curl >/dev/null 2>&1 || return 0
-  curl -fsS --max-time 5 "$NET_URL" 2>/dev/null < /dev/null | grep -q Success
+  net_page && return 0
+  p=$(web_proxy HTTP); s=$(web_proxy HTTPS)
+  [ -n "$p$s" ] || return 1
+  [ -z "$p" ] || export http_proxy="$p"
+  [ -z "$s" ] || export https_proxy="$s"
+  net_page
+}
+
+# The app asks for another look (Start, or Check again): this may be another network, so a proxy that net_ok
+# set is forgotten first. "go" in the file is Go on anyway: from then on the internet counts as there.
+OWN_PROXY="${http_proxy:-}${https_proxy:-}"
+net_again() {
+  local word
+  word=$(cat "$STATE/netcheck" 2>/dev/null)
+  rm -f "$STATE/netcheck"
+  [ -n "$OWN_PROXY" ] || unset http_proxy https_proxy
+  net_ok && return 0
+  [ "$word" = "go" ] || return 1
+  net_ok() { return 0; }
 }
 
 # Stops processes and everything they started: a function run in the background is a
@@ -190,12 +218,14 @@ stop_tree() {
 # Run a command with a time limit: run_limited SECS OUT ERR CMD... sends its output to OUT and
 # its errors to ERR ("+" for OUT). Returns the command's exit code, or 124 on timeout, after
 # stopping the command and everything it started. For the program being worked on (CUR), 126
-# when it was skipped, and its output is watched so the page can say how far it is.
+# when it was skipped, and its output is watched so the page can say how far it is. Once WHOLE is
+# set (Homebrew is changing the app), Skip stops nothing: a half-installed app does not open.
 CUR=""
+WHOLE=""
 run_limited() {
   local secs="$1" out="$2" err="$3" n=0 pid
   shift 3
-  [ -n "$TIME_LIMIT" ] && [ "$TIME_LIMIT" -lt "$secs" ] && secs="$TIME_LIMIT"
+  [ -n "$CUR" ] && [ -n "$TIME_LIMIT" ] && [ "$TIME_LIMIT" -lt "$secs" ] && secs="$TIME_LIMIT"
   if [ "$err" = "+" ]; then "$@" > "$out" 2>&1 < /dev/null &
   else "$@" > "$out" 2> "$err" < /dev/null & fi
   pid=$!
@@ -206,7 +236,7 @@ run_limited() {
       return 124
     fi
     if [ -n "$CUR" ]; then
-      if skip_asked; then
+      if [ -z "$WHOLE" ] && skip_asked; then
         STOP_GRACE=5; stop_tree "$pid"; STOP_GRACE=1
         wait "$pid" 2>/dev/null
         return 126
@@ -231,10 +261,12 @@ news() {
   size=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
   [ "$size" != "$NEWS_SIZE" ] || return 0
   NEWS_SIZE=$size
-  stage=$(tr '\r' '\n' < "$1" 2>/dev/null | awk '{ l = tolower($0) }
+  if [ "${T_ACTION[$CUR]}" = "remove" ]; then stage=""
+  elif [ -n "$WHOLE" ]; then stage=Install
+  else stage=$(tr '\r' '\n' < "$1" 2>/dev/null | awk '{ l = tolower($0) }
     l ~ /downloading|fetching/ { s = "Download" }
     l ~ /==> (upgrading [a-z]|pouring|moving|uninstalling|purging|removing)|installing/ { s = "Install" }
-    END { print s }')
+    END { print s }'); fi
   set_task "$CUR" running "$NEWS_DETAIL" "$stage"
 }
 
@@ -355,12 +387,15 @@ app_bundle_id() {
 # Whether an app itself is running: its own program (CFBundleExecutable), not the helpers,
 # login items or launch agents that come with it.
 app_open() {
-  local exe
+  local exe agents=" "
   exe=$("$PLISTBUDDY" -c "Print :CFBundleExecutable" "$1/Contents/Info.plist" 2>/dev/null)
   [ -n "$exe" ] || { exe=${1##*/}; exe=${exe%.app}; }
-  # (A launch agent's process is not the app, even when it runs the app's program.)
-  local agents=" "
-  command -v launchctl >/dev/null 2>&1 && agents=" $(launchctl list 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $3 !~ /^application\./ { printf "%s ", $1 }')"
+  # (A launch agent's process is not the app, even when it runs the app's program. An open app is in
+  # that list too: application.ID.1.2 now, and ID.1 or [0x0-0x1].ID before macOS 11.)
+  command -v launchctl >/dev/null 2>&1 && agents=" $(launchctl list 2>/dev/null | B="$(app_bundle_id "$1")." awk '
+    { l = tolower($3); b = ENVIRON["B"] }
+    l ~ /^application\./ || l ~ /^\[0x/ || (index(l, b) == 1 && substr(l, length(b) + 1) ~ /^[0-9]+(\.[0-9]+)?$/) { next }
+    $1 ~ /^[0-9]+$/ { printf "%s ", $1 }')"
   ps -axww -o pid= -o command= 2>/dev/null | P="$1/Contents/MacOS/$exe" A="$agents" awk '
     { pid = ""; if (match($0, /^ *[0-9]+ /)) { pid = $1; $0 = substr($0, RLENGTH + 1) } }
     pid != "" && index(ENVIRON["A"], " " pid " ") { next }
@@ -459,15 +494,14 @@ window_gone() {
 if [ -z "$PLAN_FILE" ] && [ "$LIST_ONLY" = "0" ]; then
   PROG="$STATE/progress.jsonl"
   : > "$PROG"
-  # Without internet the page says so and waits: Check again, or close it (Cancel).
+  # Without internet the page says so and waits: Check again, Go on anyway, or close it (Cancel).
   if ! net_ok; then
     say "  Waiting for the internet."
     prog '{"t":"net","ok":false}'
     while :; do
       window_gone
       if [ -f "$STATE/netcheck" ]; then
-        rm -f "$STATE/netcheck"
-        net_ok && break
+        net_again && break
         prog '{"t":"net","ok":false}'
       fi
       sleep 0.2
@@ -493,10 +527,14 @@ brew_work() {
     NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 SUDO_ASKPASS=/usr/bin/false "$BREW" "$@"
 }
 mau_cmd() { in_session "$MSUPDATE" "$@"; }
+# Whether the signed-in user is an administrator (in the group admin, 80): only an administrator may
+# change the apps in Applications, as Homebrew does. For anyone else Homebrew counts as not there.
+ADMIN=true
+case " $([ -n "$CUSER" ] && id -G "$CUSER" 2>/dev/null) " in "  "|*" 80 "*) ;; *) ADMIN=false; BREW="" ;; esac
 # Homebrew is not here: whether this Mac can have it. Homebrew's installer is for Apple silicon
 # and macOS 15 or later, and installs it for the signed-in user. The page then offers to install it.
 BREW_CAN=false
-if [ -z "$BREW" ] && [ -n "$CUSER" ] && [ "$OS_MAJOR" -ge 15 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then BREW_CAN=true; fi
+if [ -z "$BREW" ] && [ -n "$CUSER" ] && [ "$ADMIN" = "true" ] && [ "$OS_MAJOR" -ge 15 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then BREW_CAN=true; fi
 
 BREW_STATE=none; BREW_PID=""
 MAU_STATE=none; MAU_PID=""
@@ -596,7 +634,7 @@ JOB_PIDS=""
 OUT=""; SEP=""
 jo ""
 js user "$CUSER"; js os "$OS_VER"; jb dryRun "$DRY_RUN"
-js brew "$BREW_STATE"; jb brew_can "$BREW_CAN"; js mau_state "$MAU_STATE"; js index_state "$INDEX_STATE"
+js brew "$BREW_STATE"; jb brew_can "$BREW_CAN"; jb admin "$ADMIN"; js mau_state "$MAU_STATE"; js index_state "$INDEX_STATE"
 jc
 printf '%s\n' "$OUT" > "$TMPD/inputs.json"
 
@@ -628,8 +666,7 @@ else
     while ui_alive; do
       [ -f "$STATE/plan.json" ] && break
       if [ -f "$STATE/netcheck" ]; then
-        rm -f "$STATE/netcheck"
-        if net_ok; then prog '{"t":"net","ok":true}'; else prog '{"t":"net","ok":false}'; fi
+        if net_again; then prog '{"t":"net","ok":true}'; else prog '{"t":"net","ok":false}'; fi
       fi
       sleep 0.2
     done
@@ -644,9 +681,9 @@ helper "$TMPD/tasks.txt" tasks "$CHOICES" "$PLAN"
 N=0
 NI=0
 while IFS="$US" read -r t_type t_action t_kind t_name t_id t_path t_ver t_avail t_text t_extra t_waits; do
-  # Programs to ignore: nothing to run, only recorded.
-  if [ "$t_type:$t_action" = "I:ignore" ]; then
-    I_NAME[$NI]=$t_name; I_ID[$NI]=$t_id; I_VER[$NI]=$t_ver; I_AVAIL[$NI]=$t_avail
+  # Programs to ignore, or no longer (keep): nothing to run, only recorded.
+  if [ "$t_type:$t_action" = "I:ignore" ] || [ "$t_type:$t_action" = "I:keep" ]; then
+    I_ACTION[$NI]=$t_action; I_NAME[$NI]=$t_name; I_ID[$NI]=$t_id; I_VER[$NI]=$t_ver; I_AVAIL[$NI]=$t_avail
     NI=$((NI + 1))
     continue
   fi
@@ -676,8 +713,8 @@ ja_tasks=""
 i=0
 while [ "$i" -lt "$N" ]; do
   _esc "${T_TITLE[$i]}"
-  k=program; [ "${T_TYPE[$i]}" = "S" ] && k=step
-  ja_tasks="${ja_tasks:+$ja_tasks,}{\"title\":\"$ESC\",\"kind\":\"$k\"}"
+  k='"kind":"program"'; [ "${T_TYPE[$i]}" = "S" ] && k="\"kind\":\"step\",\"key\":\"${T_ACTION[$i]}\""
+  ja_tasks="${ja_tasks:+$ja_tasks,}{\"title\":\"$ESC\",$k}"
   i=$((i + 1))
 done
 prog "{\"t\":\"tasks\",\"tasks\":[$ja_tasks]}"
@@ -694,13 +731,15 @@ SKIPPED=0
 HOST_APP="${QAC_HOST:-Terminal}"
 case "$HOST_APP" in *[!A-Za-z0-9\ .\&-]*|'') HOST_APP=Terminal ;; esac
 BLOCKED="macOS stopped $HOST_APP from changing this app. Allow $HOST_APP under System Settings > Privacy & Security > App Management, then try again."
-OPEN_SKIP="It was open, so it was skipped. Quit it, then update again."
+GONE="The app is not there any more. Install it again from its maker's website."
 
 # set_task I STATE DETAIL [STAGE] [OPEN_APP]: a line for the page. STAGE is Download or
-# Install; OPEN_APP names an app that is open (the page then offers to quit it).
+# Install; OPEN_APP names an app that is open (the page then offers to quit it). noSkip: it is too
+# late to skip it (WHOLE).
 set_task() {
   local extra=""
-  [ -n "${4:-}" ] && extra=",\"stage\":\"$4\""
+  [ -n "$WHOLE" ] && [ "$2" = "running" ] && extra=',"noSkip":true'
+  [ -n "${4:-}" ] && extra="$extra,\"stage\":\"$4\""
   if [ -n "${5:-}" ]; then _esc "$5"; extra="$extra,\"open\":\"$ESC\""; fi
   _esc "$3"
   prog "{\"t\":\"task\",\"i\":$1,\"state\":\"$2\",\"detail\":\"$ESC\"$extra}"
@@ -729,6 +768,7 @@ finish_skip() {
   else
     [ "$DRY_RUN" = "1" ] || record "${T_NAME[$i]}" "${T_ID[$i]}" "${T_ACTION[$i]}" "${T_VER[$i]}" "${T_AVAIL[$i]}" skipped "" "Skipped"
   fi
+  rm -f "$STATE/skip-$i"
   SKIPPED=$((SKIPPED + 1))
   set_task "$i" skipped "$msg${note:+. $note}"
   say "    $msg"
@@ -791,7 +831,7 @@ wait_closed() {
   local i="$1" real="$2" n=0 app text
   [ "$DRY_RUN" = "1" ] && return 0
   app_open "$real" || return 0
-  app=${real##*/}; app=${app%.app}
+  app=${real##*/}; app=${app%.app}; OPEN_NAME=$app
   text="$app is open. Quit it to go on (it is skipped if it stays open). No window? It may be only in the menu bar, at the top right of the screen."
   set_task "$i" running "$text" "" "$app"
   say "    $app is open. Quit it to go on."
@@ -809,9 +849,15 @@ wait_closed() {
   set_task "$i" running "$app is closed."
   return 0
 }
-# What came of waiting: the program is skipped, or was left because it stayed open.
+# What came of waiting: the program is skipped, or was left because it stayed open, or because another app
+# that Homebrew changes with it did (OPEN_NAME).
 still_open() {
-  if [ "$2" = "2" ]; then finish_skip "$1"; else finish_program "$1" failed "" "$OPEN_SKIP" attention; fi
+  local own="${T_PATH[$1]##*/}" who="It" what="it" quit="it" msg
+  own="${own%.app}"
+  [ "${own:-${T_NAME[$1]}}" = "$OPEN_NAME" ] || { who="$OPEN_NAME"; what="${T_NAME[$1]}"; quit="$OPEN_NAME"; }
+  msg="$who was open, so $what was skipped. Quit $quit, then update again."
+  [ "${T_ACTION[$1]}" = "remove" ] && msg="$who was open, so $what was not removed. Quit $quit, then try again."
+  if [ "$2" = "2" ]; then finish_skip "$1"; else finish_program "$1" failed "" "$msg" attention; fi
 }
 
 # A Homebrew command that did not work : FAIL_MSG in plain
@@ -821,11 +867,6 @@ brew_failure() {
   local offline="This Mac is not connected to the internet. Connect to Wi-Fi, then try again."
   FAIL_DETAIL=""
   if grep -q 'App Management' "$f" 2>/dev/null; then FAIL_MSG="$BLOCKED"; return; fi
-  if grep -qiE 'sudo|password|a terminal is required' "$f" 2>/dev/null; then
-    FAIL_MSG="It needs the Mac's administrator password, which this step never types."
-    FAIL_DETAIL="Update it from the program itself, or ask someone you trust to help."
-    return
-  fi
   if grep -qiE 'not enough (free )?(disk )?space|no space left' "$f" 2>/dev/null; then FAIL_MSG="Not enough storage space. Free up some space, then try again."; return; fi
   if grep -qiE 'curl: \([0-9]+\)|failed to download|download failed|could not resolve host|failed to connect|couldn.t connect|network is unreachable|appears to be offline|unable to access' "$f" 2>/dev/null; then
     FAIL_MSG="Could not download it. Check the internet connection, then try again."
@@ -833,6 +874,13 @@ brew_failure() {
     return
   fi
   if grep -qiE 'sha256 mismatch|checksum' "$f" 2>/dev/null; then FAIL_MSG="The download was not what Homebrew expected, so it was not installed. Try again later."; return; fi
+  # (what sudo itself says: the word password alone is also in the name of an app, 1Password)
+  if grep -qiE '^sudo:|a (terminal|password) is required|no password was provided|requires sudo' "$f" 2>/dev/null; then
+    FAIL_MSG="It needs the Mac's administrator password, which this step never types."
+    FAIL_DETAIL="Update it from the program itself, or ask someone you trust to help."
+    [ "$verb" = "remove" ] && FAIL_DETAIL="Drag it to the Trash in Finder, or ask someone you trust to help."
+    return
+  fi
   e=$(error_line "$f")
   if ! net_ok; then FAIL_MSG="$offline"; return; fi
   FAIL_MSG="Homebrew could not $verb it. Try again later."
@@ -875,13 +923,31 @@ NO_APP="its app was not found, so it could not be checked that it is closed."
 version_problem() {
   local real="$1" was="$2" now
   [ -n "$real" ] || return 0
-  if [ ! -d "$real" ]; then echo "It did not install: the app is not there any more. Install it again from its maker's website."; return; fi
+  if [ ! -f "$real/Contents/Info.plist" ]; then echo "It did not install. $GONE"; return; fi
   now=$(app_version "$real")
   if [ -n "$was" ] && [ -n "$now" ] && ! ver_newer "$now" "$was"; then echo "$now"; fi
 }
 
+# Downloads a cask before anything is changed, so that Skip has nothing to break; then its apps are
+# waited for again (one may have been opened meanwhile). Returns 1 when the program ends here.
+brew_fetch() {
+  local i="$1" waits="$2" id="${T_ID[$1]}" avail="${T_AVAIL[$1]}" out="$TMPD/fetch-$1.txt" rc
+  run_text "$i" "Downloading ${avail:+version }${avail:-the newest version}..."
+  run_limited 3600 "$out" + brew_work fetch --cask "$id"
+  rc=$?
+  if [ "$rc" = "126" ] || skip_asked; then finish_skip "$i"
+  elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing."
+  elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as."
+  elif [ "$rc" != "0" ]; then brew_failure "$out" download "fetch --cask $id" "$rc"; finish_program "$i" failed "$rc" "$FAIL_MSG" "" "$FAIL_DETAIL"
+  else
+    wait_all "$i" "$waits" && return 0
+    still_open "$i" $?
+  fi
+  return 1
+}
+
 do_update_brew() {
-  local i="$1" id="${T_ID[$1]}" kind="${T_KIND[$1]}" avail="${T_AVAIL[$1]}" args rc out real was v now waits
+  local i="$1" id="${T_ID[$1]}" kind="${T_KIND[$1]}" avail="${T_AVAIL[$1]}" args rc out real was v now waits gone=""
   args="upgrade $id"
   [ "$kind" = "cask" ] && args="upgrade --cask --greedy $id"
   if ! token_ok "$id"; then finish_program "$i" failed "" "Not updated: Homebrew does not know it by that name."; return; fi
@@ -894,18 +960,20 @@ do_update_brew() {
   wait_all "$i" "$waits" || { still_open "$i" $?; return; }
   was=""; [ -n "$real" ] && was=$(app_version "$real")
   [ -n "$was" ] || was="${T_VER[$i]}"
-  if [ -n "$avail" ]; then run_text "$i" "Downloading and installing version $avail..."
-  else run_text "$i" "Downloading and installing..."; fi
   out="$TMPD/brew-$i.txt"
   # A cask Homebrew manages is updated with --greedy.
-  if [ "$kind" = "cask" ]; then run_limited 3600 "$out" + brew_work upgrade --cask --greedy "$id"
-  else run_limited 3600 "$out" + brew_work upgrade "$id"; fi
-  rc=$?
-  if [ "$rc" = "126" ]; then
-    if [ -n "$real" ] && [ ! -d "$real" ]; then finish_program "$i" failed "" "It was stopped while installing, and the app is not there any more. Install it again from its maker's website."
-    else finish_skip "$i"; fi
-    return
+  if [ "$kind" = "cask" ]; then
+    brew_fetch "$i" "$waits" || return
+    WHOLE=1
+    run_text "$i" "Installing ${avail:+version }${avail:-the newest version}..."
+    run_limited 3600 "$out" + brew_work upgrade --cask --greedy "$id"
+  else
+    run_text "$i" "Downloading and installing ${avail:+version }${avail:-the newest version}..."
+    run_limited 3600 "$out" + brew_work upgrade "$id"
   fi
+  rc=$?
+  if [ "$rc" = "126" ]; then finish_skip "$i"; return; fi
+  [ -n "$real" ] && [ ! -f "$real/Contents/Info.plist" ] && gone=" $GONE"
   # macOS App Management can stop Homebrew changing an app with only a popup, and brew may
   # still exit 0.
   if grep -q 'App Management' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "$BLOCKED"; return; fi
@@ -918,9 +986,9 @@ do_update_brew() {
       *) if [ "$OS_MAJOR" -ge 13 ]; then finish_program "$i" failed 0 "It is still version $v. If macOS showed a message about App Management, allow $HOST_APP there (System Settings > Privacy & Security), then try again."
          else finish_program "$i" failed 0 "It is still version $v. Open the app and let it update itself, or update it from inside the app."; fi ;;
     esac
-  elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing."
+  elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing.$gone"
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as."
-  else brew_failure "$out" update "$args" "$rc"; finish_program "$i" failed "$rc" "$FAIL_MSG" "" "$FAIL_DETAIL"; fi
+  else brew_failure "$out" update "$args" "$rc"; finish_program "$i" failed "$rc" "$FAIL_MSG$gone" "" "$FAIL_DETAIL"; fi
 }
 
 # Microsoft AutoUpdate, told to install only what it listed, with AutoUpdate itself first when
@@ -968,12 +1036,12 @@ do_remove_cask() {
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   # Homebrew would quit the app itself; it is left to you instead.
   wait_all "$i" "$waits" || { still_open "$i" $?; return; }
+  WHOLE=1
   run_text "$i" "Removing it with Homebrew..."
   out="$TMPD/brew-$i.txt"
   run_limited 900 "$out" + brew_work uninstall --cask "$id"
   rc=$?
-  if [ "$rc" = "126" ]; then finish_skip "$i"
-  elif [ "$rc" = "0" ]; then finish_program "$i" done 0 "Removed with Homebrew"
+  if [ "$rc" = "0" ]; then finish_program "$i" done 0 "Removed with Homebrew"
   elif grep -qi 'is not installed' "$out" 2>/dev/null; then finish_program "$i" not-needed "$rc" "Already removed"
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after 15 minutes without finishing."
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as."
@@ -1110,7 +1178,7 @@ do_install_brew() {
   else
     run_limited 1800 "$out" + in_session osascript -e 'on run argv' \
       -e 'do shell script "/bin/sh -c " & quoted form of (item 1 of argv) & " qac " & quoted form of (item 2 of argv) & " install" with prompt (item 3 of argv) with administrator privileges' \
-      -e 'end run' "$BREW_ROOT_SCRIPT" "$pkg" "$HOST_APP wants to install Homebrew, a free tool that keeps apps up to date."
+      -e 'end run' "$BREW_ROOT_SCRIPT" "$pkg" "$HOST_APP wants to install Homebrew, a free tool that installs and updates apps."
   fi
   rc=$?
   rm -f "$pkg"
@@ -1119,7 +1187,7 @@ do_install_brew() {
   if [ "$rc" = "0" ] && [ -n "$BREW" ]; then
     run_limited 120 "$TMPD/brew-version.txt" + brew_work --version
     v=$(head -n 1 "$TMPD/brew-version.txt" 2>/dev/null | sed -n 's/^Homebrew \([0-9][0-9A-Za-z.-]*\).*/\1/p')
-    finish_step "$i" homebrew done "Installed Homebrew${v:+ $v}. It keeps the apps it installs up to date."
+    finish_step "$i" homebrew done "Installed Homebrew${v:+ $v}. The Updates page uses it to update your apps."
   elif grep -qE '\(-128\)|User canceled' "$out" 2>/dev/null; then
     finish_step "$i" homebrew failed "Not installed: the password request was cancelled."
   elif grep -q 'QAC-NOT-HOMEBREW' "$out" 2>/dev/null; then
@@ -1133,9 +1201,9 @@ do_install_brew() {
   fi
 }
 
-# An app handed over to Homebrew: Homebrew installs the newest version in its place and keeps it
-# up to date from then on. The old app goes to the Trash first (Homebrew would otherwise delete
-# it itself), and is put back if Homebrew could not install the new one.
+# An app handed over to Homebrew: Homebrew installs the newest version in its place, and this step
+# updates it with Homebrew from then on. The old app goes to the Trash first (Homebrew would otherwise
+# delete it itself), and is put back if Homebrew could not install the new one.
 do_handover() {
   local i="$1" id="${T_ID[$1]}" p="${T_PATH[$1]}" avail="${T_AVAIL[$1]}" why real waits now trash dest base rc out back oldbid newbid
   if ! handover_token_ok "$id"; then finish_program "$i" failed "" "Not updated: Homebrew does not know it by that name."; return; fi
@@ -1152,6 +1220,8 @@ do_handover() {
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Not updated: Homebrew is not on this Mac."; return; fi
   waits=$(task_waits "$i")
   wait_all "$i" "$waits" || { still_open "$i" $?; return; }
+  brew_fetch "$i" "$waits" || return
+  WHOLE=1
   trash=$(user_trash)
   base=${p##*/}
   dest="$trash/$base"
@@ -1163,8 +1233,7 @@ do_handover() {
     else finish_program "$i" failed "" "Not updated: the old version could not be moved to the Trash (it may have been installed for all users). Update it from the app itself."; fi
     return
   fi
-  if [ -n "$avail" ]; then run_text "$i" "Homebrew is downloading and installing version $avail..."
-  else run_text "$i" "Homebrew is downloading and installing it..."; fi
+  run_text "$i" "Homebrew is installing ${avail:+version }${avail:-the newest version}..."
   out="$TMPD/brew-$i.txt"
   run_limited 3600 "$out" + brew_work install --cask "$id"
   rc=$?
@@ -1181,16 +1250,15 @@ do_handover() {
     finish_program "$i" failed "" "Not updated: Homebrew's $id is a different app with the same name.$back"
     return
   fi
-  if [ "$rc" = "0" ] && [ -d "$real" ] && ! grep -q 'App Management' "$out" 2>/dev/null; then
+  if [ "$rc" = "0" ] && [ -f "$real/Contents/Info.plist" ] && ! grep -q 'App Management' "$out" 2>/dev/null; then
     now=$(app_version "$real")
-    finish_program "$i" done 0 "Updated to ${now:-${avail:-the newest version}} with Homebrew, which keeps it up to date from now on. The old version is in the Trash."
+    finish_program "$i" done 0 "Updated to ${now:-${avail:-the newest version}} with Homebrew. The old version is in the Trash."
     return
   fi
   # Not installed: the old version goes back where it was.
   back=" The old version is in the Trash: drag it back to Applications."
   if [ ! -e "$real" ] && [ ! -L "$real" ] && [ -d "$dest" ] && as_user mv "$dest" "$real" 2>/dev/null; then back=" The old version was put back."; fi
-  if [ "$rc" = "126" ]; then finish_skip "$i" "${back# }"
-  elif grep -q 'App Management' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "$BLOCKED$back"
+  if grep -q 'App Management' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "$BLOCKED$back"
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after an hour without finishing.$back"
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as.$back"
   elif [ "$rc" = "0" ]; then finish_program "$i" failed 0 "Homebrew finished, but the new version is not in Applications.$back"
@@ -1238,6 +1306,7 @@ fi
 WORKING=1
 i=0
 while [ "$i" -lt "$N" ]; do
+  WHOLE=""
   CUR=""; [ "${T_TYPE[$i]}" = "P" ] && CUR=$i
   # Skipped before its turn (the row's menu on the page).
   if skip_asked; then
@@ -1269,14 +1338,21 @@ while [ "$i" -lt "$N" ]; do
       esac ;;
     S) if [ "${T_ACTION[$i]}" = "homebrew" ]; then do_install_brew "$i"; else do_step "$i"; fi ;;
   esac
+  # "Do not suggest it again" was chosen too late to skip it: it is still not suggested again.
+  if [ -n "$CUR" ] && [ "$DRY_RUN" = "0" ] && [ "$(head -n 1 "$STATE/skip-$i" 2>/dev/null)" = "ignore" ]; then record_ignore "${T_NAME[$i]}" "${T_ID[$i]}" "${T_VER[$i]}" "${T_AVAIL[$i]}"; fi
   i=$((i + 1))
 done
 CUR=""
-# The programs to ignore from now on.
+# The programs to ignore from now on, and the ones to suggest again.
 i=0
 while [ "$i" -lt "$NI" ]; do
-  [ "$DRY_RUN" = "1" ] || record_ignore "${I_NAME[$i]}" "${I_ID[$i]}" "${I_VER[$i]}" "${I_AVAIL[$i]}"
-  say "  ${I_NAME[$i]}: ignored from now on"
+  if [ "${I_ACTION[$i]}" = "keep" ]; then
+    [ "$DRY_RUN" = "1" ] || record "${I_NAME[$i]}" "${I_ID[$i]}" keep "${I_VER[$i]}" "${I_AVAIL[$i]}" done "" "Suggested again"
+    say "  ${I_NAME[$i]}: suggested again from now on"
+  else
+    [ "$DRY_RUN" = "1" ] || record_ignore "${I_NAME[$i]}" "${I_ID[$i]}" "${I_VER[$i]}" "${I_AVAIL[$i]}"
+    say "  ${I_NAME[$i]}: ignored from now on"
+  fi
   i=$((i + 1))
 done
 FINISHED_AT=$(date -u "+%Y-%m-%dT%H:%M:%SZ")

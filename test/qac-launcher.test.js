@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const V = require('../tools/set-version.js');
 
 const ROOT = path.join(__dirname, '..');
 const LAUNCHER = path.join(ROOT, 'tools', 'qac-launcher');
@@ -63,7 +64,9 @@ test('Dialogs.cs is plain ASCII and is compiled into both programs, with no cons
 test('both programs compile without a warning and say who made them (Properties, Details)', { skip, timeout: 120000 }, () => {
   const { app, setup } = programs();
   const out = inside(app, "foreach ($f in '" + app + "', '" + setup + "') { $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($f); $v.FileDescription + '|' + $v.ProductName + '|' + $v.CompanyName + '|' + $v.LegalCopyright }").split(/\r?\n/);
-  assert.deepEqual(out, ['Guard & Guide', 'Guard & Guide setup'].map((d) => d + '|Guard & Guide|Craft and Logic Studio|Copyright (c) 2026 Craft and Logic Studio. MIT License.'));
+  // the year of the release, as the app's sidebar has it
+  const year = V.changelogDate(V.readVersion()).slice(0, 4);
+  assert.deepEqual(out, ['Guard & Guide', 'Guard & Guide setup'].map((d) => d + '|Guard & Guide|Craft and Logic Studio|Copyright (c) ' + year + ' Craft and Logic Studio. MIT License.'));
   assert.match(read(ROOT, 'LICENSE'), /MIT License[\s\S]*Copyright \(c\) 2026 Craft and Logic Studio/);
   for (const folder of [LAUNCHER, SETUP]) assert.match(read(folder, 'app.manifest'), /<assemblyIdentity version="1\.0\.0\.0" name="GuardAndGuide/, 'the name inside the program is the one people see');
 });
@@ -80,6 +83,14 @@ test('the PowerShell started with administrator rights takes modules only from W
     assert.ok(folders.length >= 2, s);
     for (const f of folders) assert.match(f, /^[A-Z]:\\(Windows|Program Files)\\/i, 'a folder that only administrators can change: ' + s);
   }
+});
+
+// .NET loads the DLL that COR_PROFILER names into every program, before the program's own first line.
+test('the PowerShell started with administrator rights gets no .NET or test settings from the person\'s own variables', { skip, timeout: 120000 }, () => {
+  const { app, setup } = programs();
+  const left = (exe, clean) => inside(exe, "$psi = New-Object Diagnostics.ProcessStartInfo\nforeach ($n in 'COR_ENABLE_PROFILING', 'COR_PROFILER', 'COR_PROFILER_PATH', 'COMPLUS_Version', 'DOTNET_STARTUP_HOOKS', 'QAC_DATA_DIR') { $psi.EnvironmentVariables[$n] = 'x' }\n[void](" + clean + ")\n($psi.EnvironmentVariables.Keys | Where-Object { $_ -match '^(cor|complus|dotnet|qac)_' }) -join ','");
+  assert.equal(left(app, "Call 'QacLauncher' 'CleanEnvironment' @($psi.EnvironmentVariables, $false)"), '');
+  assert.equal(left(setup, "Call 'Installer' 'CleanEnvironment' @($psi)"), '');
 });
 
 test('the scripts are started with RemoteSigned, never with Bypass, and no hidden command cleans up', () => {
@@ -132,25 +143,37 @@ test('the reminder says when the last check was, by the calendar, and how to tur
   assert.deepEqual(out, words.map((w) => 'It takes a few minutes. Checking does not change your programs, files or settings.||' + w + '||To change or turn off this reminder, open Settings in the app.'));
 });
 
-const stamp = (daysAgo) => { const d = new Date(Date.now() - daysAgo * 86400000); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
-const check = (data, name) => { fs.mkdirSync(path.join(data, 'checks', name), { recursive: true }); fs.writeFileSync(path.join(data, 'checks', name, 'scan.json'), '{}'); };
+// Days ago by the calendar, as the app counts them (a day is not always 24 hours: the clocks change).
+const ago = (days) => { const d = new Date(); d.setDate(d.getDate() - days); return d; };
+const stamp = (daysAgo) => { const d = ago(daysAgo); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
+const check = (data, name, daysAgo = 0) => {
+  const f = path.join(data, 'checks', name, 'scan.json'), t = ago(daysAgo);
+  fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '{}'); fs.utimesSync(f, t, t);
+};
 
-test('a check dated in the future or in another calendar never keeps the reminder quiet; yesterday counts by the calendar', { skip, timeout: 120000 }, () => {
+test('a check named for the future or in another calendar counts by its file, never when that is in the future too; yesterday counts by the calendar', { skip, timeout: 120000 }, () => {
   const data = tmpDir('qac-due-');
   try {
     const due = () => inside(programs().app, "Call 'QacLauncher' 'DaysWhenDue' @('" + data + "')");
     check(data, stamp(90));
     assert.equal(due(), '90');
-    check(data, stamp(-365));                       // saved while the clock was a year ahead
-    check(data, '2569-09-23 101500');               // a Thai calendar
-    check(data, '1405-09-30 101500');               // a Persian one
-    assert.equal(due(), '90', 'the check that can be believed');
+    check(data, stamp(-365), -365);                 // saved while the clock was a year ahead
+    check(data, '2569-09-23 101500', 100);          // a Thai calendar
+    assert.equal(due(), '90', 'the newest check');
+    check(data, '1405-09-30 101500', 40);           // a Persian one
+    assert.equal(due(), '40', 'by its file');
+    check(data, '2569-12-21 101500', 2);
+    assert.equal(due(), '-1', 'checked 2 days ago: nothing yet');
+    rm(path.join(data, 'checks', '2569-12-21 101500'));
     check(data, stamp(24));
     assert.equal(due(), '-1', 'checked 24 days ago: nothing yet');
     fs.writeFileSync(path.join(data, 'settings.json'), '{"reminder":true,"reminderEvery":"day"}');
     rm(path.join(data, 'checks'));
     check(data, stamp(1).slice(0, 10) + ' 235959');
     assert.equal(due(), '1', 'yesterday, even when it is less than 24 hours ago');
+    rm(path.join(data, 'checks'));
+    check(data, stamp(1), 2);
+    assert.equal(due(), '2', 'a name later than its file (the clock was set back since): by its file');
   } finally { rm(data); }
 });
 
@@ -165,6 +188,29 @@ $other = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentLis
 $code = Call 'QacLauncher' 'Reminder' @('C:\\not there\\x.exe', 'C:\\not there', [string[]]@('--reminder'))
 "$code " + (Test-Path -LiteralPath '${path.join(folder, 'scan.json')}')`, { QAC_DATA_DIR: data });
     assert.equal(out, '0 True', 'it ended by itself, after the check was there');
+  } finally { rm(data); }
+});
+
+test('a notice that stays open says how long ago the last check was as the days go by, and closes itself once the computer was checked', { skip, timeout: 120000 }, () => {
+  const data = tmpDir('qac-open-');
+  try {
+    check(data, stamp(31));
+    const now = path.join(data, 'checks', stamp(0));
+    const out = inside(programs().app, `(Field 'QacLauncher' 'minute').SetValue($null, 100)
+$script:said = @(); $began = Get-Date
+$t = New-Object Windows.Forms.Timer; $t.Interval = 50
+$t.Add_Tick({ foreach ($f in @([Windows.Forms.Application]::OpenForms)) {
+  $words = ($f.Controls | Where-Object { $_ -is [Windows.Forms.Label] } | Select-Object -Last 1).Text.Split([char]10)[2]
+  if ($script:said -notcontains $words) {
+    $script:said += $words
+    if ($script:said.Count -eq 1) { Get-ChildItem -LiteralPath '${path.join(data, 'checks')}' | Rename-Item -NewName '${stamp(40)}' }
+    else { [void](mkdir '${now}'); Set-Content -LiteralPath '${path.join(now, 'scan.json')}' -Value 1 }
+  }
+  if (((Get-Date) - $began).TotalSeconds -gt 20) { $script:said += 'still open'; $f.Close() } } })
+$t.Start()
+$code = Call 'QacLauncher' 'Reminder' @('C:\\not there\\x.exe', 'C:\\not there', [string[]]@('--reminder'))
+"$code " + ($script:said -join ' ')`, { QAC_DATA_DIR: data });
+    assert.equal(out, '0 Your last check was 31 days ago. Your last check was 40 days ago.');
   } finally { rm(data); }
 });
 

@@ -89,12 +89,12 @@ function buildChromeFixture(userData) {
   // Not profiles, and not extensions: must be ignored.
   json(path.join(userData, 'Guest Profile', 'Preferences'), { profile: { content_settings: { exceptions: { notifications: { 'https://guest.example:443,*': { setting: 1 } } } } } });
 }
-// extra: more add-ons for one collector's test only.
-function buildFirefoxFixture(profilesDir, extra) {
+// The last one is Firefox's own New Tab, kept in the profile as a hidden add-on (as Firefox 163 does).
+function buildFirefoxFixture(profilesDir) {
   const mk = (id, location, active, name) => ({ id, type: 'extension', location, active, version: '1.2', defaultLocale: { name } });
   write(path.join(profilesDir, 'abc123.default-release', 'extensions.json'), JSON.stringify({ schemaVersion: 35, addons: [
-    mk('helper@example.org', 'app-profile', true, 'Firefox Helper'), mk('builtin@mozilla.org', 'app-builtin', true, 'Built In'), mk('theme@example.org', 'app-profile', true, 'x')
-  ].map((a, i) => (i === 2 ? Object.assign(a, { type: 'theme' }) : a)).concat(extra || []) }));
+    mk('helper@example.org', 'app-profile', true, 'Firefox Helper'), mk('builtin@mozilla.org', 'app-builtin', true, 'Built In'), mk('theme@example.org', 'app-profile', true, 'x'), mk('newtab@mozilla.org', 'app-profile', true, 'New Tab')
+  ].map((a, i) => (i === 2 ? Object.assign(a, { type: 'theme' }) : i === 3 ? Object.assign(a, { hidden: true }) : a)) }));
 }
 const EXPECT_EXTENSIONS = [
   { browser: 'Google Chrome', user: 'pat', profile: 'Default', id: EXT_MSG, name: 'Tab Helper', version: '2.0', enabled: null, overrides: [], icon: null },
@@ -173,13 +173,17 @@ function buildMacFixture(dir, opts) {
   S('ipconfig', '[ "$1 $2" = "getifaddr en0" ] && echo 192.168.1.20');
   // Apple's "are you online" page; with proxyOnly it is reached only through the proxy of the network settings.
   S('curl', (opts.proxyOnly ? '[ "$http_proxy" = http://127.0.0.1:8888 ] || exit 7\n' : '') + 'echo "<HTML><BODY>Success</BODY></HTML>"');
-  S('networksetup', 'case "$1" in\n  -listallhardwareports) cat "' + D + '/hwports.txt" ;;\n' +
-    '  -listallnetworkservices) printf "An asterisk (*) denotes that a network service is disabled.\\nEthernet\\nWi-Fi\\n*Thunderbolt Bridge\\n" ;;\n' +
-    '  -getdnsservers) case "$2" in Wi-Fi) echo 45.77.10.20 ;; *) echo "There aren\'t any DNS Servers set on $2." ;; esac ;;\nesac');
+  // Only the Wi-Fi has an address. The others that hold DNS servers are not in use, switched off, or a VPN's.
+  write(path.join(stub, 'services.txt'), 'An asterisk (*) denotes that a network service is disabled.\n' + [['1', 'Ethernet', 'en1'], ['2', 'Wi-Fi', 'en0'], ['3', 'Wi-Fi (work) 2', 'en0'], ['*', 'Old Wi-Fi', 'en0'], ['4', 'Home VPN', '']]
+    .map(([n, name, dev]) => '(' + n + ') ' + name + '\n(Hardware Port: ' + name + ', Device: ' + dev + ')\n').join('\n'));
+  S('networksetup', 'case "$1" in\n  -listallhardwareports) cat "' + D + '/hwports.txt" ;;\n  -listnetworkserviceorder) cat "' + D + '/services.txt" ;;\n' +
+    '  -getdnsservers) case "$2" in Wi-Fi) echo 45.77.10.20 ;; "Wi-Fi (work) 2") echo "There aren\'t any DNS Servers set on $2." ;; *) echo 198.51.100.7 ;; esac ;;\nesac');
   // JXA is not available off a Mac: run the program under node instead.
   S('osascript', 'if [ "$1" = -l ] && [ "$2" = JavaScript ]; then f="$3"; shift 3; exec "' + posix(process.execPath) + '" "$f" "$@"; fi\nexit 1');
   S('sw_vers', 'case "$1" in -productVersion) echo 10.12.6 ;; -productName) echo "Mac OS X" ;; -buildVersion) echo 16G1036 ;; esac');
   S('uname', 'echo x86_64');
+  // The groups of the account: 80 is the administrators'.
+  S('id', 'case "$*" in -G) echo "${CK_GROUPS:-20 12 80}" ;; -u) echo 501 ;; *) exit 1 ;; esac');
   S('sysctl', 'case "$2" in hw.model) echo MacBookPro8,1 ;; machdep.cpu.brand_string) echo "Intel(R) Core(TM) i5-2415M CPU @ 2.30GHz" ;;\n' +
     '  hw.memsize) echo 4294967296 ;; hw.physicalcpu) echo 2 ;; kern.boottime) echo "{ sec = 1764000000, usec = 0 } Mon Nov 24 16:00:00 2025" ;; *) exit 1 ;; esac');
   S('system_profiler', '[ "$1" = SPAirPortDataType ] && { cat "' + D + '/airport.txt"; exit 0; }\ncase "$2" in SPHardwareDataType) cat "' + D + '/hw.xml" ;; SPPowerDataType) cat "' + D + '/power.xml" ;; esac');
@@ -245,12 +249,10 @@ function buildMacFixture(dir, opts) {
   write(path.join(root, 'var', 'db', '.AppleSetupDone'), '');
   stamp(path.join(root, 'var', 'db', '.AppleSetupDone'), '2011-06-04T18:22:10Z');
   write(path.join(root, 'etc', 'kcpassword'), 'x');
-  write(path.join(root, 'etc', 'hosts'), '##\n# Host Database\n##\n127.0.0.1\tlocalhost\n255.255.255.255\tbroadcasthost\n::1             localhost\nfe80::1%lo0\tlocalhost\n\n0.0.0.0 ads.example\n203.0.113.5 www.bank.example # bank?\n');
+  write(path.join(root, 'etc', 'hosts'), '##\n# Host Database\n##\n127.0.0.1\tlocalhost\n255.255.255.255\tbroadcasthost\n::1             localhost\nfe80::1%lo0\tlocalhost\n\n0.0.0.0 ads.example\n100.101.102.3 nas.example\n203.0.113.5 www.bank.example # bank?\n');
   const appSupport = path.join(home, 'Library', 'Application Support');
   buildChromeFixture(path.join(appSupport, 'Google', 'Chrome'));
-  // Firefox's own New Tab, kept in the profile as a hidden add-on (as Firefox 163 does).
-  buildFirefoxFixture(path.join(appSupport, 'Firefox', 'Profiles'), [{ id: 'newtab@mozilla.org', type: 'extension', location: 'app-profile', active: true,
-    hidden: true, signedState: 3, version: '163.0.20261126.170749', defaultLocale: { name: 'New Tab' } }]);
+  buildFirefoxFixture(path.join(appSupport, 'Firefox', 'Profiles'));
   write(path.join(root, 'Library', 'Receipts', 'InstallHistory.plist'), '<plist/>');
   const xp = path.join(root, 'System', 'Library', 'CoreServices', 'CoreTypes.bundle', 'Contents', 'Resources', 'XProtect.meta');
   write(xp + '.plist', '<plist/>');
@@ -308,7 +310,7 @@ function buildMacFixture(dir, opts) {
 function makeMac(opts) {
   opts = opts || {};
   const bash = findBash();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-mac-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-collectors-'));
   const fx = buildMacFixture(dir, opts);
   const res = path.join(dir, 'res');
   write(path.join(res, 'collect', 'assess-mac.sh'), fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'assess-mac.sh'), 'utf8'));
@@ -447,7 +449,7 @@ test('Mac collector: stubbed Sierra MacBook Pro, saved as one JSON file, with th
     assert.deepEqual(j.network, {
       active: 'Wi-Fi',
       proxy: { enabled: true, server: '127.0.0.1:8888', autoConfigUrl: null },
-      hosts: { total: 2, entries: [{ ip: '203.0.113.5', host: 'www.bank.example' }, { ip: '0.0.0.0', host: 'ads.example' }] },
+      hosts: { total: 3, entries: [{ ip: '203.0.113.5', host: 'www.bank.example' }, { ip: '0.0.0.0', host: 'ads.example' }, { ip: '100.101.102.3', host: 'nas.example' }] },
       wifi: { ssid: 'HomeNet', security: 'WPA2 Personal', cipher: null, signal: 58, rssi: -71, noise: -92, channel: '36', band: '5 GHz', phy: '802.11ac', rateMbps: 866 },
       wifiBlocked: null,
       dns: { servers: ['192.168.1.1', '45.77.10.20'], manual: ['45.77.10.20'] },
@@ -578,8 +580,10 @@ test('Mac collector: without Homebrew, newer versions come from Homebrew\'s publ
     assert.deepEqual(j.software.appUpdates, { tool: 'index', checked: true, reason: null, detail: 'some programs could not be compared with their newest version', list: [
       { name: 'Spotify', id: 'spotify', version: '1.1.10.546', available: '1.2.50.335', kind: 'app' }] });
 
-    // Offline: the list cannot be downloaded, and the report says the check could not be made.
-    const off = mac.scan({ QAC_INDEX_FILE: posix(path.join(mac.dir, 'no-such-file.json')) });
+    // Offline: the list cannot be downloaded, and the report says the check could not be made. Homebrew is there now, but
+    // counts as not there for an account that is not an administrator, as for the updates.
+    write(path.join(mac.fx.root, 'opt', 'homebrew', 'bin', 'brew'), '#!/bin/bash\necho \'{"formulae":[{"name":"git","installed_versions":["2.40.0"],"current_version":"2.56.1"}],"casks":[]}\'\n', 0o755);
+    const off = mac.scan({ CK_GROUPS: '20 12 61', QAC_INDEX_FILE: posix(path.join(mac.dir, 'no-such-file.json')) });
     assert.deepEqual(off.software.appUpdates, { tool: 'index', checked: false, reason: 'failed', detail: null, list: [] });
     assert.deepEqual(checksOf(off).find((c) => c.id === 'app-updates').value,
       'Not checked: Homebrew\'s public app list could not be downloaded (no internet connection?)');
@@ -772,11 +776,30 @@ test('Windows collector: dates are saved in one form, whatever the region of the
   assert.equal(fs.readFileSync(WIN_CHECK, 'utf8').split("ToString('yyyy").length, 2);
 });
 
-// Get-HotFix has no titles, so the .NET update is known there by its KB number.
-test('Windows collector: updates of .NET and Office are not taken for Windows updates', winOnly, () => {
+// While another program reads the licence, Windows answers with nothing, and no error.
+test('Windows collector: "not activated" is saved only when Windows says so, not when it gives no answer', winOnly, () => {
   const got = winSections([
+    'function Start-Sleep { }',
+    'function L($Name, $Status) { New-Object psobject -Property @{ Name = $Name; LicenseStatus = $Status } }',
+    'function Get-Wmi { $script:asked++; if ($asked -gt $busy) { & $licences } }'], ['Activation'], '@{ os = $osInfo; asked = $asked }', [
+    ["$asked = 0; $busy = 2; $licences = { L 'Windows(R), Core edition' 1; L 'Windows(R), Client-ESU-Year1 add-on for Core' 1 }"],
+    ['$asked = 0; $busy = 99'], ["$asked = 0; $busy = 0; $licences = { L 'Windows(R), Core edition' 5 }"]]);
+  assert.deepEqual(got, [{ asked: 3, os: { activated: true, esuLicenses: [{ licensed: true, name: 'Windows(R), Client-ESU-Year1 add-on for Core' }] } },
+    { asked: 5, os: {} }, { asked: 1, os: { activated: false, esuLicenses: [] } }]);
+});
+
+// Get-HotFix has no titles, so the .NET update is known there by its KB number. Windows' own record of its
+// packages (name, state, time) says more than both when it has the monthly update.
+test('Windows collector: updates of .NET and Office are not taken for Windows updates', winOnly, () => {
+  const pkg = (name, state, iso) => {
+    const t = iso && BigInt(Date.parse(iso)) * 10000n + 116444736000000000n;
+    return "'Package_for_" + name + "' = @{ CurrentState = " + state + (iso ? '; InstallTimeHigh = ' + (t >> 32n) + '; InstallTimeLow = ' + BigInt.asIntN(32, t) : '') + ' }';
+  };
+  const [titles, record] = winSections([
     "function Upd($Title, $Date, $Code = 2) { New-Object psobject -Property @{ Title = $Title; Date = [datetime]$Date; ResultCode = $Code } }",
     '$hist = @(',
+    "  (Upd '2026-12 Extended Security Updates (ESU) Licensing Preparation Package for Windows 10 Version 22H2 for x64-based Systems (KB5126256)' '2026-12-17'),",
+    "  (Upd '2026-12 Servicing Stack Update for Windows 10 Version 22H2 for x64-based Systems (KB5070004)' '2026-12-16'),",
     "  (Upd '2026-12 .NET 10.0.2 Security Update for x64 Client (KB5070001)' '2026-12-15'),",
     "  (Upd '.NET Framework Security Update (KB5070002)' '2026-12-14'),",
     "  (Upd 'Security Update for Microsoft Office 2016 (KB5002001) 32-Bit Edition' '2026-12-13'),",
@@ -790,19 +813,31 @@ test('Windows collector: updates of .NET and Office are not taken for Windows up
     '  $s | Add-Member ScriptMethod GetTotalHistoryCount { $hist.Count }',
     '  $s | Add-Member ScriptMethod QueryHistory { , $hist }',
     '  return $s }',
-    "function Get-HotFix { foreach ($h in @('KB5070002', '2026-12-14'), @('KB5060001', '2026-04-14'), @('KB5050001', '2026-03-10')) { Microsoft.PowerShell.Utility\\New-Object psobject -Property @{ HotFixID = $h[0]; InstalledOn = [datetime]$h[1] } } }"],
-  ['Update history'], '$updates');
-  assert.equal(got.lastInstalled.slice(0, 10), '2026-04-14');
-  assert.equal(got.recent.length, 6, 'the list of recent updates still has them');
+    "function Get-HotFix { $updates.asked = $true; foreach ($h in @('KB5126256', '2026-12-17'), @('KB5070004', '2026-12-16'), @('KB5070002', '2026-12-14'), @('KB5060001', '2026-04-14'), @('KB5050001', '2026-03-10')) { Microsoft.PowerShell.Utility\\New-Object psobject -Property @{ HotFixID = $h[0]; InstalledOn = [datetime]$h[1] } } }",
+    "function Get-Item { if (-not $packages) { throw 'no record' }",
+    '  $s = Microsoft.PowerShell.Utility\\New-Object psobject',
+    '  $s | Add-Member ScriptMethod GetSubKeyNames { @($packages.Keys) }',
+    '  $s | Add-Member ScriptMethod OpenSubKey { param($Name) $k = Microsoft.PowerShell.Utility\\New-Object psobject',
+    '    $k | Add-Member NoteProperty Values $packages[$Name]; $k | Add-Member ScriptMethod GetValue { param($Name) $this.Values[$Name] } -PassThru }',
+    '  return $s }'],
+  ['Update history'], '$updates', [['$packages = $null'], ['$packages = @{ ' + [
+    pkg('RollupFix~31bf3856ad364e35~amd64~~19041.6332.1.4', 80, '2026-09-08T18:00:00Z'), pkg('RollupFix~31bf3856ad364e35~amd64~~19041.6456.1.10', 112, '2026-05-12T17:00:00Z'),
+    pkg('RollupFix~31bf3856ad364e35~amd64~~19041.6466.1.2', 96, '2026-12-18T10:00:00Z'), pkg('RollupFix~31bf3856ad364e35~amd64~~19041.1.1.0', 112),
+    pkg('KB5126256~31bf3856ad364e35~amd64~~19041.6500.1.1', 112, '2026-12-17T10:00:00Z'), pkg('DotNetRollup_481~31bf3856ad364e35~amd64~~10.0.9344.1', 112, '2026-12-14T10:00:00Z')].join('; ') + ' }']]);
+  assert.equal(titles.lastInstalled.slice(0, 10), '2026-04-14');
+  assert.equal(titles.recent.length, 8, 'the list of recent updates still has them');
+  assert.equal(record.lastInstalled, '2026-05-12T17:00:00Z', 'the newest one that is in use');
+  assert.deepEqual([titles.asked, record.asked], [true, undefined], 'the slow list of hotfixes is only asked when it is needed');
 });
 
-test('Windows collector: the firewall is off when its service is stopped, whatever its settings say', winOnly, () => {
-  const [off, on] = winSections([
-    "function Get-Wmi($Class) { if ($Class -eq 'Win32_Service') { New-Object psobject -Property @{ State = $state } } }",
+test('Windows collector: the firewall is off when its service is stopped or gone, whatever its settings say', winOnly, () => {
+  const [off, gone, on, noAnswer] = winSections([
+    "function Get-Wmi($Class) { if ($Class -eq 'Win32_Service') { & $state } }",
     "function Get-NetFirewallProfile { throw 'the service does not answer' }",
-    'function Get-RegValue { 1 }'], ['Firewall'], '$security.firewall', [["$state = 'Stopped'"], ["$state = 'Running'"]]);
-  assert.deepEqual([off.enabled, off.profiles], [false, { Domain: false, Private: false, Public: false }]);
-  assert.deepEqual([on.enabled, on.profiles], [true, { Domain: true, Private: true, Public: true }]);
+    'function Get-RegValue { 1 }'], ['Firewall'], '$security.firewall',
+  [["$state = { @{ State = 'Stopped' } }"], ['$state = { }'], ["$state = { @{ State = 'Running' } }"], ["$state = { throw 'no answer' }"]]);
+  for (const s of [off, gone]) assert.deepEqual([s.enabled, s.profiles], [false, { Domain: false, Private: false, Public: false }]);
+  for (const s of [on, noAnswer]) assert.deepEqual([s.enabled, s.profiles], [true, { Domain: true, Private: true, Public: true }]);
 });
 
 // Three drives: the warning belongs to the one it names ("<device id>_0"), not to the Windows drive.
@@ -840,7 +875,7 @@ function waitingUpdates(answer) {
   const src = fs.readFileSync(WIN_CHECK, 'utf8').replace(/\r\n/g, '\n');
   const block = /\nif \(\$SkipUpdateScan\) \{\n[\s\S]*?\n\}\n(?=\n# -+ security --)/.exec(src);
   assert.ok(block, 'the waiting updates part');
-  const ask = "$session.CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')";
+  const ask = "$searcher.Search('IsInstalled=0 and IsHidden=0')";
   assert.ok(block[0].includes(ask));
   return '. { ' + block[0].replace(ask, () => answer).replace(/\n/g, '\r\n') + ' } 6>$null';
 }
@@ -852,9 +887,35 @@ test('Windows collector: only updates that Windows itself would install count as
     upd('Windows 11, version 26H2'), upd('Feature update', { Categories: [{ Name: 'Upgrades', CategoryID: '3689BDC8-B205-4AF4-8D4A-A63924C5E9D5' }] }),
     upd('Security Intelligence-Update f\\u00fcr Microsoft Defender Antivirus \\u2013 KB2267602 (Version 1.443.12.0)'),
     upd('Virus list', { Categories: [{ Name: 'Definition Updates', CategoryID: 'E0789628-CE08-4437-BE74-2495B842F43B' }] })];
-  const got = winSections(['$SkipUpdateScan = $false; $UpdateScanTimeoutSec = 60', waitingUpdates("(New-Object psobject -Property @{ Updates = @(ConvertFrom-Json '" + JSON.stringify(list) + "') | ForEach-Object { $_ } })")], [], '$updates');
+  const got = winSections(['$SkipUpdateScan = $false; $UpdateScanTimeoutSec = 60', waitingUpdates("(New-Object psobject -Property @{ ResultCode = 2; Updates = @(ConvertFrom-Json '" + JSON.stringify(list) + "') | ForEach-Object { $_ } })")], [], '$updates');
   assert.equal(got.scanned, true, got.scanError);
   assert.deepEqual(got.pending.map((p) => [p.title, p.kb, p.driver]), [['Security Update (KB5070001) (26200.7462)', 'KB5070001', false], ['Contoso - Net - 1.2.3.4', '', true]]);
+});
+
+// An answer is the result code of the search (2: it all went well, 3: only partly) with the titles found, or an
+// error. An update server that is gone gives an error, unless Microsoft is asked in its place.
+test('Windows collector: a search for updates that went wrong is not "none waiting"; a former work PC asks Microsoft', winOnly, () => {
+  const found = (code, title) => '(New-Object psobject -Property @{ ResultCode = ' + code + '; Updates = @(' + (title ? "(New-Object psobject -Property @{ Title = '" + title + "'; AutoSelectOnWebSites = $true })" : '') + ') })';
+  const error = (code) => "(& { throw (New-Object Runtime.InteropServices.COMException('Exception from HRESULT: " + code + "', [int]'" + code + "')) })";
+  const gone = '$(if ($searcher.ServerSelection -eq 2) { ' + found(2, 'From Microsoft') + ' } else { ' + error('0x8024402C') + ' })';
+  const pc = (server, domain, entra, enrolled) => '$server = ' + server + '; $domain = $' + !!domain + '; $entra = $' + !!entra + '; [QacCoreNative]::Enrolled = $' + !!enrolled;
+  const cases = [[found(2)], [found(3)], [found(3, 'One')], [error('0x80244022')], [error('0x80240438')], [gone, 1], [gone, 1, true], [error('0x80072F8F')]];
+  const got = winSections(['$SkipUpdateScan = $false; $UpdateScanTimeoutSec = 60',
+    'function Start-Sleep { Microsoft.PowerShell.Utility\\Start-Sleep -Milliseconds 100 }',
+    "Add-Type -TypeDefinition 'public static class QacCoreNative { public static bool Enrolled; }'",
+    "function Get-RegValue($Path, $Name) { if ($Name -eq 'UseWUServer') { $server } }",
+    "function Get-Wmi { if ($domain -eq 'no answer') { throw 'no answer' }; New-Object psobject -Property @{ PartOfDomain = $domain } }",
+    "function Get-ChildItem($LiteralPath, $ErrorAction) { if ($entra -and $LiteralPath -like '*\\CloudDomainJoin\\JoinInfo') { 'joined' } }"], [],
+  '@{ scanned = $updates.scanned; titles = @($updates.pending | ForEach-Object { $_.title }); error = $updates.scanError; detail = $updates.scanDetail; rule = @($rule) }',
+  cases.map(([answer, server, domain], i) => ['$rule = @()'].concat(i ? [] : [
+    ...[[], [1, true], [1, false, true], [1, false, false, true]].map((p) => pc(p[0] || '$null', ...p.slice(1)) + '; $rule += Test-ManagedPc'), "$domain = 'no answer'; $rule += Test-ManagedPc"],
+  pc(server || '$null', domain), waitingUpdates(answer))));
+  assert.deepEqual(got[0].rule, [false, true, true, true, true], 'nobody; a domain, Entra, device management; no answer');
+  const ERROR = 'Windows Update gave an error';
+  const OFFLINE = 'This PC is not connected to the internet';
+  assert.deepEqual(got.map((u) => [u.scanned, u.titles, u.error]), [[true, [], null], [false, [], ERROR], [true, ['One'], null], [false, [], ERROR], [false, [], OFFLINE],
+    [true, ['From Microsoft'], null], [false, [], OFFLINE], [false, [], 'The date or time on this PC looks wrong']]);
+  assert.equal(got[1].detail, 'The search was only partly done (result code 3)');
 });
 
 test('Windows collector: a Windows Update search that hangs is ended at the time limit', winOnly, () => {
@@ -871,31 +932,49 @@ test('Windows collector: winget that cannot read its list was not checked; one f
   const got = winSections([
     cmd('bad0', ['@echo Failed when searching source: winget', '@exit /b 0']),
     cmd('bad1', ['@echo Failed when opening source(s); try the source reset command if the problem persists.', '@exit /b -1978335212']),
+    cmd('bad2', ['@echo Fehler beim Durchsuchen der Quelle. Ergebnisse werden nicht einbezogen: winget', '@exit /b 0']),
     cmd('none', ['@echo No installed package found matching input criteria.', '@exit /b -1978335212']),
     cmd('old', ['@if "%4"=="--disable-interactivity" (echo Windows Package Manager v1.2.10271& exit /b -1978335230)', '@echo Name Id Version Available', '@echo ------------------------------', '@echo Git Git.Git 2.40 2.41', '@exit /b 0']),
-    '$out = @{}', "foreach ($n in 'bad0', 'bad1', 'none', 'old') { $out[$n] = Invoke-WingetUpgrade (Join-Path $dir ($n + '.cmd')) }"], [], '$out');
-  for (const n of ['bad0', 'bad1']) assert.deepEqual([got[n].checked, got[n].reason, got[n].list], [false, 'failed', []], n);
+    '$out = @{}', "foreach ($n in 'bad0', 'bad1', 'bad2', 'none', 'old') { $out[$n] = Invoke-WingetUpgrade (Join-Path $dir ($n + '.cmd')) }"], [], '$out');
+  for (const n of ['bad0', 'bad1', 'bad2']) assert.deepEqual([got[n].checked, got[n].reason, got[n].list], [false, 'failed', []], n);
   assert.deepEqual([got.none.checked, got.none.reason, got.none.list], [true, null, []]);
   assert.deepEqual([got.old.checked, got.old.reason, got.old.list], [true, null, [{ name: 'Git', id: 'Git.Git', version: '2.40', available: '2.41' }]]);
 });
 
 test('Windows collector: a proxy in any signed-in account is seen, and a redirected website after a long block list', winOnly, () => {
   const got = winSections([
-    "function Get-UserHives { 'Registry::HKEY_USERS\\ADMIN', 'Registry::HKEY_USERS\\PAT', 'Registry::HKEY_USERS\\SAM' }",
+    "function Get-UserHives { 'Registry::HKEY_USERS\\ADMIN', 'Registry::HKEY_USERS\\ROBIN', 'Registry::HKEY_USERS\\PAT', 'Registry::HKEY_USERS\\SAM' }",
     'function Get-ItemProperty($LiteralPath, $ErrorAction) { $script:asked += @($LiteralPath)',
     "  if ($LiteralPath -match 'PAT') { New-Object psobject -Property @{ ProxyEnable = 1; ProxyServer = '203.0.113.7:8080'; AutoConfigURL = '' } }",
+    // Switched on, but without an address: it does nothing.
+    "  elseif ($LiteralPath -match 'ADMIN') { New-Object psobject -Property @{ ProxyEnable = 1; ProxyServer = ''; AutoConfigURL = '' } }",
     '  else { New-Object psobject -Property @{ ProxyEnable = 0; ProxyServer = \'old.example:80\'; AutoConfigURL = $null } } }',
     "$env:SystemRoot = $dir; [void][IO.Directory]::CreateDirectory((Join-Path $dir 'System32\\drivers\\etc'))",
-    '$lines = @(\'# hosts\', "127.0.0.1`tlocalhost", \'::1 localhost\', \'192.168.1.20 printer.home # upstairs\') + @(1..20000 | ForEach-Object { "0.0.0.0 ads$_.example" }) + @(\'  203.0.113.9   www.bank.example login.bank.example\', \'#203.0.113.9 off.example\')',
+    '$lines = @(\'# hosts\', "127.0.0.1`tlocalhost", \'::1 localhost\', \'192.168.1.20 printer.home # upstairs\') + @(1..60 | ForEach-Object { "100.101.102.$_ device$_" }) + @(1..20000 | ForEach-Object { "0.0.0.0 ads$_.example" }) + @(\'  203.0.113.9   www.bank.example login.bank.example\', \'#203.0.113.9 off.example\')',
     "[IO.File]::WriteAllLines((Join-Path $dir 'System32\\drivers\\etc\\hosts'), [string[]]$lines); $sw = [Diagnostics.Stopwatch]::StartNew()"],
   ['Network settings'], '@{ proxy = $network.proxy; hosts = $network.hosts; asked = $asked.Count; seconds = $sw.Elapsed.TotalSeconds }');
   assert.deepEqual(got.proxy, { enabled: true, server: '203.0.113.7:8080', autoConfigUrl: null });
-  assert.equal(got.asked, 2, 'stops at the first account with a proxy');
-  assert.equal(got.hosts.total, 20003);
+  assert.equal(got.asked, 3, 'stops at the first account with a proxy');
+  assert.equal(got.hosts.total, 20063);
   assert.equal(got.hosts.entries.length, 50);
   assert.deepEqual(got.hosts.entries.slice(0, 4), [{ ip: '203.0.113.9', host: 'www.bank.example' }, { ip: '203.0.113.9', host: 'login.bank.example' },
-    { ip: '192.168.1.20', host: 'printer.home' }, { ip: '0.0.0.0', host: 'ads1.example' }]);
+    { ip: '192.168.1.20', host: 'printer.home' }, { ip: '100.101.102.1', host: 'device1' }]);
   assert.ok(got.seconds < 15, 'a long hosts file is read in ' + got.seconds + ' s');
+});
+
+// Reading a whole registry key fails when one number in it has the wrong size (regedit: "invalid DWORD value").
+test('Windows collector: a damaged number in one program\'s entry does not lose the list of programs', winOnly, () => {
+  const got = winSections([
+    "$entries = [ordered]@{ First = @{ DisplayName = 'First App'; DisplayVersion = '1.0' }; Damaged = @{ DisplayName = 'Damaged App'; DisplayVersion = '2.0'; EstimatedSize = [long]5 }",
+    "  '{01234567-89AB-CDEF-0123-456789ABCDEF}' = @{ DisplayName = 'Last App'; DisplayVersion = '3.0' } }",
+    'function Get-UserHives { }',
+    "function Test-Path($Path) { $Path -notlike '*WOW6432Node*' }",
+    'function Get-ChildItem { foreach ($n in $entries.Keys) { $k = New-Object psobject -Property @{ PSPath = $n; PSChildName = $n; Values = $entries[$n] }',
+    '  $k | Add-Member ScriptMethod GetValueNames { @($this.Values.Keys) }; $k | Add-Member ScriptMethod GetValue { param($Name) $this.Values[$Name] } -PassThru } }',
+    "function Get-ItemProperty($LiteralPath, $Path, $Name, $ErrorAction) { if ($LiteralPath -eq 'Damaged') { throw (New-Object InvalidCastException 'Specified cast is not valid.') }",
+    "  if ($LiteralPath) { New-Object psobject -Property $entries[$LiteralPath] } elseif ($Path -like '*\\Installer\\Products\\76543210BA98FEDC1032547698BADCFE') { New-Object psobject -Property @{ ProductIcon = 'C:\\last.ico' } } }",
+    'function Get-AppIconUri($File) { $File }'], ['Installed programs'], '$software.apps');
+  assert.deepEqual(got.map((a) => [a.name, a.version, a.icon]), [['Damaged App', '2.0', null], ['First App', '1.0', null], ['Last App', '3.0', 'C:\\last.ico']]);
 });
 
 // The connection in use, its Wi-Fi and its DNS, with made-up network cards: one result for each case
@@ -923,13 +1002,14 @@ const WIFI_CARD = { name: 'Wi-Fi', desc: 'Intel(R) Wi-Fi 6 AX201', gw: ['192.168
 test('Windows collector: Wi-Fi security in any language, and under a VPN', winOnly, () => {
   // A VPN before it: one that shows 0.0.0.0 as its gateway is not the connection in use; under another
   // one the Wi-Fi is still looked at. 5: location is turned off. On a cable the Wi-Fi beside it does not matter.
-  const [open, wpa3, wire, vpn, no, cable] = winNetwork([[WIFI_CARD], [1, 0]], [[WIFI_CARD], [9, 4]],
+  const [open, wep, wpa3, wire, vpn, no, cable] = winNetwork([[WIFI_CARD], [1, 0]], [[WIFI_CARD], [1, 1]], [[WIFI_CARD], [9, 4]],
     [[WIFI_CARD, { name: 'HomeVPN', desc: 'WireGuard Tunnel', gw: ['0.0.0.0'], metric: 5 }], [7, 4]],
     [[WIFI_CARD, { name: 'WorkVPN', gw: ['10.8.0.1'], metric: 5 }], [1, 0]],
     [[WIFI_CARD], 5],
     [[WIFI_CARD, { name: 'Ethernet 2', desc: 'Intel(R) Ethernet', gw: ['192.168.1.1'], metric: 5 }], [1, 0]]);
   assert.equal(open.net.active, 'Wi-Fi');
   assert.deepEqual(open.net.wifi, { ssid: 'Caf\u00e9 Wi-Fi', security: 'Open', cipher: 'None', signal: 82, rssi: null, noise: null, channel: null, band: null, phy: null, rateMbps: null });
+  assert.equal(wep.net.wifi.security, 'WEP', 'which Windows calls "Open", with a WEP password');
   assert.equal(wpa3.net.wifi.security, 'WPA3-Personal');
   assert.deepEqual([wire.net.active, wire.net.wifi.security], ['Wi-Fi', 'WPA2-Personal']);
   assert.deepEqual([vpn.net.active, vpn.net.wifi.security], ['WorkVPN', 'Open']);
@@ -969,6 +1049,32 @@ test('Windows collector: a backup counts only while it runs: OneDrive with a sig
     [true, true, '2026-12-05T00:00:00Z']], 'of three accounts: one where it is on, with the latest save');
 });
 
+// (a damaged or very slow Windows Management service)
+test('Windows collector: what Windows gave no answer about is not saved as "none"', winOnly, () => {
+  const got = winSections(['$IsAdmin = $false', 'function Get-UserHives { }', "function Get-Wmi { if ($broken) { throw 'Timed out' } }"], ['Network connection', 'Backup'],
+    '@{ dns = $network.dns; shares = $network.shares; fileHistory = $backup.fileHistoryConfigured }', [['$broken = $true'], ['$broken = $false']]);
+  assert.deepEqual(got, [{ dns: null, shares: null, fileHistory: null }, { dns: { servers: [], manual: [] }, shares: [], fileHistory: false }]);
+});
+
+// Its folder was on a second drive that was taken out, or has failed; Windows still lists the account.
+test('Windows collector: an account on a drive that is gone hides neither the backup of the others nor when they were last used', winOnly, () => {
+  const got = winSections([
+    "$IsAdmin = $false; $day = [datetime]::SpecifyKind([datetime]'2026-12-20', 'Utc').ToFileTimeUtc()",
+    "$folders = @{ 1009 = 'NoDrive:\\Users\\Old'; 1001 = (Join-Path $dir 'pat') }",
+    "$config = Join-Path $dir 'pat\\AppData\\Local\\Microsoft\\Windows\\FileHistory\\Configuration'; [void][IO.Directory]::CreateDirectory($config)",
+    'function Get-UserHives { }',
+    'function Get-LocalUser { foreach ($n in 1009, 1001) { New-Object psobject -Property @{ Name = "$n"; Enabled = $true; SID = "S-1-5-21-1-2-3-$n"; PasswordRequired = $true } } }',
+    'function Get-ChildItem { foreach ($n in 1009, 1001) { New-Object psobject -Property @{ PSChildName = "S-1-5-21-1-2-3-$n"; PSPath = $n } } }',
+    'function Get-ItemProperty($LiteralPath) { $p = @{ ProfileImagePath = $folders[$LiteralPath] }',
+    '  if ($LiteralPath -eq 1001) { $b = [BitConverter]::GetBytes($day); $p.LocalProfileLoadTimeHigh = [BitConverter]::ToInt32($b, 4); $p.LocalProfileLoadTimeLow = [BitConverter]::ToInt32($b, 0) }; New-Object psobject -Property $p }',
+    'function Get-Wmi { foreach ($n in 1009, 1001) { New-Object psobject -Property @{ Special = $false; LocalPath = $folders[$n]; SID = "$n" } } }',
+    'function Get-RegValue { $day }'], ['User accounts', 'Backup'],
+  '@{ used = @($accounts | ForEach-Object { $_.profileLastUsed }); set = $backup.fileHistoryConfigured; last = $backup.fileHistoryLast }',
+  [[], ["[IO.File]::WriteAllText((Join-Path $config 'Config1.xml'), '<DPStatus>Enabled</DPStatus>')"]]);
+  const day = '2026-12-20T00:00:00Z';
+  assert.deepEqual(got, [{ used: [null, day], set: false, last: null }, { used: [null, day], set: true, last: day }]);
+});
+
 test('Windows collector: a new account that was never used is saved with the day its password was set', winOnly, () => {
   const list = winSections([
     'function Get-LocalUser { foreach ($u in @(@(\'Pat\', \'2026-12-20\', \'2020-01-05\', 1001), @(\'Pat spare\', $null, \'2026-12-19\', 1002), @(\'Administrator\', $null, \'2026-12-18\', 500))) {',
@@ -1004,16 +1110,19 @@ test('Windows collector: parts of the script itself', winOnly, () => {
   const src = fs.readFileSync(WIN_CHECK, 'utf8');
   // Registry keys can have [ and ] in their name ("My App [x64]_is1"), which -Path takes for a pattern.
   assert.doesNotMatch(src, /-Path \$[\w.]+\.PSPath/);
-  // Windows Update's codes for "no internet": the same ones as in the engine.
-  const codes = (text, rx) => rx.exec(text)[1].toLowerCase().split('|').sort();
-  assert.deepEqual(codes(src, /'\^0x\(([0-9A-F|]+)\)\$'\) \{ \$updates\.scanError = 'This PC is not connected/),
-    codes(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'app', 'engine.js'), 'utf8'), /OFFLINE_CODES = \/\^\(([0-9a-f|]+)\)/));
-  // Windows' own functions: the type compiles, tells a text from none, and asking for the Wi-Fi does not fail.
+  // Windows Update's codes for "no internet": each is one of the engine's too, and none is an answer of the server
+  // (a fault it reports, too many questions, HTTP 400, 401 and 503).
+  const codes = (text, rx) => rx.exec(text)[1].toLowerCase().split('|');
+  const offline = codes(src, /'\^0x\(([0-9A-F|]+)\)\$'\) \{ \$updates\.scanError = 'This PC is not connected/);
+  const known = codes(fs.readFileSync(path.join(ROOT, 'apps', 'core', 'app', 'engine.js'), 'utf8'), /OFFLINE_CODES = \/\^\(([0-9a-f|]+)\)/);
+  assert.deepEqual(offline.filter((c) => !known.includes(c)), []);
+  assert.deepEqual(['80244007', '80244010', '80244016', '80244017', '80244022'].filter((c) => offline.includes(c)), []);
+  // Windows' own functions: the type compiles, tells a text from none, and asking for the Wi-Fi or who manages the PC does not fail.
   const type = /\ntry \{\r?\n {4}Add-Type -ErrorAction Stop -TypeDefinition @'[\s\S]*?\n'@\r?\n\} catch \{\}/.exec(src);
   assert.ok(type);
   const got = winSections([type[0], '$cv = \'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\'; $code = [uint32]0; $raw = [QacCoreNative]::WifiConnection([ref]$code)'], [],
-    "@([QacCoreNative]::HasText($cv, 'EditionID'), [QacCoreNative]::HasText($cv, 'NoSuchValueHere'), ($null -eq $raw -or $raw.Length -eq 604))");
-  assert.deepEqual(got, [true, false, true]);
+    "@([QacCoreNative]::HasText($cv, 'EditionID'), [QacCoreNative]::HasText($cv, 'NoSuchValueHere'), ($null -eq $raw -or $raw.Length -eq 604), ([QacCoreNative]::Enrolled -is [bool]))");
+  assert.deepEqual(got, [true, false, true, true]);
 });
 
 // The running circle is drawn from numbers: with a comma in them (French, German) nothing was drawn.
@@ -1099,7 +1208,7 @@ test('Lenovo driver helper turns on TLS 1.2 before any download', { skip: proces
   const src = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'update', 'lenovo_client_update.ps1'), 'utf8');
   const fn = /\r?\nfunction Enable-LenovoTls12 \{[\s\S]*?\r?\n\}\r?\n/.exec(src);
   assert.ok(fn, 'Enable-LenovoTls12 is in lenovo_client_update.ps1');
-  for (const entry of ['Invoke-LenovoClientDownload', 'Invoke-LenovoClientUpdate']) {
+  for (const entry of ['Invoke-LenovoClientUpdate']) {
     const body = new RegExp('\\nfunction ' + entry + ' \\{[\\s\\S]*?\\r?\\n\\}\\r?\\n').exec(src);
     assert.ok(body, entry);
     const on = body[0].indexOf('Enable-LenovoTls12');

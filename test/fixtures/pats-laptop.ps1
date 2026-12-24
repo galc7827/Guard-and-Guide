@@ -8,7 +8,8 @@ function Get-QacSampleChecks {
            os = @{ name = 'Windows 10 Home'; displayVersion = '22H2'; activated = $true }
            storage = @{ system = @{ freeGB = $free; sizeGB = 476 } }
            security = @{ antivirus = @(@{ name = 'Microsoft Defender Antivirus'; enabled = $true }); firewall = @{ enabled = $fw }; encryption = @{ enabled = $false } }
-           updates = @{ scanned = $true; pending = @(1..$pending | ForEach-Object { @{ title = "Update $_" } }) } }
+           updates = @{ scanned = $true; pending = @(1..$pending | ForEach-Object { @{ title = "Update $_" } }) }
+           backup = @{ fileHistoryConfigured = $false } }
     }
     $one = & $base $false 3 11
     $two = & $base $true 0 14

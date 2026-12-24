@@ -28,8 +28,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Guard & Guide")]
 [assembly: AssemblyCompany("Craft and Logic Studio")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Craft and Logic Studio. MIT License.")]
-[assembly: AssemblyVersion("2.8.3.0")]
-[assembly: AssemblyFileVersion("2.8.3.0")]
+[assembly: AssemblyVersion("2.8.4.0")]
+[assembly: AssemblyFileVersion("2.8.4.0")]
 
 internal static class Installer
 {
@@ -221,7 +221,7 @@ internal static class Installer
         foreach (string k in new System.Collections.Generic.List<string>(new System.Collections.Generic.List<string>(Keys(env))))
         {
             string u = k.ToUpperInvariant();
-            if (u.StartsWith("QAC_") || u.StartsWith("COMPLUS_") || u.StartsWith("DOTNET_") || u.StartsWith("PSMODULEPATH")
+            if (u.StartsWith("QAC_") || u.StartsWith("COR_") || u.StartsWith("COMPLUS_") || u.StartsWith("DOTNET_") || u.StartsWith("PSMODULEPATH")
                 || u == "PSEXECUTIONPOLICYPREFERENCE" || u == "__PSLOCKDOWNPOLICY") { env.Remove(k); }
         }
         string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);

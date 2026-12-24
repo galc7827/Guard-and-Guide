@@ -16,6 +16,14 @@ $script:WindowXaml = @'
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#101828"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
+    <!-- Which control has the keyboard (shown only when the keyboard is used). -->
+    <Style x:Key="Ring">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate><Border Margin="-4" CornerRadius="13" BorderThickness="2" BorderBrush="#2563EB"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="Card" TargetType="Border">
       <Setter Property="Background" Value="White"/>
       <Setter Property="BorderBrush" Value="#E4E7EC"/>
@@ -24,7 +32,7 @@ $script:WindowXaml = @'
     </Style>
     <Style x:Key="Switch" TargetType="CheckBox">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
@@ -52,7 +60,7 @@ $script:WindowXaml = @'
     </Style>
     <Style x:Key="SegBase" TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
@@ -95,7 +103,7 @@ $script:WindowXaml = @'
     </Style>
     <Style x:Key="Tab" TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
@@ -116,7 +124,7 @@ $script:WindowXaml = @'
     </Style>
     <Style x:Key="Primary" TargetType="Button">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
@@ -134,7 +142,7 @@ $script:WindowXaml = @'
     </Style>
     <Style x:Key="Secondary" TargetType="Button">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
@@ -300,7 +308,7 @@ $script:WindowXaml = @'
                     <TextBlock Text="Programs" FontSize="15" FontWeight="SemiBold"/>
                     <TextBlock Text="Choose what to do with each one." Foreground="#667085" Margin="0,2,0,0" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <TextBox x:Name="Search" Grid.Column="1" Width="230" Margin="16,0,0,0" Style="{StaticResource SearchBox}" VerticalAlignment="Center"/>
+                  <TextBox x:Name="Search" AutomationProperties.Name="Search programs" Grid.Column="1" Width="230" Margin="16,0,0,0" Style="{StaticResource SearchBox}" VerticalAlignment="Center"/>
                 </Grid>
                 <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                   <RadioButton x:Name="TabSuggested" GroupName="tabs" Style="{StaticResource Tab}" IsChecked="True"/>
@@ -372,17 +380,20 @@ $script:WindowXaml = @'
       </Grid>
     </Border>
 
-    <Grid x:Name="Overlay" Grid.RowSpan="3" Background="#66101828" Visibility="Collapsed">
-      <Border Style="{StaticResource Card}" Width="520" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="26,24" BorderThickness="0">
+    <Grid x:Name="Overlay" Grid.RowSpan="3" Background="#66101828" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+      <Border Style="{StaticResource Card}" Width="520" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,24" Padding="26,24" BorderThickness="0">
         <Border.Effect><DropShadowEffect BlurRadius="34" ShadowDepth="8" Direction="270" Opacity="0.22"/></Border.Effect>
-        <StackPanel>
-          <TextBlock x:Name="DlgTitle" FontSize="18" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"/>
-          <ScrollViewer x:Name="DlgScroll" MaxHeight="360" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0"><StackPanel x:Name="DlgBody" Margin="0,0,6,0"/></ScrollViewer>
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+        <!-- The words scroll only when the page is too low for all of them. -->
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBlock x:Name="DlgTitle" FontSize="18" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"/>
+          <ScrollViewer x:Name="DlgScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0"><StackPanel x:Name="DlgBody" Margin="0,0,6,0"/></ScrollViewer>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+            <Button x:Name="DlgGoOn" Style="{StaticResource Secondary}" Content="Go on anyway" Margin="0,0,10,0"/>
             <Button x:Name="DlgNo" Style="{StaticResource Secondary}" Content="Go back" Margin="0,0,10,0"/>
             <Button x:Name="DlgYes" Style="{StaticResource Primary}" Content="Start"/>
           </StackPanel>
-        </StackPanel>
+        </Grid>
       </Border>
     </Grid>
   </Grid>
@@ -460,7 +471,7 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $script:UW = $S
     $find = { param($n) $win.FindName($n) }
     foreach ($n in @('HeadSub', 'Stepper', 'ChooseScreen', 'SystemList', 'Search', 'TabSuggested', 'TabUpdates', 'TabAll', 'WingetNote', 'WingetText', 'EmptyRing', 'EmptyGlyph', 'ProgramScroll', 'ProgramList', 'EmptyState', 'EmptyTitle', 'EmptyText',
-            'NetBanner', 'NetTitle', 'NetText', 'BtnNet', 'WorkScreen', 'BigIcon', 'WorkTitle', 'WorkSub', 'OverallBox', 'OverallFill', 'OverallText', 'TaskList', 'NextBox', 'NextText', 'Summary', 'BtnSecond', 'BtnMain', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgBody', 'DlgNo', 'DlgYes',
+            'NetBanner', 'NetTitle', 'NetText', 'BtnNet', 'WorkScreen', 'BigIcon', 'WorkTitle', 'WorkSub', 'OverallBox', 'OverallFill', 'OverallText', 'TaskList', 'NextBox', 'NextText', 'Summary', 'BtnSecond', 'BtnMain', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgBody', 'DlgGoOn', 'DlgNo', 'DlgYes',
             'HeadBar', 'HeadTitle', 'FootBar', 'ChooseScroll', 'SystemScroll', 'ProgramCard', 'HeroCard', 'HeroActions', 'ProgressCard', 'ProgTitle', 'ProgNow')) {
         $S[$n] = & $find $n
     }
@@ -522,6 +533,7 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $drv.IsChecked = $true
     $drv.RenderTransform = New-Object Windows.Media.ScaleTransform(0.85, 0.85)
     $drv.RenderTransformOrigin = '1,0.5'
+    [Windows.Automation.AutomationProperties]::SetName($drv, $subText.Text)
     [Windows.Controls.Grid]::SetColumn($drv, 1)
     [void]$sub.Children.Add($drv)
     [void]$wu.extra.Children.Add($sub)
@@ -529,9 +541,9 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $wu.switch.Add_Checked({ $script:UW.sys.drivers.IsEnabled = $true; Update-Summary })
     $wu.switch.Add_Unchecked({ $script:UW.sys.drivers.IsEnabled = $false; Update-Summary })
     if ($Facts.office -and $Facts.officeRetired) {
-        # The report calls this Office outdated and unsafe: no update fixes that, so the step starts
-        # off and says so (it is in the programs list, to remove or replace).
-        $S.sys.office = Add-SystemCard 'E8A5' '#C4320A' '#FEF6EE' 'Microsoft Office' 'This version no longer gets security fixes, so there is nothing to update. Remove it or replace it with a newer Office.' $false $true '' ''
+        # The report says this Office gets no more security fixes: no update changes that, so the step
+        # starts off and says so. It still works, and it was paid for: nobody is told to remove it.
+        $S.sys.office = Add-SystemCard 'E8A5' '#C4320A' '#FEF6EE' 'Microsoft Office' 'This version no longer gets security fixes, so there is nothing to update. It still works: keep it until you move to a newer Office or Microsoft 365.' $false $true '' ''
     } elseif ($Facts.office) { $S.sys.office = Add-SystemCard 'E8A5' '#C4320A' '#FEF6EE' 'Microsoft Office' 'Word, Excel, Outlook and the rest.' $true $true '' '' }
     if ($Facts.vendor) {
         # The maker's program that does this is named where it is seen; when it is not here yet, the
@@ -596,8 +608,8 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     }
     $nUpd = @($Rows | Where-Object { $_.canUpdate }).Count
     Update-SuggestedCount
-    $S.TabUpdates.Content = New-TabLabel 'Updates' $nUpd
-    $S.TabAll.Content = New-TabLabel 'All programs' $Rows.Count
+    Set-TabLabel $S.TabUpdates 'Updates' $nUpd
+    Set-TabLabel $S.TabAll 'All programs' $Rows.Count
     $S.TabSuggested.Add_Checked({ $script:UW.filter = 'suggested'; Update-Filter })
     $S.TabUpdates.Add_Checked({ $script:UW.filter = 'updates'; Update-Filter })
     $S.TabAll.Add_Checked({ $script:UW.filter = 'all'; Update-Filter })
@@ -609,11 +621,32 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $S.BtnSecond.Add_Click({ Invoke-SecondButton })
     $S.BtnMain.Add_Click({ Invoke-MainButton })
     $S.BtnNet.Add_Click({ Start-BannerCheck })
-    $S.DlgNo.Add_Click({
-        $script:UW.Overlay.Visibility = 'Collapsed'
-        if ($script:UW.dialogMode -eq 'win11risk') { $script:UW.sys.win11.switch.IsChecked = $false; Update-Summary }
-    })
+    # (The run gets this setting too, so what fails in it is not put down to the internet.)
+    $S.DlgGoOn.Add_Click({ $global:QacCoreUpd.NetAnyway = $true; Close-Dialog; Show-StartOnline })
+    $S.DlgNo.Add_Click({ Invoke-DialogNo })
     $S.DlgYes.Add_Click({ Invoke-DialogYes })
+    # In a question Esc is its "No", or its only button, and the arrow and page keys scroll its words.
+    $win.Add_PreviewKeyDown({
+        param($sender, $e)
+        $S = $script:UW
+        if ($S.Overlay.Visibility -ne 'Visible') { return }
+        $e.Handled = $true
+        if ($e.Key -eq 'Escape') { if ($S.DlgNo.Visibility -eq 'Visible') { Invoke-DialogNo } else { Invoke-DialogYes } }
+        elseif ($e.Key -eq 'Up') { $S.DlgScroll.LineUp() }
+        elseif ($e.Key -eq 'Down') { $S.DlgScroll.LineDown() }
+        elseif ($e.Key -eq 'PageUp') { $S.DlgScroll.PageUp() }
+        elseif ($e.Key -eq 'PageDown') { $S.DlgScroll.PageDown() }
+        elseif ($e.Key -eq 'Home') { $S.DlgScroll.ScrollToTop() }
+        elseif ($e.Key -eq 'End') { $S.DlgScroll.ScrollToBottom() }
+        else { $e.Handled = $false }
+    })
+    # Back from another page, a question that is open gets the keyboard (as soon as it can be seen).
+    $win.Add_IsVisibleChanged({
+        [void]$script:UW.win.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Input, [Action]{
+            $S = $script:UW
+            if ($S.win.IsVisible -and $S.Overlay.Visibility -eq 'Visible' -and -not $S.Overlay.IsKeyboardFocusWithin) { [void]$S.dialogFirst.Focus() }
+        })
+    })
     # The app has no Cancel here; its own pages are the way out. Restart later and Continue come with the done screen.
     $S.BtnSecond.Visibility = 'Collapsed'
     $S.loadedOnce = $false
@@ -658,7 +691,7 @@ function Set-Stepper([int]$Active) {
     }
 }
 
-function New-TabLabel([string]$Text, [int]$Count) {
+function Set-TabLabel($Tab, [string]$Text, [int]$Count) {
     $sp = New-Object Windows.Controls.StackPanel
     $sp.Orientation = 'Horizontal'
     $t = New-Object Windows.Controls.TextBlock
@@ -669,7 +702,8 @@ function New-TabLabel([string]$Text, [int]$Count) {
     $ct = New-Text "$Count" 11.5 '#475467' 'SemiBold'
     $c.Child = $ct
     [void]$sp.Children.Add($c)
-    return $sp
+    $Tab.Content = $sp
+    [Windows.Automation.AutomationProperties]::SetName($Tab, "$Text, $Count")
 }
 
 # ------------------------------------------------------------------ internet --
@@ -686,6 +720,8 @@ function Invoke-NetCheck([scriptblock]$Then) {
             $ok = Get-NetCheck $script:UW.netCheck
             if ($null -eq $ok) { return }
             $script:UW.netTimer.Stop()
+            # How many checks in a row found no internet.
+            $script:UW.netFails = $(if ($ok) { 0 } else { 1 + $script:UW.netFails })
             & $script:UW.netThen $ok
         })
     }
@@ -698,6 +734,8 @@ function Start-BannerCheck {
         param($ok)
         $S = $script:UW
         $S.BtnNet.IsEnabled = $true
+        # (This check takes the place of one that Start was waiting for.)
+        Update-Summary
         if ($ok) {
             $S.NetBanner.Visibility = 'Collapsed'
             # The list was made without the internet, or the check failed: look again.
@@ -733,7 +771,9 @@ function Update-ProgramList {
     }).AddArgument($S.corePath).AddArgument($settings)
     $S.refresh = @{ ps = $ps; async = $ps.BeginInvoke() }
     $S.BtnMain.IsEnabled = $false
-    $S.Summary.Text = 'Connected. Looking for program updates...'
+    $S.Summary.Text = $(if (-not $S.netFails) { 'Connected. ' }) + 'Looking for program updates...'
+    $S.WingetNote.Visibility = 'Collapsed'
+    Update-Filter
     $t = New-Object Windows.Threading.DispatcherTimer
     $t.Interval = [TimeSpan]::FromMilliseconds(300)
     $S.refreshTimer = $t
@@ -797,8 +837,8 @@ function Set-ProgramRows($Rows) {
         $i++
     }
     Update-SuggestedCount
-    $S.TabUpdates.Content = New-TabLabel 'Updates' @($Rows | Where-Object { $_.canUpdate }).Count
-    $S.TabAll.Content = New-TabLabel 'All programs' @($Rows).Count
+    Set-TabLabel $S.TabUpdates 'Updates' @($Rows | Where-Object { $_.canUpdate }).Count
+    Set-TabLabel $S.TabAll 'All programs' @($Rows).Count
     Update-Filter
 }
 
@@ -807,7 +847,7 @@ function Update-SuggestedCount {
     $n = @($S.rows | Where-Object { $_.data.action -ne 'ignore' -and $_.data.suggested }).Count
     # A program ignored before (not suggested) that is switched back counts again.
     $n += @($S.rows | Where-Object { $_.data.action -ne 'ignore' -and -not $_.data.suggested -and $_.data.wasSuggested }).Count
-    $S.TabSuggested.Content = New-TabLabel 'Suggested' $n
+    Set-TabLabel $S.TabSuggested 'Suggested' $n
 }
 
 # Small screens (docs\DESIGN.md "Small screens"). The heading: in a narrow page its steps (Choose,
@@ -917,6 +957,8 @@ function Add-SystemCard([string]$Glyph, [string]$Tint, [string]$TintBg, [string]
     $sw.IsEnabled = $Enabled
     $sw.VerticalAlignment = 'Top'
     $sw.Margin = '0,6,0,0'
+    # (What a screen reader says; the same for the other controls without words of their own.)
+    [Windows.Automation.AutomationProperties]::SetName($sw, $Title)
     [Windows.Controls.Grid]::SetColumn($sw, 2)
     [void]$g.Children.Add($sw)
     $card.Child = $g
@@ -1032,6 +1074,7 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
         $rb.GroupName = 'p' + $Index
         $rb.Style = $S.win.FindResource($o[2])
         $rb.Content = $o[1]
+        [Windows.Automation.AutomationProperties]::SetName($rb, $o[1] + ' ' + $name.Text)
         $rb.Tag = @{ entry = $entry; action = $o[0] }
         if ($o[0] -eq 'keep') { $entry.keepBtn = $rb }
         if ($o[0] -eq 'keep' -and $opts.Count -eq 1) { $rb.ToolTip = $(if ($R.lock) { $R.lock } else { 'This program cannot be changed here.' }) }
@@ -1062,6 +1105,7 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
         $more = New-Object Windows.Controls.Button
         $more.Style = $S.win.FindResource('IconButton')
         $more.ToolTip = 'More'
+        [Windows.Automation.AutomationProperties]::SetName($more, 'More for ' + $name.Text)
         $more.VerticalAlignment = 'Center'
         $more.Margin = '6,0,-10,0'
         $more.Tag = $entry
@@ -1145,6 +1189,7 @@ function Update-Filter {
     if ($shown -eq 0) {
         $S.EmptyState.Visibility = 'Visible'
         if ($q) { $S.EmptyTitle.Text = 'No programs match'; $S.EmptyText.Text = 'Try another name, or look under All programs.' }
+        elseif ($S.refresh) { $S.EmptyTitle.Text = 'Looking for updates'; $S.EmptyText.Text = 'This takes a minute or so.' }
         elseif ($S.programCheck -ne 'ok' -or -not $S.hasWinget) { $S.EmptyTitle.Text = 'Updates not checked'; $S.EmptyText.Text = Get-CheckFailedText }
         else {
             $left = Get-NotCheckedText
@@ -1156,10 +1201,12 @@ function Update-Filter {
                 $S.EmptyText.Text = $(if ($left) { 'No updates were found and nothing looks out of place. ' + $left } else { 'Every program is up to date and nothing looks out of place.' })
             }
         }
-        $good = $q -or ($S.programCheck -eq 'ok' -and $S.hasWinget)
-        $S.EmptyRing.Background = Get-Brush $(if ($good) { '#ECFDF3' } else { '#FFFAEB' })
-        $S.EmptyGlyph.Foreground = Get-Brush $(if ($good) { '#067647' } else { '#B54708' })
-        $S.EmptyGlyph.Text = [string][char]$(if ($good) { 0xE73E } else { 0xE7BA })
+        $look = '#FFFAEB', '#B54708', 0xE7BA
+        if ($q -or ($S.programCheck -eq 'ok' -and $S.hasWinget)) { $look = '#ECFDF3', '#067647', 0xE73E }
+        elseif ($S.refresh) { $look = '#EFF4FF', '#1D4ED8', 0xE721 }
+        $S.EmptyRing.Background = Get-Brush $look[0]
+        $S.EmptyGlyph.Foreground = Get-Brush $look[1]
+        $S.EmptyGlyph.Text = [string][char]$look[2]
     } else { $S.EmptyState.Visibility = 'Collapsed' }
     $S.ProgramScroll.ScrollToTop()
 }
@@ -1199,31 +1246,49 @@ function Update-Summary {
     $S.Summary.ToolTip = $S.Summary.Text
 }
 
+# A question over the page. It has the keyboard until it is closed (Close-Dialog), first on the button
+# that changes nothing.
 function Show-Dialog([string]$Title, $Lines, [string]$YesText, [string]$NoText, [string]$Mode) {
     $S = $script:UW
+    # Where the keyboard goes back to. (Start loses it while the internet is checked.)
+    $at = [Windows.Input.Keyboard]::FocusedElement
+    $S.dialogBack = $(if ($at -is [Windows.UIElement] -and $S.win.IsAncestorOf($at)) { $at } else { $S.BtnMain })
     $S.DlgTitle.Text = $Title
     $S.DlgBody.Children.Clear()
+    $say = $Title
     foreach ($l in $Lines) {
         if ($l -is [string]) {
             $t = New-Text $l 13 '#475467'
             $t.TextWrapping = 'Wrap'; $t.Margin = '0,0,0,8'
             [void]$S.DlgBody.Children.Add($t)
-        } else { [void]$S.DlgBody.Children.Add($l) }
+            $say += "`n" + $l
+        } else { [void]$S.DlgBody.Children.Add($l); $say += "`n" + $l.Tag }
     }
     $S.DlgYes.Content = $YesText
     if ($NoText) { $S.DlgNo.Content = $NoText; $S.DlgNo.Visibility = 'Visible' } else { $S.DlgNo.Visibility = 'Collapsed' }
+    $S.DlgGoOn.Visibility = $(if ($Mode -eq 'offline' -and $S.netFails -gt 1) { 'Visible' } else { 'Collapsed' })
     $S.dialogMode = $Mode
-    # Title, buttons and padding take about 170: the list gets the rest of the window's height.
-    $h = $S.win.ActualHeight; if ($h -le 0) { $h = $S.win.Height }
-    $S.DlgScroll.MaxHeight = [Math]::Max(90, [Math]::Min(360, $h - 220))
     $S.DlgScroll.ScrollToTop()
     $S.Overlay.Visibility = 'Visible'
+    # (A screen reader says the question with the button.)
+    $first = $(if ($NoText) { $S.DlgNo } else { $S.DlgYes })
+    [Windows.Automation.AutomationProperties]::SetHelpText($first, $say)
+    $S.dialogFirst = $first
+    [void]$first.Focus()
 }
 
-# A line in the confirmation: a colored dot, a bold lead and the rest.
+function Close-Dialog {
+    $S = $script:UW
+    $S.Overlay.Visibility = 'Collapsed'
+    [void]$S.dialogBack.Focus()
+}
+
+# A line in the confirmation: a colored dot, a bold lead and the rest. (Lines of two weights have one part
+# in plain Segoe UI: with the window's own font, Windows 11 spaces the letters of both as if they had one weight.)
 function New-ConfirmLine([string]$Color, [string]$Lead, [string]$Rest) {
     $g = New-Object Windows.Controls.Grid
     $g.Margin = '0,0,0,9'
+    $g.Tag = ($Lead + ' ' + $Rest).Trim()
     foreach ($w in @('18', '*')) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
     $dot = New-Object Windows.Shapes.Ellipse
     $dot.Width = 8; $dot.Height = 8; $dot.Fill = Get-Brush $Color; $dot.VerticalAlignment = 'Top'; $dot.Margin = '0,6,0,0'; $dot.HorizontalAlignment = 'Left'
@@ -1233,6 +1298,7 @@ function New-ConfirmLine([string]$Color, [string]$Lead, [string]$Rest) {
     $t.FontSize = 13
     $t.Foreground = Get-Brush '#344054'
     $b = New-Object Windows.Documents.Run($Lead)
+    $b.FontFamily = 'Segoe UI'
     $b.FontWeight = 'SemiBold'
     $b.Foreground = Get-Brush '#101828'
     [void]$t.Inlines.Add($b)
@@ -1251,6 +1317,7 @@ function Invoke-MainButton {
     $sel = Get-Selection
     $needsNet = $sel.updates.Count -or $S.sys.windows.switch.IsChecked -or ($S.sys.office -and $S.sys.office.switch.IsChecked) -or ($S.sys.vendor -and $S.sys.vendor.switch.IsChecked)
     if (-not $needsNet) { Show-StartDialog; return }
+    if ($global:QacCoreUpd.NetAnyway) { Show-StartOnline; return }
     $S.BtnMain.IsEnabled = $false
     Invoke-NetCheck {
         param($ok)
@@ -1258,18 +1325,25 @@ function Invoke-MainButton {
         Update-Summary
         # This check takes the place of one still running for the banner.
         $S.BtnNet.IsEnabled = $true
-        if ($ok) {
-            $S.NetBanner.Visibility = 'Collapsed'
-            # The list was made without the internet: look programs up first.
-            if ($S.programCheck -eq 'offline') { Update-ProgramList }
-            if ($S.refresh) { $S.askWhenListed = $true } else { Show-StartDialog }
-            return
-        }
+        if ($ok) { Show-StartOnline; return }
         Set-ProgramCheck 'offline'
         $S.NetBanner.Visibility = 'Visible'
         Update-Filter
-        Show-Dialog 'This PC is not connected to the internet' @('Updates need the internet. Connect to Wi-Fi first (click the network icon at the bottom right of the screen), then press Check again.') 'Check again' 'Cancel' 'offline'
+        # (Another question may have opened meanwhile, as in Show-StartDialog.)
+        if ($S.Overlay.Visibility -eq 'Visible') { return }
+        $lines = @('Updates need the internet. Connect to Wi-Fi first (click the network icon at the bottom right of the screen), then press Check again.')
+        if ($S.netFails -gt 1) { $lines += 'If websites do open on this PC, only this check may be blocked. Then press Go on anyway.' }
+        Show-Dialog 'This PC is not connected to the internet' $lines 'Check again' 'Cancel' 'offline'
     }
+}
+
+# Start, with the internet there (or the person says so).
+function Show-StartOnline {
+    $S = $script:UW
+    $S.NetBanner.Visibility = 'Collapsed'
+    # The list was made without the internet: look programs up first.
+    if ($S.programCheck -eq 'offline') { Update-ProgramList }
+    if ($S.refresh) { $S.askWhenListed = $true } else { Show-StartDialog }
 }
 
 # The names of the programs chosen; one that is on this PC twice also gets whose it is.
@@ -1280,6 +1354,10 @@ function Get-ChosenNames($Items) {
 
 function Show-StartDialog {
     $S = $script:UW
+    # (While the internet and the programs were looked at, everything may have been switched off, or
+    # another question opened.)
+    Update-Summary
+    if (-not $S.BtnMain.IsEnabled -or $S.Overlay.Visibility -eq 'Visible') { return }
     $sel = Get-Selection
     # What Start does is exactly what is listed here.
     $S.plan = Get-Plan
@@ -1309,9 +1387,15 @@ function Invoke-SecondButton {
     Complete-Embedded $false
 }
 
+function Invoke-DialogNo {
+    $S = $script:UW
+    Close-Dialog
+    if ($S.dialogMode -eq 'win11risk') { $S.sys.win11.switch.IsChecked = $false; Update-Summary }
+}
+
 function Invoke-DialogYes {
     $S = $script:UW
-    $S.Overlay.Visibility = 'Collapsed'
+    Close-Dialog
     if ($S.dialogMode -eq 'start') { Start-Work }
     elseif ($S.dialogMode -eq 'offline') { Invoke-MainButton }
     elseif ($S.dialogMode -eq 'close' -and $S.closeTask.canClose) { $S.closeTask.closeRequest = $true }
@@ -1417,6 +1501,7 @@ function Show-WorkScreen($Tasks) {
         $more = New-Object Windows.Controls.Button
         $more.Style = $S.win.FindResource('IconButton')
         $more.ToolTip = 'Skip'
+        [Windows.Automation.AutomationProperties]::SetName($more, 'Skip: ' + $t.title)
         $more.VerticalAlignment = 'Top'
         $more.Margin = '8,-2,-6,0'
         $more.Tag = $t
@@ -1492,7 +1577,7 @@ function Update-TaskRows {
     if ($current -and -not $S.finished) { Invoke-QacFollow $S.workFollow $S.taskRows[$current - 1].el }
     if ($S.qac) { Update-QacProgress $current $S.best }
     # The question whether to close a program goes when the step has stopped waiting for it.
-    if ($S.dialogMode -eq 'close' -and -not $S.closeTask.canClose) { $S.dialogMode = ''; $S.Overlay.Visibility = 'Collapsed' }
+    if ($S.dialogMode -eq 'close' -and -not $S.closeTask.canClose) { $S.dialogMode = ''; Close-Dialog }
 }
 
 function Format-Elapsed([double]$Seconds) {
@@ -1679,12 +1764,13 @@ function Watch-Work {
         $after.Start()
     }
     $err = ''
-    try { [void]$S.ps.EndInvoke($S.async) } catch { $err = $_.Exception.Message }
+    try { [void]$S.ps.EndInvoke($S.async) } catch { $err = $_.Exception.GetBaseException().Message }
     if (-not $err -and $S.ps.Streams.Error.Count -gt 0) { $err = "$($S.ps.Streams.Error[0])" }
     foreach ($t in $S.tasks) {
-        if ($t.state -eq 'running' -or ($t.state -eq 'pending' -and -not $S.sync.done)) {
+        if ($t.state -eq 'running' -or $t.state -eq 'pending') {
+            $t.detail = $(if ($t.state -eq 'running') { 'Something unexpected went wrong, so it was stopped.' } else { 'It did not run.' }) + ' Run the updates again.'
             $t.state = 'failed'
-            if ($err) { $t.detail = 'Something unexpected went wrong, so it was stopped (' + (Format-CleanText $err) + ').' } else { $t.detail = 'Did not run' }
+            if ($err) { $t.detail += ' Technical details: ' + (Format-CleanText $err); $err = '' }
         }
     }
     try { $S.ps.Runspace.Dispose(); $S.ps.Dispose() } catch {}
@@ -1696,11 +1782,17 @@ function Watch-Work {
     if ($S.embed) { Send-EmbedBusy $false }
 }
 
-# Whether the person skipped everything they had chosen.
-function Test-AllSkipped($Tasks) {
+# Why nothing was updated although nothing went wrong, or '': the person skipped everything they had
+# chosen, or nothing was changed and a step was left alone.
+function Get-NothingDone($Tasks) {
     $chosen = @($Tasks | Where-Object { $_.kind -ne 'restore' })
-    return ($chosen.Count -gt 0 -and @($chosen | Where-Object { $_.state -ne 'skipped' }).Count -eq 0)
+    if ($chosen.Count -and -not @($chosen | Where-Object { $_.state -ne 'skipped' }).Count) { return 'You skipped everything you chose.' }
+    if (@($chosen | Where-Object { $_.leftAlone }).Count -and -not (Test-AnyDone @($chosen | Where-Object { -not $_.noop }))) { return 'Below is why.' }
+    return ''
 }
+
+# Whether anything that was chosen is done. (Not a Windows 11 setup that is still going in its own window.)
+function Test-AnyDone($Tasks) { return @($Tasks | Where-Object { $_.kind -ne 'restore' -and $_.state -eq 'done' -and -not $_.opened }).Count -gt 0 }
 
 function Show-DoneScreen {
     $S = $script:UW
@@ -1708,6 +1800,9 @@ function Show-DoneScreen {
     Update-TaskRows
     Set-Stepper 3
     $bad = @($S.tasks | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'attention' }).Count
+    # Whether all the rest was done: not when some of it was skipped or left alone, or there was nothing else.
+    $rest = (Test-AnyDone $S.tasks) -and @($S.tasks | Where-Object { $_.state -eq 'skipped' -or $_.leftAlone }).Count -eq 0
+    $nothing = Get-NothingDone $S.tasks
     $win11 = @($S.tasks | Where-Object { $_.kind -eq 'win11' -and $_.state -eq 'done' }).Count -gt 0
     $setup = @($S.tasks | Where-Object { $_.kind -eq 'win11' -and $_.state -eq 'done' -and $_.opened }) | Select-Object -First 1
     $setupText = ''
@@ -1729,18 +1824,18 @@ function Show-DoneScreen {
         $names = @($S.tasks | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'attention' } | ForEach-Object { "$($_.title)" })
         $list = ($names | Select-Object -First 3) -join ', '
         if ($names.Count -gt 3) { $list += ' and ' + ($names.Count - 3) + ' more' }
-        $tail = 'Each is marked below with what to do, and your history lists them too.'
-        if ($names.Count -eq 1) { $tail = 'It is marked below with what to do, and your history lists it too.' }
-        $S.WorkSub.Text = 'Everything else finished. Needs a look: ' + $list + '. ' + $tail
+        $tail = 'Each is marked below with what happened, and your history lists them too.'
+        if ($names.Count -eq 1) { $tail = 'It is marked below with what happened, and your history lists it too.' }
+        $S.WorkSub.Text = $(if ($rest) { 'Everything else finished. ' } else { '' }) + 'Needs a look: ' + $list + '. ' + $tail
         if ($setup) { $S.WorkSub.Text += ' ' + $setupText }
     } elseif ($setup) {
         [void]$S.BigIcon.Children.Add((New-StatusIcon 'opened' 54))
         $S.WorkTitle.Text = 'Windows 11 setup is still running'
-        $S.WorkSub.Text = 'Everything else you chose has finished. ' + $setupText
-    } elseif (Test-AllSkipped $S.tasks) {
+        $S.WorkSub.Text = $(if ($rest) { 'Everything else you chose has finished. ' } else { '' }) + $setupText
+    } elseif ($nothing) {
         [void]$S.BigIcon.Children.Add((New-StatusIcon 'skipped' 54))
         $S.WorkTitle.Text = 'Nothing was updated'
-        $S.WorkSub.Text = 'You skipped everything you chose.'
+        $S.WorkSub.Text = $nothing
     } else {
         # Only here, when all of it went well: the tick draws itself and a little confetti.
         if (Test-QacMotion) {
@@ -1776,6 +1871,7 @@ function Show-DoneScreen {
         $S.BtnSecond.Visibility = 'Collapsed'
     }
     if ($S.qac) { Show-QacDoneLook ([bool]$noRestore) ($bad -gt 0) ([bool]$setup) ([bool]$win11) }
+    if (Get-Command Invoke-QacSay -ErrorAction SilentlyContinue) { Invoke-QacSay ($S.WorkTitle.Text + '. ' + $S.WorkSub.Text) }
 }
 
 # For pictures of each screen during development (-Preview).
@@ -2086,6 +2182,7 @@ function New-QacTaskRow($T, [bool]$First, [bool]$Last) {
     $more = New-Object Windows.Controls.Button
     $more.Style = $S.win.FindResource('IconButton')
     $more.ToolTip = 'Skip'
+    [Windows.Automation.AutomationProperties]::SetName($more, 'Skip: ' + $T.title)
     $more.VerticalAlignment = 'Center'
     $more.Margin = '10,0,0,0'
     $more.Tag = $T
@@ -2134,8 +2231,7 @@ function Set-QacTaskWord($Row, [string]$State, [string]$Detail) {
     $Row.word.FontWeight = $w[2]
     # Under the name: what it changes, while it waits; the news, once there is some.
     $plain = "$($t.detail)"
-    if ($State -eq 'skipped' -and "$($t.state)" -ne 'skipped') { $plain = $(if ($t.skip -eq 'ignore') { 'Not suggested again' } else { '' }) }
-    if ($State -eq 'skipped' -and $plain -like 'Not started*') { $plain = '' }
+    if ($State -eq 'skipped') { $plain = $(if ($t.skip -eq 'ignore') { 'Not suggested again' } else { '' }) }
     if ($State -eq 'running' -and $t.skip) { $plain = 'Stopping as soon as it is safe' }
     # While it waits: what it will do. Once it ends without news (skipped, for one): only the versions.
     if (-not $plain -and $t.kind -eq 'program' -and $item.action -eq 'update' -and $item.version -and $item.available) { $plain = $(if ($State -eq 'pending') { 'Will update it from version ' } else { 'Version ' }) + $item.version + ' to ' + $item.available }
@@ -2166,7 +2262,9 @@ function Update-QacProgress($Current, [double]$Fraction) {
     $S.ProgNow.Inlines.Clear()
     if ($Current) {
         $lead = $(if ($t.kind -eq 'program' -and "$($t.item.name)") { 'Now ' + $verb.ToLower() + ' ' } else { 'Now: ' })
-        $S.ProgNow.Inlines.Add((New-Object Windows.Documents.Run($lead)))
+        $r = New-Object Windows.Documents.Run($lead)
+        $r.FontFamily = 'Segoe UI'   # as in New-ConfirmLine
+        $S.ProgNow.Inlines.Add($r)
         $r = New-Object Windows.Documents.Run($what)
         $r.FontWeight = 'SemiBold'
         $S.ProgNow.Inlines.Add($r)
@@ -2178,17 +2276,17 @@ function Update-QacProgress($Current, [double]$Fraction) {
 # noop, is not an update) and how long it took ($Time), or that everything was already up to date.
 function Get-QacDoneLine($Tasks, [string]$Time = '') {
     $changed = @($Tasks | Where-Object { $_.state -eq 'done' -and $_.kind -ne 'restore' -and -not $_.noop })
-    $upd = @($changed | Where-Object { -not ($_.kind -eq 'program' -and $_.item.action -eq 'remove') }).Count
     $rem = @($changed | Where-Object { $_.kind -eq 'program' -and $_.item.action -eq 'remove' }).Count
+    # The steps of Windows, Dell and Lenovo say how many updates they installed; any other step is one.
+    $upd = $changed.Count - $rem
+    foreach ($t in $changed) { if ("$($t.detail)" -match '(?i)^(?:dell )?installed (\d+) update|^lenovo: (\d+) installed') { $upd += [int]("$($Matches[1])$($Matches[2])") - 1 } }
     $noop = @($Tasks | Where-Object { $_.state -eq 'done' -and $_.kind -ne 'restore' -and $_.noop }).Count
-    $left = @($Tasks | Where-Object { $_.leftAlone }).Count
     $skipped = @($Tasks | Where-Object { $_.state -eq 'skipped' }).Count
     $parts = @()
     if ($upd) { $parts += (Get-Plural $upd 'update' 'updates') + ' installed' }
     if ($rem) { $parts += (Get-Plural $rem 'program' 'programs') + ' removed' }
     $tail = $(if ($skipped) { ", $skipped skipped" } else { '' })
     if ($parts.Count) { return ($parts -join ' and ') + $Time + $tail }
-    if ($left) { return 'Nothing was installed. Below is why' }
     if ($noop) { return $(if ($skipped) { 'Everything else was already up to date' } else { 'Everything was already up to date' }) + $tail }
     return 'Everything you chose is done' + $Time
 }
@@ -2203,10 +2301,10 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
     $S.FootBar.Visibility = 'Collapsed'
     $S.HeroCard.Visibility = 'Visible'
     $S.BigIcon.Children.Clear()
-    $skippedAll = -not $NoRestore -and (Test-AllSkipped $S.tasks)
+    $nothing = -not $NoRestore -and (Get-NothingDone $S.tasks)
     if ($NoRestore -or $Bad) { [void]$S.BigIcon.Children.Add((New-QacDot 'attention' 64)) }
     elseif ($Setup) { [void]$S.BigIcon.Children.Add((New-QacDot 'ready' 64)) }
-    elseif ($skippedAll) { [void]$S.BigIcon.Children.Add((New-QacDot 'info' 64)) }
+    elseif ($nothing) { [void]$S.BigIcon.Children.Add((New-QacDot 'info' 64)) }
     elseif (Test-QacMotion) { [void]$S.BigIcon.Children.Add((New-QacDoneMark 64)); Add-QacCelebration $S.BigIcon }
     else { [void]$S.BigIcon.Children.Add((New-QacDot 'good' 64)) }
     $tasks = @($S.tasks)
@@ -2216,7 +2314,7 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
     if ($NoRestore) {
         $S.WorkTitle.Text = 'Nothing was updated'
         $S.WorkSub.Text = 'A restore point could not be made, so nothing was changed on this PC.'
-    } elseif (-not $Bad -and -not $Setup -and -not $skippedAll) {
+    } elseif (-not $Bad -and -not $Setup -and -not $nothing) {
         $time = ''
         if ($S.workStartedAt) { $time = ' in ' + (Get-Plural ([int][Math]::Max(1, [Math]::Round(((Get-Date) - $S.workStartedAt).TotalMinutes))) 'minute' 'minutes') }
         $S.WorkTitle.Text = 'Your updates are done'
@@ -2242,7 +2340,8 @@ function Show-QacDoneLook([bool]$NoRestore, [bool]$Bad, [bool]$Setup, [bool]$Win
         if (-not $help) { $help = 'You can run the updates again once a restore point can be made.' }
         [void]$S.TaskList.Children.Add((New-QacNoteCard 'info' 'What to do' $help @()))
     }
-    $h = New-QacSignText $(if ($NoRestore -or $skippedAll) { 'What happened' } else { 'What was updated' }) 20 '#101828'
+    # (A step that found nothing to do, noop, updated nothing.)
+    $h = New-QacSignText $(if (Test-AnyDone @($tasks | Where-Object { -not $_.noop })) { 'What was updated' } else { 'What happened' }) 20 '#101828'
     $h.Margin = '2,26,0,10'
     [void]$S.TaskList.Children.Add($h)
     $card = New-QacCard '0'
@@ -2370,7 +2469,7 @@ function Complete-Embedded([bool]$RestartNow) {
     }
     $S.completed = $true
     if ($S.embed.onFinished) {
-        $r = @{ run = $S.result.run; restart = [bool]$S.result.restart }
+        $r = @{ run = $S.result.run; restart = [bool]$S.result.restart; powerHold = [bool]$S.result.powerHold }
         try { & $S.embed.onFinished $r } catch {}
     }
 }
@@ -2453,6 +2552,12 @@ function Show-EmbedLoading([bool]$Busy, [string]$Problem) {
     [void]$g.Children.Add($sp)
     $E.embed.host.Content = $g
     $E.loading = $g
+    if (Get-Command Invoke-QacSay -ErrorAction SilentlyContinue) { Invoke-QacSay ($title + '. ' + $sub) }
+}
+
+# What to do comes first, the computer's own words last.
+function Show-EmbedFailed([string]$Why) {
+    Show-EmbedLoading $false ("Try again. If it keeps happening, restart the computer first.`n`nTechnical details: " + (Format-CleanText $Why))
 }
 
 function Watch-EmbedGather {
@@ -2461,19 +2566,20 @@ function Watch-EmbedGather {
     $E.timer.Stop()
     $found = $null
     $err = ''
-    try { $found = @($E.ps.EndInvoke($E.async))[-1] } catch { $err = $_.Exception.Message }
-    if (-not $err -and $E.ps.Streams.Error.Count -gt 0 -and -not $found) { $err = "$($E.ps.Streams.Error[0])" }
+    try { $found = @($E.ps.EndInvoke($E.async))[-1] } catch { $err = $_.Exception.GetBaseException().Message }
+    if (-not $err -and $E.ps.Streams.Error.Count -gt 0 -and -not $found.facts) { $err = "$($E.ps.Streams.Error[0])" }
     try { $E.ps.Runspace.Dispose(); $E.ps.Dispose() } catch {}
-    if (-not $found -or -not $found.facts) {
+    if (-not $found.facts) {
         if (-not $err) { $err = 'No answer came back.' }
-        Show-EmbedLoading $false ('Something went wrong (' + (Format-CleanText $err) + ').')
+        Show-EmbedFailed $err
         return
     }
     $U = $global:QacCoreUpd
     $U.MySid = $found.mySid; $U.SignedIn = $found.signedIn; $U.Winget = $found.winget; $U.CheckOk = $found.checkOk; $U.Unknown = $found.unknown
     try {
         [void](Show-UpdateWindow @($found.rows) $found.facts $found.icons $E.embed.label ([bool]$found.winget) $E.embed.corePath $E.embed $E.embed)
+        if (Get-Command Invoke-QacSay -ErrorAction SilentlyContinue) { Invoke-QacSay ('Choose your updates. ' + $script:UW.Summary.Text) }
     } catch {
-        Show-EmbedLoading $false ('Something went wrong (' + (Format-CleanText $_.Exception.Message) + ').')
+        Show-EmbedFailed $_.Exception.Message
     }
 }

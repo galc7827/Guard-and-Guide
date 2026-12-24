@@ -100,7 +100,8 @@ function Search-WuaUpdates {
 function Get-WuaCause {
     param([int]$Code)
     switch -Regex ('0x{0:X8}' -f $Code) {
-        '^0x(8024402C|80244010|80244016|80244017|8024401C|80244022|80072EE2|80072EE7|80072EFD|80072EFE|80072F8F|80240438)$' { return 'This PC lost its internet connection. Connect it and run the update step again.' }
+        '^0x(8024402C|8024401C|8024001F|80246005|80072EE2|80072EE7|80072EFD|80072EFE|80240438)$' { return 'This PC lost its internet connection. Connect it and run the update step again.' }
+        '^0x80072F8F$' { return 'The date or time on this PC looks wrong. Set it in Settings, under Time & language, then run the updates again.' }
         '^0x80070070$' { return 'The drive is too full. Free up some space, then run the updates again.' }
         '^0x(80070BC2|80240016)$' { return 'Windows needs a restart first. Restart the PC, then run the updates again.' }
         '^0x80070422$' { return 'The Windows Update service is switched off on this PC. Ask someone you trust to switch it on, then run the updates again.' }
@@ -579,7 +580,7 @@ try {
     # "Downloading 2 of 5". A cause already said (a failed search) is not said again.
     Write-Output ("Stopped: {0}" -f $_.Exception.Message)
     if (-not $script:ResultWritten) {
-        try { Write-StepProgress -State 'attention' -Progress 1 -RestartRequired $restartRequired -Message (Get-WuaStopText -ErrorRecord $_) } catch { }
+        try { Write-StepProgress -State 'attention' -Progress 1 -RestartRequired ($restartRequired -or (Get-WuaStopText -ErrorRecord $_) -match 'needs a restart first') -Message (Get-WuaStopText -ErrorRecord $_) } catch { }
     }
     throw
 }

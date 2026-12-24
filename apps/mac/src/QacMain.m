@@ -44,7 +44,8 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
 }
 
 // The window. What the keyboard reaches is scrolled into view, and the keys that nothing on the page uses (the
-// arrows, Page Up and Page Down, Space, Home, End) scroll the page.
+// arrows, Page Up and Page Down, Space, Home, End) scroll the page. (Space on a switch, a list or a button of
+// words, and an arrow on a list, come here too: the window itself then presses it.)
 @interface QWindow : NSWindow
 @property (weak) NSScrollView *page;
 @end
@@ -59,6 +60,8 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
   unichar c = e.charactersIgnoringModifiers.length == 1 ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
   NSClipView *cv = self.page.contentView;
   CGFloat h = cv.bounds.size.height, y = cv.bounds.origin.y, end = MAX(0, self.page.documentView.frame.size.height - h);
+  BOOL arrow = c == NSDownArrowFunctionKey || c == NSUpArrowFunctionKey;
+  if ((c == ' ' && [self.firstResponder isKindOfClass:[NSControl class]]) || (arrow && [self.firstResponder isKindOfClass:[NSPopUpButton class]])) { [super keyDown:e]; return; }
   if (c == NSDownArrowFunctionKey) y += 40;
   else if (c == NSUpArrowFunctionKey) y -= 40;
   else if (c == NSPageDownFunctionKey || c == ' ') y += h - 40;
@@ -130,6 +133,8 @@ static void Redraw(NSView *v) {
 // Is a window of size S a short one, where the sidebar's list is tighter? A little sooner when
 // someone to ask has a card under the list (never in the rail of icons).
 - (BOOL)isShort:(NSSize)s { return s.height < (self.contactInfo && s.width >= 960 ? 790 : 700); }
+// The sidebar's width in it: a rail of icons when it is too narrow, or too low for the words down to the version.
+- (CGFloat)railFor:(NSSize)s { return s.width < 960 || s.height < 560 ? kQRailNarrow : kQRailWide; }
 
 // The sidebar: a soft grey from the top of the window (under its buttons) to the bottom, the
 // badge (the app icon) with the app's name and who made it, the pages, and at the foot who to ask
@@ -169,7 +174,7 @@ static void Redraw(NSView *v) {
   // the list, "Need a hand?" and the version still fit there)
   y = NSMaxY(tag.frame) + (tight ? 20 : 42);
   }
-  CGFloat bh = tight ? 36 : 44;
+  CGFloat bh = h < 560 ? 30 : tight ? 36 : 44;   // (on the lowest screens who to ask and the version still fit under the icons)
   self.railTraining = nil;
   self.navButtons = [NSMutableDictionary dictionary];
   // The pages that keep the Mac up to date; under the small label "TRAINING", the lessons.
@@ -243,6 +248,7 @@ static void Redraw(NSView *v) {
   BOOL full = words.length && !self.railBusy.hidden && NSMaxY(r) + 8 > NSMinY((self.railStudio ?: self.railVersion).frame);
   self.railStudio.hidden = full;
   self.railVersion.hidden = full;
+  [self.railBusy.cell setAccessibilityElement:words.length > 0];   // (VoiceOver does not stop at no words)
   QSetText(self.railBusy, words, nil);
   [self contactBesideBusy];
 }
@@ -322,7 +328,7 @@ static void Redraw(NSView *v) {
   // It can be made as small as 720 x 560 (half of a laptop's screen): the sidebar and the page fit
   // themselves to the room (fitWindow).
   self.win.contentMinSize = NSMakeSize(MIN(720, w), MIN(560, h));
-  kQRailW = w < 960 ? kQRailNarrow : kQRailWide;
+  kQRailW = [self railFor:NSMakeSize(w, h)];
   self.railTight = [self isShort:NSMakeSize(w, h)];
   QW = ColumnFor(w, kQRailW);
   self.win.delegate = self;
@@ -450,7 +456,7 @@ static void Redraw(NSView *v) {
 - (void)fitWindow {
   if (!self.win || !self.railView) return;
   NSSize s = self.win.contentView.bounds.size;
-  CGFloat rw = s.width < 960 ? kQRailNarrow : kQRailWide;
+  CGFloat rw = [self railFor:s];
   BOOL tight = [self isShort:s];
   if (rw != kQRailW || tight != self.railTight) {
     kQRailW = rw;
@@ -524,6 +530,8 @@ static void Redraw(NSView *v) {
 // ------------------------------------------------------------------ pages
 - (void)show:(NSString *)page {
   if ([self isBusy]) return;
+  // (the check that ends the updates was to start in a moment: it starts now, and is not dropped)
+  if (self.closePending && [self.endInfo[@"again"] boolValue]) { [self finishClose]; return; }
   // Updates again while it is open: it stays as it is (the choices made are kept, no new search).
   // Once the run has ended, Updates again starts a fresh search (the end screens say to do that).
   if ([page isEqualToString:@"updates"] && self.updActive && !self.updEnded && [self.curPage isEqualToString:@"updates"]) { [self updateRail]; return; }
@@ -585,7 +593,8 @@ static void Redraw(NSView *v) {
   if (self.entering) { self.followPaused = NO; self.followUserAt = 0; self.followEndDone = NO; }
   for (NSView *v in [self.col.subviews copy]) [v removeFromSuperview];
   self.col.frame = NSMakeRect(self.col.frame.origin.x, kQTop, QW, 100);
-  [self hideBar];
+  // (these two pages fill the bar themselves: a button that is hidden, even for a moment, loses the keyboard)
+  if (![@[@"checking", @"updates"] containsObject:p]) [self hideBar];
   if ([p isEqualToString:@"home"]) [self buildHome];
   else if ([p isEqualToString:@"loading"]) [self buildLoading];
   else if ([p isEqualToString:@"overview"]) [self buildOverview];
@@ -813,21 +822,26 @@ static const double kQFollowWait = 15;
   self.updNetOk = YES;
   self.workFracShown = 0;
   self.celebrated = NO;
-  NSMutableArray *args = [NSMutableArray arrayWithObjects:self.resDir, self.runDir, self.dataDir, [NSString stringWithFormat:@"%d", self.myPid], nil];
+  NSMutableArray *args = [NSMutableArray arrayWithObjects:self.resDir, self.runDir, self.dataDir, [NSString stringWithFormat:@"%d", self.myPid],
+    [NSString stringWithFormat:@"--check=%@", [self checkFolders].lastObject], nil];
   if (self.updDry) [args addObject:@"--dry-run"];
   _runTask = [self spawnScript:[self.resDir stringByAppendingPathComponent:@"qac/mac/qac-update.sh"] args:args extraEnv:@{}];
   self.curPage = @"updates";
   [self rebuild];
 }
 
-// Leaves the update page before the work started: what was gathered is dropped.
+// Leaves the update page before the work started (what was gathered is dropped), or after it ended.
 - (void)cancelUpdates {
+  [self stopRun];
   self.updActive = NO;
+  self.updWorking = NO;
+  self.updEnded = NO;
   self.closePending = NO;
-  if (!self.runDir.length) return;
-  NSString *p = QReadFile([self.runDir stringByAppendingPathComponent:@"wrapper.pid"]);
-  int pid = [p intValue];
-  if (pid > 1) kill(pid, SIGTERM);
+}
+// Ends the script now running. (Not one that ended: its number may be another program's by now. One that gave its last
+// line is saving its log, and ends by itself.)
+- (void)stopRun {
+  if (_runTask.isRunning && !self.updEnded) kill(_runTask.processIdentifier, SIGTERM);
 }
 
 // The updates are over and the log is saved: the Mac is checked again (to show what changed),
@@ -1062,6 +1076,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   NSImageView *icon = [NSImageView imageViewWithImage:[NSApp applicationIconImage]];
   icon.imageScaling = NSImageScaleProportionallyUpOrDown;
   icon.frame = NSMakeRect(floor((w - 64) / 2), 28, 64, 64);
+  [icon.cell setAccessibilityElement:NO];
   [v addSubview:icon];
   NSTextField *t0 = AboutLine(v, texts[0], QSignFont(20), QC(kQInk), 104, iw);
   NSTextField *t1 = AboutLine(v, texts[1], QF(13, NO), QC(kQText3), NSMaxY(t0.frame) + 4, iw);
@@ -1112,7 +1127,10 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
     tile.frame = NSMakeRect(32 + (cell + 6) * i, y + 4, cell, 64);
     QLine(tile, pair.firstObject, QSignFont(20), QC(kQDeep), 0, 7, cell, NSTextAlignmentCenter);
     QLine(tile, [pair.lastObject stringByReplacingOccurrencesOfString:@" to " withString:@"\u2013"], QF(14, NO), QC(kQText2), 0, 35, cell, NSTextAlignmentCenter);
-    [tile setAccessibilityLabel:grades[i]];
+    [tile setAccessibilityElement:YES];   // (read as one, not the letter and then its range)
+    [tile setAccessibilityRole:NSAccessibilityStaticTextRole];
+    [tile setAccessibilityValue:grades[i]];
+    [tile setAccessibilityChildren:@[]];
   }
   y += 74;
   QButton *b = QBtn(v, @"Close", 0, self, @selector(aboutClose:), 0, y + 10);
@@ -1208,37 +1226,65 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 // reminder is changed. With --check-only (tests) nothing shows: 10 when the notice would, else 0.
 - (int)remind {
   [self findPlaces];
-  NSDictionary *st = [self settingsDict];
-  if (![st[@"reminder"] boolValue] || QRecentCheck(st[@"reminderEvery"], [self lastCheckDate], [NSDate date])) return 0;
+  if (![self remindNow]) return 0;
   if ([[[NSProcessInfo processInfo] arguments] containsObject:@"--check-only"]) return 10;
   [NSApplication sharedApplication];
   [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-  if ([self remindNotice]) [self openToCheck];
+  [NSApp finishLaunching];   // (without it VoiceOver finds nothing in the notice)
+  NSModalResponse r = [self remindNotice];
+  if (r == NSAlertFirstButtonReturn || r == NSModalResponseAbort) [self openApp:r == NSAlertFirstButtonReturn];
   return 0;
 }
-
-- (BOOL)remindNotice {
-  NSInteger days = (NSInteger)[self daysSinceCheck];
-  NSAlert *a = [[NSAlert alloc] init];
-  a.messageText = @"Time to check your computer";
-  a.informativeText = [@"It takes a few minutes. Checking does not change your programs, files or settings.\n\n" stringByAppendingString:
-    ![self lastCheckDate] ? @"Your Mac has not been checked yet." : days <= 1 ? @"Your last check was yesterday or today." : [NSString stringWithFormat:@"Your last check was %ld days ago.", (long)days]];
-  [a addButtonWithTitle:@"Check now"];
-  [a addButtonWithTitle:@"Not now"];
-  [NSApp activateIgnoringOtherApps:YES];
-  return [a runModal] == NSAlertFirstButtonReturn;
+// The reminder is on, and the Mac was not checked recently.
+- (BOOL)remindNow {
+  NSDictionary *st = [self settingsDict];
+  return [st[@"reminder"] boolValue] && !QRecentCheck(st[@"reminderEvery"], [self lastCheckDate], [NSDate date]);
 }
 
-- (void)openToCheck {
+// Its words, as in the Windows app. (It never shows on the day of a check: "yesterday" is the least.)
+- (NSString *)remindText {
+  NSInteger days = [self daysSinceCheck];
+  return [NSString stringWithFormat:@"It takes a few minutes. Checking does not change your programs, files or settings.\n\n%@\n\nTo change or turn off this reminder, open Settings in the app.",
+    days < 0 ? @"Your Mac has not been checked yet." : days <= 1 ? @"Your last check was yesterday." : [NSString stringWithFormat:@"Your last check was %ld days ago.", (long)days]];
+}
+
+- (NSModalResponse)remindNotice {
+  NSAlert *a = [[NSAlert alloc] init];
+  a.messageText = @"Time to check your computer";
+  a.informativeText = [self remindText];
+  [a addButtonWithTitle:@"Check now"];
+  [a addButtonWithTitle:@"Not now"];
+  a.window.preventsApplicationTerminationWhenModal = NO;   // (not answered, it never holds up a restart)
+  [[NSAppleEventManager sharedAppleEventManager] setEventHandler:self andSelector:@selector(reopened:reply:) forEventClass:kCoreEventClass andEventID:kAEReopenApplication];
+  // It can stay open for days. Once a minute it looks again: when the Mac was checked, or the reminder turned off,
+  // it goes, as with Not now; when another day has passed, its words say so.
+  __block BOOL gone = NO;
+  NSTimer *look = [NSTimer timerWithTimeInterval:60 repeats:YES block:^(NSTimer *t) {
+    gone = ![self remindNow];
+    if (gone) [NSApp abortModal];
+    else if (![a.informativeText isEqualToString:[self remindText]]) a.informativeText = [self remindText];
+  }];
+  [[NSRunLoop currentRunLoop] addTimer:look forMode:NSModalPanelRunLoopMode];
+  [NSApp activateIgnoringOtherApps:YES];
+  NSModalResponse r = [a runModal];
+  [look invalidate];
+  return gone ? NSAlertSecondButtonReturn : r;
+}
+// The person opens the app while the notice waits: macOS takes this process for it, so the notice goes and the app opens.
+- (void)reopened:(id)event reply:(id)reply { [NSApp abortModal]; }
+
+// The app that is open comes to the front, or else it is opened; with CHECK it starts a check.
+- (void)openApp:(BOOL)check {
   NSBundle *b = [NSBundle mainBundle];
   for (NSRunningApplication *r in [NSRunningApplication runningApplicationsWithBundleIdentifier:b.bundleIdentifier]) {
     if (r.processIdentifier == getpid() || ![r.bundleURL.path.stringByResolvingSymlinksInPath isEqualToString:b.bundlePath.stringByResolvingSymlinksInPath]) continue;
     if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:r];
-    [[NSDistributedNotificationCenter defaultCenter] postNotificationName:kCheckNow object:b.bundlePath.stringByResolvingSymlinksInPath userInfo:nil deliverImmediately:YES];
+    if (check) [[NSDistributedNotificationCenter defaultCenter] postNotificationName:kCheckNow object:b.bundlePath.stringByResolvingSymlinksInPath userInfo:nil deliverImmediately:YES];
+    else [r activateWithOptions:NSApplicationActivateIgnoringOtherApps];
     return;
   }
   NSTask *t = [[NSTask alloc] init];
-  t.arguments = @[@"-n", @"-a", b.bundlePath, @"--args", @"--check"];   // (-n: this process is a copy of the app too)
+  t.arguments = [@[@"-n", @"-a", b.bundlePath] arrayByAddingObjectsFromArray:check ? @[@"--args", @"--check"] : @[]];   // (-n: this process is a copy of the app too)
   if (QLaunch(t, @"/usr/bin/open")) [t waitUntilExit];
 }
 // ...and the app that is open:
@@ -1398,12 +1444,8 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 
 // ------------------------------------------------------------------ the app
 - (void)cleanUp {
-  if (self.updActive || self.checkRunning) {
-    NSArray *dirs = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:self.workDir error:nil];
-    for (NSString *d in dirs) {
-      int pid = [QReadFile([NSString stringWithFormat:@"%@/%@/wrapper.pid", self.workDir, d]) intValue];
-      if (pid > 1) kill(pid, SIGTERM);
-    }
+  if (_runTask.isRunning) {
+    [self stopRun];
     [NSThread sleepForTimeInterval:0.6];
   }
   [[NSFileManager defaultManager] removeItemAtPath:self.workDir error:nil];
@@ -1455,9 +1497,20 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
     if (![fm moveItemAtPath:old toPath:self.dataDir error:nil]) return;
     [fm removeItemAtPath:[self.dataDir stringByAppendingPathComponent:@"uninstall-qac-mac.sh"] error:nil];
     NSDictionary *st = [self settingsDict];
-    [self putReminder:[st[@"reminder"] boolValue] every:st[@"reminderEvery"] day:[st[@"reminderDay"] intValue] weekday:[st[@"reminderWeekday"] intValue]];
+    [self saveReminder:[st[@"reminder"] boolValue] every:st[@"reminderEvery"] day:[st[@"reminderDay"] intValue] weekday:[st[@"reminderWeekday"] intValue]];
+    if (!self.saveFailed) self.saveNote = nil;   // (Settings speaks only of what went wrong)
     return;
   }
+}
+
+// Does a script still run in DIR, the work folder of an app that was ended roughly? (The update step finishes the
+// program it is at, then saves its log.)
+- (BOOL)runsIn:(NSString *)dir {
+  for (NSString *d in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil]) {
+    int pid = [QReadFile([NSString stringWithFormat:@"%@/%@/wrapper.pid", dir, d]) intValue];
+    if (pid > 1 && kill(pid, 0) == 0) return YES;
+  }
+  return NO;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
@@ -1468,8 +1521,9 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
   NSString *tmp = NSTemporaryDirectory();
   for (NSString *x in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:tmp error:nil]) {
     if (![x hasPrefix:@"qac-mac-"]) continue;
+    NSString *dir = [tmp stringByAppendingPathComponent:x];
     int pid = [[x substringFromIndex:8] intValue];
-    if (pid > 1 && kill(pid, 0) != 0) [[NSFileManager defaultManager] removeItemAtPath:[tmp stringByAppendingPathComponent:x] error:nil];
+    if (pid > 1 && kill(pid, 0) != 0 && ![self runsIn:dir]) [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
   }
   self.workDir = [tmp stringByAppendingPathComponent:[NSString stringWithFormat:@"qac-mac-%d", self.myPid]];
   [[NSFileManager defaultManager] createDirectoryAtPath:self.workDir withIntermediateDirectories:YES attributes:nil error:nil];

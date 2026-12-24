@@ -19,13 +19,26 @@ const PS = (() => {
 })();
 
 // Weak passwords that once passed for strong ones, by what hides them (see the tests below).
-const ACCENTS = ['Montr\u00e9al2026!', 'Fran\u00e7ois1985!', 'Th\u00e9r\u00e8se2026!', 'Qu\u00e9bec2026!', 'cr\u00e8me br\u00fbl\u00e9e', 'for\u00eat rivi\u00e8re', '\u00c9lise2015', 's\u0153ur'];
+const ACCENTS = ['Montr\u00e9al2026!', 'Fran\u00e7ois1985!', 'Th\u00e9r\u00e8se2026!', 'Qu\u00e9bec2026!', 'cr\u00e8me br\u00fbl\u00e9e', 'for\u00eat rivi\u00e8re', '\u00c9lise2015', 's\u0153ur',
+  'Bucure\u0219ti2026!', '\u0110\u01b0\u1eddng ph\u1ed1 H\u00e0 N\u1ed9i'];
 const DOUBLED = ['Buddy&Max22Buddy&Max22', 'PatSmith#1PatSmith#1', 'Winnipeg204Winnipeg204', 'Tr0ub4dor&3Tr0ub4dor&3', 'Winnipeg204 Winnipeg204'];
 const KNOWN = ['to be or not to be', 'To Be, or Not to Be!', 'may the force be with you', 'the lord is my shepherd', 'there is no place like home', 'keep calm and carry on',
-  'one two three four five six', 'correct horse battery staple', 'I love you so much', 'the quick brown fox jumps over the lazy dog', '\u00eatre ou ne pas \u00eatre', 'Je me souviens'];
-const COLUMNS = ['1qaz!QAZ2wsx@WSX', '2wsx3edc4rfv5tgb6yhn', '#EDC4rfv%TGB6yhn', 'zaq1!QAZxsw2@WSX', 'qazwsxedcrfv'];
+  'one two three four five six', 'correct horse battery staple', 'I love you so much', 'the quick brown fox jumps over the lazy dog', '\u00eatre ou ne pas \u00eatre', 'Je me souviens',
+  'Keep Calm & Carry On', 'May The F0rce Be With You!', 'correct horse b@ttery staple'];
+const COLUMNS = ['1qaz!QAZ2wsx@WSX', '2wsx3edc4rfv5tgb6yhn', '#EDC4rfv%TGB6yhn', 'zaq1!QAZxsw2@WSX', 'qazwsxedcrfv', 'zse4xdr5cft6vgy7', '*IK<9ol.0p;/8ik,'];
 const FOREIGN = ['\u0410\u043b\u0435\u043a\u0441\u0430\u043d\u0434\u0440\u0430 1985', '\u0439\u0446\u0443\u043a\u0435\u043d\u0433\u0448\u0449\u0437\u0445\u044a',
   '\u044d\u043b\u0435\u043a\u0442\u0440\u043e\u0441\u0442\u0430\u043d\u0446\u0438\u044f', '\u043f\u0430\u0440\u043e\u043b\u044c', '\u6211\u7231\u4f60', '\ud55c\uad6d\uc0ac\ub791'];
+const NUMBERED = ['Rosie-0731849265', 'Buddy0731849265!', 'patsmith0731849265', 'FluffyandMax120585'];
+const WRITTEN = ['Pat Smith 12/05/85', 'Pat Smith 12 May 85', 'PatSmith-05-12-85', 'Rosie (073) 184-9265', 'Rosie: 073-184-9265'];
+const NUMBERS = ['0731849265', '073-184-9265', '(073) 184-9265', '+1 (073) 184-9265', '12/05/85 14/07/88', '7305182946603817', '7305 1829 4660 3817'];
+const MOSTLY_NUMBERS = ['7305182946603817a', '0731849265018273!', '073*184*9265*2468'];
+const SURNAMES = ['Famille Lefebvre!', 'Buddy & Krawczyk 68', 'Kowalczyk-Rosie-75', 'Fluffy & Suzuki 68', 'Fitzhugh-Buddy-68'];
+const CAPITALS = ['MyDogRexIsTheBest!', 'WINNIPEGjetsROCK', 'wInNiPeGjEtSfAnS', 'MyC4tFlu5fyIsB3st', 'mYdOGsNAmeISrex!', 'thEBEatLESabbEY1', 'MApleSYrUPandBACon', 'sASkaTOonHocKEy!!'];
+// Random letters and numbers, as a password manager makes them (the last has WXY in it by chance).
+const RANDOM = ['RREgYvxQaLHAePX5', 'YUqKJ9LLGUgz4FEb', 'KaVWjOfgkWD0fPAs', 'busxAjkSDNqy4PE0', 'OewpYdgOhCyHqpx6', 'i3qBLuFnEWXYko5m'];
+
+// Every accented letter past the engine's own table (Vietnamese, Romanian...), 64 to a text.
+const PAST_TABLE = Array.from({ length: 0x1F00 - 0x180 }, (_, k) => String.fromCharCode(0x180 + k)).filter((c) => /[a-z]/i.test(c.normalize('NFD')[0])).join('').match(/.{1,64}/g);
 
 // A fixed set of passwords: the examples, typical weak ones, strong ones, odd characters.
 function cases() {
@@ -41,12 +54,14 @@ function cases() {
     '19001900', '2039', '2040', '1899', 'aaa', 'aa', 'xyz', 'abcd', '0123456789', '9876543210', 'qwer', 'rewq', 'zxcvbnm,./',
     '1234567890-=', 'aZ09!@', 'MaxMax', 'BellaBella2', 'charlie-bear', 'Oreo&Cookie', 'x'.repeat(40), 'Ab3$'.repeat(12),
     'the quick brown fox jumps over the lazy dog', 'a'.repeat(130) + 'b', 'Zebra' + '-9'.repeat(70)
-  ], ACCENTS, DOUBLED, KNOWN, COLUMNS, FOREIGN, P.lists.common, P.lists.phrases.slice(0, 20), [
+  ], ACCENTS, DOUBLED, KNOWN, COLUMNS, FOREIGN, NUMBERED, WRITTEN, NUMBERS, MOSTLY_NUMBERS, SURNAMES, CAPITALS, RANDOM, PAST_TABLE, P.lists.common, P.lists.phrases.slice(0, 20), [
+    'mary had a little lamb its fleece was white as snow', 'Live, Laugh & Love', 'a&b&and&c', 'we go to it at 5 or 6', 'canoe-wanderer-velvet-onion-orbit', 'ababc', 'xabab7',
     'my cat is on the mat', 'My-Cat_is.on the mat', 'an on', 'to be', 'I am I', 'xx to yy to zz', 'a.b.a', 'maple-the-Zoe-ab', 'kuz<5er<go',
     'dark-park-hot-robot', 'maple-maple', 'maple-maple-maple', 'maple-maple?', 'map.map', 'abab-abab', 'Ab3$Ab3$Ab3', 'xyzxyzxyzxy',
     'peach-banana-ninja', 'default', 'maple-12345-X7#kQ9!mZ2&p', 'password12345!', 'administratorX7#kQ9!mZ2&p', 'chocolatecake', 'Sunshine&Rain',
     'maple-rocket-whisper-canyon', 'apple-rocket-window-river', '\u00e9lev\u00e9 \u00e9lev\u00e9', '\u00d7\u00d7\u00f7\u00f7\u00d7\u00d7', '\u0160kola \u017e\u00e1k',
-    '\ud83d\ude00\ud83d\ude01\ud83d\ude00\ud83d\ude01', 'e\u0301te\u0301', 'x'.repeat(63) + '\ud83d\ude00'
+    '\ud83d\ude00\ud83d\ude01\ud83d\ude00\ud83d\ude01', 'e\u0301te\u0301', 'x'.repeat(63) + '\ud83d\ude00',
+    'maple-qwerty-rocket', 'mapleasdfghrocket', 'password\u00ad', 'Moon!Kettle7-Grape-Socks\u200d', '\ufeffFluffy2015!'
   ]);
   // And some made-up ones from a fixed list of characters (the same each run).
   const sets = ['abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
@@ -92,6 +107,8 @@ test('what it says: common, personal and patterned passwords are weak; long rand
     assert.equal(level(pw), 0, pw + ' is very weak');
   }
   assert.ok(level('Xk9#mPq2Lz') < 3, 'ten random characters');
+  for (const pw of RANDOM) assert.ok(level(pw) >= 3, pw + ' is random, not words: ' + P.check(pw).log10);
+  assert.match(P.lists.pairs, /^[0-9]{676}$/, 'a digit for each pair of letters');
   assert.ok(level('maple-rocket-whisper-canyon') >= 3, 'four random words');
   assert.equal(level('Moon!Kettle7-Grape-Socks'), 4);
   // The examples climb from very weak to very strong.
@@ -165,6 +182,9 @@ test('weak passwords in disguise are weak: accents, typed twice, famous phrases,
   assert.deepEqual(P.check('To Be, or Not to Be!').found.map((f) => f.shown), ['a well-known phrase ("To Be, or Not to Be")']);
   assert.equal(met('to be or not to be', 'common').detail, 'It is built on a phrase many people know.');
   assert.match(P.check('to be or not to be').reason, /familiar phrase/);
+  // Such a phrase is still one when the text goes on.
+  const on = P.check('mary had a little lamb its fleece was white as snow');
+  assert.ok(on.level <= 2, 'level ' + on.level); assert.match(on.reason, /familiar phrase/); assert.equal(met('mary had a little lamb its fleece was white as snow', 'common').ok, false);
   assert.match(P.lessons.find((l) => l.id === 'phrase').text, /Avoid sayings, quotes and song lyrics\./);
   // A sentence of very short words is not random letters.
   assert.ok(P.check('my cat is on the mat').level <= 2);
@@ -176,14 +196,30 @@ test('weak passwords in disguise are weak: accents, typed twice, famous phrases,
   }
   for (const pw of FOREIGN) assert.equal(P.check(pw).level, 0, pw + ' ' + P.check(pw).log10);
   assert.deepEqual(P.check(FOREIGN[0]).found.map((f) => f.kind), ['wordlike', 'year'], 'the whole name is one piece');
+  // A name with a phone number or a birthday, and a number alone: ten choices for each digit.
+  for (const pw of NUMBERED) assert.ok(P.check(pw).level <= 1, pw + ' ' + P.check(pw).log10);
+  // Also as people write them, with signs or the month's name.
+  for (const pw of WRITTEN) assert.ok(P.check(pw).level <= 2, pw + ' ' + P.check(pw).log10);
+  for (const pw of NUMBERS) {
+    assert.ok(P.check(pw).level <= 2, pw + ' ' + P.check(pw).log10);
+    assert.match(P.check(pw).reason, /^This uses only numbers/, pw);
+  }
+  // The reason speaks of familiar words only when there are some.
+  for (const pw of MOSTLY_NUMBERS) assert.match(P.check(pw).reason, /^This is mostly numbers/, pw);
+  for (const pw of ['to be in a tub or a', 'we go to it at 5 or 6']) assert.match(P.check(pw).reason, /^Familiar words/, pw);
+  // A surname whose letters seldom meet in other words is a name, not random letters.
+  for (const pw of SURNAMES) assert.ok(P.check(pw).level <= 1, pw + ' ' + P.check(pw).log10);
+  // Capitals on whole words, at the start of each word, on every other letter or anywhere.
+  for (const pw of CAPITALS) assert.ok(P.check(pw).level <= 1, pw + ' ' + P.check(pw).log10);
 });
 
 test('the checklist judges the whole password: no tick against what anyone can see', () => {
   // Every password on the app's own list is said to be common; the plain patterns on it, also a pattern.
   for (const pw of P.lists.common) assert.equal(met(pw, 'common').ok, false, pw);
-  for (const pw of ['123456', '12345678', '1234', '123123', '111111', '000000', '654321', 'abc', 'qwerty', 'qwertyuiop', 'asdfghjkl', '1qaz2wsx', 'aaaaaa', 'hello123']) assert.equal(met(pw, 'pattern').ok, false, pw);
+  for (const pw of ['123456', '12345678', '1234', '123123', '111111', '000000', '654321', 'abc', 'qwerty', 'qwertyuiop', 'asdfghjkl', '1qaz2wsx', 'aaaaaa', 'hello123', 'xyz', 'lmnop', 'abab']) assert.equal(met(pw, 'pattern').ok, false, pw);
   // Not a chance pattern inside a word.
-  for (const pw of ['default', 'banana', 'peach-banana-ninja', 'dark-park-hot-robot', 'password']) assert.equal(met(pw, 'pattern').ok, true, pw);
+  for (const pw of ['default', 'banana', 'peach-banana-ninja', 'dark-park-hot-robot', 'password', 'canoe-wanderer-velvet-onion-orbit']) assert.equal(met(pw, 'pattern').ok, true, pw);
+  assert.ok(P.check('canoe-wanderer-velvet-onion-orbit').level >= 3, 'five random words, one with "er" twice');
   // A common password typed again and again is still that password.
   for (const pw of ['Password1!Password1!', 'letmein-letmein-letmein', 'letmein-letmein', 'password password password', 'Hockey!Hockey!Hockey!', 'qwerty qwerty qwerty']) {
     assert.equal(met(pw, 'common').ok, false, pw); assert.equal(met(pw, 'pattern').ok, false, pw);
@@ -197,6 +233,7 @@ test('the checklist judges the whole password: no tick against what anyone can s
   const long = P.check('administratorX7#kQ9!mZ2&p');
   assert.ok(long.level < 3); assert.match(long.reason, /commonly used password/);
   assert.deepEqual(P.check('password12345!').found.map((f) => f.hidden), ['a very common password', 'a very common password'], '12345 is not a word or a name');
+  assert.deepEqual(P.check('maple-qwerty-rocket').found.map((f) => f.hidden), ['a word or name', 'a very common password', 'a common word or name'], 'nor is qwerty');
 });
 
 test('a practical target with no compulsory character mix or time promises', () => {

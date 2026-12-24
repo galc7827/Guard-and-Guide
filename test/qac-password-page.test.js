@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -91,7 +92,7 @@ test('the page builds in the QAC look: wording, checklist, strength, the plain-l
   assert.match(out.weak.reason, /year/);
   assert.doesNotMatch(out.all.join(' '), /Time to guess|Instantly|Over 100 years/);
   assert.ok(out.weak.tip.length > 0);
-  assert.ok(out.weak.masked.length > 0);
+  assert.deepEqual(out.weak.masked, ['Easy to guess:', 'A common word or name', 'A year'], 'under "How to improve it", what was found is not advice');
   for (const t of out.weak.masked) assert.ok(!/Fluffy|2015/.test(t), 'while hidden, no piece of the password is shown: ' + t);
   assert.ok(out.weak.shown.some((t) => t.includes('Fluffy')), 'once shown, the pieces are named');
   // For Narrator: the result says what it is and is read out when it changes; a check says if it is met.
@@ -139,6 +140,40 @@ test('quick examples use the regular private example handler and explain the res
     const r = P.check(e.text);
     return {name:e.button, text:e.text, reason:r.reason, tip:r.tip};
   }));
+});
+
+// Without its word lists the checker would call every common word strong.
+test('when the word lists are missing or damaged, the page says so and rates nothing', { skip, timeout: 180000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-pw-lists-'));
+  try {
+    for (const d of ['windows', 'shared']) fs.mkdirSync(path.join(dir, d));
+    const engine = path.join(dir, 'windows', 'QacPassword.ps1'), lists = path.join(dir, 'shared', 'password.json');
+    fs.copyFileSync(path.join(WIN, 'QacPassword.ps1'), engine);
+    const open = () => run(`
+    . '${engine}'
+    $script:QacPwFile = '${engine}'; $script:QacPwLists = '${lists}'
+    $p = New-Object Windows.Controls.StackPanel
+    Show-QacPasswordPage $p
+    $label = $script:QacPw.label
+    $script:QacPw.box.Password = 'sunshine princess monkey dragon'
+    $said = { foreach ($c in $p.Children) { if ((Get-QacName $c) -like 'The password checker could not*') { return $c } } }
+    $ok = Wait-QacPw { $null -ne (& $said) }
+    $texts = New-Object System.Collections.ArrayList; Read-QacTexts $p $texts
+    # Opened again: the same words, and no new try.
+    Show-QacPasswordPage $p
+    [void](Wait-QacPw { $false } 300)
+    $again = New-Object System.Collections.ArrayList; Read-QacTexts $p $again
+    ConvertTo-Json -Compress -InputObject @{ ok = $ok; level = $label.Text; live = $(if ($ok) { Get-QacLive (& $said) }); texts = @($texts); again = @($again); busy = ($null -ne $script:QacPwWorker.job); box = ($null -ne $script:QacPw.box) }`);
+    const page = require('../apps/core/app/password.js').page;
+    const check = (o, what) => {
+      assert.equal(o.level, 'Waiting for a password', what + ': not rated');
+      assert.deepEqual(o.texts, [page.title, page.intro, page.privacy, 'The password checker could not be opened. Reinstalling Guard & Guide puts it back.'], what);
+      assert.deepEqual([o.again, o.live, o.busy, o.box], [o.texts, 'Polite', false, false], what);
+    };
+    check(open(), 'missing');
+    fs.writeFileSync(lists, fs.readFileSync(path.join(ROOT, 'apps', 'shared', 'password.json'), 'utf8').slice(0, 9000));
+    check(open(), 'cut off');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('choosing an example or showing the box never shows pieces of an earlier password (each result belongs to its own text)', { skip, timeout: 180000 }, () => {

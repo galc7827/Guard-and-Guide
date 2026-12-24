@@ -55,13 +55,20 @@ test('both apps carry the release date of this version from CHANGELOG.md', () =>
   const v = V.readVersion();
   const date = V.changelogDate(v);
   assert.match(date || '', /^\d{4}-\d{2}-\d{2}$/, 'CHANGELOG.md gives ' + v + ' a date');
-  assert.equal(V.DATE_PLACES.length, 2);
-  for (const [file, re] of V.DATE_PLACES) {
+  assert.equal(V.DATE_PLACES.length, 5);
+  for (const [file, re, form] of V.DATE_PLACES) {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
     const all = text.match(new RegExp(re.source, 'gm')) || [];
     assert.equal(all.length, 1, file + ' writes the release date once');
-    assert.equal(text.match(re)[1], date, file + ' has the release date of ' + v);
+    assert.equal(text.match(re)[1], (form || String)(date), file + ' has the release date of ' + v);
   }
+  // The copyright line of the Mac installer has its year: a version released in 2031 says 2031.
+  assert.equal(V.survey(v, '2031-01-05').find((p) => String(p.re).includes('Copyright') && p.file.endsWith('Info.plist')).want, '2031');
+});
+
+test('the copyright line of the Windows programs gets the year of the release', () => {
+  const lines = V.survey(V.readVersion(), '2031-01-05').filter((p) => p.file.endsWith('.cs') && String(p.re).includes('Copyright'));
+  assert.deepEqual(lines.map((p) => p.file + ' ' + p.want), ['tools/qac-installer/Installer.cs 2031', 'tools/qac-launcher/QacLauncher.cs 2031']);
 });
 
 test('set-version refuses what is not a version and changes nothing then', () => {

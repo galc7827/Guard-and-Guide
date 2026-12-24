@@ -82,8 +82,8 @@ foreach ($knownFailure in @(
 
 function Write-LenovoStep {
     param([ValidateSet('running', 'ready', 'done', 'bypassed', 'attention')][string]$State,
-          [ValidateLength(1, 180)][string]$Message, [bool]$RestartRequired = $false)
-    Write-DriverStep -State $State -Message $Message -RestartRequired $RestartRequired
+          [string]$Message, [bool]$RestartRequired = $false)
+    Write-DriverStep -State $State -Message (Limit-StepText $Message) -RestartRequired $RestartRequired
 }
 
 # Each driver step runs in its own PowerShell. On Windows 10, PowerShell 5.1 may offer only the
@@ -176,7 +176,17 @@ function Initialize-LenovoPayloadCache {
     }
     Assert-LenovoProtectedDirectory -Path $cache
     if ($cache -match '\s') { throw 'The Lenovo payload cache path contains spaces.' }
+    Clear-LenovoPayloadCache -Cache $cache
     return $cache
+}
+
+# The module never deletes what it downloaded and unpacked: gigabytes over time,
+# and more files than the check of this folder accepts. Best effort: what is
+# still in use stays until the next time.
+function Clear-LenovoPayloadCache {
+    param([Parameter(Mandatory=$true)][string]$Cache)
+    Get-ChildItem -LiteralPath $Cache -Force -ErrorAction SilentlyContinue |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 function Receive-LenovoArchive {
@@ -409,8 +419,8 @@ function Resolve-LenovoModule {
             $script:LenovoStage = 'module extract'
             [IO.Directory]::Move($stage, $moduleDirectory)
         } finally {
-            # A failed extraction may contain untrusted bytes. Never recursively
-            # delete it here; preserve for attended protected-directory cleanup.
+            # Still there only when a check failed: never leave one behind per run.
+            if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
         }
     }
     $script:LenovoStage = 'archive check'
@@ -426,8 +436,10 @@ function Test-LenovoPackageIdentity {
     if ($id -notmatch '\A[A-Za-z0-9][A-Za-z0-9._-]{0,79}\z' -or $id -match '\.\.') { return $false }
     if ($null -eq $Package.Installer -or $Package.Installer.Unattended -isnot [bool] -or
         -not $Package.Installer.Unattended) { return $false }
+    # Reboot type 5 (most BIOS and dock firmware) only asks the caller for the
+    # restart; types 1 and 4 restart or shut down the PC by themselves.
     if ([string]$Package.Type -notin @('Driver', 'BIOS', 'Firmware') -or
-        $Package.RebootType -isnot [int] -or $Package.RebootType -notin @(0, 3)) { return $false }
+        $Package.RebootType -isnot [int] -or $Package.RebootType -notin @(0, 3, 5)) { return $false }
     if ($Package.IsApplicable -isnot [bool] -or -not $Package.IsApplicable -or
         $Package.IsInstalled -isnot [bool] -or $Package.IsInstalled) { return $false }
     $files = @($Package.Files)
@@ -521,24 +533,54 @@ function Write-LenovoStopReason {
     Write-LenovoTechnical $line
 }
 
-# BIOS/firmware is applied only with no restart pending and BitLocker off;
-# drivers do not need either. Returns what the update waits for, or $null.
+# What a BIOS or firmware update waits for, or $null (same rules as Dell and HP).
+# Drivers do not wait.
 function Get-LenovoFirmwareHold {
     param([bool]$RestartNeeded)
-    if ($RestartNeeded -or (Get-PendingRestart)) { return 'a restart' }
-    if ((Get-OsBitLockerProtection) -ne 'Off') { return 'BitLocker to be off' }
-    return $null
+    $hold = Get-VendorFirmwareHold
+    if ($RestartNeeded -and $hold -ne 'encryption') { return 'restart' }
+    return $hold
+}
+
+# A stop part-way still says what is already in, and offers the restart that needs.
+function Write-LenovoStop {
+    param([int]$Installed, [bool]$RestartNeeded, [string]$Message)
+    if ($Installed -gt 0) { $Message = "Lenovo: $Installed installed. $Message" }
+    Write-LenovoStep -State attention -RestartRequired $RestartNeeded -Message $Message
 }
 
 function Get-LenovoSummary {
-    param([int]$Installed, [int]$Failed, [int]$Waiting, [int]$Excluded, [int]$Unchecked,
-          [Collections.Generic.List[string]]$ReviewIds)
+    param([int]$Installed, [int]$Failed, [int]$Waiting, [int]$Unchecked, [bool]$RestartNeeded, [bool]$ShutdownNeeded,
+          [Collections.Generic.List[string]]$Elsewhere, [Collections.Generic.List[string]]$ReviewIds)
     $parts = @("$Installed installed")
     if ($Failed -gt 0) { $parts += "$Failed need review" }
-    if ($Waiting -gt 0) { $parts += "$Waiting BIOS/firmware wait" }
-    if ($Excluded -gt 0) { $parts += "$Excluded not eligible" }
+    if ($Waiting -gt 0) { $parts += "$Waiting waiting" }
     if ($Unchecked -gt 0) { $parts += "$Unchecked could not be checked" }
     $summary = 'Lenovo: ' + ($parts -join ', ') + '.'
+    if ($Installed -eq 0 -and $parts.Count -eq 1) { $summary = 'Lenovo: nothing was installed.' }
+    if ($ShutdownNeeded) {
+        $summary += if ($Waiting -gt 0) {
+            ' When all is done, shut the PC down from the Start menu, turn it on again and run the updates again.'
+        } else { ' When the updates are done, shut the PC down from the Start menu, then turn it on again.' }
+    } elseif ($Waiting -gt 0 -and $RestartNeeded) {
+        $summary += ' Restart the PC, then run the updates again.'
+    } elseif ($Waiting -gt 0) {
+        $summary += ' Leave the PC plugged in until the battery is at least half full, then run the updates again.'
+    } elseif ($RestartNeeded) {
+        $summary += ' Restart the PC to finish.'
+    } elseif ($Failed -gt 0 -or $Unchecked -gt 0) {
+        $summary += ' Run the updates again later.'
+    }
+    if ($Elsewhere.Count -gt 0) {
+        # Not installed by this step (drive encryption, or it restarts the PC by itself).
+        for ($named = $Elsewhere.Count; $named -ge 0; $named--) {
+            $names = @($Elsewhere | Select-Object -First $named) -join ', '
+            if ($named -lt $Elsewhere.Count) { $names += " and $($Elsewhere.Count - $named) more" }
+            $note = if ($named -gt 0) { "Still to do in Lenovo Vantage, Lenovo's own app: $names." } else { "There is more to update in Lenovo Vantage, Lenovo's own app." }
+            if (($summary + ' ' + $note).Length -le 180) { break }
+        }
+        $summary = Join-StepNote -Message $summary -Note $note
+    }
     if ($ReviewIds.Count -gt 0) {
         $named = 'Review: '
         foreach ($reviewId in $ReviewIds) {
@@ -568,63 +610,12 @@ function Assert-LenovoInstallResult {
     return $result
 }
 
-# Download-ahead while Office updates: scan, then save and signature-verify
-# eligible packages into the protected cache. Nothing is installed, so no
-# firmware state can change. The servicing step reuses these files, and the
-# module checks each package's Lenovo signature again before installing it.
-function Invoke-LenovoClientDownload {
-    $script:LenovoStage = 'readiness'
-    $ProgressPreference = 'SilentlyContinue'
-    Enable-LenovoTls12
-    try {
-        if ((Get-CurrentVendor) -ne 'Lenovo') { return 0 }
-        Write-LenovoStep -State running -Message 'Checking which Lenovo updates to download while Office updates.'
-        $script:LenovoStage = 'module download'
-        $modulePath = Resolve-LenovoModule
-        $script:LenovoStage = 'payload cache'
-        $cache = Initialize-LenovoPayloadCache
-        if (-not (Test-ProtectedVendorTree $cache)) { throw 'The Lenovo payload cache is not protected.' }
-        $script:LenovoStage = 'module import'
-        Import-Module -Name $modulePath -Force -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null
-        $script:LenovoStage = 'configuration'
-        Set-LnvUpdateConfiguration -MaxInstallerRuntime ([TimeSpan]::Zero) -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null
-        $script:LenovoStage = 'scan'
-        $packages = @(Get-LnvUpdate -ScratchDirectory $cache -FailUnsupportedDependencies -WarningAction SilentlyContinue -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null)
-        if ($packages.Count -gt 256) { throw 'The Lenovo update scan returned too many packages.' }
-        $eligible = @($packages | Where-Object { Test-LenovoPackageIdentity $_ })
-        if ($eligible.Count -eq 0) {
-            Write-LenovoStep -State ready -Message 'Lenovo has nothing to download right now.'
-            return 0
-        }
-        $saved = 0
-        $position = 0
-        foreach ($package in $eligible) {
-            $position++
-            $name = Get-LenovoDisplayName $package
-            Write-LenovoStep -State running -Message "Downloading $position of $($eligible.Count): $name. It installs later."
-            $script:LenovoStage = 'download'
-            try {
-                Save-LnvUpdate -Package $package -Path $cache -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null | Out-Null
-                if (-not (Test-ProtectedVendorTree $cache)) { throw 'The Lenovo payload cache changed trust.' }
-                $saved++
-            } catch {
-                Write-LenovoTechnical "$([string]$package.ID) download-ahead failed; it downloads again later."
-            }
-        }
-        Write-LenovoStep -State ready -Message "Downloaded $saved of $($eligible.Count) Lenovo update(s). They install after Windows updates."
-        return 0
-    } catch {
-        # Logging the reason must never change what happens next.
-        try { Write-LenovoStopReason -ErrorRecord $_ } catch { }
-        Write-LenovoStep -State running -Message 'Lenovo updates will download during their own step.'
-        return 0
-    }
-}
-
 function Invoke-LenovoClientUpdate {
     $script:LenovoApplyAttempted = $false
     $script:LenovoDriverAttempted = $false
     $script:LenovoStage = 'readiness'
+    $installed = 0
+    $restartNeeded = $false
     $ProgressPreference = 'SilentlyContinue'
     Enable-LenovoTls12
     try {
@@ -632,11 +623,11 @@ function Invoke-LenovoClientUpdate {
             Write-LenovoStep -State attention -Message 'Lenovo servicing was refused because the detected manufacturer changed.'
             return 2
         }
-        if (-not (Test-FirmwarePowerReady)) {
-            Write-LenovoStep -State attention -Message 'Lenovo servicing needs AC power and a safe battery reserve; review manually.'
+        if ((Get-VendorPower) -eq 'unplugged') {
+            Write-LenovoStep -State attention -Message 'Lenovo updates need the PC to be plugged in. Plug it in, then run the updates again.'
             return 2
         }
-        Write-LenovoStep -State running -Message 'Verifying the fixed Lenovo update module and protected payload cache.'
+        Write-LenovoStep -State running -Message 'Checking the Lenovo update tool.'
         $script:LenovoStage = 'module download'
         $modulePath = Resolve-LenovoModule
         $moduleDirectory = Split-Path -Parent $modulePath
@@ -646,49 +637,71 @@ function Invoke-LenovoClientUpdate {
         $script:LenovoStage = 'module import'
         Import-Module -Name $modulePath -Force -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null
         $script:LenovoStage = 'configuration'
-        Set-LnvUpdateConfiguration -MaxInstallerRuntime ([TimeSpan]::Zero) -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null
+        # Ends only a driver installer that hangs; the module never applies this
+        # limit to BIOS or firmware.
+        Set-LnvUpdateConfiguration -MaxInstallerRuntime ([TimeSpan]::FromMinutes(30)) -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null
         $script:LenovoStage = 'scan'
-        Write-LenovoStep -State running -Message 'Scanning applicable Lenovo BIOS, firmware, and driver updates.'
+        Write-LenovoStep -State running -Message 'Looking for Lenovo updates. This can take a few minutes.'
         $scanWarnings = @()
-        $packages = @(Get-LnvUpdate -ScratchDirectory $cache -FailUnsupportedDependencies -WarningVariable scanWarnings -WarningAction SilentlyContinue -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null)
-        if ($packages.Count -gt 256) { throw 'The Lenovo update scan returned too many packages.' }
-        if ($packages.Count -eq 0 -and $scanWarnings.Count -eq 0) {
-            Write-LenovoStep -State bypassed -Message 'Lenovo found no applicable updates; no installation was started.'
+        $scanError = $null
+        $packages = @()
+        try {
+            $packages = @(Get-LnvUpdate -ScratchDirectory $cache -FailUnsupportedDependencies -WarningVariable scanWarnings -WarningAction SilentlyContinue -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null)
+        } catch { $scanError = $_ }
+        # For some models Lenovo has no list (404) or an empty one: that is no fault, a list out of
+        # reach is. Only the warning about the model's own list tells; a database.xml is never there.
+        $listTrouble = "$($scanWarnings -match '_Win\d+\.xml: ')"
+        if ($listTrouble -match '\(404\)' -or (-not $listTrouble -and "$scanError" -match '^No (packages|information) ')) {
+            Write-VendorNotCovered -Vendor 'Lenovo'
             return 0
         }
-        $eligible = @($packages | Where-Object { Test-LenovoPackageIdentity $_ })
-        $excluded = $packages.Count - $eligible.Count
+        if ($null -ne $scanError) { throw $scanError }
+        if ($packages.Count -gt 256) { throw 'The Lenovo update scan returned too many packages.' }
+        # Lenovo's apps are not part of this step.
+        $offered = @($packages | Where-Object { [string]$_.Type -in @('Driver', 'BIOS', 'Firmware') })
+        if ($offered.Count -eq 0 -and $scanWarnings.Count -eq 0) {
+            Write-LenovoStep -State bypassed -Message 'Bypassed - Lenovo found no updates for this PC.'
+            return 0
+        }
+        $eligible = @()
+        $elsewhere = New-Object System.Collections.Generic.List[string]
+        foreach ($package in $offered) {
+            if (Test-LenovoPackageIdentity $package) { $eligible += $package } else { $elsewhere.Add((Get-LenovoDisplayName $package)) }
+        }
+        $left = $eligible.Count
         $failed = 0
-        $installed = 0
         $waiting = 0
-        $restartNeeded = $false
+        $staged = $false
+        $shutdownNeeded = $false
         $reviewIds = New-Object System.Collections.Generic.List[string]
         foreach ($package in $eligible) {
+            $left--
             $id = [string]$package.ID
             $name = Get-LenovoDisplayName $package
             # Only BIOS/firmware work can leave the PC unsafe to restart. A driver
             # that fails is reported and servicing moves on to the next update.
             $isFirmware = Test-LenovoFirmwarePackage $package
             if ((Get-CurrentVendor) -ne 'Lenovo') {
-                Write-LenovoStep -State attention -Message 'Lenovo servicing stopped because detected hardware manufacturer changed.'
+                Write-LenovoStop $installed $restartNeeded 'Lenovo servicing stopped because detected hardware manufacturer changed.'
                 return 2
             }
-            if (-not (Test-FirmwarePowerReady)) {
-                Write-LenovoStep -State attention -Message "Lenovo $id needs AC power and a safe battery reserve; review manually."
+            if ((Get-VendorPower) -eq 'unplugged') {
+                Write-LenovoStop $installed $restartNeeded 'The updates that are left need the PC to be plugged in. Plug it in, then run the updates again.'
                 return 2
             }
             if ($isFirmware) {
                 $hold = Get-LenovoFirmwareHold -RestartNeeded $restartNeeded
                 if ($null -ne $hold) {
                     Write-LenovoTechnical "$id (BIOS/firmware) waits: $hold."
-                    Write-LenovoStep -State running -Message "Lenovo BIOS/firmware update $id waits for $hold; run setup again afterwards."
-                    if ($hold -eq 'a restart') { $restartNeeded = $true }
-                    $waiting++
+                    if ($hold -eq 'encryption') { $elsewhere.Add($name) } else { $waiting++ }
+                    if ($hold -eq 'restart') { $restartNeeded = $true }
                     continue
                 }
             }
-            Write-LenovoStep -State running -Message "Downloading and verifying $name."
+            # BIOS or firmware is named only once it is being installed: the caller goes by that.
+            Write-LenovoStep -State running -Message "Downloading and verifying $(if ($isFirmware) { 'a Lenovo update' } else { $name })."
             $script:LenovoStage = 'download'
+            Clear-LenovoPayloadCache -Cache $cache
             try {
                 Save-LnvUpdate -Package $package -Path $cache -ErrorAction Stop 3>$null 4>$null 5>$null 6>$null | Out-Null
                 if (-not (Test-ProtectedVendorTree $cache)) { throw 'The Lenovo payload cache changed trust.' }
@@ -699,26 +712,25 @@ function Invoke-LenovoClientUpdate {
                 continue
             }
             if ((Get-CurrentVendor) -ne 'Lenovo') {
-                Write-LenovoStep -State attention -Message "Lenovo package $id was not applied because detected manufacturer changed."
+                Write-LenovoStop $installed $restartNeeded 'Lenovo servicing stopped because detected hardware manufacturer changed.'
                 return 2
             }
-            if (-not (Test-FirmwarePowerReady)) {
-                Write-LenovoStep -State attention -Message "Lenovo package $id was not applied because power readiness changed."
+            if ((Get-VendorPower) -eq 'unplugged') {
+                Write-LenovoStop $installed $restartNeeded 'The updates that are left need the PC to be plugged in. Plug it in, then run the updates again.'
                 return 2
             }
             if ($isFirmware) {
                 $hold = Get-LenovoFirmwareHold -RestartNeeded $restartNeeded
                 if ($null -ne $hold) {
                     Write-LenovoTechnical "$id (BIOS/firmware) waits: $hold."
-                    Write-LenovoStep -State running -Message "Lenovo BIOS/firmware update $id waits for $hold; run setup again afterwards."
-                    if ($hold -eq 'a restart') { $restartNeeded = $true }
-                    $waiting++
+                    if ($hold -eq 'encryption') { $elsewhere.Add($name) } else { $waiting++ }
+                    if ($hold -eq 'restart') { $restartNeeded = $true }
                     continue
                 }
             }
             Write-LenovoTechnical "Applying $id as $(if ($isFirmware) { 'BIOS/firmware' } else { 'driver' })."
             if ($isFirmware) {
-                Write-LenovoStep -State running -Message "Applying $name; do not interrupt BIOS or firmware work."
+                Write-LenovoStep -State running -Message "Applying $name, a BIOS or firmware update. Leave the PC on and plugged in."
                 $script:LenovoStage = 'install'
                 $script:LenovoApplyAttempted = $true
                 $script:ApplyAttempted = $true
@@ -749,7 +761,7 @@ function Invoke-LenovoClientUpdate {
                     Write-LenovoStep -State attention -Message $script:LenovoSafetyHaltMessage
                     return $script:LenovoSafetyHalt
                 }
-                Write-LenovoStep -State attention -Message "Lenovo driver $id gave no clear result; Lenovo servicing stopped. Review in Lenovo Vantage."
+                Write-LenovoStop $installed $restartNeeded 'One Lenovo driver gave no clear result, so the rest were not installed. Restart the PC, then run the updates again.'
                 return 2
             }
             try {
@@ -760,7 +772,7 @@ function Invoke-LenovoClientUpdate {
                     Write-LenovoStep -State attention -Message $script:LenovoSafetyHaltMessage
                     return $script:LenovoSafetyHalt
                 }
-                Write-LenovoStep -State attention -Message "Lenovo driver $id gave no clear result; Lenovo servicing stopped. Review in Lenovo Vantage."
+                Write-LenovoStop $installed $restartNeeded 'One Lenovo driver gave no clear result, so the rest were not installed. Restart the PC, then run the updates again.'
                 return 2
             }
             if (-not $result.Success) {
@@ -783,18 +795,17 @@ function Invoke-LenovoClientUpdate {
                 Write-LenovoStep -State attention -Message $script:LenovoSafetyHaltMessage
                 return $script:LenovoSafetyHalt
             }
-            if ([string]$result.PendingAction -eq 'SHUTDOWN') {
-                Write-LenovoStep -State attention -Message "Lenovo package $id requests a full shutdown, not a restart. Inspect the vendor result before any power action."
-                Write-LenovoStep -State attention -Message $script:LenovoSafetyHaltMessage
-                return $script:LenovoSafetyHalt
+            if ([string]$result.PendingAction -eq 'SHUTDOWN' -or ([string]$result.PendingAction -ne 'NONE' -and $isFirmware)) {
+                # A staged BIOS/firmware update completes at the restart, or at a
+                # full shutdown (ThinkCentre); nothing else may be applied first.
+                Write-LenovoTechnical "$id is staged: $([string]$result.PendingAction)."
+                $installed++
+                $waiting += $left
+                $staged = $true
+                if ([string]$result.PendingAction -eq 'SHUTDOWN') { $shutdownNeeded = $true } else { $restartNeeded = $true }
+                break
             }
             if ([string]$result.PendingAction -ne 'NONE') {
-                if ($isFirmware) {
-                    # A staged BIOS/firmware update completes at restart; nothing
-                    # else may be applied first.
-                    Write-LenovoStep -State attention -RestartRequired $true -Message "Lenovo package $id succeeded and requires a restart. Stop servicing and recheck afterward."
-                    return 2
-                }
                 # A driver that asks for a restart is installed; later drivers
                 # continue and BIOS/firmware waits for that restart.
                 $installed++
@@ -811,8 +822,9 @@ function Invoke-LenovoClientUpdate {
             $installed++
             Write-LenovoStep -State running -Message "Lenovo package $id completed with no reported restart action."
         }
-        $summary = Get-LenovoSummary -Installed $installed -Failed $failed -Waiting $waiting -Excluded $excluded -Unchecked $scanWarnings.Count -ReviewIds $reviewIds
-        if ($excluded -gt 0 -or $failed -gt 0 -or $waiting -gt 0 -or $scanWarnings.Count -gt 0) {
+        if (-not $staged) { Clear-LenovoPayloadCache -Cache $cache }
+        $summary = Get-LenovoSummary -Installed $installed -Failed $failed -Waiting $waiting -Unchecked $scanWarnings.Count -RestartNeeded $restartNeeded -ShutdownNeeded $shutdownNeeded -Elsewhere $elsewhere -ReviewIds $reviewIds
+        if ($elsewhere.Count -gt 0 -or $failed -gt 0 -or $waiting -gt 0 -or $shutdownNeeded -or $scanWarnings.Count -gt 0) {
             Write-LenovoStep -State attention -RestartRequired $restartNeeded -Message $summary
             return 2
         }
@@ -826,11 +838,10 @@ function Invoke-LenovoClientUpdate {
             return $script:LenovoSafetyHalt
         }
         if ($script:LenovoDriverAttempted) {
-            Write-LenovoStep -State attention -Message "Lenovo updates stopped ($($script:LenovoStage)) after an unexpected error during driver installs. Review drivers in Lenovo Vantage."
+            Write-LenovoStop $installed $restartNeeded 'The Lenovo updates stopped before they finished. Restart the PC, then run the updates again.'
             return 2
         }
-        $opening = if ($script:LenovoStage -in @('download', 'install')) { 'Lenovo updates stopped' } else { 'Lenovo updates could not start' }
-        Write-LenovoStep -State attention -Message "$opening ($($script:LenovoStage)). Nothing was installed. Lenovo System Update can be used instead."
+        Write-LenovoStep -State attention -Message 'The Lenovo updates could not start, so nothing was installed. Check the internet connection, restart the PC, then run the updates again.'
         return 2
     }
 }

@@ -177,7 +177,7 @@ static NSArray *Wrap(NSString *text, CGFloat width, CGFloat size, BOOL bold) {
     Box(40+i*133,self.y+18,8,8,colors[i],2);
     Label([NSString stringWithFormat:@"%ld  %@",(long)count[i],names[i]],54+i*133,self.y+15,10,body,YES,0);
   }
-  Label(@"The score reflects the completed checks. A result marked \"Not known\" could not be verified.",40,self.y+35,10,muted,NO,0);
+  Label(@"The score is Guard & Guide's own. A result marked \"Not known\" could not be verified.",40,self.y+35,10,muted,NO,0);
   self.y += 56;
 }
 - (void)draw:(NSDictionary *)m {
@@ -187,11 +187,16 @@ static NSArray *Wrap(NSString *text, CGFloat width, CGFloat size, BOOL bold) {
   [self summary:m changes:changes];
   BOOL after = [changes[@"afterUpdate"] boolValue];
   NSString *heading = @"What to do first";
-  NSArray *attention = List(m[@"attention"]);
+  // The steps are numbered: saving the files from a drive that may be failing comes before any other.
+  NSMutableArray *attention = [NSMutableArray array];
+  for (NSDictionary *it in List(m[@"attention"])) {
+    BOOL drive = [QStr(it[@"id"]) isEqual:@"disk-health"] && [QStr(it[@"status"]) isEqual:@"fail"];
+    [attention insertObject:it atIndex:drive ? 0 : attention.count];
+  }
   NSMutableArray *limits = [NSMutableArray array];
   if (after) {
     heading = @"What improved";
-    for (NSArray *pair in @[@[@"fixed",@"Now passing"],@[@"better",@"Better, with more to do"]]) {
+    for (NSArray *pair in @[@[@"fixed",@"Fixed"],@[@"better",@"Better, with more to do"]]) {
       NSArray *values = List(changes[pair[0]]);
       if (!values.count) continue;
       [self row:heading status:([pair[0] isEqual:@"better"] ? @"improved" : @"pass") title:pair[1] details:@[[values componentsJoinedByString:@"  \u2022  "]] action:nil large:NO];
@@ -199,17 +204,20 @@ static NSArray *Wrap(NSString *text, CGFloat width, CGFloat size, BOOL bold) {
     }
     if (heading) [self row:heading status:@"info" title:@"The follow-up check found no confirmed improvements." details:@[] action:nil large:NO];
     NSMutableArray *next = [NSMutableArray array];
+    BOOL last = [[attention valueForKey:@"variant"] containsObject:@"last"];
     for (NSDictionary *it in attention) {
-      BOOL hardware = [@[@"storage-type",@"battery",@"memory",@"disk-health"] containsObject:QStr(it[@"id"])];
-      BOOL unsupported = [@[@"last",@"frozen"] containsObject:QStr(it[@"variant"])];
+      // (A drive that may be failing is no limit: saving the files comes first. Nor is a browser that gets no more
+      // updates, while this Mac can run a macOS that still gets security fixes.)
+      BOOL hardware = [@[@"storage-type",@"battery",@"memory"] containsObject:QStr(it[@"id"])];
+      BOOL unsupported = last && [@[@"last",@"frozen"] containsObject:QStr(it[@"variant"])];
       [(hardware || unsupported ? limits : next) addObject:it];
     }
     NSString *remaining = next.count ? [[next valueForKey:@"title"] componentsJoinedByString:@"  \u2022  "] : @"No other problems were found in the completed checks.";
     NSString *blocked = limits.count ? [[limits valueForKey:@"title"] componentsJoinedByString:@"  \u2022  "] : @"No hardware or support limits were confirmed.";
-    [self row:@"What can still improve" status:(next.count ? @"warn" : @"info") title:remaining details:@[] action:nil large:NO];
+    [self row:@"What can still improve" status:(next.count ? QStr(next[0][@"status"]) : @"info") title:remaining details:@[] action:nil large:NO];
     [self row:@"What updates cannot fix" status:(limits.count ? @"limit" : @"info") title:blocked details:@[] action:nil large:NO];
     NSArray *done = List(changes[@"updated"]);
-    if (done.count) [self row:@"Work completed" status:@"info" title:@"Recorded by the updater" details:@[[done componentsJoinedByString:@"  \u2022  "]] action:nil large:NO];
+    if (done.count) [self row:@"Work completed" status:@"info" title:@"Done on the Updates page" details:@[[done componentsJoinedByString:@"  \u2022  "]] action:nil large:NO];
     attention = next;
     heading = @"Next steps";
   }
@@ -221,7 +229,7 @@ static NSArray *Wrap(NSString *text, CGFloat width, CGFloat size, BOOL bold) {
   }
   heading = @"Hardware and support limits";
   for (NSDictionary *a in limits) {
-    [self row:heading status:@"info" title:QStr(a[@"title"]) details:QItemTexts(a) action:QStr(a[@"action"]) large:YES];
+    [self row:heading status:QStr(a[@"status"]) title:QStr(a[@"title"]) details:QItemTexts(a) action:QStr(a[@"action"]) large:YES];
     heading = nil;
   }
   if (changes) {

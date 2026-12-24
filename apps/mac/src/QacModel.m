@@ -222,16 +222,26 @@ static NSDate *StampDate(NSString *s) {
   return [f dateFromString:[s substringToIndex:17]];
 }
 
-// One saved while the clock was ahead (or before flying west) waits until its day, as on Windows: a new
-// check must not end with that older report.
+// When the check in the folder N was made: the time in its name, or its file's own when that is earlier (made before
+// flying west, its name can still be ahead). nil when there is no check in it, or it was saved while the clock was
+// ahead: that one waits until its day, as on Windows, or a new check would end with the older report.
+- (NSDate *)checkDate:(NSString *)n {
+  NSDate *f = [[NSFileManager defaultManager] attributesOfItemAtPath:[NSString stringWithFormat:@"%@/checks/%@/scan.json", self.dataDir, n] error:nil].fileModificationDate;
+  NSDate *d = f ? [StampDate(n) earlierDate:f] : nil;
+  return d && d.timeIntervalSinceNow <= 0 ? d : nil;
+}
+
+// The folders of the saved checks, oldest first.
 - (NSArray *)checkFolders {
-  NSArray *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:[self.dataDir stringByAppendingPathComponent:@"checks"] error:nil];
-  NSMutableArray *out = [NSMutableArray array];
-  for (NSString *n in [names sortedArrayUsingSelector:@selector(compare:)]) {
-    NSDate *d = StampDate(n);
-    if (d && d.timeIntervalSinceNow <= 0 && QExists([NSString stringWithFormat:@"%@/checks/%@/scan.json", self.dataDir, n])) [out addObject:n];
+  NSMutableDictionary *at = [NSMutableDictionary dictionary];
+  for (NSString *n in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:[self.dataDir stringByAppendingPathComponent:@"checks"] error:nil]) {
+    NSDate *d = [self checkDate:n];
+    if (d) at[n] = d;
   }
-  return out;
+  return [at.allKeys sortedArrayUsingComparator:^(NSString *a, NSString *b) {
+    NSComparisonResult r = [at[a] compare:at[b]];
+    return r ? r : [a compare:b];
+  }];
 }
 
 static NSString *IsoOf(NSDate *d) {
@@ -244,22 +254,23 @@ static NSString *IsoOf(NSDate *d) {
 
 - (NSDate *)lastCheckDate {
   NSArray *fl = [self checkFolders];
-  return fl.count ? StampDate([fl lastObject]) : nil;
+  return fl.count ? [self checkDate:fl.lastObject] : nil;
 }
 
-- (double)daysSinceCheck {
+// By the calendar, as the pages count them; -1 when there was no check.
+- (NSInteger)daysSinceCheck {
   NSDate *d = [self lastCheckDate];
-  if (!d) return 99999;
-  return [[NSDate date] timeIntervalSinceDate:d] / 86400.0;
+  return d ? DaysAgo(d) : -1;
 }
 
 // settings.json: reminder (on or off), reminderEvery (day, week or month; month when missing),
 // reminderDay (1 to 28) and reminderWeekday (1 Monday to 7 Sunday). With no choice saved on this account the
 // reminder is on when its LaunchAgent is there: the installer makes it only for the person who installs the app.
+// reminderOn is what the pages show: on, and its LaunchAgent is there (without it no notice comes).
 - (NSDictionary *)settingsDict {
   NSString *agents = [self envVal:@"QAC_AGENTS_DIR"];
   if (!agents.length) agents = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/LaunchAgents"];
-  BOOL rem = QExists([agents stringByAppendingPathComponent:@"com.qac.macupdater.reminder.plist"]);
+  BOOL agent = QExists([agents stringByAppendingPathComponent:@"com.qac.macupdater.reminder.plist"]), rem = agent;
   int day = 1, wd = 1;
   NSString *every = @"month";
   id d = QParseJSON(QReadFile([self.dataDir stringByAppendingPathComponent:@"settings.json"]));
@@ -273,7 +284,7 @@ static NSString *IsoOf(NSDate *d) {
     if (v >= 1 && v <= 7) wd = v;
     if ([re isKindOfClass:[NSString class]] && ([re isEqualToString:@"day"] || [re isEqualToString:@"week"])) every = re;
   }
-  return @{@"reminder": @(rem), @"reminderEvery": every, @"reminderDay": @(day), @"reminderWeekday": @(wd)};
+  return @{@"reminder": @(rem), @"reminderOn": @(rem && agent), @"reminderEvery": every, @"reminderDay": @(day), @"reminderWeekday": @(wd)};
 }
 
 // The shared engine and rules, loaded once into JavaScriptCore (no page, nothing visible).
@@ -311,7 +322,7 @@ static NSString *IsoOf(NSDate *d) {
   NSMutableArray *parts = [NSMutableArray array];
   for (NSString *f in [self checkFolders]) {
     NSString *s = QReadFile([NSString stringWithFormat:@"%@/checks/%@/scan.json", self.dataDir, f]);
-    NSDate *d = StampDate(f);
+    NSDate *d = [self checkDate:f];
     if (!s || !d) continue;
     // (without the apps' pictures, most of a check's size: the report does not show them)
     s = [s stringByReplacingOccurrencesOfString:@"\"(icon|image)\"\\s*:\\s*\"data:image/[a-z]+;base64,[A-Za-z0-9+/=]*\"" withString:@"\"$1\":\"\"" options:NSRegularExpressionSearch range:NSMakeRange(0, s.length)];

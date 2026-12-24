@@ -22,8 +22,8 @@ function setRelease(html, release) {
   for (const n of Object.values(names(v))) if (!files.includes(n)) throw new Error('The release has no ' + n);
   const at = new Date(release.published_at);
   if (isNaN(at)) throw new Error('The release has no date');
-  // The day in Ontario, where the app is made, not the day in London.
-  const zone = { timeZone: 'America/Toronto' };
+  // The day in the Eastern time zone, not in UTC.
+  const zone = { timeZone: 'America/New_York' };
   const day = at.toLocaleDateString('en-CA', zone);
   const words = at.toLocaleDateString('en-US', Object.assign({ year: 'numeric', month: 'long', day: 'numeric' }, zone));
   const fill = (what, re, to) => { let n = 0; html = html.replace(re, (...a) => { n++; return to(...a); }); if (!n) throw new Error('The page has no place for ' + what); };

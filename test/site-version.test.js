@@ -14,7 +14,7 @@ const release = (v, more) => Object.assign({ tag_name: 'v' + v, draft: false, pr
 
 test('the website: the version, its date and every download link follow the newest published release', () => {
   const now = setRelease(PAGE, release('2.10.0'));
-  assert.deepEqual([now.version, now.date], ['2.10.0', 'January 5, 2027'], 'the day in Ontario');
+  assert.deepEqual([now.version, now.date], ['2.10.0', 'January 5, 2027'], 'the day in the Eastern time zone');
   assert.equal(now.html, PAGE.replace(/2026-12-22/, '2027-01-05').replace('December 22, 2026', 'January 5, 2027')
     .replace(/(version">|\/v|Guide\.|Mac\.)2\.8\.2/g, '$12.10.0'), 'nothing else on the page changes');
   assert.equal(setRelease(now.html, release('2.10.0')).html, now.html, 'the same again changes nothing');

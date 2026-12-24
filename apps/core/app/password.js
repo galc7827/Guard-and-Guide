@@ -101,7 +101,11 @@
     'martha gloria teresa ann sara madison frances kathryn janice jean abigail alice judy sophia grace ' +
     'denise amber doris marilyn danielle beverly isabella theresa diana natalie brittany charlotte marie ' +
     'kayla alexis lori ava mia harper ella avery scarlett aria chloe layla riley nora zoey hazel aurora ' +
-    'pat smith jones brown wilson taylor johnson williams miller davis garcia anderson').split(' ');
+    'pat smith jones brown wilson taylor johnson williams miller davis garcia anderson ' +
+    'lefebvre lopez cruz ruiz nunez vazquez mccoy zhao kwok iqbal iyer aziz naqvi huynh thuy wojcik ' +
+    'kowalczyk wozniak kozlowski krawczyk adamczyk rutkowski szewczyk szymczyk dziedzic kuzyk melnyk ' +
+    'yilmaz ozturk kuznetsov krzysztof grzegorz ezra aaliyah nyah caoimhe aoife knut horst saqib faiqa ' +
+    'aqsa jyoti ilze').split(' ');
 
   // Sayings, quotes and titles many people know, letters only: capitals, spaces and symbols in
   // between do not hide them.
@@ -138,6 +142,18 @@
     'aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssss' +
     'ttttttuuuuuuuuuuuuwwyyyzzzzzzs';
 
+  // How seldom each letter follows another in English words and in names: a row for each first
+  // letter, a to z, from 0 (often) to 9 (hardly ever).
+  const PAIRS = '64445656565342748343556757' + '35662776368367369356478959' + '36563772474467267454488959' +
+    '36652765278565369356476949' + '45445656577343548234556659' + '36673377378367369354387959' +
+    '36662744378354368356487959' + '26662777277555369454487949' + '35344557776442458433658895' +
+    '26662777478767269767266999' + '36672775276565469445586949' + '36552667276366359755467939' +
+    '24672777278646349657487959' + '36433636365664358643577957' + '55445646576342448344355668' +
+    '36673772378466349344487959' + '46677777478767769767088999' + '25543656376555359544567948' +
+    '36473773375545447632486958' + '36572773277567369354487948' + '44444656475342649334778877' +
+    '26671777268667469667688969' + '25663774276564369556686979' + '26463675278667438753587939' +
+    '35444656577343439434566797' + '26672775475557369765588944';
+
   const LETTERS_RE = /^[a-z]+$/;
   const MAX_SCAN = 64;         // only the first 64 characters are looked at (the boxes take no more)
   const MAX_WORD = 16;
@@ -147,10 +163,12 @@
   const LABELS = ['Very weak', 'Weak', 'Fair', 'Strong', 'Very strong'];
   const COLORS = ['red', 'orange', 'yellow', 'green', 'teal'];
   const UNLEET = Object.assign(Object.create(null), { '@': 'a', '4': 'a', '3': 'e', '1': 'i', '!': 'i', '0': 'o', '$': 's', '5': 's', '7': 't', '+': 't' });
-  // The keyboard's rows, then its columns, also shifted (!QAZ) and without the number (qazwsx).
+  // The keyboard's rows, then its columns, also shifted (!QAZ), leaning the other way (zse4) and
+  // without the number (qazwsx).
   const ROWS = ['1234567890-=', '!@#$%^&*()_+', 'qwertyuiop[]\\', 'asdfghjkl;\'', 'zxcvbnm,./',
-    '1qaz', '2wsx', '3edc', '4rfv', '5tgb', '6yhn', '7ujm',
-    '!qaz', '@wsx', '#edc', '$rfv', '%tgb', '^yhn', '&ujm',
+    '1qaz', '2wsx', '3edc', '4rfv', '5tgb', '6yhn', '7ujm', '8ik,', '9ol.', '0p;/',
+    '!qaz', '@wsx', '#edc', '$rfv', '%tgb', '^yhn', '&ujm', '*ik<', '(ol>', ')p:?',
+    'zse4', 'xdr5', 'cft6', 'vgy7', 'bhu8', 'nji9', 'mko0', 'zse$', 'xdr%', 'cft^', 'vgy&', 'bhu*', 'nji(', 'mko)',
     'qaz', 'wsx', 'edc', 'rfv', 'tgb', 'yhn', 'ujm'];
   const VOWELS = 'aeiouy';
 
@@ -174,8 +192,9 @@
   function plainChar(ch) {
     const c = ch.charCodeAt(0);
     if (c >= 65 && c <= 90) return String.fromCharCode(c + 32);
-    const f = FOLD[c - 0xC0];
-    return f && f !== '.' ? f : ch;
+    // (past the table, as in Vietnamese and Romanian: taken apart into the letter and its accents)
+    const f = c >= 0x180 && c < 0x1F00 ? ch.normalize('NFD')[0].toLowerCase() : FOLD[c - 0xC0];
+    return LETTERS_RE.test(f || '') ? f : ch;
   }
   function kindOf(ch) {
     const c = ch.charCodeAt(0);
@@ -208,6 +227,16 @@
     return v >= 1 && v * 4 >= w.length;
   }
 
+  // Letters that seldom follow each other are no word, even with a vowel here and there (qwfacsuw):
+  // the numbers of their pairs are over "most" on average.
+  function isRandom(w, most) {
+    let sum = 0;
+    for (let k = 1; k < w.length; k++) {
+      if (LETTERS_RE.test(w.slice(k - 1, k + 1))) sum += PAIRS[(w.charCodeAt(k - 1) - 97) * 26 + w.charCodeAt(k) - 97] - most;
+    }
+    return sum > 0;
+  }
+
   // Every guessable piece: { i, j (end, not included), log, kind }, in a fixed order.
   function findMatches(pw, lower, unleet) {
     const out = [];
@@ -228,19 +257,27 @@
         }
       }
     }
-    // Well-known phrases, by their letters alone (To be, or not to be).
-    let letters = ''; const at = [];
-    for (let k = 0; k < n; k++) if (LETTERS_RE.test(lower[k])) { letters += lower[k]; at.push(k); }
-    PHRASES.forEach((p) => {
-      const k = letters.indexOf(p);
-      if (k >= 0) out.push({ i: at[k], j: at[k + p.length - 1] + 1, log: 5, kind: 'phrase' });
-    });
+    // Well-known phrases, by their letters alone (To be, or not to be), also with look-alikes (f0rce)
+    // and with & for and.
+    (lower.indexOf('&') < 0 ? [''] : ['', 'and']).forEach((amp) => [lower, unleet].forEach((s) => {
+      let letters = ''; const at = [];
+      for (let k = 0; k < n; k++) {
+        const c = s[k] === '&' ? amp : LETTERS_RE.test(s[k]) ? s[k] : '';
+        for (let q = 0; q < c.length; q++) at.push(k);
+        letters += c;
+      }
+      PHRASES.forEach((p) => {
+        const k = letters.indexOf(p);
+        if (k >= 0) out.push({ i: at[k], j: at[k + p.length - 1] + 1, log: 5, kind: 'phrase' });
+      });
+    }));
     // Years, 1900 to 2039.
     for (let i = 0; i + 4 <= n; i++) {
       const y = lower.slice(i, i + 4);
       if (/^(19[0-9][0-9]|20[0-3][0-9])$/.test(y)) out.push({ i, j: i + 4, log: r6(Math.log10(140)), kind: 'year' });
     }
-    // Letters or numbers in order: abc, 4321.
+    // Letters or numbers in order: abc, 4321. Three letters from the middle of the alphabet (hij)
+    // are no pattern: words and random passwords have them by chance.
     for (let i = 0; i + 3 <= n; i++) {
       const c0 = lower.charCodeAt(i);
       const isD = (c) => c >= 48 && c <= 57;
@@ -255,7 +292,8 @@
         else break;
       }
       const base = 'az019'.indexOf(lower[i]) >= 0 ? 4 : isD(c0) ? 10 : 26;
-      for (let j = i + 3; j <= end; j++) out.push({ i, j, log: r6(Math.log10(base * (j - i) * (d < 0 ? 2 : 1))), kind: 'sequence' });
+      const least = isD(c0) || /abc|cba|xyz|zyx/.test(lower.slice(i, i + 3)) ? 3 : 4;
+      for (let j = i + least; j <= end; j++) out.push({ i, j, log: r6(Math.log10(base * (j - i) * (d < 0 ? 2 : 1))), kind: 'sequence' });
     }
     // Keys next to each other on the keyboard: qwer, asdf, !@#$, 1qaz.
     for (let i = 0; i + 3 <= n; i++) {
@@ -288,17 +326,21 @@
         if (end < i + 2 * u && !cut) continue;
         const unit = lower.slice(i, i + u);
         if ((i >= u && lower.slice(i - u, i) === unit) || (unit + unit).indexOf(unit, 1) < u) continue;
+        // Two letters twice inside a longer word are there by chance (wanderer).
+        if (u === 2 && end - i < 6 && LETTERS_RE.test(unit) && (LETTERS_RE.test(lower[i - 1] || '') || LETTERS_RE.test(lower[i + 4] || ''))) continue;
         for (let j = i + 2 * u; j <= end; j += u) out.push({ i: i + u, j, log: r6(Math.log10((j - i) / u)), kind: 'repeat' });
         if (cut) out.push({ i: i + u, j: end, log: r6(Math.log10((end - i + 1) / u)), kind: 'repeat' });
       }
     }
-    // Something that reads like a word or a name, even if it is not on the lists.
+    // Something that reads like a word or a name, even if it is not on the lists. Its own letters are
+    // called random only when those of the whole text are (Krawczyk is a name in "Anna Krawczyk").
+    const random = isRandom(unleet, 4.5);
     for (let i = 0; i < n; i++) {
       for (let j = i + 4; j <= Math.min(n, i + 10); j++) {
         const w = unleet.slice(i, j);
         const plain = lower.slice(i, j);
         // Letters, and digits standing in for letters (tr0ub4dor); it starts and ends with a letter.
-        if (!wordLike(w) || !LETTERS_RE.test(lower[i]) || !LETTERS_RE.test(lower[j - 1]) || !/^[a-z0-9]+$/.test(plain)) continue;
+        if (!wordLike(w) || (random && isRandom(w, 4)) || !LETTERS_RE.test(lower[i]) || !LETTERS_RE.test(lower[j - 1]) || !/^[a-z0-9]+$/.test(plain)) continue;
         let subs = 0;
         for (let k = 0; k < w.length; k++) if (w[k] !== plain[k]) subs++;
         if (subs * 2 > w.length) continue;
@@ -308,7 +350,7 @@
     }
     // A word or a name in another alphabet: no list here has it, so it is priced by its length.
     for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j <= Math.min(n, i + 10) && isForeign(pw.charCodeAt(j - 1)); j++) {
+      for (let j = i + 1; j <= Math.min(n, i + 10) && isForeign(lower.charCodeAt(j - 1)); j++) {
         if (j - i >= 3) out.push({ i, j, log: r6(3.2 + (j - i) / 3), kind: 'wordlike' });
       }
     }
@@ -331,6 +373,12 @@
       if ((t !== 'symbol' && t !== 'other') || isForeign(pw.charCodeAt(i))) continue;
       if (seenSep[pw[i]]) out.push({ i, j: i + 1, log: r6(L2), kind: 'separator' });
       seenSep[pw[i]] = true;
+    }
+    // The digits of a number (a phone number, a birthday), also with the signs people write in one
+    // (12/05/85): ten choices each, whatever else is typed with it.
+    const number = /[0-9](?:[ ()./+_-]{0,2}[0-9])+/g;
+    for (let m = number.exec(lower); m; m = number.exec(lower)) {
+      for (let k = m.index; k < number.lastIndex; k++) out.push({ i: k, j: k + 1, log: kindOf(lower[k]) === 'digit' ? 1 : r6(L2), kind: 'digit' });
     }
     return out;
   }
@@ -388,14 +436,17 @@
     if (known.length) level = Math.min(level, 1);
     // A pattern inside a common password counts too (hello123), but not a chance one in a word (banana).
     const commons = known.concat(path).filter((m) => m.kind === 'common');
-    const hasPattern = path.some((m) => PATTERNS[m.kind]) || matches.some((m) => PATTERNS[m.kind] &&
-      commons.some((c) => c.i <= m.i && m.j <= c.j && (!LETTERS_RE.test(lower.slice(m.i, m.j)) || (m.j - m.i) * 2 >= c.j - c.i)));
-    if (hasPattern) level = Math.min(level, 2);
+    const patterned = (c) => matches.some((m) => PATTERNS[m.kind] && c.i <= m.i && m.j <= c.j &&
+      (!LETTERS_RE.test(lower.slice(m.i, m.j)) || (m.j - m.i) * 2 >= c.j - c.i));
+    const hasPattern = path.some((m) => PATTERNS[m.kind]) || commons.some(patterned);
+    // A phrase many people know is still one when it goes on (mary had a little lamb its fleece...).
+    const hasPhrase = path.some((m) => m.kind === 'phrase');
+    if (hasPattern || hasPhrase) level = Math.min(level, 2);
     // In a strong password, words are just what it is made of (a passphrase): not flagged.
     const parts = []; let words = 0;
     path.forEach((m) => {
-      if (m.kind === 'separator' || m.kind === 'short') return;
-      const kind = m.kind === 'common' && known.indexOf(m) < 0 && LETTERS_RE.test(lower.slice(m.i, m.j)) ? 'word' : m.kind;
+      if (!FOUND_TEXT[m.kind]) return;
+      const kind = m.kind === 'common' && known.indexOf(m) < 0 && LETTERS_RE.test(lower.slice(m.i, m.j)) && !patterned(m) ? 'word' : m.kind;
       if (level >= 3 && (kind === 'word' || kind === 'wordlike')) return;
       for (let k = m.i; k < m.j; k++) weak[k] = true;
       if (kind === 'word') words++;
@@ -414,28 +465,31 @@
     // Judged from every piece, not only the cheapest ones: 123456 is a common password and a pattern.
     const isListed = known.some((m) => m.kind === 'common' && m.j - m.i === n);
     const isPhrase = !known.some((m) => m.kind === 'common');
+    const isKnown = known.length > 0 || hasPhrase;
     const built = isPhrase ? 'It is built on a phrase many people know.' : 'It is built on one of the passwords people use most.';
     const checks = [
       { id: 'length', ok: n >= 16, title: '16 characters or more',
         detail: n >= 16 ? n + ' characters. A good length.' : n + (n === 1 ? ' character' : ' characters') + '. Add ' + (16 - n) + ' more.' },
-      { id: 'common', ok: !known.length, title: 'Not a common password',
-        detail: !known.length ? 'No match on the short list checked here.'
+      { id: 'common', ok: !isKnown, title: 'Not a common password',
+        detail: !isKnown ? 'No match on the short list checked here.'
           : isListed ? 'It is one of the passwords people use most, so it is guessed first.' : built },
       { id: 'pattern', ok: !hasPattern, title: 'No easy patterns',
         detail: hasPattern ? 'Patterns like 1234, qwerty, aaa or a year are guessed early.' : 'No 1234, qwerty, repeated letters or years.' }
     ];
     const isExample = examples.some((e) => e.text === pw);
     const reason = isExample && level >= 3 ? 'Random words can work well. Anyone can copy this public example, so never use it.'
-      : known.length ? (isPhrase ? 'A familiar phrase stays easy to guess even with extra numbers or symbols.' : 'This is based on a commonly used password.')
+      : isKnown ? (isPhrase ? 'A familiar phrase stays easy to guess even with extra numbers or symbols.' : 'This is based on a commonly used password.')
       : found.some((f) => f.kind === 'year') ? 'A year is easy to predict, especially next to a name or word.'
       : found.some((f) => f.kind === 'repeat') ? 'Repeating the same text adds length without much extra protection.'
       : hasPattern ? 'A familiar pattern makes this easier to guess.'
+      : level < 3 && classes.digit && !/[^0-9 ()./+_-]/.test(pw) ? 'This uses only numbers, so there are far fewer combinations to try.'
       : n < 16 ? 'This is short. Aim for at least 16 characters.'
+      : level < 3 && !found.length && pw.replace(/[^0-9]/g, '').length * 2 > n ? 'This is mostly numbers, so there are far fewer combinations to try.'
       : level < 3 ? 'Familiar words can be predictable even in a long password.'
       : 'Harder to guess if chosen at random. This check cannot tell if it was reused or leaked.';
     let tip;
     if (isExample) tip = 'This example is public. Use a generator to pick five unrelated words of your own.';
-    else if (known.length || hasPattern || words > 1) tip = 'Use a passphrase generator to pick five unrelated words. Picture them together to remember them.';
+    else if (isKnown || hasPattern || words > 1) tip = 'Use a passphrase generator to pick five unrelated words. Picture them together to remember them.';
     else if (level < 3) tip = 'Let a password manager create and save a random password of at least 16 characters.';
     else tip = 'Use a different password for each account and turn on 2-step verification.';
     return {
@@ -486,5 +540,5 @@
     examplesNote: 'These examples are public. Never use one as your password.'
   };
 
-  return { check, lessons, mfa, examples, page, lists: { common: COMMON, phrases: PHRASES, words: WORDS, names: NAMES, fold: FOLD } };
+  return { check, lessons, mfa, examples, page, lists: { common: COMMON, phrases: PHRASES, words: WORDS, names: NAMES, fold: FOLD, pairs: PAIRS } };
 }));

@@ -37,6 +37,7 @@ try {
     if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "VERSION is not a version: $version" }
     & (Join-Path $src 'tools\qac-launcher\build.ps1') -Sign
     & (Join-Path $src 'tools\qac-installer\build.ps1') -Sign
+    # (Without -Sign the build puts "(not signed)" in the name.)
     $name = 'Install Guard and Guide ' + $version + '.exe'
     $built = Join-Path $src ('apps\install\' + $name)
     $s = Get-AuthenticodeSignature -LiteralPath $built

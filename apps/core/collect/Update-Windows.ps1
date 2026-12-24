@@ -77,7 +77,9 @@ param(
     [string]$WindowsSupport = '',
     # The last check's Windows 11 verdict ('yes', 'fixable|<what to change>', 'no|<why not>', 'unknown');
     # without one (no check yet) the page works it out itself.
-    [string]$Windows11 = ''
+    [string]$Windows11 = '',
+    # The time of that check, as the report has it: a choice is saved with it (Save-Choice).
+    [string]$CheckedAt = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -91,7 +93,7 @@ if (($AppsFile -or $AppUpdatesFile) -and -not $ListOnly) { $DryRun = [switch]$tr
 Initialize-Upd @{
     ScriptDir = $ScriptDir; AppRoot = $AppRoot; DataDir = $DataDir; DryRun = [bool]$DryRun; Quiet = [bool]$ListOnly; SaveDryRun = [bool]$SaveDryRun
     AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; PretendMaker = $PretendMaker; PretendCpu = $PretendCpu; Windowed = [bool]$EmbedIn; Winget = $null
-    PretendNoRestore = [bool]($PretendNoRestorePoint -and $DryRun); WindowsSupport = $WindowsSupport; Windows11 = $Windows11
+    PretendNoRestore = [bool]($PretendNoRestorePoint -and $DryRun); WindowsSupport = $WindowsSupport; Windows11 = $Windows11; CheckedAt = $CheckedAt
 }
 
 # Inside the Guard & Guide window: build the update UI in its ContentControl and return

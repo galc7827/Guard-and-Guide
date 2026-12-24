@@ -16,16 +16,19 @@ function Get-QacPdfFileName($Model) {
 function Write-QacReportPdf($Model, [string]$Path) {
     $ErrorActionPreference = 'Stop'
     if ($null -eq $Model.score) { throw 'Check your computer first.' }
-    if ([IO.Path]::GetExtension($Path) -ine '.pdf') { throw 'Choose a file name ending in .pdf.' }
     if (-not ('PdfSharp.Pdf.PdfDocument' -as [type])) {
         [void][Reflection.Assembly]::LoadFrom([IO.Path]::Combine($PSScriptRoot, 'PdfSharp.dll'))
     }
+    Add-Type -AssemblyName PresentationCore, WindowsBase
     $doc = [PdfSharp.Pdf.PdfDocument]::new()
     $ch = $Model.changes
     $after = [bool]$ch.afterUpdate
     $doc.Info.Title = Get-QacReportTitle $Model
     $doc.Info.Author = 'Guard & Guide'
     $doc.Info.Creator = 'Guard & Guide ' + $script:QacVersion
+    # For screen readers: the language, and the title in place of the file's name.
+    $doc.Language = 'en-CA'
+    $doc.ViewerPreferences.DisplayDocTitle = $true
     $state = @{ g = $null; y = 0; fonts = @{}; colors = @{} }
     $ink = '142A40'; $body = '354B60'; $muted = '50667A'; $teal = '086B66'; $line = 'D9E4E8'
     $labels = @{ improved = 'Improved'; limit = 'Limit'; pass = 'Good'; fail = 'To fix'; warn = 'Review'; info = 'Note'; unknown = 'Not known'; optional = 'Optional' }
@@ -48,14 +51,47 @@ function Write-QacReportPdf($Model, [string]$Path) {
         }
         return $state.fonts[$key]
     }
+    # PDFsharp puts one letter after another, from Segoe UI only. A line with other scripts (Chinese,
+    # Arabic, Hindi), emoji or loose accents is measured and drawn by Windows, as shapes.
+    $other = '[^ -~\u00A0-\u00AC\u00AE-\u024F\u0370-\u04FF\u1E00-\u1EFF\u2010-\u2022\u2026\u20AC\u2122]'
+    function Shaped([string]$Text, $Font) {
+        $weight = if ($Font.Bold) { [Windows.FontWeights]::Bold } else { [Windows.FontWeights]::Normal }
+        $face = [Windows.Media.Typeface]::new([Windows.Media.FontFamily]::new('Segoe UI'), [Windows.FontStyles]::Normal, $weight, [Windows.FontStretches]::Normal)
+        return [Windows.Media.FormattedText]::new($Text, [Globalization.CultureInfo]::InvariantCulture, 'LeftToRight', $face, $Font.Size, [Windows.Media.Brushes]::Black)
+    }
+    function WidthOf([string]$Text, $Font) {
+        if ($Text -cmatch $other) { return (Shaped $Text $Font).Width }
+        return $state.g.MeasureString($Text, $Font).Width
+    }
     function Label([string]$Text, $X, $Y, $Size, $Hex, $Bold = $false, $Align = 'left') {
         if (!$Text) { return }
         $font = Font $Size $Bold
         if ($Align -ne 'left') {
-            $width = $state.g.MeasureString($Text, $font).Width
+            $width = WidthOf $Text $font
             if ($Align -eq 'right') { $X -= $width } else { $X -= $width / 2 }
         }
-        $state.g.DrawString($Text, $font, (Brush $Hex), [double]$X, [double]($Y + $Size))
+        if ($Text -cnotmatch $other) {
+            $state.g.DrawString($Text, $font, (Brush $Hex), [double]$X, [double]($Y + $Size))
+            return
+        }
+        $shaped = Shaped $Text $font
+        $shapes = $shaped.BuildGeometry([Windows.Point]::new($X, $Y + $Size - $shaped.Baseline))
+        $path = [PdfSharp.Drawing.XGraphicsPath]::new()
+        $path.FillMode = 'Winding'
+        foreach ($figure in $shapes.GetFlattenedPathGeometry(0.05, 'Absolute').Figures) {
+            $points = [Collections.Generic.List[PdfSharp.Drawing.XPoint]]::new()
+            $points.Add([PdfSharp.Drawing.XPoint]::new($figure.StartPoint.X, $figure.StartPoint.Y))
+            foreach ($part in $figure.Segments) {
+                foreach ($p in $(if ($part.Points) { $part.Points } else { $part.Point })) { $points.Add([PdfSharp.Drawing.XPoint]::new($p.X, $p.Y)) }
+            }
+            $path.StartFigure()
+            $path.AddLines($points.ToArray())
+            $path.CloseFigure()
+        }
+        $state.g.DrawPath((Brush $Hex), $path)
+        # The letters PDFsharp does have, unseen: a search and a screen reader find them.
+        $plain = ($Text -creplace $other, '').Trim()
+        if ($plain) { $state.g.DrawString($plain, $font, [PdfSharp.Drawing.XBrushes]::Transparent, [double]$X, [double]($Y + $Size)) }
     }
     function Box($X, $Y, $W, $H, $Hex, $R = 6) {
         $state.g.DrawRoundedRectangle((Brush $Hex), $X, $Y, $W, $H, $R, $R)
@@ -63,20 +99,26 @@ function Write-QacReportPdf($Model, [string]$Path) {
     function Rule($Y) { $state.g.DrawLine((Pen $line 0.75), 40, $Y, 572, $Y) }
     function Wrap([string]$Text, $Width, $Size, $Bold = $false) {
         $font = Font $Size $Bold
+        $Text = ($Text -replace '[\s\p{Cc}]+', ' ').Trim()
+        # Accents stored apart from their letters are put together: a search then finds the word. (Not in a
+        # text with half a character: it stays as it is.)
+        try { $Text = $Text.Normalize() } catch {}
+        if (!$Text) { return }
+        # Most texts fit on one line: measured once, not word by word.
+        if ((WidthOf $Text $font) -le $Width) { return $Text }
         $current = ''
-        foreach ($word in ($Text.Trim() -split '\s+')) {
-            if (!$word) { continue }
+        foreach ($word in $Text.Split(' ')) {
             $candidate = ($current + ' ' + $word).TrimStart()
-            if ($state.g.MeasureString($candidate, $font).Width -le $Width) { $current = $candidate; continue }
+            if ((WidthOf $candidate $font) -le $Width) { $current = $candidate; continue }
             if ($current) { $current }
             $current = $word
             # Split long names at text element boundaries, including non-BMP characters.
-            if ($state.g.MeasureString($word, $font).Width -gt $Width) {
+            if ((WidthOf $word $font) -gt $Width) {
                 $current = ''
                 $it = [Globalization.StringInfo]::GetTextElementEnumerator($word)
                 while ($it.MoveNext()) {
                     $el = $it.GetTextElement()
-                    if ($current -and $state.g.MeasureString($current + $el, $font).Width -gt $Width) { $current; $current = '' }
+                    if ($current -and (WidthOf ($current + $el) $font) -gt $Width) { $current; $current = '' }
                     $current += $el
                 }
             }
@@ -152,7 +194,11 @@ function Write-QacReportPdf($Model, [string]$Path) {
             Label $t 40 $state.y 11 $muted
             $state.y += 15
         }
-        $att = @($Model.attention | Where-Object { $_ })
+        # The steps are numbered: saving the files from a drive that may be failing comes before any other.
+        $att = @()
+        foreach ($a in @($Model.attention | Where-Object { $_ })) {
+            if ($a.id -eq 'disk-health' -and $a.status -eq 'fail') { $att = @($a) + $att } else { $att += $a }
+        }
         $n = $att.Count
         $summary = if (!$n) { 'No problems found in the completed checks.' } elseif ($n -eq 1) { '1 item needs attention.' } else { "$n items need attention." }
         if ($after) {
@@ -181,7 +227,7 @@ function Write-QacReportPdf($Model, [string]$Path) {
         $state.y = $y + $h + 10
         if ($after) {
             $heading = 'What improved'
-            foreach ($pair in @(@('fixed','Now passing'),@('better','Better, with more to do'))) {
+            foreach ($pair in @(@('fixed','Fixed'),@('better','Better, with more to do'))) {
                 $values = @($ch.($pair[0]) | Where-Object { $_ })
                 if ($values.Count) {
                     $badge = if ($pair[0] -eq 'better') { 'improved' } else { 'pass' }
@@ -193,21 +239,23 @@ function Write-QacReportPdf($Model, [string]$Path) {
             $next = @()
             $limits = @()
             foreach ($a in $att) {
-                if ($a.id -in @('storage-type','battery','memory','disk-health') -or $a.variant -in @('last','frozen')) {
+                # (A drive that may be failing is no limit: saving the files comes first. Nor is a browser that gets
+                # no more updates: a newer Windows helps.)
+                if ($a.id -in @('storage-type','battery','memory')) {
                     $limits += $a
                 } else { $next += $a }
             }
             $upgrade = Get-QacItem $Model 'os-latest'
             if ($upgrade.status -eq 'info' -and $upgrade.detail -like 'Windows 11 not supported:*') {
-                $limits += @{title='Windows 11 is not supported on this computer'; detail=($upgrade.detail -replace '^Windows 11 not supported: ', '')}
+                $limits += @{status='info'; title='Windows 11 is not supported on this computer'; detail=[regex]::Replace($upgrade.detail, '^Windows 11 not supported: (.)', { param($m) $m.Groups[1].Value.ToUpperInvariant() })}
             }
             $remaining = if ($next.Count) { ($next.title -join "  $([char]0x2022)  ") } else { 'No other problems were found in the completed checks.' }
             $blocked = if ($limits.Count) { ($limits.title -join "  $([char]0x2022)  ") } else { 'No hardware or support limits were confirmed.' }
-            $nextBadge = if ($next.Count) { 'warn' } else { 'info' }
+            $nextBadge = if ($next.Count) { $next[0].status } else { 'info' }
             $limitBadge = if ($limits.Count) { 'limit' } else { 'info' }
             Row 'What can still improve' $nextBadge $remaining @() ''
             Row 'What updates cannot fix' $limitBadge $blocked @() ''
-            if ($ch.updated.Count) { Row 'Work completed' info 'Recorded by the updater' @($ch.updated -join "  $([char]0x2022)  ") '' }
+            if ($ch.updated.Count) { Row 'Work completed' info 'Done on the Updates page' @($ch.updated -join "  $([char]0x2022)  ") '' }
             $heading = 'Next steps'
             if ($next.Count) { $att = $next } else { $att = @() }
         } else { $heading = 'What to do first' }
@@ -222,7 +270,7 @@ function Write-QacReportPdf($Model, [string]$Path) {
             $heading = 'Hardware and support limits'
             foreach ($a in $limits) {
                 $tx = Get-QacTexts $a
-                Row $heading info $a.title @($tx.detail,$tx.explain) $a.action $true
+                Row $heading $a.status $a.title @($tx.detail,$tx.explain) $a.action $true
                 $heading = ''
             }
         }
@@ -270,7 +318,7 @@ function Write-QacReportPdf($Model, [string]$Path) {
                 Box (40+$i*133) ($state.y+18) 8 8 $colors[$i] 2
                 Label ("$($counts[$i])  $($names[$i])") (54+$i*133) ($state.y+14) 10 $body $true
             }
-            Label 'The score reflects the completed checks. A result marked "Not known" could not be verified.' 40 ($state.y+35) 10 $muted
+            Label 'The score is Guard & Guide''s own. A result marked "Not known" could not be verified.' 40 ($state.y+35) 10 $muted
             $state.y += 56
         }
         foreach ($s in $Model.sections) {

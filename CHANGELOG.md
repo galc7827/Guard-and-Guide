@@ -3,6 +3,86 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.8.4 - 2026-12-24
+
+A version of corrections, after a full review of the app.
+
+**The report**
+- Windows 10 counts as still getting security fixes only when this PC is signed up for Microsoft's
+  extended updates. When it can still sign up, the report says how.
+- Support dates are right for more editions of Windows, and the Windows 11 check is right for more
+  processors and for drives sold as 64 GB.
+- Windows: every drive inside the computer that reports its health is checked, and one in trouble is
+  named.
+- Backups are judged by what was really copied: File History by its last copy (or "Not known" when
+  the date Windows gives for it may be out of date), OneDrive only while someone is signed in to it.
+- An older Microsoft Office or Adobe Acrobat that still works is no longer told to be uninstalled.
+  The report says to plan for a newer one and keep it until then.
+- Calmer names, such as "Programs you may not want". Programs from PC makers and other companies are
+  no longer mistaken for something else.
+- More old programs are found, and more backup programs and address services (DNS) are recognized.
+- More of what could not be checked now says so, instead of counting as fine or as a problem.
+- When updates cannot be looked for because the date or time is wrong, the app says that, not that
+  there is no internet.
+- On a Mac, a waiting update for the Brave browser is seen, and an account that is not an
+  administrator is no longer told about updates it cannot install.
+- History says what each update run really did and what is left to do. "What changed" compares only
+  checks of the same computer.
+
+**Updates on Windows**
+- A program that is open is no longer updated or removed while it is being used. (Chrome, Edge and
+  Brave can be updated while open: the new version starts the next time they are opened.)
+- The end of the updates says how many were installed, or what did not finish and what to do about it.
+- When the list of newer programs could not be read, the app says so in every language of Windows.
+- Dell, HP and Lenovo: drivers still install when a BIOS update has to wait because the drive is
+  encrypted, a restart is due or the battery is low. You hear about a BIOS update only when there
+  is one, and while one is being installed the app keeps telling you to leave the PC on.
+- Lenovo: most BIOS and dock updates can now be installed when the drive is not encrypted, and are
+  named when they cannot. One stuck driver no longer holds up the others.
+- An uninstaller that other people on the PC could have changed is no longer started as administrator.
+- Update now looks again when its list is more than an hour old.
+- When a network blocks only the internet check, you can choose "Go on anyway".
+- For an hour after a BIOS or firmware update that may still be finishing, the report says to leave
+  the PC on instead of to restart it.
+
+**Updates on the Mac**
+- Updates through Homebrew are downloaded first, then put in place. Skip stops only the download, so
+  skipping can no longer leave an app missing.
+- When removing one app also removes others that came with it, the list and the question name them.
+- On macOS 10.15 and older, an app that is open is no longer replaced or moved to the Trash.
+- A new main version of a paid app is no longer chosen for you: it may need a new licence.
+- The last updates Microsoft still offers for Office 2016 can be chosen, and a newer Office beside it
+  gets its own update.
+- When every update you chose was skipped, the end says that nothing was updated.
+- Updates work on a network that needs a web proxy (except one that uses an automatic proxy file),
+  and an app you chose to ignore can be set back.
+
+**Saved reports (PDF)**
+- Names in any language are shown correctly on Windows.
+- A drive that may be failing is listed with the next steps, with backing up your files first.
+- Windows: the report opens in your own Downloads folder, also when an administrator's password was
+  typed to start the app. If it cannot be saved, the message says what to do.
+
+**Password strength**
+- A birthday or a phone number adds much less to the rating, and well-known phrases are recognized in
+  more disguises.
+- Random passwords from a password manager are far less often mistaken for familiar words.
+
+**Installing and removing**
+- Windows: when an update of the app cannot finish, the version you had is put back whole.
+- Windows: "Also copy the Windows 11 files" works again.
+- Mac: everyone with an account on a shared Mac can open the app. When it is open in another account,
+  the installer and the uninstaller say so and change nothing.
+- Mac: Apple's approval is part of the app itself, so macOS can check it without the internet.
+- The app's licence is installed with it.
+
+**Keyboard, screen readers and reminders**
+- Windows: questions on the Updates page work with the keyboard, and a screen reader is told what each
+  switch is for and how the updates ended.
+- Mac: VoiceOver reads the rows on Home, Last report and History, and Space works on switches.
+- Mac: a reminder that stays open keeps its number of days right, and closes by itself once the Mac
+  was checked.
+
 ## 2.8.3 - 2026-12-23
 
 - The app says who made it: "by ColinG" under a larger logo and name, and in About.

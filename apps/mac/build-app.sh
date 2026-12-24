@@ -11,7 +11,7 @@
 # mac-update/), app/ (kb.js, engine.js: the report is made by the shared engine, run by Apple's
 # JavaScriptCore; password.js: the Passwords page's checker, run the same way),
 # qac/shared/lessons.json (from apps/shared: the words of the Scam safety lessons) and qac/mac/
-# (qac-check.sh, qac-update.sh, reminder.sh).
+# (qac-check.sh, qac-update.sh, reminder.sh), with the licence (LICENSE.txt).
 # Building into apps/mac/bin also writes bin/built.sha256 (the sources and the program), which a
 # test checks, so a changed source cannot be left with an old program.
 # The app's icon is apps/brand/QAC.icns. Its program is Contents/MacOS/Guard and Guide (no "&" in a
@@ -27,7 +27,9 @@ NAME="Guard & Guide"
 XNAME="Guard &amp; Guide"
 EXE="Guard and Guide"
 APP="$DEST/$NAME.app"
-VERSION="2.8.3"
+VERSION="2.8.4"
+# The year in the copyright line: that of the version's release day, as at the foot of the app's sidebar.
+YEAR="$(sed -n 's/^#define QAC_RELEASE_DATE @"\([0-9]\{4\}\)-.*/\1/p' "$HERE/src/Qac.h")"
 
 mkdir -p "$DEST"
 rm -rf "$APP"
@@ -52,10 +54,11 @@ cp "$CORE/app/kb.js" "$CORE/app/engine.js" "$CORE/app/password.js" "$R/app/"
 # the Scam safety lessons' words: the page reads them from here (apps/shared/LESSONS.md)
 cp "$REPO/apps/shared/lessons.json" "$R/qac/shared/"
 cp "$HERE/qac-check.sh" "$HERE/qac-update.sh" "$HERE/reminder.sh" "$R/qac/mac/"
+cp "$REPO/LICENSE" "$R/LICENSE.txt"
 chmod 755 "$R/collect/"*.sh "$R/qac/mac/"*.sh
 # text files go in with LF line ends, whatever checkout they were built from (rewritten in place,
 # so each keeps its mode)
-find "$R" -type f \( -name '*.js' -o -name '*.json' -o -name '*.sh' \) | while IFS= read -r f; do
+find "$R" -type f \( -name '*.js' -o -name '*.json' -o -name '*.sh' -o -name '*.txt' \) | while IFS= read -r f; do
   tr -d '\r' < "$f" > "$f.lf" && cat "$f.lf" > "$f" && rm -f "$f.lf"
 done
 
@@ -95,7 +98,7 @@ $ICONKEY
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSHumanReadableCopyright</key>
-  <string>Copyright (c) 2026 Craft and Logic Studio</string>
+  <string>Copyright (c) $YEAR Craft and Logic Studio. MIT License.</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>

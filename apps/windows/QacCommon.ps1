@@ -3,9 +3,9 @@
 
 # The name people see; file, folder and task names use 'Guard and Guide' (an '&' breaks command lines).
 $script:QacAppName = 'Guard & Guide'
-$script:QacVersion = '2.8.3'
+$script:QacVersion = '2.8.4'
 # The release date of this version (written by tools/set-version.js from CHANGELOG.md).
-$script:QacReleaseDate = '2026-12-23'
+$script:QacReleaseDate = '2026-12-24'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'Guard and Guide reminder'
 
@@ -321,7 +321,7 @@ function ConvertFrom-QacStamp([string]$Name) {
 
 # Saved checks, oldest first: @{ at = local time; dir; file }. Only folders named by their time
 # that hold a scan.json. A name that cannot be right (up to 2.7.0 it was written in the computer's own
-# calendar: 2569 or 1405 for 2026), or is later than now (another time zone), gives way to the file's
+# calendar: 2569 or 1405 for 2026), or is later than its file (another time zone), gives way to the file's
 # own time. One still ahead was saved while the clock was wrong: it is left out, or it would stay the
 # newest until that day.
 function Get-QacCheckList([hashtable]$Paths) {
@@ -333,7 +333,8 @@ function Get-QacCheckList([hashtable]$Paths) {
         $when = ConvertFrom-QacStamp ([IO.Path]::GetFileName($d))
         $f = [IO.Path]::Combine($d, 'scan.json')
         if (-not $when -or -not [IO.File]::Exists($f)) { continue }
-        if ($when.Year -lt 2020 -or $when -gt $now) { $when = [IO.File]::GetLastWriteTime($f) }
+        $saved = [IO.File]::GetLastWriteTime($f)
+        if ($when.Year -lt 2020 -or $saved -lt $when) { $when = $saved }
         if ($when -le $now) { $list += @{ at = $when; dir = $d; file = $f } }
     }
     return @($list | Sort-Object { $_.at })
@@ -344,6 +345,25 @@ function Get-QacUpdateRuns([hashtable]$Paths) {
     $o = Read-QacJsonFile $Paths.UpdateFile
     if ($o -and $o.ContainsKey('runs') -and $o['runs'] -is [System.Collections.IEnumerable] -and $o['runs'] -isnot [string]) { return @($o['runs']) }
     return @()
+}
+
+# For an hour after a run whose firmware update may still be finishing, a report does not say to restart the
+# computer, unless Windows was started since. It goes by the saved run, as the updates do (Test-FirmwareHold in
+# UpdateCore.ps1), so also after the app was closed.
+function Hide-QacRestart($Model, $Runs) {
+    $end = $null
+    foreach ($r in @($Runs)) {
+        if (@($r.steps | Where-Object { $_.key -eq 'drivers' -and $_.message -match 'Firmware update status is uncertain' }).Count) {
+            try { $end = [datetime]::Parse($r.finishedAt, [Globalization.CultureInfo]::InvariantCulture) } catch {}
+        }
+    }
+    # (Abs: the clock may have been set back a little since. A run far ahead was saved while it was wrong.)
+    if (-not $end -or [Math]::Abs(((Get-Date) - $end).TotalMinutes) -ge 60) { return }
+    if ((Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).LastBootUpTime -gt $end) { return }
+    $restart = 'restart (the (PC|computer)|if it asks)'
+    $leaveOn = 'A firmware update may still be finishing. Leave this PC on and plugged in for at least an hour before you restart it or turn it off.'
+    foreach ($i in @($Model.attention) + @($Model.sections | ForEach-Object { $_.items })) { if ($i.action -match $restart) { $i.action = $leaveOn } }
+    foreach ($i in @($Model.optional)) { if ($i.action -match $restart) { $i.action = '' } }
 }
 
 # True when checks can be saved in this folder, which must already be there (the installer makes
@@ -406,6 +426,8 @@ function Get-QacScheduleXml([string]$Every, [int]$Day, [int]$Weekday) {
     return '<ScheduleByMonth><DaysOfMonth><Day>' + $Day + '</Day></DaysOfMonth><Months><January/><February/><March/><April/><May/><June/><July/><August/><September/><October/><November/><December/></Months></ScheduleByMonth>'
 }
 
+# A notice nobody answers is closed after three days (P3D, as the installer sets it): left open for ever in
+# one account, it could keep the next reminder from the others.
 function Get-QacReminderXml([string]$Exe, [int]$Day, [string]$Every = 'month', [int]$Weekday = 1) {
     $x = [Security.SecurityElement]
     $start = (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) + 'T10:00:00'
@@ -432,7 +454,7 @@ function Get-QacReminderXml([string]$Exe, [int]$Day, [string]$Every = 'month', [
     <AllowStartOnDemand>true</AllowStartOnDemand>
     <Enabled>true</Enabled>
     <Hidden>false</Hidden>
-    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <ExecutionTimeLimit>P3D</ExecutionTimeLimit>
   </Settings>
   <Actions Context="Users">
     <Exec><Command>$($x::Escape($Exe))</Command><Arguments>--reminder</Arguments></Exec>

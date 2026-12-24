@@ -1,0 +1,17 @@
+*.sh text eol=lf
+*.entitlements text eol=lf
+*.command text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.pdf binary
+# The Mac update step's helper files: plain ASCII with LF line endings.
+apps/core/collect/mac-update/* text eol=lf
+*.icns binary
+# Built programs and icons are binary.
+*.exe binary
+*.dll binary
+apps/windows/PdfSharp-LICENSE.txt text eol=lf
+*.ico binary
+# The QAC Mac apps are sealed by their code signature: kept byte for byte, never converted.
+apps/mac/bin/** -text
+apps/install/*.app/** -text

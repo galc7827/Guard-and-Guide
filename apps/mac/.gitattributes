@@ -1,0 +1,2 @@
+# The Mac app's sources are compiled on a Mac and checked as LF-only: never CRLF on Windows.
+src/* text eol=lf

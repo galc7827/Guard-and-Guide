@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "runs": [
+    {
+      "startedAt": "2026-12-13T15:35:00Z",
+      "finishedAt": "2026-12-13T15:58:00Z",
+      "computer": "Pat's MacBook Pro",
+      "dryRun": false,
+      "restartNeeded": false,
+      "steps": [
+        {
+          "key": "macos-updates",
+          "state": "started",
+          "message": "Software Update is open. Install the updates listed there; the Mac restarts on its own."
+        }
+      ],
+      "programs": [
+        {
+          "name": "google-chrome",
+          "id": "google-chrome",
+          "action": "update",
+          "version": "103.0.5060.134",
+          "available": "116.0.5845.187",
+          "result": "done",
+          "code": 0,
+          "message": "Updated to 116.0.5845.187"
+        },
+        {
+          "name": "MacKeeper",
+          "id": null,
+          "action": "remove",
+          "version": "5.9.2",
+          "available": "",
+          "result": "done",
+          "code": 0,
+          "message": "Removed"
+        }
+      ]
+    }
+  ]
+}

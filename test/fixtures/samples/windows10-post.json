@@ -1,0 +1,461 @@
+{
+  "schema": "checkup/1",
+  "collector": {
+    "name": "Assess-Windows.ps1",
+    "version": "1.0.0",
+    "psVersion": "5.1.19041.5007"
+  },
+  "phase": "post",
+  "platform": "windows",
+  "collectedAt": "2026-12-10T21:30:00Z",
+  "elevated": true,
+  "device": {
+    "computerName": "DESKTOP-7K2Q9LM",
+    "manufacturer": "Dell Inc.",
+    "model": "Inspiron 5559",
+    "serial": "SAMPLE7",
+    "cpu": "Intel(R) Core(TM) i5-6200U CPU @ 2.30GHz",
+    "cpuCores": 2,
+    "cpuThreads": 4,
+    "arch": "AMD64",
+    "ramGB": 7.9,
+    "firmware": "1.6.0",
+    "firmwareDate": "2018-03-05T00:00:00Z",
+    "chassis": "laptop",
+    "firmwareMode": "UEFI"
+  },
+  "os": {
+    "name": "Windows 10 Home",
+    "version": "10.0.19045",
+    "build": 19045,
+    "ubr": 6692,
+    "displayVersion": "22H2",
+    "edition": "Core",
+    "installationType": "Client",
+    "arch": "64-bit",
+    "installDate": "2016-08-14T19:02:00Z",
+    "lastBoot": "2026-12-10T21:02:00Z",
+    "language": "en-US",
+    "activated": true,
+    "esuLicenses": []
+  },
+  "storage": {
+    "volumes": [
+      {
+        "name": "C:",
+        "label": "OS",
+        "fileSystem": "NTFS",
+        "sizeGB": 914.3,
+        "freeGB": 96.4,
+        "system": true
+      }
+    ],
+    "disks": [
+      {
+        "name": "ST1000LM035-1RK172",
+        "type": "HDD",
+        "bus": "SATA",
+        "sizeGB": 931.5,
+        "health": "Healthy",
+        "system": true
+      }
+    ],
+    "smartPredictFailure": false,
+    "system": {
+      "name": "ST1000LM035-1RK172",
+      "type": "HDD",
+      "health": "Healthy",
+      "diskSizeGB": 931.5,
+      "predictFailure": false,
+      "sizeGB": 914.3,
+      "freeGB": 96.4,
+      "fileSystem": "NTFS"
+    }
+  },
+  "battery": {
+    "present": true,
+    "chargePct": 87,
+    "designCapacity": 41998,
+    "fullChargeCapacity": 23880,
+    "manufacturer": "SMP",
+    "chemistry": "LION"
+  },
+  "updates": {
+    "recent": [
+      {
+        "title": "2026-12 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems",
+        "date": "2026-12-10T20:41:00Z"
+      },
+      {
+        "title": "2026-12 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Windows 10 Version 22H2 for x64",
+        "date": "2026-12-10T20:12:00Z"
+      },
+      {
+        "title": "Windows 10 Consumer Extended Security Updates enrollment",
+        "date": "2026-12-10T18:20:00Z"
+      },
+      {
+        "title": "Windows Malicious Software Removal Tool x64 - v5.150",
+        "date": "2026-12-10T18:02:00Z"
+      },
+      {
+        "title": "2024-10 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems",
+        "date": "2024-10-09T03:12:00Z"
+      },
+      {
+        "title": "Windows Malicious Software Removal Tool x64 - v5.129",
+        "date": "2024-10-09T03:05:00Z"
+      }
+    ],
+    "lastInstalled": "2026-12-10T20:41:00Z",
+    "policyNoAutoUpdate": null,
+    "policyAUOptions": null,
+    "pausedUntil": null,
+    "serviceStartMode": "Manual",
+    "notificationLevel": 4,
+    "rebootPending": false,
+    "scanned": true,
+    "pending": []
+  },
+  "security": {
+    "antivirus": [
+      {
+        "name": "Windows Defender",
+        "enabled": true,
+        "upToDate": true,
+        "productState": 397568
+      }
+    ],
+    "defender": {
+      "serviceEnabled": true,
+      "antivirusEnabled": true,
+      "realtime": true,
+      "signatureAgeDays": 0,
+      "quickScanAgeDays": 0,
+      "fullScanAgeDays": 0,
+      "runningMode": "Normal",
+      "tamperProtected": true,
+      "puaProtection": 1
+    },
+    "smartScreen": "Warn",
+    "firewall": {
+      "profiles": {
+        "Domain": true,
+        "Private": true,
+        "Public": true
+      },
+      "products": [],
+      "enabled": true
+    },
+    "encryption": {
+      "method": "BitLocker",
+      "enabled": false,
+      "status": "Off"
+    },
+    "secureBoot": true,
+    "tpm": {
+      "present": true,
+      "version": "2.0",
+      "enabled": true,
+      "activated": true
+    },
+    "memoryIntegrity": false,
+    "uac": {
+      "enabled": true,
+      "consentPromptAdmin": 5,
+      "secureDesktop": 1
+    },
+    "autoLogin": {
+      "enabled": false,
+      "user": null,
+      "storedPassword": false
+    },
+    "remoteAccess": {
+      "rdp": false,
+      "remoteAssistance": true
+    },
+    "smb1": false,
+    "guestEnabled": false,
+    "adminMembers": [
+      "Administrator",
+      "Robin",
+      "Mike"
+    ]
+  },
+  "accounts": [
+    {
+      "name": "Robin",
+      "enabled": true,
+      "admin": true,
+      "lastLogon": "2026-12-10T15:40:00Z",
+      "profileLastUsed": "2026-12-10T21:01:00Z",
+      "passwordLastSet": "2019-02-01T10:00:00Z",
+      "passwordRequired": true,
+      "source": "MicrosoftAccount",
+      "builtin": false
+    },
+    {
+      "name": "Mike",
+      "enabled": true,
+      "admin": true,
+      "lastLogon": "2021-07-18T19:22:00Z",
+      "profileLastUsed": "2021-07-18T21:05:00Z",
+      "passwordLastSet": "2018-03-11T16:00:00Z",
+      "passwordRequired": true,
+      "source": "Local",
+      "builtin": false
+    }
+  ],
+  "software": {
+    "apps": [
+      {
+        "name": "Adobe Acrobat Reader DC",
+        "version": "23.006.20320",
+        "publisher": "Adobe",
+        "icon": null
+      },
+      {
+        "name": "Dell SupportAssist",
+        "version": "3.10.4.18",
+        "publisher": "Dell Inc.",
+        "icon": null
+      },
+      {
+        "name": "Google Chrome",
+        "version": "158.0.8127.109",
+        "publisher": "Google LLC",
+        "icon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAc7SURBVFhHnZZ7UFT3Fcf3n1TTaMBHkzZRWN4Ly7J3H0TlsU8FRYXof52mlZlOpzN9/NVOOiG+/ulMp60uIoiicFVoWs2kzTSZ6aSy7ArLwyYtUycB4rSuhWVXKOwSTRrZ349zOud37z5ATIy/mc98z/lx7/me8+PeuavRPOYK2o2ZMy5z46zTKs+6rKOzbmts1l2OMy4rEZtxWX2zTos84zYfomtX3v/EK1Jr1Ebc5c2qCZnBXacFZ5xWvOu0UCzyh3BY5IjdqF1Z77GXmNhp8ZCpMHEkzYRhxGGBiMMMEQfFZvq7UDVXsJsxbDMfW1n7Sxd1ftdpCaqTqIXNapxmoBK2K2YitpkgbDeJPYqniWpTMLLtMU9jxikZww5zcKWJYiSKgyiuxIqhzYTTNimp06TVkoLYM2GoSvryJmhyMk9OIFSBJlENlKLVqlG6WbWEoQRVRgKmqowQqlLyqcqyYGRb0epN0P982mYKiiNLTJEyoD1RWDQgDCRQjRJKewIynSLDhFaW4WRlGZBSE6u+JSGb5EmaKFPAiolAnUoUVidKTKYaGclIoJrhZMVy/lNhgMkdpZ5l5sbfN2jbf2xPmVRLomiaYdJk9iffx/tXe5CFpzGx4LOPEWbfQT66H/kNC7IRC5By0hEzEmzEDMSS2DcjDqc9D5Y3DsjVcgNOuE2JzhPHBZMVBhGHaivx/pWepGk4BuifiKN/guGtyFKqmcgbyD+wIxsxIR8xIRuWgI9IyEck4MOSkg9LuHRDUk7BKDdkmn93AIljv3ClHZcBxJHtMOBUTQUu3poQBn8PMvyh/CmWH1/A8mMqxxew3nMPfeNx9UQmkL9fhXzESMaKDlNMWoZsuAzYsCGGo8ZMjbGnoVHqeRlNPS8jqb/eKkxVgPTeH7pF4XO+B2g9tpDiaFqs0uF7oDQR7hZmfNigUpqmpciG9LAYKGnUSN31stTdgMbL9SB1N8Arv6rBO9tL8c52PRChA7WiIE1nORoTmFVNsbBs/4MgE/fwDw8BH9IjGypBvgpLQ8Wypuxyvc94WTSg0oDvHLRSAxjcpsf77/5JFNt78hM0HYmlOJqmiVjNf9B1X9yzFL4EbKgYeRpsUAd8SIecdFA3qjFc2h8ru7QfExgu7sedp/fghzYD3n6pBBZvjeNEmKN0JLYK0UcQw+nYEuKDELLBQkgSKAQ+WIgEIx0qiGoM8j40XNyHBnkfiFjNf/mjSrxdXgw0Sd9YHI2Ho6tzJLYij2LZ4Sj2qQ8kHyxAFshHTgwWIB9UNZCPLJAHmtKuvVgq78PSrr0gVFZ0W/sevFmlF0W8Y4toOBx9CDJK1/R975jaQCAPWSAX2EAu8EERI09Do++si+k760DQtRf1XXUotLMOfvqqDVg4hNPRJSx9ff4rMR7mCJ9+hDyQg2yA0AIPaNVcC2wgG1hAG9WUdNb9o+TCHlSow5LOOhHrFYUB/xUxSeOFe6h/fR71TfOKfgE1v1lQHsKZN1EYDWQRyAXZyPq3AsXx/q0+je78brn4/B5MsVs0oOvYDRR/791XRbG/3Y5jSdM8FjfNqzon4lSe2u8dW1SO//0dZIasfwsBqiIf2IJcxC/KmqKO2kZdx+6kISHyc7Wg66hF4tJN5VVs9X6GutfmUNc0p+hKmuawtfd/4trYZCew/hfJBFj/CwQm4Am9/sIhTbZsz9SdrY0VnavFdHRCa4Cwygdh/L//EoWvfbSIrl/HsOi1uWV89/wneOPfyoMXin6M0YESZNe/pfJNAlL6vIjRl6F8lgvP1jQXna3BQhU1hkRe2F4D1q6DcPHmH4UBrbFpLpohQtHUx4iu6frzDuTC7PkknNT/nKrfAObfLCe/hkXttdrC9l1IFKiaiJOc2QX5Z3aCo+cVfGv8PRxTT4TW1L27KP/zLfzO2z9H+wUbGShcV9W/WY03k7HI0Zex/JdRQau7ueDMTkyQ30a6C8k0v20nmdMe5Le5KceULufq2wXA/JsUU/8mjPs2Ahf5RmS+jUDK/Rsf/qWc7bFn5rW5g3mtSuG8Vjfmt7qF0p6qZLwsT+fb8kvAfBsIZP4NKNS3AXkyzgTWlxlc6Z1c2R67Nq/VRU2IgrmnXZh32kUKKmKP4tX27/z1OWR9GRDvexaYLwOZLwM4KeWC9cGHjn7loiZyW5xBUbTFiTktTiAoTpBDetolVMQtLvxZdxmyvvXIfM8qKlgHCusx7l0XRN+aLzZPLGoi55QzmHPKidpTDsg55RAq4hYnapuVOEFVewXeeW8TGSL3rUPW98xyvM8EP39c8/SV7bEf1zY7yPAR2Am4cDUXmfdp5H1fF8S9a4Fy1vc0Mu9aT/J9f5JFp5F10iZne+yY7bFD1gkbUJzlsYm8sm07maisQda7BuPeNTF2bW3z5395gqkftegt2frb6sasE7aLWSdtvq0nqmNZJ2145c0tyLxPRXnv10aXrq2VF3ufavwqE/8f5p1Wq3Xb1VAAAAAASUVORK5CYII="
+      },
+      {
+        "name": "iTunes",
+        "version": "12.12.10.1",
+        "publisher": "Apple Inc.",
+        "icon": null
+      },
+      {
+        "name": "Malwarebytes version 5.2.10.204",
+        "version": "5.2.10.204",
+        "publisher": "Malwarebytes"
+      },
+      {
+        "name": "Microsoft Edge",
+        "version": "158.0.3912.48",
+        "publisher": "Microsoft Corporation",
+        "icon": "data:image/png;base64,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"
+      },
+      {
+        "name": "Microsoft Office Home and Student 2016 - en-us",
+        "version": "16.0.5478.1000",
+        "publisher": "Microsoft Corporation",
+        "icon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABLSURBVFhH7c7BDQAQEETRpRQVKUkxmqApiQbGhYubPcqf5F8nz2ZO8mZ7pQd5s/v0JQAAAAAAAOAPAIt1yNv5UIvyBgAAAAAAAABYOW+3I62/M3sAAAAASUVORK5CYII="
+      },
+      {
+        "name": "Microsoft OneDrive",
+        "version": "25.180.0914.0001",
+        "publisher": "Microsoft Corporation",
+        "icon": null
+      },
+      {
+        "name": "Realtek High Definition Audio Driver",
+        "version": "6.0.1.7541",
+        "publisher": "Realtek Semiconductor Corp.",
+        "icon": null
+      },
+      {
+        "name": "Spotify",
+        "version": "1.2.80.300",
+        "publisher": "Spotify AB",
+        "icon": null
+      },
+      {
+        "name": "uTorrent",
+        "version": "3.6.0.46884",
+        "publisher": "BitTorrent Inc.",
+        "scope": "user",
+        "icon": null
+      },
+      {
+        "name": "WinRAR 7.30 (64-bit)",
+        "version": "7.30.0",
+        "publisher": "win.rar GmbH",
+        "icon": "data:image/png;base64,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"
+      },
+      {
+        "name": "Zoom Workplace",
+        "version": "7.2.51704",
+        "publisher": "Zoom Video Communications, Inc.",
+        "icon": null
+      }
+    ],
+    "browsers": [
+      {
+        "name": "Google Chrome",
+        "version": "158.0.8127.109",
+        "channel": null,
+        "icon": "data:image/png;base64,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"
+      },
+      {
+        "name": "Microsoft Edge",
+        "version": "158.0.3912.48",
+        "channel": null,
+        "icon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAjrSURBVFhHpZZ5UJNnHsfjBUhuFafuPzs7nbF15QgEE9SUWnFFuZNwCJYChdq11qkVFhARRUQEOV0QwdDtdqru1lV2VdB6wJuLBMIRyEEgAS/wrI1ux1RtN9+dN5GqAbu2+515JjOZeZ/v5/f9/d7nfSiUV5S/9F6CP3GT4EjHrX7SK/CTjcBXZoafwgQ/pR7+Ki04qj5bYKfaEtilkiztufRb1z1+lQLb70u47VZbgPQbcKTj4EivgwTwkVngIxuGr3wQvgo9/Dr64a/qQWCnGkHdUgj6LtiD+89aVulPCVz3fCXx220CHvHQGkg8AFd6DwHSO+BIx+AnvQpf6WX4SEmAQXjLjPBRDMBX2Q+OqhsBag2W9kgh0J7HioHTWGU4ibXDR/pEo5JXT4RHfF/Ca39od5gT3yKAuAN/6S1wpDec1Ust8HaYOwG85QPwUfSBo9KA26kCr1uGpb2XHAChg8ew1nQE0SMNtqSxvQmuXpPEb38k4REPsYT4DiRAIGF1VO8vveFIwFG9bBiLSWPHMmCxjAToh6+yB/7qLvA0ZAJfPwU4imhLI2JGG5A0tteeNFb0cogg4nEJn3gMHmEDCRFI3AeX+AYB0tsOAF+Zs/feMpOjetJ4sUyH38v6sVhOAvTCr0ODwE4ZBH3nsFJ3EqHGLxFtaUD81QqsHy9Gyo0d9rTbOZPngt/+RMBvf2TnE48cAEuIf2MJ8QD+jt7fgL90HL6O4RvCYpn+J2PX5aPogV9HJ4K6LyBYexoh+uOIGG6A+HIlkq4XIe12HjLuZtpc/Sl84rGVTzwBj/j+KcB3CGizYtGpa1h0ehSLTo/gzTPD8JGZHfG7Gk8sb0UvOCo1lvWcQ7D2XwjRkQCNEI+WIfFaMdJuZuKDO5ux6dt0yTPz9h8kpPlE9QuPXYFX4XkwM5vBym0BO+8c5uS1Yk7eGczNacZrJa14/R89k8ydAOSrSIDX1YblvS1YpT+CMFMj4i8XIfFqPlLHP0XGrY+w6W6y/TmAJ7Yg4gm8/3kPrLzzoOecByOfAHOnEqwiFdjFnZhTrMbc4g7MK5JhXmEb5hWcxWtFrVjYonVpgQacDgWCNGcQ3PsVQvo/R/hgDaKGyrDuyjakjG1G+o0N+OPtZGy+K5ZQ+NIfE4KIH7DwyDg8M78Gbbsc9F1dYOzRgrlPB1aZAexyA+aUGzC3wgCvigF47e+F1z4VvIra4JV/Gq+fcKbhLe+Fr0IJTocSS1StWN5zEiu1TYgYrILIvAsJozlIurwF749vwIe3krHxTvxNyrKLNu2i43cxO6sNnvlqUAv7QC82gFFqArNsCKyKYbArzZhTbcbcajPm1Zgxr9qE+VUGzN/fjfnFMnjtaMEbrWr4yhXgKNoQoDyLoM7jeKv7C6zsq0eEoRhC03bEmz/Fe1cykHY9FRnjifjwhggU7un7/6EXdMEjXwPPwgFQiwdBKxkCvdQMxn4zmOUWsCotYFeNYE71CObWjGBezRAWHDBa5tcMlnpV9mV7FSvVC0ovwpsgAS4iQNmCpeov8ZamCe/01CHSUASRKQ/x5q1YP7oBqVdTkX4tzgnw5t/uwH17Dzx2DmB2kRGexUOg7h0Cdd/wixAVTghWfgd+t6W55qcBeiqvPdLUhc2XwFWcAE95DEEdf0WwphEh3WWIGMhFlD4XsaaP8e5IKlKurHcAfDAmBMWrahhu+f1w32WER5EJs/eYHBCeTyFopcOglzkhmNkEqGtL1a7mE3rj83NPuLKj4CmPYpnqMILV5VipKUOYNgdRuiyIjJuQaEpCsiUOaZdFyLgaBQq73IxZBQa47TTCvdAEj91OiNmuELlKUMNKQYs+kO1qPCHu38/puLIvwJfXYbmyAm93lmF1Vw5CNVmI1G6EUJeOOEMy3jXH4j1zJDIuh9opM/P1mFlgwKydg3DbNQj3wkEHhMfzEHuMoEZVghZdA7roUKar8YQCCElJoKwJfHktliv34+2O3QhRZSFUswmRvakQ6VKQYIxHokmE5KE1SDWHWCgztusxc4cRMwuMkyHIlpAQm1pBjawETVQPurix1NV4Qty26ptLpHVYJt+HZfK9eEeZiVXqTIR2bUR4Vwqi+5Ih0sYh0RiJRMNaJJtWCSjTtxswI98wJYT7UwhP8UHQYmpBjz0MWlyTxdWYFLe9VsBtqwKfKEMQUQSBvAArFFsRovwIoaoUJ0C3CKLeKMRqw5BkWE04Hpy+zWB9GYQbmUReDzwjK0ATHQI9rgn0+CY7SzT5chFwqayZ21YBXttuLCMKICC2YoX8Y4Qo0rG6IwVhnesQpRFC1BcJsTbMaU5qWq6emJ5nwATEDNckstWgRlWDJm4EPf4z0OP/Anps080X3J+Kd3FXH//STvvStmwIiEyskG9EiOJ9/EGRhDCVEOFqoTW6K3LLi0/l6hKmbTNgEsQOEsIIj40toEYfcMTvMCdX3GckRPOLGz3T8oubtwjaP5EEE+nESul6YpVsnWSNPG7yHWBC07bpbSTEtOch8p0QblkqUGP+PBmAbIf48JTz8MuVqyuZtk0Px3KBmJWtATW6BrQpABixh8EQNdrowkMusb5c7IjyBFbY/kkzRKHk6K0UFwgniBFUYS1o4oZnM/A8gLgRDFEDGMJDNoawvpkRXTfpzseIqEpghVdKWOEVVnZ4Bdhh5VMkl6MXUHJ19qkg3DNOgSY8CHqcxAkxFYDoEJjCejBjDoIZUwdmdC1YUQfAiqoBK7IarIgqsCIqwQ4vt7PXlL9kHnJ1JZRcPVwhZuT0giquBy220dn7/wOAFV5R4mr7onL0kkkQeQa4bTwPmrDOOYyxJMSvAAivfHYP/Fk5ktDZSZDnITzSTjhbQZ4JsRIwYhtfEaDKzgyv+h+Vu4qcCXIwXSAcScTUkR8lMMSksdOcIaqfGiCyxsqOqH5Jz19FzrmwOV9TJ8SM7F7MTjsJekwtGMKDYMQcdPw6jevAJP+PqrUxI2t+YdU/J/LEzNUT03IN1olTc2beANz+1AnPTRdA/aQd7EzixwVZlx78Jv2rl36yXfVfkG43ui/0lPwAAAAASUVORK5CYII="
+      }
+    ],
+    "startup": [
+      {
+        "name": "OneDrive",
+        "command": "\"C:\\Users\\Robin\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe\" /background",
+        "location": "HKU\\S-1-5-21\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+      },
+      {
+        "name": "Spotify",
+        "command": "\"C:\\Users\\Robin\\AppData\\Roaming\\Spotify\\Spotify.exe\" --autostart",
+        "location": "HKU\\S-1-5-21\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+      }
+    ],
+    "extensions": [
+      {
+        "browser": "Google Chrome",
+        "user": "Robin",
+        "profile": "Default",
+        "id": "ghbmnnjooekpmoecnnnilnnbdlolhkhi",
+        "name": "Google Docs Offline",
+        "version": "1.97.1",
+        "enabled": true,
+        "overrides": [],
+        "icon": null
+      },
+      {
+        "browser": "Google Chrome",
+        "user": "Robin",
+        "profile": "Default",
+        "id": "kbfnbcaeplbcioakkpcpgfkobkghlhen",
+        "name": "Grammarly: AI Writing Assistant",
+        "version": "14.1210.0",
+        "enabled": true,
+        "overrides": [],
+        "icon": null
+      },
+      {
+        "browser": "Google Chrome",
+        "user": "Mike",
+        "profile": "Default",
+        "id": "couponstodayxxxxxxxxxxxxxxxxxxxx",
+        "name": "Coupons Today",
+        "version": "2.0.7",
+        "enabled": false,
+        "overrides": [],
+        "icon": null
+      }
+    ],
+    "browserProfiles": [
+      {
+        "browser": "Google Chrome",
+        "user": "Robin",
+        "profile": "Default",
+        "notifications": [
+          "mail.google.com"
+        ],
+        "search": null,
+        "searchHost": null
+      },
+      {
+        "browser": "Microsoft Edge",
+        "user": "Robin",
+        "profile": "Default",
+        "notifications": [],
+        "search": null,
+        "searchHost": null
+      },
+      {
+        "browser": "Google Chrome",
+        "user": "Mike",
+        "profile": "Default",
+        "notifications": [],
+        "search": null,
+        "searchHost": null
+      }
+    ],
+    "appUpdates": {
+      "tool": "winget",
+      "checked": true,
+      "reason": null,
+      "detail": null,
+      "list": [
+        {
+          "name": "Adobe Acrobat Reader DC (64-bit)",
+          "id": "Adobe.Acrobat.Reader.64-bit",
+          "version": "23.006.20320",
+          "available": "25.001.20937"
+        },
+        {
+          "name": "iTunes",
+          "id": "Apple.iTunes",
+          "version": "12.12.10.1",
+          "available": "12.13.9.1"
+        },
+        {
+          "name": "WinRAR 7.30 (64-bit)",
+          "id": "RARLab.WinRAR",
+          "version": "7.30.0",
+          "available": "7.31.0"
+        }
+      ]
+    }
+  },
+  "backup": {
+    "oneDriveSignedIn": true,
+    "oneDriveFolderBackup": true,
+    "fileHistoryConfigured": false,
+    "restorePoints": {
+      "count": 1,
+      "latest": "2026-12-10T16:13:00Z"
+    }
+  },
+  "win11": {
+    "indicators": [
+      {
+        "key": "GE24H2",
+        "upgEx": "Red",
+        "redReason": "CpuFms"
+      },
+      {
+        "key": "GE25H2",
+        "upgEx": "Red",
+        "redReason": "CpuFms"
+      }
+    ]
+  },
+  "errors": [],
+  "network": {
+    "proxy": {
+      "enabled": false,
+      "server": null,
+      "autoConfigUrl": null
+    },
+    "hosts": {
+      "total": 0,
+      "entries": []
+    },
+    "active": "Wi-Fi",
+    "wifi": {
+      "ssid": "LeeFamily",
+      "security": "WPA2-Personal",
+      "cipher": "CCMP",
+      "signal": 38,
+      "rssi": null,
+      "noise": null,
+      "channel": "6",
+      "band": "2.4 GHz",
+      "phy": "802.11n",
+      "rateMbps": 65
+    },
+    "dns": {
+      "servers": [
+        "192.168.1.1"
+      ],
+      "manual": []
+    },
+    "shares": []
+  }
+}

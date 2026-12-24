@@ -1,0 +1,8 @@
+node_modules/
+
+# The contact shown in the apps' "Need a hand?" box: never in git.
+QAC helper.json
+
+# Built installers (tools\qac-build\build.ps1 -Out Release) and local tool settings: never in git.
+/Release/
+.claude/

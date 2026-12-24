@@ -1,0 +1,730 @@
+{
+ "note": "Generated from apps/core/app/kb.js by tools/make-rules.js. Do not edit by hand.",
+ "pups": [
+  {
+   "name": "MacKeeper",
+   "re": "mackeeper"
+  },
+  {
+   "name": "Advanced Mac Cleaner",
+   "re": "advanced mac cleaner"
+  },
+  {
+   "name": "Mac Auto Fixer",
+   "re": "mac auto fixer"
+  },
+  {
+   "name": "Mac Cleanup Pro",
+   "re": "mac cleanup pro"
+  },
+  {
+   "name": "Smart Mac Booster",
+   "re": "smart mac booster"
+  },
+  {
+   "name": "MacBooster",
+   "re": "macbooster"
+  },
+  {
+   "name": "Mac Mechanic",
+   "re": "mac mechanic"
+  },
+  {
+   "name": "Advanced Mac Tuneup",
+   "re": "mac tuneup"
+  },
+  {
+   "name": "Mac Tonic",
+   "re": "mac tonic"
+  },
+  {
+   "name": "Mac Speedup Pro",
+   "re": "mac speedup"
+  },
+  {
+   "name": "Genieo",
+   "re": "genieo"
+  },
+  {
+   "name": "Reimage",
+   "re": "reimage"
+  },
+  {
+   "name": "Restoro",
+   "re": "restoro"
+  },
+  {
+   "name": "PC Optimizer",
+   "re": "pc optimizer"
+  },
+  {
+   "name": "Driver Booster",
+   "re": "driver booster"
+  },
+  {
+   "name": "Advanced SystemCare",
+   "re": "advanced systemcare"
+  },
+  {
+   "name": "Driver Support",
+   "re": "^driver support"
+  },
+  {
+   "name": "DriverFix",
+   "re": "driverfix"
+  },
+  {
+   "name": "Driver updater",
+   "re": "driver ?updater|driver tonic|driver easy|drivermax"
+  },
+  {
+   "name": "Segurazo / SAntivirus",
+   "re": "segurazo|santivirus"
+  },
+  {
+   "name": "Wave Browser",
+   "re": "wave browser"
+  },
+  {
+   "name": "WebNavigator",
+   "re": "webnavigator"
+  },
+  {
+   "name": "OneLaunch",
+   "re": "onelaunch"
+  },
+  {
+   "name": "Shift Browser",
+   "re": "shift browser"
+  },
+  {
+   "name": "Search Protect",
+   "re": "search protect"
+  },
+  {
+   "name": "Ask Toolbar",
+   "re": "ask toolbar"
+  },
+  {
+   "name": "Babylon",
+   "re": "babylon"
+  },
+  {
+   "name": "ByteFence",
+   "re": "bytefence"
+  },
+  {
+   "name": "Total PC Cleaner",
+   "re": "total pc cleaner"
+  },
+  {
+   "name": "PC Accelerate",
+   "re": "pc accelerate"
+  },
+  {
+   "name": "MyPC Backup",
+   "re": "mypc backup"
+  },
+  {
+   "name": "SlimCleaner",
+   "re": "slimcleaner"
+  },
+  {
+   "name": "PC Cleaner Pro",
+   "re": "pc cleaner pro"
+  },
+  {
+   "name": "Bonzi",
+   "re": "bonzi"
+  },
+  {
+   "name": "McAfee WebAdvisor",
+   "re": "webadvisor"
+  },
+  {
+   "name": "Hola VPN",
+   "re": "^hola"
+  },
+  {
+   "name": "PC App Store",
+   "re": "pc app store"
+  },
+  {
+   "name": "Iobit Uninstaller",
+   "re": "iobit"
+  },
+  {
+   "name": "Fortect",
+   "re": "fortect"
+  },
+  {
+   "name": "Outbyte",
+   "re": "outbyte"
+  },
+  {
+   "name": "SpyHunter",
+   "re": "spyhunter"
+  },
+  {
+   "name": "PC Protect",
+   "re": "pc ?protect"
+  },
+  {
+   "name": "OneStart",
+   "re": "onestart"
+  },
+  {
+   "name": "PDF Spark / PDF Hub",
+   "re": "pdf ?(spark|hub)"
+  },
+  {
+   "name": "Manual Finder",
+   "re": "manual finder"
+  },
+  {
+   "name": "Conduit / Mindspark toolbars",
+   "re": "conduit|mindspark|mywebsearch"
+  }
+ ],
+ "remoteTools": [
+  {
+   "name": "TeamViewer",
+   "re": "teamviewer"
+  },
+  {
+   "name": "AnyDesk",
+   "re": "anydesk"
+  },
+  {
+   "name": "LogMeIn",
+   "re": "logmein(?!.hamachi)"
+  },
+  {
+   "name": "GoTo Resolve / GoToAssist",
+   "re": "goto ?resolve|gotoassist"
+  },
+  {
+   "name": "UltraViewer",
+   "re": "ultraviewer"
+  },
+  {
+   "name": "ScreenConnect",
+   "re": "screenconnect|connectwise control"
+  },
+  {
+   "name": "Splashtop",
+   "re": "splashtop(?!.wired)"
+  },
+  {
+   "name": "RustDesk",
+   "re": "rustdesk"
+  },
+  {
+   "name": "Supremo",
+   "re": "^supremo"
+  },
+  {
+   "name": "Ammyy Admin",
+   "re": "ammyy"
+  },
+  {
+   "name": "RemotePC",
+   "re": "remotepc"
+  },
+  {
+   "name": "Zoho Assist",
+   "re": "zoho assist"
+  },
+  {
+   "name": "Chrome Remote Desktop",
+   "re": "chrome remote desktop"
+  },
+  {
+   "name": "VNC",
+   "re": "realvnc|tightvnc|ultravnc|tigervnc|vnc (server|viewer|connect)"
+  },
+  {
+   "name": "AeroAdmin",
+   "re": "aeroadmin"
+  },
+  {
+   "name": "DWService",
+   "re": "dwagent|dwservice"
+  },
+  {
+   "name": "HopToDesk",
+   "re": "hoptodesk"
+  },
+  {
+   "name": "Iperius Remote",
+   "re": "iperius remote"
+  },
+  {
+   "name": "BeyondTrust / Bomgar",
+   "re": "bomgar|beyondtrust remote"
+  },
+  {
+   "name": "Atera",
+   "re": "^atera"
+  },
+  {
+   "name": "NinjaOne",
+   "re": "ninjarmm|ninjaone"
+  },
+  {
+   "name": "Action1",
+   "re": "action1"
+  },
+  {
+   "name": "Getscreen.me",
+   "re": "getscreen"
+  },
+  {
+   "name": "Remote Utilities",
+   "re": "remote utilities"
+  },
+  {
+   "name": "Microsoft Quick Assist",
+   "re": "quick assist"
+  }
+ ],
+ "oldSoftware": [
+  {
+   "name": "Adobe Flash Player",
+   "re": "flash player",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "discontinued in 2020 and no longer safe"
+  },
+  {
+   "name": "QuickTime for Windows",
+   "re": "^quicktime",
+   "platform": "windows",
+   "minVersion": null,
+   "update": false,
+   "why": "abandoned by Apple in 2016 with unfixed security holes"
+  },
+  {
+   "name": "Microsoft Silverlight",
+   "re": "silverlight",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2021"
+  },
+  {
+   "name": "Adobe Shockwave Player",
+   "re": "shockwave",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "discontinued in 2019"
+  },
+  {
+   "name": "Old Java runtime",
+   "re": "^java(\\(tm\\))? ?(6|7)\\b|^j2se",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "Java 6 and 7 stopped getting fixes years ago"
+  },
+  {
+   "name": "Python 2",
+   "re": "^python 2\\.",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in January 2020"
+  },
+  {
+   "name": "Skype (classic)",
+   "re": "^skype(\\(tm\\)|\\u2122)?( version| \\d|$)",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "Microsoft shut Skype down in May 2025"
+  },
+  {
+   "name": "Teams Machine-Wide Installer",
+   "re": "^teams machine-wide installer$",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "Microsoft retired the old Teams in 2025. This only installs the old Teams; the new Teams does not need it"
+  },
+  {
+   "name": "Microsoft Teams classic",
+   "re": "^microsoft teams( classic)?$",
+   "platform": null,
+   "minVersion": "2",
+   "update": false,
+   "why": "Microsoft retired the old Teams in 2025. The new Teams is a separate app"
+  },
+  {
+   "name": "Microsoft Office 2003 or older",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b(97|2000|xp|2003)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended years ago, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
+  },
+  {
+   "name": "Microsoft Office 2007",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2007\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2017, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
+  },
+  {
+   "name": "Microsoft Office 2010",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2010\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2020, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
+  },
+  {
+   "name": "Microsoft Office 2013",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2013\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in April 2023, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
+  },
+  {
+   "name": "Microsoft Office 2016",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2016\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
+  },
+  {
+   "name": "Microsoft Office 2019",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2019\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2025, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
+  },
+  {
+   "name": "Microsoft Office 2021",
+   "re": "^microsoft office\\b(?!.*\\b(interop|proofing|database engine|web components|runtime|viewer)\\b).*\\b2021\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support ended in October 2026, so it gets no more security fixes. It still works; a newer Office or Microsoft 365 is safer"
+  },
+  {
+   "name": "Microsoft Office 2011 for Mac",
+   "re": "^microsoft (word|excel|powerpoint|outlook)$",
+   "platform": "macos",
+   "minVersion": "15",
+   "update": false,
+   "why": "support ended in 2017, so it gets no more security fixes. It opens only on macOS 10.14 and older; a newer Office or Microsoft 365 is safer"
+  },
+  {
+   "name": "Microsoft Office 2016 for Mac",
+   "re": "^microsoft (word|excel|powerpoint|outlook)$",
+   "platform": "macos",
+   "minVersion": "16.17",
+   "update": false,
+   "why": "support ended in October 2020, so it gets no more security fixes; a newer Office or Microsoft 365 is safer",
+   "fromVersion": "15"
+  },
+  {
+   "name": "Older Microsoft Visio",
+   "re": "^microsoft visio\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Project",
+   "re": "^microsoft project\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Word",
+   "re": "^microsoft word\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Excel",
+   "re": "^microsoft excel\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft PowerPoint",
+   "re": "^microsoft powerpoint\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Outlook",
+   "re": "^microsoft outlook\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Older Microsoft Access",
+   "re": "^microsoft access\\b(?!.*\\b(viewer|runtime|database engine|mui)\\b).*\\b(2000|2002|2003|2007|2010|2013|2016|2019|2021)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "this version gets no more security fixes. It still works; a newer one is safer"
+  },
+  {
+   "name": "Microsoft Publisher",
+   "re": "^microsoft publisher\\b(?!.*\\bmui\\b)",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "Microsoft ended Publisher in October 2026, so it gets no more security fixes. It still works; before you stop using it, save your files as PDF or Word"
+  },
+  {
+   "name": "Adobe Reader (old)",
+   "re": "^adobe reader$|^adobe (acrobat )?reader ([5-9]|1[01]|xi?|2015|2017|2020)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "no longer supported; replace it with the current Acrobat Reader, which is free"
+  },
+  {
+   "name": "Adobe Acrobat (old)",
+   "re": "^adobe acrobat ([5-9]|xi?|2015|2017|2020)\\b",
+   "platform": null,
+   "minVersion": null,
+   "update": false,
+   "why": "support has ended, so it gets no more security fixes. It still works; a newer Acrobat, or the free Acrobat Reader, is safer"
+  },
+  {
+   "name": "Adobe Acrobat XI or older",
+   "re": "^adobe acrobat pro$",
+   "platform": "macos",
+   "minVersion": "12",
+   "update": false,
+   "why": "support has ended, so it gets no more security fixes. It opens only on macOS 10.14 and older; a newer Acrobat, or the free Acrobat Reader, is safer"
+  },
+  {
+   "name": "Adobe Acrobat 2020 or older",
+   "re": "^adobe acrobat$",
+   "platform": "macos",
+   "minVersion": "21",
+   "update": false,
+   "why": "support has ended, so it gets no more security fixes; a newer Acrobat, or the free Acrobat Reader, is safer"
+  },
+  {
+   "name": "WinRAR (old version)",
+   "re": "^winrar",
+   "platform": null,
+   "minVersion": "7.30",
+   "update": true,
+   "why": "older versions have known security holes"
+  },
+  {
+   "name": "7-Zip (old version)",
+   "re": "^7-zip",
+   "platform": null,
+   "minVersion": "26.06",
+   "update": true,
+   "why": "older versions have known security holes"
+  }
+ ],
+ "appFlags": [
+  {
+   "label": "Cleaner or speed-up program",
+   "re": "^(?!(dell (precision )?optimizer|hp connection optimizer|razer cortex|registry explorer)\\b).*?(ccleaner|\\b(cleaner|clean ?up|optimi[sz]er|booster|speed ?up|tune ?up|fixer|registry|pc repair)\\b)",
+   "verdict": "remove",
+   "why": "a cleaner or speed-up program. The computer already does this by itself, and some of them push paid upgrades"
+  },
+  {
+   "label": "Driver updater",
+   "re": "driver ?(updater|booster|fix|support|easy|genius|reviver|tonic|max|talent)",
+   "verdict": "remove",
+   "why": "a driver updater from another company. Windows Update and your PC maker's own program already do this"
+  },
+  {
+   "label": "Toolbar or search changer",
+   "re": "^(?!everythingtoolbar\\b).*?(toolbar|search ?(protect|manager|assistant|bar|helper)|new ?tab)",
+   "verdict": "remove",
+   "why": "changes the web browser's search or home page to show ads"
+  },
+  {
+   "label": "Shopping add-on",
+   "re": "coupon|shopping ?(assistant|helper)|price ?(comparison|checker|alert)|deals? ?finder",
+   "verdict": "remove",
+   "why": "shows ads and tracks shopping"
+  },
+  {
+   "label": "Crypto miner",
+   "re": "\\bminer\\b|nicehash|xmrig|crypto ?tab",
+   "verdict": "remove",
+   "why": "uses the computer to make cryptocurrency, which slows it down and wears it out"
+  },
+  {
+   "label": "Free VPN",
+   "re": "free ?vpn|betternet|urban ?vpn|touch ?vpn|hotspot shield",
+   "verdict": "ask",
+   "why": "some free VPN services sell what you do online"
+  },
+  {
+   "label": "File-sharing (torrent) program",
+   "re": "torrent|vuze|frostwire|limewire|bitcomet",
+   "verdict": "ask",
+   "why": "file-sharing programs often come with adware, and files from them can carry viruses"
+  },
+  {
+   "label": "Mac cleaner",
+   "re": "cleanmymac|^onyx$",
+   "verdict": "ask",
+   "why": "not needed: macOS keeps itself tidy"
+  },
+  {
+   "label": "Extra that came with the computer",
+   "re": "wildtangent|booking\\.com|amazon assistant|dropbox (promotion|offer)",
+   "verdict": "ask",
+   "why": "a trial or extra that came with the computer and is not needed"
+  }
+ ],
+ "browserLimits": {
+  "macos": {
+   "Google Chrome": [
+    [
+     "10.8",
+     "49"
+    ],
+    [
+     "10.9",
+     "65"
+    ],
+    [
+     "10.10",
+     "87"
+    ],
+    [
+     "10.12",
+     "103"
+    ],
+    [
+     "10.14",
+     "116"
+    ],
+    [
+     "10.15",
+     "128"
+    ],
+    [
+     "11",
+     "138"
+    ],
+    [
+     "12",
+     "150"
+    ]
+   ],
+   "Microsoft Edge": [
+    [
+     "10.11",
+     null
+    ],
+    [
+     "10.14",
+     "116",
+     true
+    ],
+    [
+     "10.15",
+     "128"
+    ],
+    [
+     "11",
+     "138"
+    ],
+    [
+     "12",
+     "150"
+    ]
+   ],
+   "Mozilla Firefox": [
+    [
+     "10.8",
+     "45 ESR"
+    ],
+    [
+     "10.11",
+     "78 ESR"
+    ],
+    [
+     "10.14",
+     "115 ESR",
+     false,
+     {
+      "esr": "115",
+      "until": "2027-03",
+      "approx": true
+     }
+    ]
+   ]
+  },
+  "windows": {
+   "Google Chrome": [
+    [
+     6002,
+     "49"
+    ],
+    [
+     9600,
+     "109"
+    ]
+   ],
+   "Microsoft Edge": [
+    [
+     6002,
+     null
+    ],
+    [
+     9600,
+     "109"
+    ]
+   ],
+   "Mozilla Firefox": [
+    [
+     6002,
+     "52 ESR"
+    ],
+    [
+     9600,
+     "115 ESR",
+     false,
+     {
+      "esr": "115",
+      "until": "2027-03",
+      "approx": true
+     }
+    ]
+   ]
+  }
+ },
+ "chromiumBrowsers": [
+  "Brave",
+  "Opera",
+  "Vivaldi"
+ ]
+}

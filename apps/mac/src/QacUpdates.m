@@ -9,11 +9,26 @@ static BOOL Truthy(id v) { return v && v != [NSNull null] && [v respondsToSelect
 static BOOL HasUpdate(NSDictionary *r) { return Truthy(r[@"canUpdate"]) || Truthy(r[@"newer"]); }
 static double NowSecs(void) { return [[NSDate date] timeIntervalSince1970]; }
 
+static BOOL Kind(NSDictionary *r, NSString *key, NSString *is) { return [Str(r[key]) isEqualToString:is]; }
+static NSDictionary *Maker(NSDictionary *r) { return [r[@"maker"] isKindOfClass:[NSDictionary class]] ? r[@"maker"] : nil; }
+// A newer version that cannot be put in place here (none of its downloads is known, or this account may not change the
+// app): the app updates itself, and a button shows it in the Finder, to be opened there.
+static BOOL UpdatesItself(NSDictionary *r) { return !Truthy(r[@"canUpdate"]) && (Truthy(r[@"newer"]) || Truthy(r[@"unsure"])) && Str(r[@"path"]).length; }
+// Whether macOS asks for the Mac's password for what is chosen: a maker's installer package, or what starts a program
+// with the Mac for everyone.
+static BOOL AsksPassword(NSDictionary *r) {
+  if (Kind(r, @"action", @"update")) return Kind(r, @"updater", @"maker") && (Truthy(r[@"asksAdmin"]) || [Str(Maker(r)[@"kind"]) isEqualToString:@"pkg"]);
+  if (Kind(r, @"action", @"remove") && [r[@"starts"] isKindOfClass:[NSArray class]]) for (id x in r[@"starts"]) if ([Str(x) hasPrefix:@"/Library/"]) return YES;
+  return NO;
+}
+
+// Update, Remove and Keep, as on Windows. An app that is not to be suggested again is kept: that is in the row's own
+// menu ("Don't suggest it again").
 static NSArray *OptionsFor(NSDictionary *r) {
   NSMutableArray *o = [NSMutableArray array];
   if (Truthy(r[@"canUpdate"])) [o addObject:@[@"update", @"Update"]];
   if (Truthy(r[@"canRemove"])) [o addObject:@[@"remove", @"Remove"]];
-  if (o.count || Truthy(r[@"suggested"]) || Truthy(r[@"ignored"])) { [o addObject:@[@"keep", @"Keep"]]; [o addObject:@[@"ignore", @"Ignore"]]; }
+  if (o.count || Truthy(r[@"suggested"]) || Truthy(r[@"ignored"])) [o addObject:@[@"keep", @"Keep"]];
   return o;
 }
 
@@ -33,7 +48,9 @@ static NSString *MetaText(NSDictionary *r) {
   if (Str(r[@"available"]).length && HasUpdate(r)) [p addObject:[NSString stringWithFormat:@"%@%@", Str(r[@"version"]).length ? [NSString stringWithFormat:@"Version %@ to ", Str(r[@"version"])] : @"Version ", Str(r[@"available"])]];
   else if (Str(r[@"version"]).length) [p addObject:[@"Version " stringByAppendingString:Str(r[@"version"])]];
   if (Str(r[@"why"]).length) [p addObject:Str(r[@"why"])];
-  if (Truthy(r[@"canUpdate"])) [p addObject:[Str(r[@"updater"]) isEqualToString:@"msupdate"] ? @"with Microsoft AutoUpdate" : @"with Homebrew"];
+  if (Truthy(r[@"canUpdate"])) [p addObject:Kind(r, @"updater", @"msupdate") ? @"with Microsoft AutoUpdate" : !Kind(r, @"updater", @"maker") ? @"with Homebrew"
+    : Truthy(r[@"asksAdmin"]) ? @"from its maker's website; macOS asks for an administrator's name and password"
+    : [Str(Maker(r)[@"kind"]) isEqualToString:@"pkg"] ? @"from its maker's website; macOS asks for the Mac's password" : @"from its maker's website"];
   else if (Str(r[@"how"]).length) [p addObject:Str(r[@"how"])];
   return [p componentsJoinedByString:@" \u00B7 "];
 }
@@ -203,13 +220,14 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
 
 - (BOOL)brewInstallOn { return Truthy(self.D[@"brew"][@"canInstall"]) && [self.sysOn[@"brew"] boolValue]; }
 
-// Apps Homebrew can update only once it is installed in this run: they can be updated while
-// "Install Homebrew" is on. Turned off, an app chosen for updating is kept; turned back on, it is
-// chosen again.
+// Apps Homebrew can update only once it is installed in this run. With "Install Homebrew" off, an app is updated with
+// its maker's own download instead; one without such a download cannot be updated here then: if it was chosen for updating it
+// is kept, and turned back on, it is chosen again.
 - (void)applyBrewChoice {
   BOOL on = [self brewInstallOn];
   for (NSMutableDictionary *r in self.programs) {
     if (![r isKindOfClass:[NSMutableDictionary class]] || !Truthy(r[@"needsBrew"])) continue;
+    if (Maker(r)) { r[@"updater"] = on ? @"brew" : @"maker"; continue; }
     if (on) {
       r[@"canUpdate"] = @YES;
       // Back to Update only if it was Update before the switch went off and nothing else was chosen since.
@@ -302,7 +320,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   if (Truthy(D[@"brew"][@"canInstall"])) {
     NSInteger n = 0;
     for (NSDictionary *r in self.programs) if (Truthy(r[@"needsBrew"])) n++;
-    NSString *note = n > 0 ? [NSString stringWithFormat:@"With it, %@ below can be updated here, now and each time you open Updates.", QPlural(n, @"app", @"apps")]
+    NSString *note = n > 0 ? [NSString stringWithFormat:@"It then updates %@ below, now and each time you open Updates. Turned off, each new version comes from its maker's website.", QPlural(n, @"app", @"apps")]
       : @"The Updates page uses it to update the apps it installs.";
     QCard *c3 = [self sysCard:y key:@"brew" title:@"Install Homebrew"
       desc:@"Homebrew is a free program that installs and updates apps. It is made by volunteers, not by Apple or by Guard & Guide. This downloads its newest version (about 150 MB) and installs it. macOS asks for the Mac's password." notes:@[@[note]]];
@@ -392,9 +410,36 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   NSMutableDictionary *r = self.programs[idx];
   NSArray *o = OptionsFor(r);
   if (s.selectedSegment < 0 || s.selectedSegment >= (NSInteger)o.count) return;
-  r[@"action"] = o[s.selectedSegment][0];
-  [self colorRow:idx];
+  NSString *to = o[s.selectedSegment][0];
+  BOOL quiet = Kind(r, @"action", @"ignore");
+  // Keep is what an app that is not suggested again shows: choosing it changes nothing.
+  if (quiet && [to isEqualToString:@"keep"]) return;
+  r[@"action"] = to;
+  if (quiet) [self fillPrograms]; else [self colorRow:idx];
   [self updateChooseBar];
+}
+
+// A row's own menu (its "..." button, or a right click).
+- (NSMenu *)rowMenu:(NSInteger)idx {
+  NSMenu *m = [[NSMenu alloc] init];
+  NSMenuItem *it = [m addItemWithTitle:Kind(self.programs[idx], @"action", @"ignore") ? @"Suggest it again" : @"Don't suggest it again" action:@selector(rowQuiet:) keyEquivalent:@""];
+  it.target = self;
+  it.tag = idx;
+  return m;
+}
+- (void)rowMore:(NSButton *)b {
+  if (b.tag >= 0 && b.tag < (NSInteger)self.programs.count) [NSMenu popUpContextMenu:[self rowMenu:b.tag] withEvent:[NSApp currentEvent] forView:b];
+}
+- (void)rowQuiet:(NSMenuItem *)it {
+  if (it.tag < 0 || it.tag >= (NSInteger)self.programs.count || self.updWorking) return;
+  NSMutableDictionary *r = self.programs[it.tag];
+  r[@"action"] = Kind(r, @"action", @"ignore") ? @"keep" : @"ignore";
+  [self fillPrograms];
+  [self updateChooseBar];
+}
+- (void)rowShow:(NSButton *)b {
+  NSString *p = b.tag >= 0 && b.tag < (NSInteger)self.programs.count ? Str(self.programs[b.tag][@"path"]) : @"";
+  if (p.length) [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:p]]];
 }
 
 // A row's colour says what is chosen for it: a green tint to update, a red one to remove.
@@ -419,12 +464,14 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     QCard *pill = b ? QMakePill(c, b[0], b[1], 0, 15, 12) : nil;
     NSString *name = Str(r[@"name"]);
     CGFloat nameW = QLabelW(name, QF(16, YES)), pillW = pill ? pill.frame.size.width + 10 : 0;
-    CGFloat segW = opts.count ? opts.count * 76 + 6 : 80, textW = QW - 76 - segW - 44;
+    BOOL finder = UpdatesItself(r);
+    CGFloat showW = finder ? ceil(QBtnWidth(@"Show in Finder")) : 0, moreW = opts.count ? 44 : 0;
+    CGFloat segW = opts.count ? opts.count * 76 + 6 : finder ? 0 : 80, sideW = segW + (finder ? showW + 8 : 0) + moreW, textW = QW - 76 - sideW - 44;
     // In a narrow column the choices go under the words, so that a name is not cut short.
-    BOOL under = opts.count && textW < MAX(300, nameW + pillW);
+    BOOL under = (opts.count || finder) && textW < MAX(300, nameW + pillW);
     if (under) textW = QW - 76 - 24;
     NSString *meta = MetaText(r);
-    if (Truthy(r[@"ignored"])) meta = meta.length ? [meta stringByAppendingString:@" \u00B7 ignored before"] : @"Ignored before";
+    if (Kind(r, @"action", @"ignore")) meta = meta.length ? [meta stringByAppendingString:@" \u00B7 Won't be suggested again"] : @"Won't be suggested again";
     // The whole line is shown, on two lines or more when it needs them: a reason cut off in the
     // middle ("so the Mac cannot che...") tells a person nothing.
     NSTextField *mt = QText(c, meta, QF(14, NO), QC(kQText4), 76, 40, textW);
@@ -441,26 +488,41 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     [c addSubview:iv];
     NSTextField *nm = QLine(c, name, QF(16, YES), QC(kQInk), 76, 14, MIN(nameW, textW - pillW), NSTextAlignmentLeft);
     [pill setFrameOrigin:NSMakePoint(NSMaxX(nm.frame) + 10, 15)];
+    NSPoint at = under ? NSMakePoint(76, 40 + mh + 10) : NSMakePoint(QW - 20 - showW, floor((h - 32) / 2));
     if (opts.count) {
-      QChoices *seg = [[QChoices alloc] initWithFrame:under ? NSMakeRect(76, 40 + mh + 10, segW, 32) : NSMakeRect(QW - segW - 20, floor((h - 32) / 2), segW, 32)];
+      QChoices *seg = [[QChoices alloc] initWithFrame:under ? NSMakeRect(76, 40 + mh + 10, segW, 32) : NSMakeRect(QW - segW - moreW - 20, floor((h - 32) / 2), segW, 32)];
       seg.segmentCount = opts.count;
       NSMutableArray *names = [NSMutableArray array], *tints = [NSMutableArray array];
-      NSDictionary *tint = @{@"update": QC(kQDeep), @"remove": QC(0x9F1F14), @"keep": QC(kQInk), @"ignore": QC(kQText3)};
+      NSDictionary *tint = @{@"update": QC(kQDeep), @"remove": QC(0x9F1F14), @"keep": QC(kQInk)};
+      NSString *chosen = Kind(r, @"action", @"ignore") ? @"keep" : Str(r[@"action"]);
       for (NSInteger k = 0; k < (NSInteger)opts.count; k++) {
         [names addObject:opts[k][1]];
         [tints addObject:tint[opts[k][0]] ?: QC(kQInk)];
         [seg setLabel:opts[k][1] forSegment:k];
-        if ([opts[k][0] isEqualToString:Str(r[@"action"])]) seg.selectedSegment = k;
+        if ([opts[k][0] isEqualToString:chosen]) seg.selectedSegment = k;
       }
       seg.names = names;
       seg.tints = tints;
       [seg fit];
-      if (under) [seg setFrameOrigin:NSMakePoint(76, seg.frame.origin.y)];
+      [seg setFrameOrigin:NSMakePoint(under ? 76 : QW - 20 - moreW - seg.frame.size.width, seg.frame.origin.y)];
       seg.tag = i;
       seg.target = self;
       seg.action = @selector(rowAction:);
       [c addSubview:seg];
-    } else {
+      QButton *more = QBtn(c, @"\u2022\u2022\u2022", 1, self, @selector(rowMore:), 0, 0);
+      more.frame = NSMakeRect(NSMaxX(seg.frame) + 8, seg.frame.origin.y, 36, 32);
+      more.tag = i;
+      more.toolTip = @"More";
+      [more setAccessibilityLabel:[@"More choices for " stringByAppendingString:name]];
+      c.menu = [self rowMenu:i];
+      if (finder) at = NSMakePoint(under ? NSMaxX(more.frame) + 8 : seg.frame.origin.x - 8 - showW, seg.frame.origin.y);
+    }
+    if (finder) {
+      QButton *f = QBtn(c, @"Show in Finder", 1, self, @selector(rowShow:), 0, 0);
+      f.frame = NSMakeRect(at.x, at.y, showW, 32);
+      f.tag = i;
+      [f setAccessibilityLabel:[NSString stringWithFormat:@"Show %@ in the Finder", name]];
+    } else if (!opts.count) {
       QLine(c, @"By hand", QF(14, NO), QC(kQText4), QW - 120, floor((h - 20) / 2), 100, NSTextAlignmentRight);
     }
     [self colorRow:i];
@@ -469,7 +531,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   if (!shown) {
     [list removeFromSuperview];
     NSString *t = @"Nothing to suggest", *x = @"Every app is up to date and nothing looks out of place.";
-    // (apps with a newer version that were ignored before are under Updates: not "up to date")
+    // (apps with a newer version that are not suggested any more are under Updates: not "up to date")
     NSInteger upd = 0;
     for (NSDictionary *r in self.programs) if ([r isKindOfClass:[NSDictionary class]] && HasUpdate(r)) upd++;
     if (upd) x = @"Nothing new to suggest. The apps with a newer version are under Updates.";
@@ -498,7 +560,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
 }
 
 // ------------------------------------------------------------------ choices
-// What is chosen now. An app ignored before counts only when it is no longer: then it is suggested again.
+// What is chosen now. An app that is not suggested any more counts only when it is again.
 - (NSDictionary *)selection {
   NSMutableArray *up = [NSMutableArray array], *rm = [NSMutableArray array], *ig = [NSMutableArray array], *back = [NSMutableArray array], *sys = [NSMutableArray array];
   for (NSDictionary *r in self.programs) {
@@ -524,7 +586,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   if ([s[@"updates"] count]) [p addObject:QPlural([s[@"updates"] count], @"program to update", @"programs to update")];
   if ([s[@"removals"] count]) [p addObject:QPlural([s[@"removals"] count], @"program to remove", @"programs to remove")];
   [p addObjectsFromArray:s[@"system"]];
-  if ([s[@"ignores"] count]) [p addObject:QPlural([s[@"ignores"] count], @"program to ignore", @"programs to ignore")];
+  if ([s[@"ignores"] count]) [p addObject:QPlural([s[@"ignores"] count], @"program not to suggest again", @"programs not to suggest again")];
   if ([s[@"back"] count]) [p addObject:QPlural([s[@"back"] count], @"program to suggest again", @"programs to suggest again")];
   NSString *txt = self.updStarting ? @"Checking the internet connection..." : p.count ? [QJoin(p) stringByAppendingString:@"."] : @"Nothing chosen yet.";
   [self setBarText:txt main:@"Start" mainOn:(p.count > 0 && !self.updStarting) second:@"Cancel" secondOn:YES visible:YES];
@@ -535,6 +597,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   NSDictionary *sel = [self selection];
   for (NSDictionary *r in sel[@"removals"]) {
     if (Str(r[@"caskId"]).length) [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"caskId"]), @"action": @"remove", @"kind": @"cask", @"path": Str(r[@"path"])}];
+    else if (Kind(r, @"source", @"startup")) [progs addObject:@{@"name": Str(r[@"name"]), @"id": @"", @"action": @"remove", @"kind": @"startup", @"path": @""}];
     else [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"bundleId"]), @"action": @"remove", @"kind": @"app", @"path": Str(r[@"path"])}];
     // Its own uninstaller ("Uninstall Torch"), listed with it, goes too.
     if ([r[@"extras"] isKindOfClass:[NSArray class]])
@@ -543,9 +606,10 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   }
   for (NSDictionary *r in sel[@"updates"]) {
     if ([Str(r[@"updater"]) isEqualToString:@"msupdate"]) [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"mauId"]), @"action": @"update", @"kind": @"msupdate", @"path": Str(r[@"path"])}];
+    else if (Kind(r, @"updater", @"maker")) [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"bundleId"]), @"action": @"update", @"kind": @"maker", @"path": Str(r[@"path"])}];
     else [progs addObject:@{@"name": Str(r[@"name"]), @"id": Str(r[@"brewId"]), @"action": @"update", @"kind": Str(r[@"brewKind"]), @"path": Str(r[@"path"])}];
   }
-  // Ignored from now on (or still), or, for one ignored before, kept: that ends it.
+  // Not suggested again (or still not), or, for one that was not suggested any more, kept: that ends it.
   for (NSDictionary *r in self.programs) {
     BOOL keep = [Str(r[@"action"]) isEqualToString:@"keep"] && Truthy(r[@"ignored"]);
     if (!keep && ![Str(r[@"action"]) isEqualToString:@"ignore"]) continue;
@@ -640,8 +704,11 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   for (NSDictionary *r in sel[@"updates"]) [n addObject:Str(r[@"name"])];
   if (n.count) [lines addObject:[NSString stringWithFormat:@"Update %@: %@.", QPlural(n.count, @"program", @"programs"), QJoin(n)]];
   n = [NSMutableArray array];
+  for (NSDictionary *r in [sel[@"removals"] arrayByAddingObjectsFromArray:sel[@"updates"]]) if (AsksPassword(r)) [n addObject:Str(r[@"name"])];
+  if (n.count) [lines addObject:[NSString stringWithFormat:@"For %@, macOS asks for the Mac's password in its own window; type it there.", QJoin(n)]];
+  n = [NSMutableArray array];
   for (NSDictionary *r in sel[@"ignores"]) [n addObject:Str(r[@"name"])];
-  if (n.count) [lines addObject:[NSString stringWithFormat:@"Ignore %@: %@. They are not suggested again.", QPlural(n.count, @"program", @"programs"), QJoin(n)]];
+  if (n.count) [lines addObject:[NSString stringWithFormat:@"Don't suggest again: %@.", QJoin(n)]];
   n = [NSMutableArray array];
   for (NSDictionary *r in sel[@"back"]) [n addObject:Str(r[@"name"])];
   if (n.count) [lines addObject:[NSString stringWithFormat:@"Suggest again: %@.", QJoin(n)]];
@@ -689,7 +756,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   for (NSInteger i = 0; i < (NSInteger)self.programs.count; i++) {
     NSMutableDictionary *r = self.programs[i];
     if (![Str(r[@"name"]) isEqualToString:name]) continue;
-    for (NSArray *o in OptionsFor(r)) if ([o[0] isEqualToString:act]) { r[@"action"] = act; [self rebuild]; return YES; }
+    for (NSArray *o in OptionsFor(r)) if ([o[0] isEqualToString:act] || [act isEqualToString:@"ignore"]) { r[@"action"] = act; [self rebuild]; return YES; }
   }
   return NO;
 }
@@ -828,7 +895,7 @@ static NSString *TaskWord(NSString *st, BOOL skipAsked) {
     }
     else if (skipped && !some) { icon = @"skipped"; title = @"Nothing was updated"; sub = @"You skipped everything you chose. Open Updates again to do it."; }
     else if (skipped) { icon = @"done"; title = [NSString stringWithFormat:@"Done, %@ skipped", QPlural(skipped, @"item", @"items")]; sub = @"Everything else you chose has finished. Open Updates again to do the rest."; }
-    else { icon = @"done"; title = @"All done"; sub = self.tasks.count ? @"Everything you chose has finished." : [@"Your choices were saved." stringByAppendingString:[[self selection][@"ignores"] count] ? @" Apps you chose to ignore are not suggested again." : @""]; celebrate = self.tasks.count > 0 && !dryEnd; }
+    else { icon = @"done"; title = @"All done"; sub = self.tasks.count ? @"Everything you chose has finished." : [@"Your choices were saved." stringByAppendingString:[[self selection][@"ignores"] count] ? @" The apps you chose are not suggested again." : @""]; celebrate = self.tasks.count > 0 && !dryEnd; }
     overall = early ? @"" : [@"Finished " stringByAppendingString:Str(end[@"at"])];
     NSString *after = @"Then press Check again: the app looks at your Mac once more and shows what changed.";
     nextText = Truthy(end[@"auto"]) ? @"The app now looks at your Mac once more and shows what changed." : @"Press Check again. The app looks at your Mac once more and shows what changed.";

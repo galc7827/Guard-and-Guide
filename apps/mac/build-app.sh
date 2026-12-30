@@ -27,7 +27,7 @@ NAME="Guard & Guide"
 XNAME="Guard &amp; Guide"
 EXE="Guard and Guide"
 APP="$DEST/$NAME.app"
-VERSION="2.8.4"
+VERSION="2.8.5"
 # The year in the copyright line: that of the version's release day, as at the foot of the app's sidebar.
 YEAR="$(sed -n 's/^#define QAC_RELEASE_DATE @"\([0-9]\{4\}\)-.*/\1/p' "$HERE/src/Qac.h")"
 

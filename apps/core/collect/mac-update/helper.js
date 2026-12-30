@@ -95,7 +95,7 @@ if (IS_NODE) {
 var US = String.fromCharCode(31);
 // Between the apps of one task (never in an app path: safePath turns control characters away).
 var RS = String.fromCharCode(30);
-var KINDS = ['formula', 'cask', 'msupdate', 'app', 'handover'];
+var KINDS = ['formula', 'cask', 'msupdate', 'app', 'handover', 'maker', 'startup'];
 
 function clean(v, max) {
   if (v === null || v === undefined) return '';
@@ -198,16 +198,18 @@ function review(before, rules) {
   // APPS: every app the item stands for (each copy the rule matched); the first is the one named.
   // An old app is only the copy that was found old: Office 2011's Excel beside a current Excel of
   // the same name is not the current one.
-  function push(a, name, kind, verdict, why, all) {
+  // STARTS: the parts of it that start with the Mac (launch items named by the same rule).
+  function startsFor(re) { var rx = new RegExp(re, 'i'); return arr(sw.launchItems).filter(function (x) { return isObj(x) && rx.test(str(x.name)); }); }
+  function push(a, name, kind, verdict, why, all, starts) {
     var key = '$' + lc(a ? a.name : name), had = taken[key];
     // (Office 2011's Word and Office 2016's have one name: two old copies, two items.)
     if (had && !(a && kind === 'old' && had.kind === 'old' && had.apps.indexOf(a) < 0)) return;
-    items.push(taken[key] = { app: a || null, apps: all || (a ? [a] : []), name: a ? String(a.name) : String(name), kind: kind, verdict: verdict, why: why });
+    items.push(taken[key] = { app: a || null, apps: all || (a ? [a] : []), name: a ? String(a.name) : String(name), kind: kind, verdict: verdict, why: why, starts: starts || [] });
   }
   function appFor(re) { var rx = new RegExp(re, 'i'); return find(apps, function (a) { return rx.test(a.name); }); }
   function appsFor(re) { var rx = new RegExp(re, 'i'); return apps.filter(function (a) { return rx.test(a.name); }); }
-  arr(rules.pups).forEach(function (d) { if (anyMatch(names, d.re)) push(appFor(d.re), d.name, 'pup', 'remove', 'Many people do not want this kind of program: it may show ads, change browser settings or push paid upgrades. Keep it if you use it.', appsFor(d.re)); });
-  arr(rules.remoteTools).forEach(function (d) { if (anyMatch(names, d.re)) push(appFor(d.re), d.name, 'remote', 'ask', 'Helpers and IT companies use programs like this, and so do scammers. If you do not know who put it there, uninstall it.', appsFor(d.re)); });
+  arr(rules.pups).forEach(function (d) { if (anyMatch(names, d.re)) push(appFor(d.re), d.name, 'pup', 'remove', 'Many people do not want this kind of program: it may show ads, change browser settings or push paid upgrades. Keep it if you use it.', appsFor(d.re), startsFor(d.re)); });
+  arr(rules.remoteTools).forEach(function (d) { if (anyMatch(names, d.re)) push(appFor(d.re), d.name, 'remote', 'ask', 'Helpers and IT companies use programs like this, and so do scammers. If you do not know who put it there, uninstall it.', appsFor(d.re), startsFor(d.re)); });
   // engine oldSoftware()
   var old = [];
   arr(rules.oldSoftware).forEach(function (def) {
@@ -313,6 +315,27 @@ function safePath(p, user) {
   if (parts[1] === 'Applications' && parts.length === 4 && /\.app$/i.test(parts[2])) return false;
   return true;
 }
+// The files that start a program with the Mac (launchd's own lists), directly in these three folders only, and
+// never one of Apple's. USER: the signed-in user, whose own folder it may be.
+var START_RX = /^\/(Library|Users\/[^\/]+\/Library)\/(LaunchAgents|LaunchDaemons)\/([A-Za-z0-9][^\/\x00-\x1f\x7f\u2028\u2029]{0,190})\.plist$/;
+function startOk(p, user) {
+  var m = START_RX.exec(str(p));
+  if (!m || /^com\.apple\./i.test(m[3])) return false;
+  return m[1] === 'Library' || (!!user && m[1] === 'Users/' + user + '/Library' && m[2] === 'LaunchAgents');
+}
+// Where the check found it: its scope says which folder.
+function startPath(x, user) {
+  var scope = str(x.scope), dir = scope === 'user' ? (user ? '/Users/' + user + '/Library/LaunchAgents/' : '') : scope === 'system daemon' ? '/Library/LaunchDaemons/' : '/Library/LaunchAgents/';
+  var p = dir + str(x.name) + '.plist';
+  return dir && startOk(p, user) ? p : '';
+}
+// A maker's download as makerDownload gave it, checked again when the plan is carried out.
+function makerOk(m) {
+  return isObj(m) && MAKER_URL.test(str(m.url)) && str(m.url).length <= 1500 && /^([0-9a-f]{64})?$/.test(str(m.sha)) &&
+    (m.kind === 'app' ? /\.app$/i : m.kind === 'pkg' ? /\.pkg$/i : /^\b$/).test(str(m.file)) && !MAKER_BAD.test(str(m.file)) && str(m.file).length <= 200;
+}
+var MAKER_URL = /^https:\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:443)?\/[\x21-\x7e]*$/;
+var MAKER_BAD = /^\/|(^|\/)\.\.?(\/|$)|\/\/|[\x00-\x1f\x7f*?\[\]\\\u2028\u2029]/;
 var TOKEN_RX = /^[A-Za-z0-9][A-Za-z0-9@._+\-]*(\/[A-Za-z0-9][A-Za-z0-9@._+\-]*){0,2}$/;
 function safeToken(t) { return typeof t === 'string' && t.length <= 200 && TOKEN_RX.test(t) && t.indexOf('..') < 0; }
 function slug(name) { return lc(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
@@ -396,9 +419,30 @@ function caskFloor(c) {
 var MACOS_NAMES = { '11': 'big_sur', '12': 'monterey', '13': 'ventura', '14': 'sonoma', '15': 'sequoia', '26': 'tahoe', '27': 'golden_gate' };
 function caskForMac(c, osVersion, arm) {
   var old = cmpVer(osVersion, '11') < 0, floor = caskFloor(c), top = str(c.version).split(',')[0];
-  var own = str(obj(obj(c.variations)[(arm ? 'arm64_' : '') + MACOS_NAMES[old ? '11' : verNums(osVersion)[0]]]).version).split(',')[0];
+  var v = obj(obj(c.variations)[(arm ? 'arm64_' : '') + MACOS_NAMES[old ? '11' : verNums(osVersion)[0]]]), own = str(v.version).split(',')[0];
+  function mine(k) { return v[k] !== undefined ? v[k] : c[k]; }
+  // Only for Apple silicon: not for an Intel Mac.
+  var archs = arr(obj(mine('depends_on')).arch).map(function (x) { return isObj(x) ? str(x.type) : str(x); });
+  var chip = !arm && archs.length > 0 && archs.every(function (x) { return /^arm/.test(x); });
   if (!/^\d/.test(own)) own = top;
-  return { version: old ? top : own, blocked: (old && own !== top) || !!(floor && cmpVer(osVersion, floor) < 0), unsure: old && !floor && own === top };
+  return { version: old ? top : own, blocked: chip || (old && own !== top) || !!(floor && cmpVer(osVersion, floor) < 0), chip: chip, unsure: old && !floor && own === top, maker: makerDownload(mine('url'), mine('sha256'), mine('artifacts'), mine('container'), mine('url_specs')) };
+}
+// The maker's own download of a cask, when it holds one app or one installer package and nothing else has to
+// be run: { url, sha ('' when the maker replaces the file under one address), kind: 'app' or 'pkg', file: where
+// it is in the download }. Else null.
+function makerDownload(url, sha, artifacts, container, specs) {
+  // (a download that needs its own request, a page to be read first or a sign-in, is left to the person)
+  if (typeof url !== 'string' || obj(container).nested || Object.keys(obj(specs)).some(function (k) { return k !== 'verified'; })) return null;
+  var apps = [], pkgs = [], other = false;
+  arr(artifacts).forEach(function (art) {
+    if (!isObj(art)) { other = true; return; }
+    if (art.app !== undefined) apps.push(str(arr(art.app)[0]));
+    else if (art.pkg !== undefined) { pkgs.push(str(arr(art.pkg)[0])); if (arr(art.pkg).length > 1) other = true; }
+    else if (art.installer !== undefined || art.suite !== undefined || art.artifact !== undefined) other = true;
+  });
+  var file = apps.length === 1 && !pkgs.length ? apps[0] : pkgs.length === 1 && !apps.length ? pkgs[0] : '', kind = apps.length ? 'app' : 'pkg';
+  var m = { url: url, sha: /^[0-9a-f]{64}$/i.test(str(sha)) ? lc(sha) : '', kind: kind, file: file };
+  return !other && file && makerOk(m) ? m : null;
 }
 
 // The casks that may be app A, from the ones that put an app of its name in /Applications: without "@" (not a
@@ -414,6 +458,10 @@ function casksFor(a, list) {
   keep(function (x) { return x.alone; });
   return list;
 }
+
+// Whether a cask is for another app of the same name (ChatGPT, and the older ChatGPT): it names the apps it quits,
+// and nowhere the one that is here. Its version then says nothing about that one.
+function otherApp(a, x) { return !!a.bundleId && x.quits.length > 0 && x.says.indexOf(lc(a.bundleId)) < 0; }
 
 // For every app instead of a fixed list: which apps
 // Homebrew's public cask index (formulae.brew.sh/api/cask.json) has a newer version of. Used by
@@ -432,17 +480,17 @@ function indexMatches(apps, index, osVersion, arm) {
     files.forEach(function (f) {
       var k = '$' + lc(f);
       if (!want[k]) return;
-      (cand[k] = cand[k] || []).push({ token: c.token, version: mac.version, floor: caskFloor(c), blocked: mac.blocked, unsure: mac.unsure, alone: files.length === 1, quits: caskQuits(c), simple: caskSimple(c) });
+      (cand[k] = cand[k] || []).push({ token: c.token, version: mac.version, floor: caskFloor(c), blocked: mac.blocked, unsure: mac.unsure, chip: mac.chip, maker: mac.maker, alone: files.length === 1, quits: caskQuits(c), says: lc(JSON.stringify(arr(c.artifacts))), simple: caskSimple(c) });
     });
   });
   Object.keys(cand).forEach(function (k) {
     want[k].forEach(function (a) {
       // A build number (5071136) is not comparable with a version (1.0.12): no answer.
       var list = casksFor(a, cand[k]).filter(function (x) { return (str(x.version).indexOf('.') < 0) === (str(a.version).indexOf('.') < 0); });
-      list.sort(function (x, y) { return cmpVer(x.version, y.version); });
+      list.sort(function (x, y) { return cmpVer(x.version, y.version) || x.token.length - y.token.length; });
       var x = find(list, function (y) { return newerThanInstalled(y.version, a.version); });
       if (!x) return;
-      out.push({ app: a, token: x.token, version: clean(x.version, 60), floor: x.floor, blocked: x.blocked, unsure: x.unsure || x !== list[0], simple: list.length === 1 ? x.simple : '', quits: x.quits });
+      out.push({ app: a, token: x.token, version: clean(x.version, 60), floor: x.floor, blocked: x.blocked, unsure: x.unsure || x !== list[0] || otherApp(a, x), simple: list.length === 1 ? x.simple : '', quits: x.quits, chip: x.chip, maker: x.maker });
     });
   });
   return out;
@@ -716,7 +764,7 @@ function choices(argv) {
       name: '', version: '', available: '', icon: null, kind: null, verdict: null, why: '', how: '',
       source: 'app', id: null, bundleId: null, path: null, store: false,
       updater: null, brewId: null, brewKind: null, caskId: null, mauId: null, waits: [], also: [],
-      newer: false, canUpdate: false, canRemove: false, action: 'keep', suggested: false, extras: []
+      newer: false, canUpdate: false, canRemove: false, action: 'keep', suggested: false, extras: [], starts: [], maker: null
     }, k;
     for (k in o) if (Object.prototype.hasOwnProperty.call(o, k)) row[k] = o[k];
     rows.push(row);
@@ -727,14 +775,14 @@ function choices(argv) {
   // says to ask about (a remote-control app, an unusual one, one from an unknown developer): the
   // report says to remove it if nobody knows it, so updating it is the person's choice too. So is a
   // new main version that may have to be bought.
-  function offerUpdate(row, updater, available) {
+  function offerUpdate(row, updater, available, token) {
     var main = verNums(available)[0];
     row.updater = updater;
     row.available = available;
     row.newer = true;
     row.canUpdate = true;
     row.suggested = true;
-    if (PAID_MAIN.indexOf(row.brewId) >= 0 && main !== verNums(row.version)[0]) {
+    if (PAID_MAIN.indexOf(token || row.brewId) >= 0 && main !== verNums(row.version)[0]) {
       row.why = (row.why ? row.why + ' ' : '') + 'Version ' + main + ' is a new main version and may need a new licence. Check with its maker first.';
     } else if (row.verdict !== 'remove' && row.verdict !== 'ask') row.action = 'update';
   }
@@ -749,6 +797,11 @@ function choices(argv) {
   // Two apps of the same name in different places (Office 2011's Excel in its own folder beside a
   // current Excel) are two rows: each its own version, verdict and updates.
   var paths = {};
+  function startsOf(x) {
+    var out = [];
+    arr(x.starts).forEach(function (s) { var p = startPath(s, user); if (p && out.length < 40 && out.indexOf(p) < 0 && exists(root + p)) out.push(p); });
+    return out;
+  }
   apps.forEach(function (a) {
     if (isSystemApp(a)) return;
     var p = appPath(a, user);
@@ -762,7 +815,7 @@ function choices(argv) {
       name: clean(a.name, 200), version: clean(ownVersion(version, a.bundleId), 60), icon: safeIcon(a.icon),
       kind: r ? r.kind : null, verdict: r ? r.verdict : null, why: r ? sentence(r.why) : '',
       id: clean(a.bundleId, 200) || null, bundleId: clean(a.bundleId, 200) || null, path: p, store: a.signer === 'App Store',
-      canRemove: true, action: 'keep', suggested: !!r, frozen: !!frozen
+      canRemove: true, action: 'keep', suggested: !!r, frozen: !!frozen, unsigned: a.signer === 'unsigned', starts: r ? startsOf(r) : []
     });
     for (var f in frozen) row[f] = frozen[f];
     if (!byName[k]) byName[k] = row;
@@ -777,17 +830,18 @@ function choices(argv) {
     m.why = (m.why ? m.why + ' ' : '') + 'Its uninstaller, ' + r.name + ', goes with it.';
     rows.splice(rows.indexOf(r), 1);
   });
-  // Flagged programs with no app to remove (found as a launch item or a browser plug-in): what can
-  // be done about it, as it cannot be done here.
+  // Flagged programs whose app is not there. What starts them with the Mac is often left behind when an app is
+  // dragged to the Trash (TeamViewer): that can be removed here. Of a browser plug-in: what can be done about it.
   rv.forEach(function (x) {
     if (x.app) return;
-    var k = '$' + lc(x.name);
+    var k = '$' + lc(x.name), left = startsOf(x);
     if (byName[k]) return;
+    if (x.kind !== 'old' && !left.length) return;   // (gone since the check)
     byName[k] = newRow({
-      name: clean(x.name, 200), kind: x.kind, verdict: x.verdict, source: 'none', suggested: true,
+      name: clean(x.name, 200), kind: x.kind, verdict: x.verdict, source: left.length ? 'startup' : 'none', suggested: true, canRemove: left.length > 0, starts: left,
       why: sentence(x.kind === 'remote' ? x.why.replace(/ If you do not know who put it there, uninstall it\.$/, '') : x.why) + (x.kind === 'old'
         ? ' It is a browser plug-in, not an app, so it cannot be removed here. Ask someone who knows Macs to remove it.'
-        : ' Only a part of it that starts with the Mac was found, not the app itself, so it cannot be removed here. Ask someone who knows Macs to remove it.')
+        : ' The app itself is not here, but ' + (left.length === 1 ? 'a part of it still starts' : left.length + ' parts of it still start') + ' with the Mac.')
     });
   });
 
@@ -891,23 +945,34 @@ function choices(argv) {
       if (r.source === 'app' && r.path && r.version && !r.updater && (!r.caskId || !brewChecked) && !r.store && !noUpdate(r) && !browserLimit(r.name, rules, os.version)) mine.push({ row: r, file: r.path.replace(/^.*\//, ''), version: r.version, bundleId: r.bundleId });
     });
     indexMatches(mine, index, os.version, dev.arch === 'arm64').forEach(function (m) {
-      if (m.blocked) { m.app.row.how = 'The newest version (' + m.version + ') needs ' + (m.floor ? 'macOS ' + m.floor + ' or later.' : 'a newer macOS than this Mac has.'); return; }
+      if (m.blocked) { m.app.row.how = 'The newest version (' + m.version + ') needs ' + (m.chip ? 'a Mac with Apple silicon.' : m.floor ? 'macOS ' + m.floor + ' or later.' : 'a newer macOS than this Mac has.'); return; }
       var row = m.app.row;
       if (m.unsure) { row.unsure = true; row.how = 'There may be a newer version. ' + selfHow(row); return; }
       row.available = m.version;
       row.newer = true;
       // The report names it under Program updates: suggested here too, with how it is updated.
       row.suggested = true;
-      // Only where Homebrew puts the new version exactly where the old one is, under a name of
-      // Homebrew's own casks (not another source's, owner/repo/name), and not when the cask says it
-      // is another app (quits other bundle ids): an app of the same name is not always the same app.
-      // update-mac.sh checks the bundle id again once the new version is in place.
-      if (!canHandOver || !m.simple || m.simple !== row.path || !handoverToken(m.token) || row.verdict === 'remove' || !/^\/Applications\/[^\/]+\.app$/.test(row.path)) return;
-      if (arr(m.quits).length && row.bundleId && arr(m.quits).indexOf(lc(row.bundleId)) < 0) return;
+      if (row.verdict === 'remove') return;
+      // Handed over only where Homebrew puts the new version exactly where the old one is, under a name of
+      // Homebrew's own casks (not another source's, owner/repo/name). update-mac.sh checks that it is the same app
+      // (its bundle id) once the new version is in place.
+      if (!canHandOver || !m.simple || m.simple !== row.path || !handoverToken(m.token) || !/^\/Applications\/[^\/]+\.app$/.test(row.path)) {
+        // Not with Homebrew: with the maker's own download, which update-mac.sh checks against the app that is
+        // here (the same company, the same app). asksAdmin: in /Applications only an administrator can change an
+        // app; for anyone else macOS asks for an administrator's name and password.
+        var own = !!user && row.path.indexOf('/Users/' + user + '/Applications/') === 0;
+        if (!m.maker || row.unsigned || (own && m.maker.kind === 'pkg') || !/^(\/Users\/[^\/]+)?\/Applications\/[^\/]+\.app$/.test(row.path)) return;
+        row.maker = m.maker;
+        if (!own && inp.admin === false) row.asksAdmin = true;
+        row.how = selfHow(row);
+        offerUpdate(row, 'maker', m.version, m.token);
+        return;
+      }
       row.brewId = m.token;
       row.brewKind = 'cask';
       row.handover = true;
       row.needsBrew = brewCan;
+      if (brewCan && !row.unsigned) row.maker = m.maker;   // (when installing Homebrew is not chosen)
       row.how = selfHow(row);
       offerUpdate(row, 'brew', m.version);
     });
@@ -1002,7 +1067,7 @@ function suggested(argv) {
   var c = obj(parseJson(readText(opt(argv[0]), 67108864)));
   var progs = arr(c.programs).filter(function (r) { return isObj(r) && r.suggested; }).map(function (r) {
     var o = {}, k;
-    for (k in r) if (Object.prototype.hasOwnProperty.call(r, k) && k !== 'icon' && k !== 'key' && k !== 'waits') o[k] = r[k];
+    for (k in r) if (Object.prototype.hasOwnProperty.call(r, k) && ['icon', 'key', 'waits', 'maker', 'starts', 'unsigned'].indexOf(k) < 0) o[k] = r[k];
     return o;
   });
   var m = obj(c.macos), b = obj(c.brew);
@@ -1023,10 +1088,13 @@ function suggested(argv) {
 // have it), removals, Homebrew updates, Microsoft AutoUpdate updates, the App Store, then macOS
 // updates. P = do it; X = refused, with the reason; S = a step (homebrew, app-store, macos-updates).
 //   P|X US action US kind US name US id US path US version US available US title-or-reason US extra US waits
-// action is update or remove and kind is formula, cask, msupdate, app, or handover (an app
-// Homebrew installs in place of the one there; id is its cask) ('' on a refusal of an unknown
+// action is update or remove and kind is formula, cask, msupdate, app, handover (an app
+// Homebrew installs in place of the one there; id is its cask), maker (the maker's own download)
+// or startup (only what starts it with the Mac) ('' on a refusal of an unknown
 // kind); waits lists the apps to wait for while they are open, separated by character 30.
-// extra is "MSau04" on the first Microsoft AutoUpdate task when AutoUpdate must update itself.
+// extra is "MSau04" on the first Microsoft AutoUpdate task when AutoUpdate must update itself; for
+// maker its url, sha256, app or pkg, and the file in it; for a removal the files that start it with the
+// Mac (each list separated by character 30).
 function tasks(argv) {
   var c = obj(parseJson(readText(opt(argv[0]), 67108864)));
   var plan = obj(parseJson(readText(opt(argv[1]), 8388608)));
@@ -1038,9 +1106,10 @@ function tasks(argv) {
   // one of a few fixed words, so nothing from the plan can start a line of its own.
   function line(type, action, kind, name, id, path, version, available, text, extra, waits) {
     return [oneOf(type, ['P', 'X'], 'X'), oneOf(action, ['update', 'remove'], ''), oneOf(kind, KINDS, ''), clean(name, 200), clean(id, 200),
-      clean(path, 1000), clean(version, 60), clean(available, 60), clean(text, 300), extra === 'MSau04' ? extra : '',
+      clean(path, 1000), clean(version, 60), clean(available, 60), clean(text, 300), isArr(extra) ? extra.map(function (x) { return clean(x, 1500); }).join(RS) : extra === 'MSau04' ? extra : '',
       arr(waits).filter(function (w) { return safePath(w, user); }).join(RS)].join(US);
   }
+  function startsOk(r) { return arr(r.starts).filter(function (x) { return startOk(x, user); }); }
   arr(plan.programs).forEach(function (p) {
     if (!isObj(p)) return;
     var action = str(p.action), kind = oneOf(str(p.kind), KINDS, ''), id = str(p.id), path = str(p.path), name = clean(p.name, 200) || clean(id, 200) || clean(path.replace(/^.*\//, ''), 200);
@@ -1052,6 +1121,9 @@ function tasks(argv) {
           row = find(rows, function (r) { return r.canUpdate && r.updater === 'msupdate' && r.mauId === id; });
           if (!row) why = 'Not updated: Microsoft AutoUpdate does not list an update for it.';
         }
+      } else if (kind === 'maker') {
+        row = find(rows, function (r) { return r.canUpdate && r.path === path && safePath(path, user) && (r.updater === 'maker' || (r.needsBrew && !installBrew)) && makerOk(r.maker); });
+        if (!row) why = 'Not updated: its maker\'s download is not known here. Open the app and choose Check for Updates.';
       } else if ((kind !== 'formula' && kind !== 'cask') || !safeToken(id)) why = 'Not updated: Homebrew does not know it by that name.';
       else {
         row = find(rows, function (r) { return r.canUpdate && r.updater === 'brew' && r.brewId === id && r.brewKind === kind; });
@@ -1087,6 +1159,9 @@ function tasks(argv) {
           }
           if (!row) why = 'Not removed: it is not one of the apps your last check found.';
         }
+      } else if (kind === 'startup') {
+        row = find(rows, function (r) { return r.canRemove && r.source === 'startup' && r.name === p.name && startsOk(r).length > 0; });
+        if (!row) why = 'Not removed: it is not one of the programs your last check found.';
       } else why = 'Not removed: unknown kind of program.';
     } else if (action === 'ignore' || action === 'keep') {
       // Only a program that is in the list: recorded, nothing is done to it. (keep: one that was
@@ -1105,8 +1180,10 @@ function tasks(argv) {
     if (row && action === 'remove' && kind === 'cask') rows.forEach(function (r) { if (r.caskId === id) seen[r.key] = true; });
     var t;
     if (!row) t = line('X', action, kind, name, id, path, str(p.version), str(p.available), why);
-    else if (action === 'remove') t = line('P', action, kind, row.name, kind === 'app' ? row.bundleId || '' : id, row.path || '', row.version, '', 'Remove ' + andList([row.name].concat(arr(row.also))), '', row.waits);
-    else if (row.handover) t = line('P', action, 'handover', row.name, id, row.path || '', row.version, row.available, 'Update ' + row.name, '', row.waits);
+    else if (action === 'remove') t = line('P', action, kind, row.name, kind === 'app' ? row.bundleId || '' : id, row.path || '', row.version, '', 'Remove ' + andList([row.name].concat(arr(row.also))), startsOk(row), row.waits);
+    else if (kind === 'maker') t = line('P', action, kind, row.name, row.bundleId || '', row.path, row.version, row.available, 'Update ' + row.name, [row.maker.url, str(row.maker.sha), row.maker.kind, row.maker.file], row.waits);
+    // (with its maker's download too, for when Homebrew could not be installed)
+    else if (row.handover) t = line('P', action, 'handover', row.name, id, row.path || '', row.version, row.available, 'Update ' + row.name, row.needsBrew && makerOk(row.maker) ? [row.maker.url, str(row.maker.sha), row.maker.kind, row.maker.file] : '', row.waits);
     else t = line('P', action, kind, row.name, id, row.path || '', row.version, row.available, 'Update ' + row.name, kind === 'msupdate' && obj(c.mau).self && !maus.length ? 'MSau04' : '', row.waits);
     (action === 'remove' ? removes : kind === 'msupdate' ? maus : brews).push(t);
   });

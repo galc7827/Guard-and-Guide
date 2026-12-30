@@ -391,7 +391,7 @@ function findingScenarios() {
     })), []],
     // Makers' own tools, other makers' Office and small parts of Office: none is a cleaner, a remote-control app or an old Office.
     ['finding: programs named like a cleaner, a remote-control app or an old Office', one(w((s) => {
-      ['HP Connection Optimizer', 'Dell Precision Optimizer', 'ASUS DriverHub', 'EverythingToolbar', 'LogMeIn Hamachi', 'Splashtop Wired XDisplay Agent', 'GoTo Opener', 'WordPerfect Office 2021',
+      ['HP Connection Optimizer', 'Dell Precision Optimizer', 'ASUS DriverHub', 'EverythingToolbar', 'LogMeIn Hamachi', 'Splashtop Wired XDisplay Agent', 'com.logmein.GoToMeeting.G2MUpdate', 'GoTo Opener', 'WordPerfect Office 2021',
         'SoftMaker FreeOffice 2021', 'WPS Office (12.2.0.20190)', 'Microsoft Office 2010 Primary Interop Assemblies', 'Microsoft Office Proofing Tools 2016 - English', 'Microsoft Visio Viewer 2016',
         'Microsoft Office Professional Plus 2024 - en-us'].forEach((n) => addProgram(s, false, n, '4.0', false));
     })), []],

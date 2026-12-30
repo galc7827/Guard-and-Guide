@@ -11,9 +11,9 @@
 int QRunJsHost(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.8.4"
+#define QAC_VERSION @"2.8.5"
 // The day it was released (written here by tools/set-version.js from CHANGELOG.md).
-#define QAC_RELEASE_DATE @"2026-12-24"
+#define QAC_RELEASE_DATE @"2026-12-30"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
@@ -141,7 +141,7 @@ void QEnterColumn(NSView *col, CGFloat visibleH);
 @interface QNav : NSButton
 @property (nonatomic) BOOL selected;
 @end
-// Choices (Update, Remove, Keep, Ignore) on a grey track, or the tabs over a list with a count in
+// Choices (Update, Remove, Keep) on a grey track, or the tabs over a list with a count in
 // each, drawn by the app so they look the same on every macOS (the system's own control is blue on
 // macOS 10.13 and older), as in the Windows app. Clicks, the keyboard and VoiceOver work as for any
 // segmented control; set the labels too (what VoiceOver reads), then call fit.
@@ -456,6 +456,7 @@ NSColor *QStatusColor(NSString *s);
 - (NSDictionary *)selection;
 - (NSString *)macosWhere;
 - (void)updateChooseBar;
+- (void)applyBrewChoice;
 - (void)fillPrograms;
 - (BOOL)testSetAction:(NSString *)name action:(NSString *)act;
 - (void)testClickChoice:(NSString *)which at:(NSInteger)k;

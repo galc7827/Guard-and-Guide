@@ -18,7 +18,7 @@
 		</data>
 		<key>Resources/app/kb.js</key>
 		<data>
-		6sVNC3S21Rs2Etc2qnKVZUoVAKc=
+		8Hr0CXoLFXuDNMmZjGGPlZfqqE8=
 		</data>
 		<key>Resources/app/password.js</key>
 		<data>
@@ -26,7 +26,7 @@
 		</data>
 		<key>Resources/collect/assess-mac.sh</key>
 		<data>
-		6ts7l9Pfejt1ucWvoVIyfiHvEfk=
+		dZlPZMURmF8XLT5sbktDCIt/8jc=
 		</data>
 		<key>Resources/collect/mac-update/extensions.js</key>
 		<data>
@@ -34,7 +34,7 @@
 		</data>
 		<key>Resources/collect/mac-update/helper.js</key>
 		<data>
-		ECRTGEGcCSGDqM8enDsM0ElAq1I=
+		/8dALEWX9gMfx9/qgiPDzPmACx4=
 		</data>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
 		<data>
@@ -42,11 +42,11 @@
 		</data>
 		<key>Resources/collect/rules.json</key>
 		<data>
-		RdkIjlenjznvL5RkTcaKV9Skjk8=
+		rLxa9mnUbWLFRe9wYPJlKbuEwkw=
 		</data>
 		<key>Resources/collect/update-mac.sh</key>
 		<data>
-		MiT5o0f8KYdQ/DMcxp1iKIWtwGw=
+		umVus9COzHh+xZcc6U0boNPzHeI=
 		</data>
 		<key>Resources/qac/mac/qac-check.sh</key>
 		<data>
@@ -92,7 +92,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			EaBjt9xTWNxRlMMzX4G/Eq6MXEq34xh98ZZx7qppbkM=
+			IsnorAWPgZ3uuC4oPFjsHEZIJo8aLyETft1aNPT3qWk=
 			</data>
 		</dict>
 		<key>Resources/app/password.js</key>
@@ -106,7 +106,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			cGhdVo4/y4NMnhi9xcLDYz1gPr4jSQM1rTNK/F9IUXE=
+			TasJawnF4Eu8UI8/u5aii9Q51wSLcgOGjVasS9rAP0s=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/extensions.js</key>
@@ -120,7 +120,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			ONlI9+mUr5XkpEAiwgIpD3vuG2USBJKi4yevOVS1aDw=
+			VKrQbpCArKITUS9avdT0f5YIx+TGG++GC6VrX4foARE=
 			</data>
 		</dict>
 		<key>Resources/collect/mac-update/jxa-check.js</key>
@@ -134,14 +134,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			ck2NGx7PSiKT5NXDCxiSznQIuQ8GhGe4z0LvOA4cb2g=
+			pD3YvB4ckzSlT2kVGYEYAP9P49+XBtS/lyfUeP59T74=
 			</data>
 		</dict>
 		<key>Resources/collect/update-mac.sh</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			pJ8JdqWgL9v5LeJIB9tXcIrJ8VAA0pFtP/FymNdtC2c=
+			4wf1CTy66cM7TGy4or+sao3wFwdDeaie8TUaUDD8jLw=
 			</data>
 		</dict>
 		<key>Resources/qac/mac/qac-check.sh</key>

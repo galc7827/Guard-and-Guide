@@ -50,7 +50,7 @@ param(
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
 
 $ErrorActionPreference = 'Continue'
-$CollectorVersion = '2.8.4'
+$CollectorVersion = '2.8.5'
 # Saved with every check (the app's History reads it); there is only one kind of check.
 $Phase = 'pre'
 $ScriptPath = $MyInvocation.MyCommand.Definition

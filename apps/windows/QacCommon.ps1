@@ -3,9 +3,9 @@
 
 # The name people see; file, folder and task names use 'Guard and Guide' (an '&' breaks command lines).
 $script:QacAppName = 'Guard & Guide'
-$script:QacVersion = '2.8.4'
+$script:QacVersion = '2.8.5'
 # The release date of this version (written by tools/set-version.js from CHANGELOG.md).
-$script:QacReleaseDate = '2026-12-24'
+$script:QacReleaseDate = '2026-12-30'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'Guard and Guide reminder'
 

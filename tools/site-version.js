@@ -5,8 +5,10 @@
 //   node tools/site-version.js <folder of the website>
 // It changes index.html only, and only when the release has both installers and the page has every
 // place it fills in:
-//   <span data-release="version">, <time data-release="date" datetime="...">, and the links to the
-//   release and its two installers.
+//   <span data-release="version">, <time data-release="date" datetime="...">, the links to the
+//   release, and data-file="v.../<installer>" on the two download buttons. The buttons link to the
+//   release and site.js puts in the file for a real visitor: bots follow every link they can read,
+//   and each download by a bot counts.
 const fs = require('fs');
 const path = require('path');
 
@@ -30,8 +32,9 @@ function setRelease(html, release) {
   fill('the version', /(<span data-release="version">)[^<]*(<\/span>)/g, (all, a, b) => a + v + b);
   fill('the date', /<time data-release="date"[^>]*>[^<]*<\/time>/g, () => '<time data-release="date" datetime="' + day + '">' + words + '</time>');
   const old = LINK.replace(/[.]/g, '\\.');
-  fill('the Windows installer', new RegExp(old + 'download/v[\\d.]+/Install\\.Guard\\.and\\.Guide\\.[\\d.]+\\.exe', 'g'), () => LINK + 'download/v' + v + '/' + names(v).windows);
-  fill('the Mac installer', new RegExp(old + 'download/v[\\d.]+/Install\\.Guard\\.and\\.Guide\\.for\\.Mac\\.[\\d.]+\\.zip', 'g'), () => LINK + 'download/v' + v + '/' + names(v).mac);
+  if (html.includes(LINK + 'download/')) throw new Error('The page links straight to an installer, so bots would download it');
+  fill('the Windows installer', /data-file="v[\d.]+\/Install\.Guard\.and\.Guide\.[\d.]+\.exe"/g, () => 'data-file="v' + v + '/' + names(v).windows + '"');
+  fill('the Mac installer', /data-file="v[\d.]+\/Install\.Guard\.and\.Guide\.for\.Mac\.[\d.]+\.zip"/g, () => 'data-file="v' + v + '/' + names(v).mac + '"');
   fill('the release', new RegExp(old + 'tag/v\\d+\\.\\d+\\.\\d+', 'g'), () => LINK + 'tag/v' + v);
   return { html, version: v, date: words };
 }

@@ -878,7 +878,7 @@
   ],
   [
    "LogMeIn",
-   "logmein(?!.hamachi)"
+   "logmein(?!.(hamachi|goto))"
   ],
   [
    "GoTo Resolve / GoToAssist",

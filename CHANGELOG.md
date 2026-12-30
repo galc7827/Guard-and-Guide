@@ -3,6 +3,26 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.8.5 - 2026-12-30
+
+Better updates on a Mac.
+
+**On a Mac, in Updates**
+- **"Update available" now comes with Update.** Homebrew is installed when an app needs it and this
+  Mac can have it, and does the updates. Where it cannot do one (an Intel Mac, an older macOS, an app
+  that comes as an installer package, such as Zoom or Adobe Acrobat Reader, an account that is not an
+  administrator, or when Homebrew could not be installed), the new version is downloaded from the
+  app's own maker. It is used only when it is the same app, from the same company, and accepted by
+  macOS. The old version goes to the Trash.
+- The few apps that can only update themselves have **Show in Finder**.
+- Keep and Ignore did nearly the same. Now there is only Keep, as on Windows; "Don't suggest it again"
+  is in the ... menu of each app.
+- A program that is gone but still starts with the Mac, such as a leftover part of TeamViewer, can now
+  be removed. Removing an app also removes what starts it with the Mac.
+
+**The report**
+- On a Mac, GoToMeeting's own updater is no longer taken for the remote-control program LogMeIn.
+
 ## 2.8.4 - 2026-12-24
 
 A version of corrections, after a full review of the app.

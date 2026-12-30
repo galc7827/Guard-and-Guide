@@ -1773,6 +1773,7 @@ static NSTask *Bash(NSString *line) {
 - (void)takeOldData;
 - (void)updLine:(NSDictionary *)m raw:(NSString *)raw;
 - (NSDictionary *)buildPlan;
+- (void)applyBrewChoice;
 - (NSAlert *)confirmAlert;
 - (NSString *)remindText;
 - (BOOL)isShort:(NSSize)s;
@@ -1780,6 +1781,22 @@ static NSTask *Bash(NSString *line) {
 - (void)makeRail:(CGFloat)h;
 - (BOOL)runsIn:(NSString *)dir;
 @end
+// What each row of a list offers: its choices (the chosen one in brackets), and its buttons.
+static void Rows(NSView *v, NSMutableArray *rows) {
+  for (NSView *x in v.subviews) {
+    if ([x isKindOfClass:[QRow class]]) {
+      NSMutableArray *o = [NSMutableArray array];
+      for (NSView *y in x.subviews) {
+        if ([y isKindOfClass:[QChoices class]]) for (NSInteger k = 0; k < ((QChoices *)y).segmentCount; k++) [o addObject:[NSString stringWithFormat:k == ((QChoices *)y).selectedSegment ? @"(%@)" : @"%@", ((QChoices *)y).names[k]]];
+        else if ([y isKindOfClass:[NSButton class]]) [o addObject:[(NSButton *)y accessibilityLabel] ?: ((NSButton *)y).title];
+      }
+      for (NSMenuItem *it in x.menu.itemArray) [o addObject:[@"menu: " stringByAppendingString:it.title]];
+      for (NSView *y in x.subviews) for (NSView *z in x.subviews) if (y != z && [y isKindOfClass:[NSControl class]] && ![y isKindOfClass:[NSTextField class]] && NSIntersectsRect(y.frame, z.frame)) [o addObject:[NSString stringWithFormat:@"OVER %@ %@", y.class, z.class]];
+      [rows addObject:o];
+    }
+    Rows(x, rows);
+  }
+}
 // The words of a page, and those that do not fit in their place.
 static void Words(NSView *v, NSMutableArray *all, NSMutableArray *cut) {
   for (NSView *x in v.subviews) {
@@ -1852,6 +1869,7 @@ int main(int argc, const char *argv[]) {
     }
     if (in[@"choices"]) {
       a.D = in[@"choices"]; a.programs = a.D[@"programs"]; a.sysOn = in[@"sysOn"];
+      if (a.sysOn[@"brew"]) [a applyBrewChoice];
       out[@"plan"] = [a buildPlan]; out[@"confirm"] = [a confirmAlert].informativeText;
       NSDictionary *s = [a selection]; out[@"chosen"] = @{@"ignore": [s[@"ignores"] valueForKey:@"name"], @"back": [s[@"back"] valueForKey:@"name"]};
     }
@@ -1868,7 +1886,9 @@ int main(int argc, const char *argv[]) {
       if ([a.curPage isEqualToString:@"overview"]) [a buildOverview]; else if ([a.curPage isEqualToString:@"history"]) [a buildHistory]; else if ([a.curPage isEqualToString:@"settings"]) [a buildSettings]; else if ([a.curPage isEqualToString:@"home"]) [a buildHome]; else [a buildUpdates];
       NSMutableArray *all = [NSMutableArray array], *cut = [NSMutableArray array];
       Words(a.col, all, cut);
-      return @{@"words": all, @"cut": cut, @"switch": @(a.remSwitch.on), @"boxes": @[[a.contactNameBox.cell accessibilityLabel] ?: @"", [a.contactEmailBox.cell accessibilityLabel] ?: @""]};
+      NSMutableArray *rows = [NSMutableArray array];
+      Rows(a.col, rows);
+      return @{@"words": all, @"cut": cut, @"rows": rows, @"switch": @(a.remSwitch.on), @"boxes": @[[a.contactNameBox.cell accessibilityLabel] ?: @"", [a.contactEmailBox.cell accessibilityLabel] ?: @""]};
     });
     // the sidebar of a window W x H, with someone to ask or no one: its words, and what is cut or over something else
     if (in[@"rails"]) [NSApplication sharedApplication];
@@ -2205,6 +2225,36 @@ test('apps/mac: what the app\'s own code answers: dates, words, the reminder\'s 
     assert.deepEqual(pair.plan.programs.map((x) => x.name + ' ' + x.action), ['Alpha Helper remove', 'Zeta update']);
     assert.ok(pair.confirm.includes('Remove 1 program: Alpha Helper. This also removes Alpha, which came with it.') && pair.confirm.includes('Update 1 program: Zeta.'), pair.confirm);
 
+    // ---- a row of the page: Update, Remove and Keep, never Ignore; what may have an update always has a way to it
+    const maker = (kind) => ({ canUpdate: true, newer: true, updater: 'maker', available: '9', action: 'update', maker: { url: 'https://x.example/a', sha: '', kind, file: 'a.' + kind } });
+    const std = ask({ pages: [{ width: 820, page: 'updates', filter: 'all', choices: Object.assign({}, updates, { programs: [app('Firefox', 'update', Object.assign({ asksAdmin: true }, maker('app')))] }) }],
+      choices: Object.assign({}, choices, { programs: [app('Firefox', 'update', Object.assign({ asksAdmin: true }, maker('app')))] }), sysOn: {} });
+    assert.ok(std.pages[0].words.includes('Version 1 to 9 \u00b7 from its maker\'s website; macOS asks for an administrator\'s name and password'), std.pages[0].words.join('\n'));
+    assert.ok(std.confirm.includes('For Firefox, macOS asks for the Mac\'s password'), std.confirm);
+    const left = { path: null, version: '', source: 'startup', kind: 'remote', verdict: 'ask', why: 'The app itself is not here, but 1 part of it still starts with the Mac.', starts: ['/Library/LaunchDaemons/com.teamviewer.x.plist'] };
+    const list = () => [app('Firefox', 'update', maker('app')), app('zoom.us', 'update', maker('pkg')), app('Quiet', 'ignore', { ignored: true, newer: true, canUpdate: true, updater: 'brew', brewId: 'quiet', brewKind: 'cask' }),
+      app('Odd', 'keep', { newer: true, available: '2', how: 'It updates itself: open it and choose Check for Updates.' }), app('Same', 'keep'), app('TeamViewer', 'remove', left)];
+    const rows = ask({ pages: [560, 610, 730, 820].map((width) => ({ width, page: 'updates', filter: 'all', choices: Object.assign({}, updates, { programs: list() }) })) }).pages;
+    for (const q of rows) {
+      assert.deepEqual(q.cut, [], q.words[0]);
+      assert.deepEqual(q.rows.filter((r) => r.length), [
+        ['(Update)', 'Remove', 'Keep', 'More choices for Firefox', 'menu: Don\'t suggest it again'], ['(Update)', 'Remove', 'Keep', 'More choices for zoom.us', 'menu: Don\'t suggest it again'],
+        ['Update', 'Remove', '(Keep)', 'More choices for Quiet', 'menu: Suggest it again'], ['Remove', '(Keep)', 'More choices for Odd', 'Show Odd in the Finder', 'menu: Don\'t suggest it again'],
+        ['Remove', '(Keep)', 'More choices for Same', 'menu: Don\'t suggest it again'], ['(Remove)', 'Keep', 'More choices for TeamViewer', 'menu: Don\'t suggest it again']]);
+      const text = q.words.join('\n');
+      for (const w of ['Version 1 to 9 \u00b7 from its maker\'s website\n', 'from its maker\'s website; macOS asks for the Mac\'s password', 'Won\'t be suggested again']) assert.ok(text.includes(w), w);
+      assert.ok(!/Ignore|ignored/.test(text), text);
+    }
+    const all = ask({ choices: Object.assign({}, choices, { programs: list() }), sysOn: {} });
+    assert.deepEqual(all.plan.programs.map((x) => [x.name, x.action, x.kind || '', x.path]), [['TeamViewer', 'remove', 'startup', ''], ['Firefox', 'update', 'maker', '/Applications/Firefox.app'], ['zoom.us', 'update', 'maker', '/Applications/zoom.us.app'], ['Quiet', 'ignore', '', '/Applications/Quiet.app']]);
+    assert.ok(all.confirm.includes('For TeamViewer and zoom.us, macOS asks for the Mac\'s password in its own window; type it there.'), all.confirm);
+    // "Install Homebrew" turned off: the update stays, from the app's maker; one without that is kept, and can be opened
+    const hand = { canUpdate: true, newer: true, available: '9', updater: 'brew', needsBrew: true, handover: true, brewKind: 'cask' };
+    for (const [brew, want] of [[true, [['One', 'cask'], ['Two', 'cask']]], [false, [['One', 'maker']]]]) {
+      const q = ask({ choices: Object.assign({}, choices, { brew: { canInstall: true }, programs: [app('One', 'update', Object.assign({ brewId: 'one', maker: maker('app').maker }, hand)), app('Two', 'update', Object.assign({ brewId: 'two' }, hand))] }), sysOn: { brew } });
+      assert.deepEqual([q.plan.installHomebrew, q.plan.programs.map((x) => [x.name, x.kind])], [brew, want]);
+    }
+
     // ---- the updates at work: a download can be skipped, an app that Homebrew is changing cannot
     const said = [{ t: 'tasks', tasks: [{ title: 'Update Google Chrome', kind: 'program' }] }, { t: 'task', i: 0, state: 'running', detail: 'Downloading version 133.0...' }, { t: 'task', i: 0, state: 'running', detail: 'Installing version 133.0...', noSkip: true }];
     const work = ask({ pages: [2, 3].map((n) => ({ width: 820, page: 'updates', choices: updates, lines: said.slice(0, n) })) }).pages.map((q) => q.words);
@@ -2233,7 +2283,7 @@ test('apps/mac: what the app\'s own code answers: dates, words, the reminder\'s 
     // choices that were only saved: "not suggested again" is said only of an app that is ignored now
     const saved = (programs) => /^Your choices were saved\..*$/m.exec(ended(programs, [{ t: 'tasks', tasks: [] }]))[0];
     assert.equal(saved([app('Gamma', 'keep', { ignored: true })]), 'Your choices were saved.');
-    assert.equal(saved([app('Delta', 'ignore')]), 'Your choices were saved. Apps you chose to ignore are not suggested again.');
+    assert.equal(saved([app('Delta', 'ignore')]), 'Your choices were saved. The apps you chose are not suggested again.');
 
     // ---- nothing newer was found: "up to date" only when every app could be compared
     const none = (more, brew) => ['suggested', 'updates'].map((filter) => ({ width: 820, page: 'updates', filter, choices: Object.assign({}, updates, { index: { checked: true }, brew: brew || {}, programs: [row('VLC', Object.assign({ suggested: false, why: '' }, more))] }) }));

@@ -68,8 +68,8 @@ The lessons and pages are the same on Windows and Mac.
 
 Use the version, file names, and SHA-256 checksums recorded in the release:
 
-- **Windows:** before opening **Install Guard and Guide 2.8.4.exe**, open its **Properties** > **Digital Signatures**, choose the signature, then **Details**. Windows must say that it is OK. When Windows asks for permission, it must show the same publisher.
-- **Mac:** unzip **Install Guard and Guide for Mac 2.8.4.zip**, open the installer and let macOS verify the notarized Developer ID app.
+- **Windows:** before opening **Install Guard and Guide 2.8.5.exe**, open its **Properties** > **Digital Signatures**, choose the signature, then **Details**. Windows must say that it is OK. When Windows asks for permission, it must show the same publisher.
+- **Mac:** unzip **Install Guard and Guide for Mac 2.8.5.zip**, open the installer and let macOS verify the notarized Developer ID app.
 
 If the publisher is unknown, the signature is missing or invalid, or your computer blocks the installer, stop. Do not bypass the warning. If the release includes a SHA-256 checksum, compare it with the downloaded file using `Get-FileHash` on Windows or `shasum -a 256` on Mac. Discard a mismatched download.
 

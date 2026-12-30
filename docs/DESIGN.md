@@ -21,7 +21,8 @@ Computer Guardian and QAC Mac Guardian (2.0.0 to 2.6.x), QAC Computer Updater an
   (`Install Guard and Guide X.Y.Z (not signed).exe`).
 - A reminder to check the computer: every day, every week or every month (the default).
 - Nothing about the computer or the person leaves it. No sending, no telemetry. Checking and
-  updating reach Microsoft, Apple, winget and Homebrew the way updating by hand does. "Save report"
+  updating reach Microsoft, Apple, winget and Homebrew, and on a Mac the makers of the apps that are
+  updated, the way updating by hand does. "Save report"
   writes a file they can send themselves.
 - Windows 11 upgrade on any PC (labelled "not officially supported on this
   PC, but it will be installed" when unsupported, asks twice). Windows 11 files placed next to the
@@ -38,8 +39,8 @@ Computer Guardian and QAC Mac Guardian (2.0.0 to 2.6.x), QAC Computer Updater an
   Homebrew updates nothing by itself, so no words say that it keeps an app up to date: the Updates page
   uses it.
   Only an administrator of the Mac is offered this. For any other account Homebrew counts as not
-  there, as it could not change an app: each app says how it updates itself, and is removed by way of
-  the Trash.
+  there, as it could not change an app in Applications: each app says how it updates itself, and is
+  removed by way of the Trash.
 
 ## The one window
 
@@ -84,8 +85,7 @@ strength**, **Learn about AI**. Right: the page.
   **Try again** does the same check, with the updates after it when it was begun that way.
   On the Mac the sidebar waits until the check or update is done.
 - **Updates**: the update screens (choose, confirm, work, done):
-  programs Update/Remove/Keep (on Windows, "Don't suggest it again" is in each row's ... menu;
-  the Mac has an Ignore choice), Windows/macOS updates, Office, drivers, Windows 11,
+  programs Update/Remove/Keep ("Don't suggest it again" is in each row's ... menu), Windows/macOS updates, Office, drivers, Windows 11,
   restore point, skip menu, "Close it for me", stages and time. Without the internet, Start asks the
   person to connect first; on Windows, when the check fails twice in a row, it also offers **Go on anyway**
   (some networks block only the check). The check is then not asked again, and a step or program that
@@ -447,16 +447,38 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   keyboard is, and says its name and its value. The arrow and page keys scroll the page (an arrow opens
   the list that has the keyboard). With the
   Mac's Increase contrast on, edges are drawn darker.
-- An app ignored in an earlier run shows as Ignore. Keep suggests it again: the plan the app writes
-  for `update-mac.sh` then has it with the action `keep`.
+- Each app has Update, Remove and Keep, as on Windows; its ... menu has **Don't suggest it again** and
+  **Suggest it again**. One that is not suggested any more shows Keep and "Won't be suggested again".
+  In the plan and in `update.json` that is the action `ignore`; suggested again, it is in the plan
+  with the action `keep`.
+- **Update** is there whenever a newer version can be put in place. Where Homebrew cannot do it (it is not
+  there, its switch is off, or the app comes as an installer package), the new version comes from the
+  app's own maker: the address and SHA-256 are those of Homebrew's public list, over https only. Before
+  anything is touched, the download must be the same app (bundle id), signed by the same company
+  (Developer ID team) as the one that is there, newer, for this macOS and processor, and accepted by
+  macOS. The old app goes to the Trash, and is put back if the new one cannot take its place. An installer
+  package runs in macOS's own installer after macOS's own password window; it is checked again as root,
+  on a copy only root can change, and must be the very package that was checked before. For a person who
+  may not change Applications, macOS asks for an administrator's name and password, and the new version is
+  checked again as root in the same way; only the owner of the old app may change the files of the new one.
+  An app that is not signed is not updated this way.
+- Homebrew comes first: where this Mac can have it, it is installed when an app needs it (on by default) and
+  does the updates. If it could not be installed (the password request was cancelled, the download failed), each
+  app gets the same new version from its maker instead. Homebrew's own installer is only for Apple silicon and
+  macOS 15 or later: other Macs always use the makers' downloads.
+- An app with a newer version that cannot be put in place here updates itself: it has **Show in Finder**.
+- A program that is gone but still starts with the Mac (its files in `/Library/LaunchAgents`,
+  `/Library/LaunchDaemons` or the person's own `LaunchAgents`) can be removed: those files are stopped
+  and go to the Trash. Removing an app takes its own such files along. Those of the Mac need its password,
+  in macOS's own window; the person's copy goes to the Trash before that, so root only stops and removes. Nothing of Apple's, and nothing outside those three folders, is ever taken.
 - Homebrew downloads an update before it touches the app; an app opened again meanwhile is waited for
   like any open one. Skip stops a download. While Homebrew changes or removes an app the row has no
   Skip (its progress lines have `noSkip`), because stopping then could leave the app missing.
 - Homebrew removes all the apps of a package together, and everything in a folder that it installs
   (SketchUp): the row and the question before the start name the others, and none of them is updated
   in the same run. An app that came in an installer package (Office, Zoom) is not changed by Homebrew,
-  which would need the Mac's password: it updates itself, or with Microsoft AutoUpdate, and goes to the
-  Trash alone.
+  which would need the Mac's password: it is updated with its maker's package, or with Microsoft
+  AutoUpdate, and goes to the Trash alone.
 - A new main version of an app that is paid for by version (`PAID_MAIN` in `mac-update/helper.js`)
   starts on Keep, and its row says that it may need a new licence.
 - When some apps could not be compared with their newest version, or Homebrew gave no answer, the page

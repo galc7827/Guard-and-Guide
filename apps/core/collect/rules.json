@@ -197,7 +197,7 @@
   },
   {
    "name": "LogMeIn",
-   "re": "logmein(?!.hamachi)"
+   "re": "logmein(?!.(hamachi|goto))"
   },
   {
    "name": "GoTo Resolve / GoToAssist",

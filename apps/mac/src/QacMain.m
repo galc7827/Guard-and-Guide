@@ -1369,7 +1369,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
       if (p.count == 2) [self testClickChoice:p[0] at:[p[1] integerValue]];
     } else if ([s hasPrefix:@"sys "]) {
       NSArray *p = [[s substringFromIndex:4] componentsSeparatedByString:@" "];
-      if (p.count == 2 && self.sysOn) { self.sysOn[p[0]] = @([p[1] isEqualToString:@"on"]); [self rebuild]; }
+      if (p.count == 2 && self.sysOn) { self.sysOn[p[0]] = @([p[1] isEqualToString:@"on"]); [self applyBrewChoice]; [self rebuild]; }
     } else if ([s hasPrefix:@"filter "]) { self.filter = [s substringFromIndex:7]; [self rebuild]; }
     else if ([s hasPrefix:@"search "]) { self.query = [[s substringFromIndex:7] lowercaseString]; [self rebuild]; }
     else if ([s hasPrefix:@"scroll "]) { [self followUserScrolled]; [self.scroll.contentView scrollToPoint:NSMakePoint(0, [[s substringFromIndex:7] doubleValue])]; [self.scroll reflectScrolledClipView:self.scroll.contentView]; }

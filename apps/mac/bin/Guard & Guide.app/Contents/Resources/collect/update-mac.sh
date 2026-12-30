@@ -11,11 +11,13 @@
 # or, while the work runs, skipped. Without internet it says so and waits.
 #
 #   Updates   with Homebrew, for programs Homebrew installed, and with Microsoft AutoUpdate,
-#             for Office, Teams, Edge and other Microsoft apps. For every other app the page
-#             says whether a newer version exists (from Homebrew's public list of apps, read
-#             from formulae.brew.sh; nothing is sent) and how that app updates itself.
+#             for Office, Teams, Edge and other Microsoft apps. Homebrew's public list of apps
+#             (read from formulae.brew.sh; nothing is sent) says whether every other app has a newer
+#             version. Homebrew, installed first where this Mac can have it, puts that in place; else it
+#             is downloaded from the app's own maker, at the address in that list, and checked.
 #   Removing  apps go to the Trash through Finder; Homebrew's apps are uninstalled by Homebrew, except
-#             those from an installer package, for which it would need the Mac's password.
+#             those from an installer package, for which it would need the Mac's password. What starts a
+#             removed program with the Mac goes too, also when only that is left of it.
 #   macOS     Software Update and the App Store are opened, to install there.
 #
 # It never restarts the Mac, never types or stores a password, never closes an open app (it
@@ -454,6 +456,7 @@ STOP_REQ=""
 cleanup() {
   # shellcheck disable=SC2086
   [ -n "$JOB_PIDS" ] && stop_tree $JOB_PIDS
+  [ -n "${MAKER_DIR:-}${MAKER_NEW:-}" ] && maker_clean
   rm -rf "$TMPD" 2>/dev/null
 }
 trap cleanup EXIT
@@ -527,6 +530,18 @@ brew_work() {
     NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 SUDO_ASKPASS=/usr/bin/false "$BREW" "$@"
 }
 mau_cmd() { in_session "$MSUPDATE" "$@"; }
+# as_root SECS OUT WHY SCRIPT ARGS...: runs SCRIPT (for sh) as root, after macOS has asked for the Mac's password in
+# its own window (WHY is what it says there). This step never sees or types the password.
+as_root() {
+  local secs="$1" out="$2" ask="$3"
+  shift 3
+  if [ "$ME" = "0" ]; then run_limited "$secs" "$out" + sh -c "$@"
+  else
+    run_limited "$secs" "$out" + in_session osascript -e 'on run argv' -e 'set c to "/bin/sh -c"' \
+      -e 'repeat with a in rest of argv' -e 'set c to c & " " & quoted form of (a as text)' -e 'end repeat' \
+      -e 'do shell script c with prompt (item 1 of argv) with administrator privileges' -e 'end run' "$ask" "$@"
+  fi
+}
 # Whether the signed-in user is an administrator (in the group admin, 80): only an administrator may
 # change the apps in Applications, as Homebrew does. For anyone else Homebrew counts as not there.
 ADMIN=true
@@ -689,8 +704,8 @@ while IFS="$US" read -r t_type t_action t_kind t_name t_id t_path t_ver t_avail 
   fi
   # Only the tasks this step knows are kept; any other line is left out, never run.
   case "$t_type:$t_action:$t_kind" in
-    P:update:formula|P:update:cask|P:update:handover|P:update:msupdate|P:remove:cask|P:remove:app) ;;
-    X:update:*|X:remove:*) case "$t_kind" in formula|cask|handover|msupdate|app|'') ;; *) continue ;; esac ;;
+    P:update:formula|P:update:cask|P:update:handover|P:update:maker|P:update:msupdate|P:remove:cask|P:remove:app|P:remove:startup) ;;
+    X:update:*|X:remove:*) case "$t_kind" in formula|cask|handover|maker|msupdate|app|startup|'') ;; *) continue ;; esac ;;
     S:homebrew:|S:app-store:|S:macos-updates:) ;;
     *) continue ;;
   esac
@@ -1058,47 +1073,208 @@ user_trash() {
   [ -n "$h" ] && [ -d "$h" ] || h="$R/Users/$CUSER"
   printf '%s/.Trash' "$h"
 }
+# trash_app I APP: moves it to the Trash through Finder, which asks for the Mac's password itself when the app
+# belongs to the system: that is for you to type; this step never does. Returns 0 when it is gone (TRASHED is where it is,
+# '' when not known), 126 when skipped, 2 when the password request was cancelled, else 1.
+trash_app() {
+  local i="$1" real="$2" out="$TMPD/trash-$1.txt" rc trash dest base
+  TRASHED=""
+  trash=$(user_trash)
+  base=${real##*/}
+  dest="$trash/$base"
+  [ -e "$dest" ] && dest="$trash/${base%.app} $(date +%H.%M.%S).app" || TRASHED="$dest"
+  # (Finder gives it a name of its own when one of that name is there already, and says which)
+  run_limited 300 "$out" + in_session osascript \
+    -e 'on run argv' -e 'set f to (POSIX file (item 1 of argv)) as alias' -e 'tell application "Finder" to set t to delete f' \
+    -e 'try' -e 'tell application "Finder" to return POSIX path of (t as alias)' -e 'end try' -e 'end run' "$real"
+  rc=$?
+  [ "$rc" = "126" ] && [ -e "$real" ] && return 126
+  [ -e "$real" ] && grep -qE '\(-128\)|User canceled' "$out" 2>/dev/null && return 2
+  if [ -e "$real" ] || [ -L "$real" ]; then
+    TRASHED="$dest"
+    [ -d "$trash" ] && as_user mv "$real" "$dest" 2>/dev/null
+    if [ -e "$real" ] || [ -L "$real" ]; then return 1; fi
+  else
+    dest=$(sed -n 's#^\(/.*[^/]\)/*$#\1#p' "$out" 2>/dev/null | tail -n 1)
+    [ -n "$dest" ] && [ -d "$dest" ] && TRASHED="$dest"
+  fi
+  [ -n "$TRASHED" ] && [ -d "$TRASHED" ] || TRASHED=""
+  return 0
+}
 do_remove_app() {
-  local i="$1" p="${T_PATH[$1]}" why real bid rc trash dest base owner
+  local i="$1" p="${T_PATH[$1]}" why real bid rc owner starts
   why=$(path_problem "$p")
   if [ -n "$why" ]; then finish_program "$i" failed "" "Not removed: $why."; return; fi
   real="$R$p"
-  if [ ! -e "$real" ] && [ ! -L "$real" ]; then finish_program "$i" not-needed "" "Already removed"; return; fi
+  starts=$(task_starts "$i")
+  if [ ! -e "$real" ] && [ ! -L "$real" ]; then
+    if [ -n "$starts" ]; then do_remove_startup "$i"; else finish_program "$i" not-needed "" "Already removed"; fi
+    return
+  fi
   if [ -L "$real" ] || [ ! -d "$real" ]; then finish_program "$i" failed "" "Not removed: it is not an app folder."; return; fi
   case "$p" in
     /Applications/*/*|/Users/*) if [ -L "$(dirname "$real")" ]; then finish_program "$i" failed "" "Not removed: its folder is a link to somewhere else."; return; fi ;;
   esac
   bid=$("$PLISTBUDDY" -c "Print :CFBundleIdentifier" "$real/Contents/Info.plist" 2>/dev/null)
   case "$bid" in com.apple.*) finish_program "$i" failed "" "Not removed: it is part of macOS."; return ;; esac
-  if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would move $p to the Trash"; return; fi
+  if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would move $p to the Trash${starts:+, with what starts it with the Mac}"; return; fi
   wait_closed "$i" "$real" || { still_open "$i" $?; return; }
-  # An app installed by an installer package belongs to the system: Finder then asks for the
-  # Mac's password itself. That is for you to type; this step never does.
-  owner=$(stat -f %Su "$real" 2>/dev/null)
   # The first time, macOS asks whether this app may control Finder; without an answer Finder
   # waits two minutes, then the app is moved to the Trash folder directly.
+  owner=$(stat -f %Su "$real" 2>/dev/null)
   if [ -n "$CUSER" ] && [ "$owner" = "$CUSER" ]; then run_text "$i" "Moving it to the Trash... If macOS asks to let $HOST_APP control Finder, click OK."
   else run_text "$i" "Moving it to the Trash. Finder may ask for the Mac's password; type it yourself if it should go."; fi
-  run_limited 300 "$TMPD/trash-$i.txt" + in_session osascript \
-    -e 'on run argv' -e 'set f to (POSIX file (item 1 of argv)) as alias' -e 'tell application "Finder" to delete f' -e 'end run' "$real"
+  trash_app "$i" "$real"
   rc=$?
-  if [ "$rc" = "126" ] && [ -e "$real" ]; then finish_skip "$i"; return; fi
-  if [ -e "$real" ] && grep -qE '\(-128\)|User canceled' "$TMPD/trash-$i.txt" 2>/dev/null; then
-    finish_program "$i" failed "$rc" "Not removed: the password request was cancelled. Drag it to the Trash in Finder if it should go."
-    return
+  case "$rc" in
+    0) if [ -z "$starts" ]; then finish_program "$i" done 0 "Moved to the Trash"; return; fi
+       remove_starts "$i" "$starts"
+       case $? in
+         0) finish_program "$i" done 0 "Moved to the Trash, with what started it with the Mac" ;;
+         2) finish_program "$i" done 0 "Moved to the Trash. What starts it with the Mac is still there, because the password request was cancelled. Check Updates again to remove that too." attention ;;
+         *) finish_program "$i" done 0 "Moved to the Trash. What starts it with the Mac could not be removed. Check Updates again to try that once more." attention ;;
+       esac ;;
+    126) finish_skip "$i" ;;
+    2) finish_program "$i" failed "$rc" "Not removed: the password request was cancelled. Drag it to the Trash in Finder if it should go." ;;
+    *) finish_program "$i" failed "$rc" "Could not move it to the Trash. Quit it if it is open, then drag it to the Trash in Finder." ;;
+  esac
+}
+
+# What starts a program with the Mac: its files in launchd's folders, for everyone (/Library) or for this
+# person. They stay behind when an app is dragged to the Trash. Only plain files directly in these three folders are
+# touched, and never Apple's.
+start_ok() {
+  local n
+  case "$1" in *"$NL"*|*"$CR"*|*"$TAB"*) return 1 ;; esac
+  case "$1" in
+    /Library/LaunchAgents/*.plist) n=${1#/Library/LaunchAgents/} ;;
+    /Library/LaunchDaemons/*.plist) n=${1#/Library/LaunchDaemons/} ;;
+    /Users/*/Library/LaunchAgents/*.plist)
+      [ -n "$CUSER" ] || return 1
+      n=${1#"/Users/$CUSER/Library/LaunchAgents/"}
+      [ "$n" != "$1" ] || return 1 ;;
+    *) return 1 ;;
+  esac
+  case "$n" in */*|.*|-*|[cC][oO][mM].[aA][pP][pP][lL][eE].*) return 1 ;; esac
+  [ -f "$R$1" ] && [ ! -L "$R$1" ]
+}
+# The ones of a task that are there, one per line: those the check found by its name (T_EXTRA) and, of an app, those
+# that run a program inside it.
+task_starts() {
+  local p="${T_PATH[$1]}" d f prog saved="$IFS"
+  {
+    IFS="$RS"; set -f
+    # shellcheck disable=SC2086
+    set -- ${T_EXTRA[$1]}
+    IFS="$saved"; set +f
+    for f in "$@"; do start_ok "$f" && printf '%s\n' "$f"; done
+    [ -z "$p" ] || for d in /Library/LaunchAgents /Library/LaunchDaemons "/Users/$CUSER/Library/LaunchAgents"; do
+      for f in "$R$d"/*.plist; do
+        start_ok "$d/${f##*/}" || continue
+        prog=$("$PLISTBUDDY" -c "Print :Program" "$f" 2>/dev/null)
+        [ -n "$prog" ] || prog=$("$PLISTBUDDY" -c "Print :ProgramArguments:0" "$f" 2>/dev/null)
+        case "$prog" in "$p"/*) printf '%s\n' "$d/${f##*/}" ;; esac
+      done
+    done
+  } | awk '!seen[$0]++'
+}
+# Run as root: $1 the signed-in user's number, $2 that user's Trash ('' when a copy of each file is there already), $3 the
+# test root ('' in real use), then the files. Each is checked again, stopped, and removed. A copy in the Trash is
+# written as that user, so root never writes into a folder someone else can change.
+IFS= read -r -d '' START_ROOT_SCRIPT <<'QACROOT' || true
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
+uid=$1; trash=$2; root=$3; shift 3
+case "$uid" in ''|0|*[!0-9]*) exit 3 ;; esac
+bad=0
+for p do
+  case "$p" in
+    /Library/LaunchAgents/*.plist) dom="gui/$uid"; n=${p#/Library/LaunchAgents/} ;;
+    /Library/LaunchDaemons/*.plist) dom=system; n=${p#/Library/LaunchDaemons/} ;;
+    *) bad=1; continue ;;
+  esac
+  case "$n" in */*|.*|-*|[cC][oO][mM].[aA][pP][pP][lL][eE].*) bad=1; continue ;; esac
+  f="$root$p"
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
+  if [ ! -f "$f" ] || [ -L "$f" ]; then bad=1; continue; fi
+  if [ -n "$trash" ]; then
+    to="$trash/$n"
+    [ ! -e "$to" ] || to="$trash/${n%.plist} $(date +%H.%M.%S).plist"
+    if ! sudo -n -u "#$uid" /bin/sh -c 'cat > "$1"' qac "$to" < "$f"; then bad=1; continue; fi
   fi
-  if [ -e "$real" ] || [ -L "$real" ]; then
-    trash=$(user_trash)
-    base=${p##*/}
-    dest="$trash/$base"
-    [ -e "$dest" ] && dest="$trash/${base%.app} $(date +%H.%M.%S).app"
-    if [ -d "$trash" ] && as_user mv "$real" "$dest" 2>/dev/null; then rc=0; fi
-  fi
-  if [ -e "$real" ] || [ -L "$real" ]; then
-    finish_program "$i" failed "$rc" "Could not move it to the Trash. Quit it if it is open, then drag it to the Trash in Finder."
-  else
-    finish_program "$i" done 0 "Moved to the Trash"
-  fi
+  launchctl bootout "$dom" "$f" 2>/dev/null
+  rm -f "$f" || bad=1
+done
+exit "$bad"
+QACROOT
+# remove_starts I FILES (one per line): stops them and moves them to the Trash. Returns 0 when none is left, 2 when the
+# password request was cancelled, 126 when skipped, else 1.
+remove_starts() {
+  local i="$1" out="$TMPD/starts-$1.txt" f n to trash saved="$IFS" rc k all left=""
+  local -a copy
+  trash=$(user_trash)
+  IFS="$NL"; set -f
+  # shellcheck disable=SC2086
+  set -- $2
+  IFS="$saved"; set +f
+  # This person's own: no password.
+  for f in "$@"; do
+    case "$f" in /Users/*) ;; *) continue ;; esac
+    start_ok "$f" || continue
+    in_session launchctl bootout "gui/$CUID" "$R$f" >/dev/null 2>&1 || in_session launchctl unload "$R$f" >/dev/null 2>&1
+    n=${f##*/}; to="$trash/$n"
+    [ -e "$to" ] && to="$trash/${n%.plist} $(date +%H.%M.%S).plist"
+    as_user mv "$R$f" "$to" 2>/dev/null
+  done
+  # Those for everyone: macOS asks for the Mac's password, once.
+  for f in "$@"; do
+    shift
+    case "$f" in /Library/*) start_ok "$f" && set -- "$@" "$f" ;; /Users/*) [ -e "$R$f" ] && return 1 ;; esac
+  done
+  [ $# -gt 0 ] || return 0
+  [ -n "$CUID" ] || return 1
+  # A copy of each goes to the Trash first, as this person. (One this person may not read is copied after the password.)
+  k=0; all=1
+  for f in "$@"; do
+    n=${f##*/}; to="$trash/$n"
+    [ -e "$to" ] && to="$trash/${n%.plist} $(date +%H.%M.%S).plist"
+    copy[$k]="$to"
+    as_user cp "$R$f" "$to" 2>/dev/null || all=""
+    k=$((k + 1))
+  done
+  [ -n "$all" ] || for to in "${copy[@]}"; do as_user rm -f "$to" 2>/dev/null; done
+  WHOLE=1
+  run_text "$i" "macOS is asking for the Mac's password to remove what starts it with the Mac. Type it in macOS's own window."
+  as_root 600 "$out" "$HOST_APP wants to remove what starts ${T_NAME[$i]} with this Mac." "$START_ROOT_SCRIPT" qac "$CUID" "$([ -n "$all" ] || printf '%s' "$trash")" "$R" "$@"
+  rc=$?
+  k=0
+  for f in "$@"; do
+    if [ -e "$R$f" ] || [ -L "$R$f" ]; then
+      left=1
+      # (given up on, not cancelled: root may still remove it, so its copy stays)
+      [ -z "$all" ] || [ "$rc" = "124" ] || [ "$rc" = "126" ] || as_user rm -f "${copy[$k]}" 2>/dev/null
+    fi
+    k=$((k + 1))
+  done
+  [ -n "$left" ] || return 0
+  [ "$rc" = "126" ] && return 126
+  grep -qE '\(-128\)|User canceled' "$out" 2>/dev/null && return 2
+  return 1
+}
+# Only what starts it with the Mac is left of it.
+do_remove_startup() {
+  local i="$1" starts
+  starts=$(task_starts "$i")
+  if [ -z "$starts" ]; then finish_program "$i" not-needed "" "Already removed"; return; fi
+  if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would remove what starts it with the Mac: $(printf '%s' "$starts" | tr '\n' ' ')"; return; fi
+  run_text "$i" "Removing what starts it with the Mac..."
+  remove_starts "$i" "$starts"
+  case $? in
+    0) finish_program "$i" done 0 "Removed: it does not start with the Mac any more. Its startup files are in the Trash." ;;
+    126) finish_skip "$i" ;;
+    2) finish_program "$i" failed "" "Not removed: the password request was cancelled." ;;
+    *) finish_program "$i" failed "" "Not removed: macOS did not let its startup files be removed. Restart the Mac, then try again." ;;
+  esac
 }
 
 # --------------------------------------------------------- Homebrew --
@@ -1107,41 +1283,51 @@ do_remove_app() {
 # password in its own window. This step never sees or types the password.
 BREW_PKG_URL="https://github.com/Homebrew/brew/releases/latest/download/Homebrew.pkg"
 # Run with sh: $1 the downloaded package; $2 "check" (as the signed-in user, before the password
-# is asked) or "install" (as root, by macOS's password request). Only Homebrew's own package is
-# installed: signed with Homebrew's Developer ID Installer certificate (team 927JGANW46) and
-# notarized by Apple. To install, it is copied where only root can change it, checked again
-# there, and installed from that copy, so it cannot be swapped after the check. Nothing but the
-# package's path comes from outside this text.
-IFS= read -r -d '' BREW_ROOT_SCRIPT <<'QACROOT' || true
+# is asked) or "install" (as root, by macOS's password request); $3 the Developer ID team it must be from
+# (Homebrew's is 927JGANW46, else the team of the app it updates); $4 "old" before macOS 11, whose tools do
+# not tell of Apple's notary service; $5, to install: the sha256 of the package that was checked. Only that one, and only a package signed with that team's Developer ID Installer certificate
+# and accepted by macOS (notarized by Apple) is installed. To install, it is copied where only root can change
+# it, checked again there, and installed from that copy, so it cannot be swapped after the check. Nothing but
+# these comes from outside this text.
+IFS= read -r -d '' PKG_ROOT_SCRIPT <<'QACROOT' || true
 set -u
 if [ "${2:-}" = install ]; then PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; fi
-team=927JGANW46
-src=${1:-}
+src=${1:-}; team=${3:-}; old=${4:-}; sum=${5:-}
+case "$team" in ''|*[!A-Z0-9]*) echo "QAC-NOT-THEIRS" >&2; exit 3 ;; esac
+[ "${#team}" = 10 ] || { echo "QAC-NOT-THEIRS" >&2; exit 3; }
 if [ ! -f "$src" ] || [ -L "$src" ]; then echo "QAC-NO-FILE" >&2; exit 3; fi
 verify() {
   s=$(pkgutil --check-signature "$1" 2>&1) || return 1
-  printf '%s\n' "$s" | grep -q 'Status: signed by a developer certificate issued by Apple for distribution' || return 1
-  printf '%s\n' "$s" | grep -q 'Notarization: trusted by the Apple notary service' || return 1
-  printf '%s\n' "$s" | grep -Eq "^[[:space:]]*1\. Developer ID Installer: .+ \($team\)\$" || return 1
   g=$(spctl -a -vv -t install "$1" 2>&1) || return 1
+  if [ "$old" = old ]; then
+    printf '%s\n' "$s" | grep -Eq 'Status: signed by a (developer certificate issued by Apple for distribution|certificate trusted by (macOS|Mac OS X))' || return 1
+    printf '%s\n' "$g" | grep -Eqx 'source=(Notarized )?Developer ID' || return 1
+  else
+    printf '%s\n' "$s" | grep -q 'Status: signed by a developer certificate issued by Apple for distribution' || return 1
+    printf '%s\n' "$s" | grep -q 'Notarization: trusted by the Apple notary service' || return 1
+    printf '%s\n' "$g" | grep -qx 'source=Notarized Developer ID' || return 1
+  fi
+  printf '%s\n' "$s" | grep -Eq "^[[:space:]]*1\. Developer ID Installer: .+ \($team\)\$" || return 1
   printf '%s\n' "$g" | grep -q ': accepted$' || return 1
-  printf '%s\n' "$g" | grep -qx 'source=Notarized Developer ID' || return 1
   printf '%s\n' "$g" | grep -Eq "^origin=Developer ID Installer: .+ \($team\)\$" || return 1
 }
 if [ "${2:-}" != install ]; then
-  verify "$src" || { echo "QAC-NOT-HOMEBREW" >&2; exit 3; }
+  verify "$src" || { echo "QAC-NOT-THEIRS" >&2; exit 3; }
   exit 0
 fi
-w=$(mktemp -d /private/var/tmp/qac-homebrew.XXXXXX) || { echo "QAC-NO-FOLDER" >&2; exit 4; }
+w=$(mktemp -d /private/var/tmp/qac-package.XXXXXX) || { echo "QAC-NO-FOLDER" >&2; exit 4; }
 trap 'rm -rf "$w"' EXIT
-cp "$src" "$w/Homebrew.pkg" || { echo "QAC-NO-COPY" >&2; exit 4; }
-verify "$w/Homebrew.pkg" || { echo "QAC-NOT-HOMEBREW" >&2; exit 3; }
-installer -pkg "$w/Homebrew.pkg" -target / 1>&2
+cp "$src" "$w/new.pkg" || { echo "QAC-NO-COPY" >&2; exit 4; }
+if [ "${#sum}" != 64 ] || [ "$(shasum -a 256 "$w/new.pkg" | cut -c1-64)" != "$sum" ]; then echo "QAC-NOT-THEIRS" >&2; exit 3; fi
+verify "$w/new.pkg" || { echo "QAC-NOT-THEIRS" >&2; exit 3; }
+installer -pkg "$w/new.pkg" -target / 1>&2
 QACROOT
+BREW_TEAM=927JGANW46
+file_sum() { shasum -a 256 "$1" 2>/dev/null | cut -c1-64; }
 NOT_HOMEBREW="Not installed: the download is not Homebrew's own installer (signed by Homebrew and checked by Apple), so nothing was changed. Install Homebrew from brew.sh instead."
 
 do_install_brew() {
-  local i="$1" pkg out rc sz v
+  local i="$1" pkg out rc sz v sum
   if [ -n "$BREW" ]; then finish_step "$i" homebrew done "Homebrew is already on this Mac."; return; fi
   if [ "$BREW_CAN" != "true" ]; then finish_step "$i" homebrew failed "Homebrew cannot be installed on this Mac: it needs a Mac with Apple silicon and macOS 15 or later."; return; fi
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_step "$i" homebrew done "Dry run: would download the newest Homebrew and install it"; return; fi
@@ -1161,7 +1347,13 @@ do_install_brew() {
     return
   fi
   run_text "$i" "Checking that it is Homebrew's own installer..."
-  if ! run_limited 120 "$out" + sh -c "$BREW_ROOT_SCRIPT" qac "$pkg" check; then
+  sum=$(file_sum "$pkg")
+  if [ "${#sum}" != 64 ]; then
+    rm -f "$pkg"
+    finish_step "$i" homebrew failed "Not installed: the download could not be checked. Try again later."
+    return
+  fi
+  if ! run_limited 120 "$out" + sh -c "$PKG_ROOT_SCRIPT" qac "$pkg" check "$BREW_TEAM"; then
     rm -f "$pkg"
     finish_step "$i" homebrew failed "$NOT_HOMEBREW"
     return
@@ -1173,13 +1365,7 @@ do_install_brew() {
     return
   fi
   run_text "$i" "macOS is asking for the Mac's password to install Homebrew. Type it in macOS's own window."
-  if [ "$ME" = "0" ]; then
-    run_limited 1800 "$out" + sh -c "$BREW_ROOT_SCRIPT" qac "$pkg" install
-  else
-    run_limited 1800 "$out" + in_session osascript -e 'on run argv' \
-      -e 'do shell script "/bin/sh -c " & quoted form of (item 1 of argv) & " qac " & quoted form of (item 2 of argv) & " install" with prompt (item 3 of argv) with administrator privileges' \
-      -e 'end run' "$BREW_ROOT_SCRIPT" "$pkg" "$HOST_APP wants to install Homebrew, a free tool that installs and updates apps."
-  fi
+  as_root 1800 "$out" "$HOST_APP wants to install Homebrew, a free tool that installs and updates apps." "$PKG_ROOT_SCRIPT" qac "$pkg" install "$BREW_TEAM" "" "$sum"
   rc=$?
   rm -f "$pkg"
   # Only an install that finished is used for the apps handed over to it.
@@ -1190,7 +1376,7 @@ do_install_brew() {
     finish_step "$i" homebrew done "Installed Homebrew${v:+ $v}. The Updates page uses it to update your apps."
   elif grep -qE '\(-128\)|User canceled' "$out" 2>/dev/null; then
     finish_step "$i" homebrew failed "Not installed: the password request was cancelled."
-  elif grep -q 'QAC-NOT-HOMEBREW' "$out" 2>/dev/null; then
+  elif grep -q 'QAC-NOT-THEIRS' "$out" 2>/dev/null; then
     finish_step "$i" homebrew failed "$NOT_HOMEBREW"
   elif [ "$rc" = "124" ]; then
     finish_step "$i" homebrew failed "Homebrew's installer did not finish within 30 minutes. Check Updates again later: it may still finish."
@@ -1217,7 +1403,11 @@ do_handover() {
   real="$R$p"
   if [ -L "$real" ] || [ ! -d "$real" ]; then finish_program "$i" failed "" "Not updated: the app is not there any more."; return; fi
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would move it to the Trash and run brew install --cask $id"; return; fi
-  if [ -z "$BREW" ]; then finish_program "$i" failed "" "Not updated: Homebrew is not on this Mac."; return; fi
+  if [ -z "$BREW" ]; then
+    # Homebrew could not be installed: the same new version, from the app's maker.
+    if [ -n "${T_EXTRA[$i]}" ]; then do_maker "$i"; else finish_program "$i" failed "" "Not updated: Homebrew is not on this Mac."; fi
+    return
+  fi
   waits=$(task_waits "$i")
   wait_all "$i" "$waits" || { still_open "$i" $?; return; }
   brew_fetch "$i" "$waits" || return
@@ -1263,6 +1453,243 @@ do_handover() {
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as.$back"
   elif [ "$rc" = "0" ]; then finish_program "$i" failed 0 "Homebrew finished, but the new version is not in Applications.$back"
   else brew_failure "$out" install "install --cask $id" "$rc"; finish_program "$i" failed "$rc" "$FAIL_MSG$back" "" "$FAIL_DETAIL"; fi
+}
+
+# An app updated with its maker's own download, where Homebrew cannot do it. The address, and the download's sha256
+# when it has one, are from Homebrew's public list. The new version is only used when Apple's checks say
+# it is signed by the same company as the app that is here (its Developer ID team) and accepted by macOS, and it is
+# the same app (its bundle id), newer, and for this Mac. It is ready beside the old one before that goes to the Trash. A
+# maker that has an installer package instead: see PKG_ROOT_SCRIPT.
+MAKER_DIR=""; MAKER_NEW=""; MAKER_MNT=""; MAKER_SRC=""
+# Run as root for a person who may not change Applications (an administrator's name and password were given in macOS's
+# own window): $1 the new app, $2 the app it replaces, $3 the team of its maker, $4 its bundle id in lower case, $5 its
+# version, $6 the test root ('' in real use). The new app is copied where only root can reach it and checked again there,
+# so it cannot be swapped after the check, and only its owner may change it. Only then it takes the old one's
+# place; the old one goes back if that fails.
+IFS= read -r -d '' APP_ROOT_SCRIPT <<'QACROOT' || true
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
+umask 022
+src=$1; app=$2; team=$3; bid=$4; ver=$5; apps="$6/Applications"
+case "$team" in ''|*[!A-Z0-9]*) echo "QAC-NOT-THEIRS" >&2; exit 3 ;; esac
+n=${app##*/}
+case "$n" in .*|-*) exit 3 ;; *.[aA][pP][pP]) ;; *) exit 3 ;; esac
+for d in "$app" "$src"; do if [ ! -d "$d" ] || [ -L "$d" ]; then exit 3; fi; done
+if [ "$app" != "$apps/$n" ] || [ -L "$apps" ]; then exit 3; fi
+w=$(mktemp -d "$apps/.qac-new-XXXXXX") || exit 4
+trap 'rm -rf "$w"' EXIT
+ditto --noacl "$src" "$w/new.app" || exit 4
+chown -R "$(ls -ldn "$app" | awk '{ print $3 ":" $4 }')" "$w/new.app" || exit 4
+chmod -R ug-s,go-w "$w/new.app" || exit 4
+val() { /usr/libexec/PlistBuddy -c "Print :$1" "$w/new.app/Contents/Info.plist" 2>/dev/null | tr -d '\000-\037' | cut -c1-"$2"; }
+v=$(val CFBundleShortVersionString 60); [ -n "$v" ] || v=$(val CFBundleVersion 60)
+if [ -z "$bid" ] || [ "$(val CFBundleIdentifier 200 | tr 'A-Z' 'a-z')" != "$bid" ] || [ -z "$ver" ] || [ "$v" != "$ver" ] ||
+  ! codesign --verify --deep --strict -R="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$team\"" "$w/new.app" ||
+  ! spctl -a -vv -t exec "$w/new.app"; then echo "QAC-NOT-THEIRS" >&2; exit 3; fi
+mv "$app" "$w/old.app" || exit 5
+if ! mv "$w/new.app" "$app"; then mv "$w/old.app" "$app" || trap - EXIT; exit 5; fi
+QACROOT
+maker_clean() {
+  case "$MAKER_NEW" in */.qac-new-*.app) as_user rm -rf "$MAKER_NEW" 2>/dev/null ;; esac
+  [ -z "$MAKER_MNT" ] || as_user hdiutil detach "$MAKER_MNT" >/dev/null 2>&1 || as_user hdiutil detach -force "$MAKER_MNT" >/dev/null 2>&1
+  case "$MAKER_DIR" in */qac-maker.*) as_user rm -rf "$MAKER_DIR" 2>/dev/null ;; esac
+  MAKER_DIR=""; MAKER_NEW=""; MAKER_MNT=""
+}
+# The team in an app's signature ('' when it has none).
+app_team() { codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=\([A-Z0-9]\{10\}\)$/\1/p' | head -n 1; }
+# Whether an app is whole, signed with TEAM's Developer ID, and accepted by macOS.
+maker_signed() {
+  as_user codesign --verify --deep --strict -R="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$2\"" "$1" &&
+    as_user spctl -a -vv -t exec "$1"
+}
+# maker_open FILE OUT: opens the download (a disk image, a zip or tar file, or the package itself); MAKER_SRC is
+# where FILE is in it. Nothing in it is run.
+maker_open() {
+  local dl="$MAKER_DIR/download" d="$MAKER_DIR/files" out="$2" sig rc=0
+  MAKER_SRC="$d/$1"
+  # A disk image is known by its last 512 bytes ("koly"): its first ones can be those of an xz or bzip2 file.
+  if [ "$(as_user tail -c 512 "$dl" 2>/dev/null | head -c 4 | od -An -tx1 | tr -d ' \n')" = "6b6f6c79" ]; then sig=image
+  else sig=$(as_user head -c 6 "$dl" 2>/dev/null | od -An -tx1 | tr -d ' \n'); fi
+  as_user mkdir "$d" || return 1
+  case "$sig" in
+    78617221*) as_user mv "$dl" "$MAKER_DIR/new.pkg"; MAKER_SRC="$MAKER_DIR/new.pkg" ;;
+    504b0304*) run_limited 900 "$out" + as_user ditto -x -k "$dl" "$d"; rc=$? ;;
+    1f8b*|425a68*|fd377a585a00*) run_limited 900 "$out" + as_user tar -xf "$dl" -C "$d"; rc=$? ;;
+    *)
+      as_user mv "$dl" "$MAKER_DIR/new.dmg"
+      MAKER_MNT="$d"
+      run_limited 600 "$out" + as_user hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$d" "$MAKER_DIR/new.dmg"
+      rc=$?
+      # An image that first asks to accept a licence: opened without the question.
+      if [ "$rc" != "0" ] && [ "$rc" != "126" ]; then
+        run_limited 900 "$out" + as_user hdiutil convert "$MAKER_DIR/new.dmg" -format UDTO -o "$MAKER_DIR/plain" &&
+          run_limited 600 "$out" + as_user hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$d" "$MAKER_DIR/plain.cdr"
+        rc=$?
+      fi
+      [ "$rc" = "0" ] || MAKER_MNT="" ;;
+  esac
+  return "$rc"
+}
+do_maker() {
+  local i="$1" p="${T_PATH[$1]}" why real url sha kind file saved="$IFS" f
+  IFS="$RS"; set -f
+  # shellcheck disable=SC2086
+  set -- ${T_EXTRA[$1]}
+  IFS="$saved"; set +f
+  url="${1:-}"; sha="${2:-}"; kind="${3:-}"; file="${4:-}"
+  why=$(path_problem "$p")
+  case "$p" in /Applications/*/*) [ -n "$why" ] || why="it is not directly in Applications" ;; esac
+  case "$url" in https://*) ;; *) why="its maker's download is not known" ;; esac
+  case "$kind:$file" in app:*.[aA][pP][pP]|pkg:*.[pP][kK][gG]) ;; *) why="its maker's download is not known" ;; esac
+  case "/$file/" in */../*|*/./*|*//*) why="its maker's download is not known" ;; esac
+  case "$sha" in '') ;; *[!0-9a-f]*) why="its maker's download is not known" ;; esac
+  if [ -n "$why" ]; then finish_program "$i" failed "" "Not updated: $why."; return; fi
+  real="$R$p"
+  if [ -L "$real" ] || [ ! -d "$real" ]; then finish_program "$i" failed "" "Not updated: the app is not there any more."; return; fi
+  f=${url#https://}
+  if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would download it from ${f%%/*} and put it in place of the old version"; return; fi
+  # (left by a run that was cut off)
+  for f in "$(dirname "$real")"/.qac-new-*.app; do [ -d "$f" ] && [ ! -L "$f" ] && as_user rm -rf "$f" 2>/dev/null; done
+  MAKER_DIR=$(as_user mktemp -d /tmp/qac-maker.XXXXXX 2>/dev/null)
+  if [ -z "$MAKER_DIR" ]; then finish_program "$i" failed "" "Not enough storage space. Free up some space, then try again."; return; fi
+  maker_update "$i" "$real" "$url" "$sha" "$kind" "$file"
+  maker_clean
+}
+maker_update() {
+  local i="$1" real="$2" url="$3" sha="$4" kind="$5" file="$6" avail="${T_AVAIL[$1]}" out="$TMPD/maker-$1.txt"
+  local team waits was now rc src bid need exe sum t0 marks v b era="" apart="" old="The old version is in the Trash."
+  local space="Not enough storage space. Free up some space, then try again."
+  local odd="Not updated: the download is not from the company that made the app that is here, so nothing was changed. Get the new version from its maker's website."
+  team=$(app_team "$real")
+  if [ -z "$team" ]; then finish_program "$i" failed "" "Not updated: the app does not say which company made it, so a new version cannot be checked. Get it from its maker's website."; return; fi
+  was=$(app_version "$real"); [ -n "$was" ] || was="${T_VER[$i]}"
+  bid=$(app_bundle_id "$real")
+  waits=$(task_waits "$i"); [ -n "$waits" ] || waits="$real"
+  wait_all "$i" "$waits" || { still_open "$i" $?; return; }
+  run_text "$i" "Downloading ${avail:+version }${avail:-the newest version} from its maker..."
+  set_task "$i" running "$NEWS_DETAIL" Download
+  t0=$(date +%s)
+  run_limited 3600 "$out" + as_user curl -fsSL --proto =https --proto-redir =https --globoff --connect-timeout 30 --max-time 3500 --max-filesize 4294967296 -o "$MAKER_DIR/download" "$url"
+  rc=$?
+  if [ "$rc" = "126" ] || skip_asked; then finish_skip "$i"; return; fi
+  if [ "$rc" != "0" ] || [ ! -s "$MAKER_DIR/download" ]; then
+    # (28 is also a server that did not answer)
+    [ "$rc" != "28" ] || [ $(($(date +%s) - t0)) -ge 3400 ] || rc=7
+    case "$rc" in
+      28|124) finish_program "$i" failed "" "Stopped after an hour without finishing." ;;
+      23) finish_program "$i" failed "$rc" "$space" ;;
+      *) if net_ok; then finish_program "$i" failed "$rc" "It could not be downloaded from its maker just now. Try again later, or open the app and update it there."
+         else finish_program "$i" failed "$rc" "This Mac is not connected to the internet. Connect to Wi-Fi, then try again."; fi ;;
+    esac
+    return
+  fi
+  run_text "$i" "Checking the download..."
+  if [ -n "$sha" ] && [ "$(as_user shasum -a 256 "$MAKER_DIR/download" 2>/dev/null | cut -c1-64)" != "$sha" ]; then
+    finish_program "$i" failed "" "The download was not what was expected, so it was not installed. Try again later."
+    return
+  fi
+  maker_open "$file" "$out"
+  rc=$?
+  if [ "$rc" = "126" ] || skip_asked; then finish_skip "$i"; return; fi
+  if [ "$rc" != "0" ]; then
+    if grep -qiE 'no space left' "$out" 2>/dev/null; then finish_program "$i" failed "$rc" "$space"
+    else finish_program "$i" failed "$rc" "Not updated: the download could not be opened. Try again later."; fi
+    return
+  fi
+  src="$MAKER_SRC"
+  if [ "$kind" = "pkg" ]; then
+    [ "$OS_MAJOR" -ge 11 ] || era=old
+    sum=$(file_sum "$src")
+    if [ "${#sum}" != 64 ]; then finish_program "$i" failed "" "Not updated: the download could not be checked, so nothing was changed. Try again later."; return; fi
+    if ! run_limited 300 "$out" + as_user sh -c "$PKG_ROOT_SCRIPT" qac "$src" check "$team" "$era"; then
+      if skip_asked; then finish_skip "$i"; else finish_program "$i" failed "" "$odd"; fi
+      return
+    fi
+    wait_all "$i" "$waits" || { still_open "$i" $?; return; }
+    if stop_asked || skip_asked; then finish_skip "$i"; return; fi
+    WHOLE=1
+    run_text "$i" "macOS is asking for the Mac's password to install the update. Type it in macOS's own window."
+    as_root 3600 "$out" "$HOST_APP wants to update ${T_NAME[$i]} with its maker's own installer." "$PKG_ROOT_SCRIPT" qac "$src" install "$team" "$era" "$sum"
+    rc=$?
+    now=$(app_version "$real")
+    if grep -qE '\(-128\)|User canceled' "$out" 2>/dev/null; then finish_program "$i" failed "" "Not updated: the password request was cancelled."
+    elif grep -q 'QAC-NOT-THEIRS' "$out" 2>/dev/null; then finish_program "$i" failed "" "$odd"
+    elif [ -n "$now" ] && ver_newer "$now" "$was"; then finish_program "$i" done 0 "Updated to $now with its maker's own installer"
+    elif [ "$rc" = "0" ] && [ -z "$now" ]; then finish_program "$i" failed 0 "$GONE"
+    elif [ "$rc" = "0" ]; then finish_program "$i" failed 0 "The installer finished, but it is still version $now. Open the app and update it there."
+    else finish_program "$i" failed "$rc" "Its maker's installer did not finish. Open the app and update it there."; fi
+    return
+  fi
+  if [ -L "$src" ] || [ ! -d "$src" ]; then finish_program "$i" failed "" "Not updated: the download does not hold the app that was expected. Open the app and update it there."; return; fi
+  if [ -z "$bid" ] || [ "$(app_bundle_id "$src")" != "$bid" ]; then finish_program "$i" failed "" "Not updated: the new version is another app with the same name. Get it from its maker's website if you want it."; return; fi
+  now=$(app_version "$src")
+  if [ -n "$was" ] && ! ver_newer "$now" "$was"; then finish_program "$i" not-needed "" "Already up to date"; return; fi
+  need=$("$PLISTBUDDY" -c "Print :LSMinimumSystemVersion" "$src/Contents/Info.plist" 2>/dev/null); need=${need%.0}; need=${need%.0}
+  # (its words are not told before it is known whose they are)
+  case "$need" in *[!0-9.]*|?????????*) need="" ;; esac
+  if [ -n "$need" ] && ver_newer "$need" "$OS_VER"; then finish_program "$i" failed "" "Not updated: the newest version needs macOS $need or later."; return; fi
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != "1" ]; then
+    exe=$("$PLISTBUDDY" -c "Print :CFBundleExecutable" "$src/Contents/Info.plist" 2>/dev/null)
+    case "$(as_user file -b "$src/Contents/MacOS/$exe" 2>/dev/null)" in
+      *x86_64*) ;;
+      *arm64*) finish_program "$i" failed "" "Not updated: the newest version is only for Macs with Apple silicon."; return ;;
+    esac
+  fi
+  MAKER_NEW="$(dirname "$real")/.qac-new-$$.app"
+  # A person who may not change Applications: macOS asks for an administrator's name and password for the last step.
+  case "$ADMIN:$real" in false:"$R"/Applications/*) apart=1; MAKER_NEW="$MAKER_DIR/new.app" ;; esac
+  # Without the Finder's own marks on files (Chrome's and Dropbox's disk images have them): the strict check allows none.
+  # Other marks stay, as a script in an app can be signed with them; where that does not pass, the copy is made
+  # without any. The copy that will be used is the one that is checked.
+  for marks in --extattr --noextattr; do
+    [ "$marks" = "--extattr" ] || as_user rm -rf "$MAKER_NEW" 2>/dev/null
+    if ! run_limited 1800 "$out" + as_user ditto --norsrc "$marks" --noacl "$src" "$MAKER_NEW"; then
+      if skip_asked; then finish_skip "$i"
+      elif grep -qiE 'no space left' "$out" 2>/dev/null; then finish_program "$i" failed "" "$space"
+      else finish_program "$i" failed "" "Not updated: the new version could not be put in Applications."; fi
+      return
+    fi
+    run_limited 900 "$out" + maker_signed "$MAKER_NEW" "$team"
+    rc=$?
+    if [ "$rc" = "0" ] || skip_asked; then break; fi
+  done
+  if [ "$rc" != "0" ]; then
+    if skip_asked; then finish_skip "$i"
+    elif [ "$(app_team "$MAKER_NEW")" = "$team" ]; then finish_program "$i" failed "" "Not updated: the download did not pass macOS's check, so nothing was changed. Get the new version from its maker's website."
+    else finish_program "$i" failed "" "$odd"; fi
+    return
+  fi
+  wait_all "$i" "$waits" || { still_open "$i" $?; return; }
+  if skip_asked; then finish_skip "$i"; return; fi
+  WHOLE=1
+  if [ -n "$apart" ]; then
+    run_text "$i" "macOS is asking for an administrator's name and password to put version $now in place. Type them in macOS's own window."
+    as_root 1800 "$out" "$HOST_APP wants to update ${T_NAME[$i]}." "$APP_ROOT_SCRIPT" qac "$MAKER_NEW" "$real" "$team" "$bid" "$now" "$R"
+    rc=$?
+    if [ "$rc" = "0" ] && [ "$(app_version "$real")" = "$now" ]; then finish_program "$i" done 0 "Updated to $now from its maker's website"
+    elif grep -qE '\(-128\)|User canceled' "$out" 2>/dev/null; then finish_program "$i" failed "" "Not updated: the password request was cancelled."
+    elif grep -q 'QAC-NOT-THEIRS' "$out" 2>/dev/null; then finish_program "$i" failed "" "$odd"
+    elif grep -q 'Operation not permitted' "$out" 2>/dev/null; then finish_program "$i" failed "" "$BLOCKED"
+    elif [ -d "$real" ]; then finish_program "$i" failed "$rc" "Not updated: the new version could not be put in its place. The old version is still there."
+    else finish_program "$i" failed "$rc" "$GONE"; fi
+    return
+  fi
+  run_text "$i" "Moving the old version to the Trash... If macOS asks to let $HOST_APP control Finder, click OK. If Finder asks for the Mac's password, type it yourself."
+  trash_app "$i" "$real"
+  rc=$?
+  if [ "$rc" = "2" ]; then finish_program "$i" failed "" "Not updated: the password request was cancelled."; return; fi
+  if [ "$rc" != "0" ]; then finish_program "$i" failed "" "Not updated: the old version could not be moved to the Trash. Update it from the app itself."; return; fi
+  run_text "$i" "Putting version $now in its place..."
+  if [ ! -e "$real" ] && [ ! -L "$real" ] && as_user mv "$MAKER_NEW" "$real" 2> "$out"; then
+    MAKER_NEW=""
+    finish_program "$i" done 0 "Updated to $now from its maker's website. $old"
+    return
+  fi
+  old=" $old Drag it back to Applications."
+  v=""; b=""
+  if [ -n "$TRASHED" ]; then v=$(app_version "$TRASHED"); b=$(app_bundle_id "$TRASHED"); fi
+  if [ -n "$TRASHED" ] && [ "${v:-$was}" = "$was" ] && [ "${b:-$bid}" = "$bid" ] && [ ! -e "$real" ] && [ ! -L "$real" ] && as_user mv "$TRASHED" "$real" 2>/dev/null; then old=" The old version was put back."; fi
+  finish_program "$i" failed "" "Not updated: the new version could not be put in its place.$old"
 }
 
 # macOS updates are installed in Software Update, never here: on Apple silicon they need the
@@ -1332,8 +1759,10 @@ while [ "$i" -lt "$N" ]; do
         update:msupdate) do_update_mau "$i" ;;
         update:formula|update:cask) do_update_brew "$i" ;;
         update:handover) do_handover "$i" ;;
+        update:maker) do_maker "$i" ;;
         remove:cask) do_remove_cask "$i" ;;
         remove:app) do_remove_app "$i" ;;
+        remove:startup) do_remove_startup "$i" ;;
         *) finish_program "$i" failed "" "Skipped: not a task this step knows." ;;
       esac ;;
     S) if [ "${T_ACTION[$i]}" = "homebrew" ]; then do_install_brew "$i"; else do_step "$i"; fi ;;

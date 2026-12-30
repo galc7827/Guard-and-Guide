@@ -230,9 +230,10 @@
 
     // ------------------------------------------------- Software to flag
     // Remote-control tools: legitimate, but a favorite of tech-support scammers. Not Hamachi (a private
-    // network) or Splashtop Wired XDisplay (a second screen).
+    // network), GoToMeeting (on a Mac its updater is com.logmein.GoToMeeting...) or Splashtop Wired
+    // XDisplay (a second screen).
     remoteTools: [
-      ['TeamViewer', 'teamviewer'], ['AnyDesk', 'anydesk'], ['LogMeIn', 'logmein(?!.hamachi)'],
+      ['TeamViewer', 'teamviewer'], ['AnyDesk', 'anydesk'], ['LogMeIn', 'logmein(?!.(hamachi|goto))'],
       ['GoTo Resolve / GoToAssist', 'goto ?resolve|gotoassist'], ['UltraViewer', 'ultraviewer'],
       ['ScreenConnect', 'screenconnect|connectwise control'], ['Splashtop', 'splashtop(?!.wired)'], ['RustDesk', 'rustdesk'],
       ['Supremo', '^supremo'], ['Ammyy Admin', 'ammyy'], ['RemotePC', 'remotepc'], ['Zoho Assist', 'zoho assist'],

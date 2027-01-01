@@ -13,7 +13,7 @@
 #   QAC_FAKE_BUILD      pretend the Windows build number (a Windows 10 PC is below 22000)
 #   QAC_FAKE_FREE_BYTES pretend the free space on the install drive
 
-$script:QacVersion = '2.8.5'
+$script:QacVersion = '2.9.0'
 # The name people see. File, folder, task and process names use $script:QacName, which has no
 # '&' (an '&' breaks command lines).
 $script:QacDisplayName = 'Guard & Guide'
@@ -183,7 +183,7 @@ function Test-QacSource([string]$Source) {
     if (-not $f.UninstallExe) { $missing += 'the uninstaller' }
     foreach ($d in 'collect', 'qac\shared', 'qac\windows') { if (-not (Test-Path -LiteralPath (Join-Path $Source $d))) { $missing += $d } }
     foreach ($j in 'kb.json', 'password.json', 'lessons.json') { if (-not (Test-Path -LiteralPath (Join-Path $Source "qac\shared\$j"))) { $missing += "qac\shared\$j" } }
-    foreach ($c in 'Assess-Windows.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'WindowParts.ps1') {
+    foreach ($c in 'Assess-Windows.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'WindowParts.ps1', 'FixParts.ps1', 'Fix-Windows.ps1', 'Fix-Browser.ps1') {
         if (-not (Test-Path -LiteralPath (Join-Path $Source "collect\$c"))) { $missing += "collect\$c" }
     }
     if ($missing.Count) { return 'Some of the installer''s files are missing (' + ($missing -join ', ') + '). Download the installer again, then open it.' }
@@ -467,7 +467,7 @@ function Copy-QacNewFiles([string]$Source, [string]$Install) {
     if ($f.Icon) { Copy-QacFile $f.Icon (Join-Path $Install 'qac.ico') }
     Copy-QacFile (Join-Path $Source 'LICENSE.txt') (Join-Path $Install 'LICENSE.txt')
     $col = Join-Path $Install 'collect'
-    foreach ($c in 'Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json') {
+    foreach ($c in 'Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'FixParts.ps1', 'Fix-Windows.ps1', 'Fix-Browser.ps1', 'rules.json') {
         $src = Join-Path $Source "collect\$c"
         if (Test-Path -LiteralPath $src) { Copy-QacFile $src (Join-Path $col $c) }
     }

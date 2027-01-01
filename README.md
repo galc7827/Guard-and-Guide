@@ -14,6 +14,7 @@ Checks your computer, helps keep it up to date, and teaches how to stay safe onl
 
 - **Check and update.** One button checks the computer and shows its score out of 100. Then it opens the updates you can install. Nothing is removed unless you choose it.
 - **Last report.** What needs your attention, in plain words, and how the score has changed. Choose **Save health report (PDF)** after the first check to save and open a printable copy. After updates and a follow-up check, **Save update results (PDF)** compares scores and lists verified improvements, remaining work and hardware or support limits. **Save report (PDF)** saves a copy without opening it. All reports default to Downloads. You can choose a different folder.
+- **Help to put it right.** Where the app can help, the report has a button: block notifications from websites you do not want, remove browser extensions, and turn on protection that is off. You choose each one.
 - **History.** Every check and update. On Windows, each update run also has a technical log for whoever helps with the computer.
 - **Reminder.** A reminder to check, every month, week or day.
 - **Training.** Short lessons on scams, a password checker, and a free course on AI.
@@ -68,8 +69,8 @@ The lessons and pages are the same on Windows and Mac.
 
 Use the version, file names, and SHA-256 checksums recorded in the release:
 
-- **Windows:** before opening **Install Guard and Guide 2.8.5.exe**, open its **Properties** > **Digital Signatures**, choose the signature, then **Details**. Windows must say that it is OK. When Windows asks for permission, it must show the same publisher.
-- **Mac:** unzip **Install Guard and Guide for Mac 2.8.5.zip**, open the installer and let macOS verify the notarized Developer ID app.
+- **Windows:** before opening **Install Guard and Guide 2.9.0.exe**, open its **Properties** > **Digital Signatures**, choose the signature, then **Details**. Windows must say that it is OK. When Windows asks for permission, it must show the same publisher.
+- **Mac:** unzip **Install Guard and Guide for Mac 2.9.0.zip**, open the installer and let macOS verify the notarized Developer ID app.
 
 If the publisher is unknown, the signature is missing or invalid, or your computer blocks the installer, stop. Do not bypass the warning. If the release includes a SHA-256 checksum, compare it with the downloaded file using `Get-FileHash` on Windows or `shasum -a 256` on Mac. Discard a mismatched download.
 

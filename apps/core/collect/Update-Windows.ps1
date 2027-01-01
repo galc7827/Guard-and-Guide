@@ -94,6 +94,7 @@ Initialize-Upd @{
     ScriptDir = $ScriptDir; AppRoot = $AppRoot; DataDir = $DataDir; DryRun = [bool]$DryRun; Quiet = [bool]$ListOnly; SaveDryRun = [bool]$SaveDryRun
     AppUpdatesFile = $AppUpdatesFile; AppsFile = $AppsFile; PretendWindows10 = [bool]$PretendWindows10; PretendMaker = $PretendMaker; PretendCpu = $PretendCpu; Windowed = [bool]$EmbedIn; Winget = $null
     PretendNoRestore = [bool]($PretendNoRestorePoint -and $DryRun); WindowsSupport = $WindowsSupport; Windows11 = $Windows11; CheckedAt = $CheckedAt
+    Managed = $(if ($AppsFile) { $false })   # (else it is read when it matters: Test-ManagedPc)
 }
 
 # Inside the Guard & Guide window: build the update UI in its ContentControl and return

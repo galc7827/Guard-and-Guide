@@ -138,7 +138,27 @@ function kbScenarios() {
   const wPost = sample('windows10-post.json');
   const mPost = sample('mac-2011-post.json');
   const DAY = 86400000;
+  // Things the app can fix itself, in two profiles and for two people; Microsoft's one-time upgrade tools.
+  const fixable = mutate(wPost, (s) => {
+    const ext = (name, user, profile, id, more) => Object.assign({ browser: 'Google Chrome', user, profile, id: id.repeat(32), name, version: '1', enabled: true, overrides: ['newtab'], icon: null }, more);
+    s.software.extensions = [ext('Page Changer', 'Pat', 'Default', 'a'), ext('Page Changer', 'Pat', 'Profile 1', 'a'), ext('Page Changer', 'Robin', 'Default', 'a'), ext('Off One', 'Pat', 'Default', 'b', { enabled: false })];
+    const prof = (user, profile, notifications) => ({ browser: 'Google Chrome', user, profile, notifications, search: 'Google', searchHost: 'www.google.com' });
+    s.software.browserProfiles = [prof('Pat', 'Default', ['news.example', 'www.facebook.com']), prof('Pat', 'Profile 1', ['news.example', 'win.example']), prof('Robin', 'Default', ['news.example'])];
+    s.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDate: true }];
+    Object.assign(s.security.defender, { antivirusEnabled: true, realtime: true, signatureAgeDays: 0, tamperProtected: false, puaProtection: 2 });
+    Object.assign(s.security.firewall, { enabled: false, profiles: { Domain: false, Private: false, Public: true }, products: [] });
+    s.security.smartScreen = 'Off';
+    s.software.appUpdates = { tool: 'winget', checked: true, list: [{ name: 'Windows 10 Update Assistant', id: 'Microsoft.UpdateAssistant', version: '1.4.1', available: '1.4.2' }, { name: 'Setup tool', id: 'Microsoft.WindowsInstallationAssistant', version: '1', available: '2' }] };
+  });
+  // The same, checked ten days before too, and what the person chose to keep on the days between (kept.json).
+  const day = (n) => new Date(Date.parse(fixable.collectedAt) - n * DAY).toISOString();
+  const twice = [check(day(10), mutate(fixable, (s) => { s.collectedAt = day(10); })), check(fixable.collectedAt, fixable)];
+  const site = (name, user, at, until) => Object.assign({ kind: 'website', name, browser: 'Google Chrome', user, at: day(at) }, until == null ? {} : { until: day(until) });
+  const addon = (id, name, user, at) => ({ kind: 'extension', name, id: id.repeat(32), browser: 'Google Chrome', user, at: day(at) });
   return [
+    ['windows: some websites and extensions are kept, by choice', twice, [], { kept: [site('news.example', 'Pat', 5), site('win.example', 'PAT', 5, 3), addon('a', 'Page Changer', 'Pat', 5), site('news.example', 'Robin', 12, 11)] }],
+    ['windows: every website and extension is kept, by choice', twice, [], { kept: [site('news.example', 'Pat', 5), site('win.example', 'Pat', 5), site('news.example', 'Robin', 5), addon('a', 'x', 'Pat', 5), addon('a', 'x', 'Robin', 5), addon('b', 'x', 'Pat', 5)] }],
+    ['windows: what is kept only after the check, and things that are no choice', twice, [], { kept: [site('news.example', 'Pat', -1), addon('b', 'Off One', 'Pat', -1), null, 'x', {}, { kind: 'website', name: 'win.example' }, { kind: 'website', name: 'win.example', at: 'x' }, { kind: 'extension', name: 'Page Changer', browser: 'Google Chrome', user: 'Pat', at: day(5) }] }],
     ['kb: windows programs each named once (cleaner, remote tool, torrent, unknown maker, Python 2 and 3, old WinRAR, Office 2016, Teams)', one(w((s) => {
       addProgram(s, false, 'CCleaner', '6.29.11342'); addProgram(s, false, 'AnyDesk', '8.0.9'); addProgram(s, false, 'uTorrent', '3.6.0');
       addProgram(s, false, 'Mystery Tool', '2.1'); s.software.apps[s.software.apps.length - 1].publisher = '';
@@ -164,6 +184,10 @@ function kbScenarios() {
     ['windows 11: nothing waiting, last update 200 days ago', one(mutate(WIN11(wPost, true), (s) => {
       s.updates.scanned = true; s.updates.pending = []; s.updates.lastInstalled = new Date(Date.parse(s.collectedAt) - 200 * DAY).toISOString();
     })), []],
+    ['windows: websites, extensions and protection the app can fix', one(fixable), []],
+    ['windows: no virus protection, Microsoft Defender is off', one(mutate(wPost, (s) => { s.security.antivirus = []; Object.assign(s.security.defender, { antivirusEnabled: false, realtime: false }); })), []],
+    ['windows: an old virus list', one(mutate(wPost, (s) => { s.security.antivirus = []; Object.assign(s.security.defender, { antivirusEnabled: true, realtime: true, signatureAgeDays: 30 }); })), []],
+    ['mac: firewall, Gatekeeper and automatic updates off', one(mutate(sample('mac-2011-post.json'), (s) => { s.security.gatekeeper = false; Object.assign(s.security.firewall, { enabled: false }); s.updates.autoUpdate = Object.assign({}, s.updates.autoUpdate, { check: '1', installSecurity: '0' }); })), []],
     ['windows: winget answered with nothing, some programs not checked', one(mutate(wPost, (s) => { s.software.appUpdates = { tool: 'winget', checked: true, list: [], detail: '2 programs could not be checked' }; })), []],
     ['windows 11: BitLocker paused on a clean PC', one(mutate(WIN11(wPost, true), (s) => { s.device.chassis = 'laptop'; s.os.edition = 'Professional'; s.os.name = 'Windows 11 Pro'; s.security.encryption = { enabled: false, status: 'FullyEncrypted', protection: 'Off' }; })), []],
     ['windows: legacy BIOS with the TPM turned off', one(mutate(sample('windows10-pre.json'), (s) => {
@@ -649,7 +673,7 @@ function scenarios() {
 }
 // The scenarios also run with the input as the Windows app reads it: JavaScriptSerializer's own
 // types (Dictionary, Int32 and Decimal numbers), not the port's Q-FromJson ones.
-const RAW_CASES = ['check, update, check (windows 10)', 'mac check, update, check', 'windows 10 with extended security updates',
+const RAW_CASES = ['check, update, check (windows 10)', 'windows: some websites and extensions are kept, by choice', 'mac check, update, check', 'windows 10 with extended security updates',
   'a problem appears between two checks', 'windows 11 readiness: newest result by release, TPM turned off',
   'defender in use: tamper protection off, unwanted apps not blocked, smartscreen off', 'mac 10.15, up to date for two months, Homebrew answered late',
   'finding: a second drive warns, a third is worn, a USB drive is left out',
@@ -825,7 +849,7 @@ test('PowerShell model equals the JavaScript model on every scenario', { skip: P
     for (let p = 0; p < parts; p++) shares.push(cases.filter((_, i) => i % parts === p));
     const scriptFor = (p) => {
     const input = path.join(tmp, 'cases-' + p + '.json');
-    fs.writeFileSync(input, JSON.stringify(shares[p].map(([name, checks, updates]) => ({ name, checks, updates }))));
+    fs.writeFileSync(input, JSON.stringify(shares[p].map(([name, checks, updates, opts]) => ({ name, checks, updates, opts: opts || null }))));
     const script = path.join(tmp, 'run-' + p + '.ps1');
     fs.writeFileSync(script, [
       '$ErrorActionPreference = "Stop"',
@@ -837,17 +861,17 @@ test('PowerShell model equals the JavaScript model on every scenario', { skip: P
       // other tests running at the same time stretch, nor .NET's own memory clean-up threads): what the
       // model itself costs.
       'function CpuMs { $id = [AppDomain]::GetCurrentThreadId(); foreach ($th in [System.Diagnostics.Process]::GetCurrentProcess().Threads) { if ($th.Id -eq $id) { return $th.TotalProcessorTime.TotalMilliseconds } }; throw "no thread $id" }',
-      'foreach ($c in $cases) { $t0 = CpuMs; $m = Get-QacReportModel -Checks $c["checks"] -Updates $c["updates"]; [void]$out.Add([ordered]@{ name = $c["name"]; ms = [math]::Round((CpuMs) - $t0); model = $m }) }',
+      'foreach ($c in $cases) { $t0 = CpuMs; $m = Get-QacReportModel -Checks $c["checks"] -Updates $c["updates"] -Options $c["opts"]; [void]$out.Add([ordered]@{ name = $c["name"]; ms = [math]::Round((CpuMs) - $t0); model = $m }) }',
       // As the app reads its files (QacCommon.ps1 Read-QacJsonFile): JavaScriptSerializer's own types.
       '$ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $ser.MaxJsonLength = [int]::MaxValue; $ser.RecursionLimit = 200',
       '$rawNames = @(' + RAW_CASES.map((n) => "'" + n.replace(/'/g, "''") + "'").join(', ') + ')',
       '$raw = New-Object System.Collections.ArrayList',
-      'foreach ($c in $ser.DeserializeObject([System.IO.File]::ReadAllText(' + JSON.stringify(input).replace(/^"|"$/g, "'") + ', [System.Text.Encoding]::UTF8))) { if ($rawNames -contains $c["name"]) { [void]$raw.Add([ordered]@{ name = $c["name"]; model = (Get-QacReportModel -Checks $c["checks"] -Updates $c["updates"]) }) } }',
+      'foreach ($c in $ser.DeserializeObject([System.IO.File]::ReadAllText(' + JSON.stringify(input).replace(/^"|"$/g, "'") + ', [System.Text.Encoding]::UTF8))) { if ($rawNames -contains $c["name"]) { [void]$raw.Add([ordered]@{ name = $c["name"]; model = (Get-QacReportModel -Checks $c["checks"] -Updates $c["updates"] -Options $c["opts"]) }) } }',
       // On a Turkish Windows "I" lower-cases to a dotless i; the model must not change (regular expressions made afresh).
       '[System.Threading.Thread]::CurrentThread.CurrentCulture = New-Object System.Globalization.CultureInfo "tr-TR"',
       '$RxCache.Clear(); $QacRxs.Clear(); $BrRxCache.Clear(); $QacRepCache.Clear()',
       '$turkish = New-Object System.Collections.ArrayList',
-      'foreach ($c in $cases) { if ($c["name"] -like "turkish*" -or $rawNames -contains $c["name"]) { [void]$turkish.Add([ordered]@{ name = $c["name"]; model = (Get-QacReportModel -Checks $c["checks"] -Updates $c["updates"]) }) } }',
+      'foreach ($c in $cases) { if ($c["name"] -like "turkish*" -or $rawNames -contains $c["name"]) { [void]$turkish.Add([ordered]@{ name = $c["name"]; model = (Get-QacReportModel -Checks $c["checks"] -Updates $c["updates"] -Options $c["opts"]) }) } }',
       '[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture',
       '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
       '[Console]::Out.Write((Q-JsonText ([ordered]@{ cases = $out.ToArray(); raw = $raw.ToArray(); turkish = $turkish.ToArray() })))'
@@ -871,8 +895,8 @@ test('PowerShell model equals the JavaScript model on every scenario', { skip: P
     assert.deepEqual(got.map((g) => g.name), cases.map((c) => c[0]));
     const bad = [];
     let slowest = 0, slowName = '';
-    cases.forEach(([name, checks, updates], i) => {
-      const want = asJson(Engine.reportModel(checks, updates));
+    cases.forEach(([name, checks, updates, opts], i) => {
+      const want = asJson(Engine.reportModel(checks, updates, opts));
       const d = firstDiff(want, got[i].model);
       if (d) bad.push(name + ' -> ' + d);
       // The app keeps each check's result (Options.Cache), so what counts is the time for one check.
@@ -884,7 +908,7 @@ test('PowerShell model equals the JavaScript model on every scenario', { skip: P
     assert.ok(all.turkish.length > RAW_CASES.length);
     for (const [kind, list] of [['as the app reads it', all.raw], ['on a Turkish Windows', all.turkish]]) {
       for (const x of list) {
-        const d = firstDiff(asJson(Engine.reportModel(named(x.name)[1], named(x.name)[2])), x.model);
+        const d = firstDiff(asJson(Engine.reportModel(...named(x.name).slice(1))), x.model);
         if (d) bad.push(x.name + ' (' + kind + ') -> ' + d);
       }
     }
@@ -1336,7 +1360,7 @@ test('QAC model invariants on every scenario: one item per program, advice that 
     const up = it('updates-pending');
     if (up && up.status === 'pass' && it('os-support') && it('os-support').status !== 'fail' && m.attention.some((a) => a.id === 'updates-recent' && /press Start/.test(a.action))) say(name, 'told to open Updates with nothing waiting');
     const au = it('app-updates');
-    const listed = scan.software && scan.software.appUpdates && Array.isArray(scan.software.appUpdates.list) ? scan.software.appUpdates.list.filter((x) => x && x.name).length : 0;
+    const listed = scan.software && scan.software.appUpdates && Array.isArray(scan.software.appUpdates.list) ? scan.software.appUpdates.list.filter((x) => x && x.name && KB.upgradeTools.ids.indexOf(x.id) < 0).length : 0;
     if (au && /^All up to date/.test(au.detail) && (/could not/i.test(au.detail) || listed > 0)) say(name, 'app-updates says all up to date: ' + au.detail);
     const tpm = m.attention.find((a) => a.id === 'tpm');
     const sb = it('secure-boot');

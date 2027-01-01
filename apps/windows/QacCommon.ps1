@@ -3,9 +3,9 @@
 
 # The name people see; file, folder and task names use 'Guard and Guide' (an '&' breaks command lines).
 $script:QacAppName = 'Guard & Guide'
-$script:QacVersion = '2.8.5'
+$script:QacVersion = '2.9.0'
 # The release date of this version (written by tools/set-version.js from CHANGELOG.md).
-$script:QacReleaseDate = '2026-12-30'
+$script:QacReleaseDate = '2027-01-01'
 $script:QacAppId = 'QAC.ComputerUpdater'
 $script:QacTaskName = 'Guard and Guide reminder'
 
@@ -46,9 +46,11 @@ function Get-QacPaths([string]$ScriptDir) {
         ChecksDir = [IO.Path]::Combine($data, 'checks'); SettingsFile = [IO.Path]::Combine($data, 'settings.json')
         UpdateFile = [IO.Path]::Combine($data, 'update.json')
         ContactFile = [IO.Path]::Combine($data, 'contact.json')
+        KeptFile = [IO.Path]::Combine($data, 'kept.json')
         Exe = $exe; Icon = $ico
         AssessScript = [IO.Path]::Combine($coreDir, 'collect\Assess-Windows.ps1')
         UpdateScript = [IO.Path]::Combine($coreDir, 'collect\Update-Windows.ps1')
+        FixScript = [IO.Path]::Combine($coreDir, 'collect\Fix-Windows.ps1')
         TaskPrefix = (Get-QacOverride $root 'QAC_TASK_PREFIX')
         AssessArgs = (Get-QacOverride $root 'QAC_ASSESS_ARGS')
         AppDir = $ScriptDir
@@ -252,17 +254,33 @@ function Test-QacEmail([string]$Text) {
     return [regex]::IsMatch($Text, '^[\p{L}\p{N}.!#$%&''*+/=?^_`{|}~-]{1,64}@[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+\z')
 }
 
-# Something in the contact file's place that must not be written through or replaced: a link or a folder.
-function Test-QacContactBlocked([string]$Path) {
+# Something in a file's place that must not be read, written through or replaced: a link or a folder.
+function Test-QacFileBlocked([string]$Path) {
     try { $a = [IO.File]::GetAttributes($Path) } catch { return $false }
     return (($a -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or (($a -band [IO.FileAttributes]::Directory) -ne 0)
+}
+
+# Saves a small file of the app's data. It is written beside its place first, then put there whole. $false when that
+# was not possible (what was there stays).
+function Save-QacDataFile([hashtable]$Paths, [string]$File, $Data) {
+    $tmp = $null
+    try {
+        if ((Get-QacDataProblem $Paths) -or (Test-QacFileBlocked $File)) { return $false }
+        $tmp = [IO.Path]::Combine($Paths.DataDir, '.' + [IO.Path]::GetFileNameWithoutExtension($File) + '-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+        [IO.File]::WriteAllText($tmp, (Get-QacJson).Serialize($Data), (New-Object Text.UTF8Encoding($false)))
+        # (No backup copy: [NullString]::Value, since PowerShell would pass $null as an empty path.)
+        if ([IO.File]::Exists($File)) { [IO.File]::Replace($tmp, $File, [NullString]::Value) } else { [IO.File]::Move($tmp, $File) }
+        $tmp = $null
+        return $true
+    } catch { return $false }
+    finally { if ($tmp) { try { [IO.File]::Delete($tmp) } catch {} } }
 }
 
 # @{ name; email }, or $null when no one is set or the file is not a valid one.
 function Read-QacContact([hashtable]$Paths) {
     try {
         if (Get-QacDataProblem $Paths) { return $null }
-        if (Test-QacContactBlocked $Paths.ContactFile) { return $null }
+        if (Test-QacFileBlocked $Paths.ContactFile) { return $null }
         $file = New-Object IO.FileInfo ($Paths.ContactFile)
         if (-not $file.Exists -or $file.Length -gt 4096) { return $null }
         $o = Read-QacJsonFile $file.FullName
@@ -277,26 +295,14 @@ function Read-QacContact([hashtable]$Paths) {
 }
 
 # Keeps who to ask: 'saved'; 'missing' (the name or the address is empty) or 'email' (not an email
-# address), and nothing is written; 'failed' (it could not be written, and what was there stays). The
-# file is written beside its place first, then put there whole.
+# address), and nothing is written; 'failed' (it could not be written, and what was there stays).
 function Save-QacContact([hashtable]$Paths, [string]$Name, [string]$Email) {
     $n = ConvertTo-QacContactName $Name
     $e = ConvertTo-QacPlainLine $Email
     if (-not $n -or -not $e) { return 'missing' }
     if (-not (Test-QacEmail $e)) { return 'email' }
-    $tmp = $null
-    try {
-        if (Get-QacDataProblem $Paths) { return 'failed' }
-        $f = $Paths.ContactFile
-        if (Test-QacContactBlocked $f) { return 'failed' }
-        $tmp = [IO.Path]::Combine($Paths.DataDir, '.contact-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-        [IO.File]::WriteAllText($tmp, (Get-QacJson).Serialize([ordered]@{ name = $n; email = $e }), (New-Object Text.UTF8Encoding($false)))
-        # (No backup copy: [NullString]::Value, since PowerShell would pass $null as an empty path.)
-        if ([IO.File]::Exists($f)) { [IO.File]::Replace($tmp, $f, [NullString]::Value) } else { [IO.File]::Move($tmp, $f) }
-        $tmp = $null
-        return 'saved'
-    } catch { return 'failed' }
-    finally { if ($tmp) { try { [IO.File]::Delete($tmp) } catch {} } }
+    if (Save-QacDataFile $Paths $Paths.ContactFile ([ordered]@{ name = $n; email = $e })) { return 'saved' }
+    return 'failed'
 }
 
 # Removes who to ask: 'removed' (also when no one was set) or 'failed'. A link in its place is
@@ -344,6 +350,16 @@ function Get-QacUpdateRuns([hashtable]$Paths) {
     if (Get-QacDataProblem $Paths) { return @() }
     $o = Read-QacJsonFile $Paths.UpdateFile
     if ($o -and $o.ContainsKey('runs') -and $o['runs'] -is [System.Collections.IEnumerable] -and $o['runs'] -isnot [string]) { return @($o['runs']) }
+    return @()
+}
+
+# The websites and browser extensions the person chose to keep, so that they are not suggested again (QacFix.ps1):
+# kept.json {version:1, kept:[{kind: website or extension, name, id, browser, user, at, until}]}. until: when they chose
+# otherwise.
+function Get-QacKept([hashtable]$Paths) {
+    if ((Get-QacDataProblem $Paths) -or (Test-QacFileBlocked $Paths.KeptFile)) { return @() }
+    $o = Read-QacJsonFile $Paths.KeptFile
+    if ($o -and $o.ContainsKey('kept') -and $o['kept'] -is [object[]]) { return @($o['kept']) }
     return @()
 }
 

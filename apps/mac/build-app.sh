@@ -9,9 +9,10 @@
 # Apple Silicon in one program, signed ad hoc (codesign -s -). The shared scripts it runs (from
 # apps/core) are put in Contents/Resources: collect/ (assess-mac.sh, update-mac.sh, rules.json,
 # mac-update/), app/ (kb.js, engine.js: the report is made by the shared engine, run by Apple's
-# JavaScriptCore; password.js: the Passwords page's checker, run the same way),
-# qac/shared/lessons.json (from apps/shared: the words of the Scam safety lessons) and qac/mac/
-# (qac-check.sh, qac-update.sh, reminder.sh), with the licence (LICENSE.txt).
+# JavaScriptCore; password.js: the Passwords page's checker, and browserfix.js: blocks a website's
+# notifications in a browser's settings, both run the same way), qac/shared/lessons.json (from
+# apps/shared: the words of the Scam safety lessons) and qac/mac/ (qac-check.sh, qac-update.sh,
+# qac-protect.sh, reminder.sh), with the licence (LICENSE.txt).
 # Building into apps/mac/bin also writes bin/built.sha256 (the sources and the program), which a
 # test checks, so a changed source cannot be left with an old program.
 # The app's icon is apps/brand/QAC.icns. Its program is Contents/MacOS/Guard and Guide (no "&" in a
@@ -27,7 +28,7 @@ NAME="Guard & Guide"
 XNAME="Guard &amp; Guide"
 EXE="Guard and Guide"
 APP="$DEST/$NAME.app"
-VERSION="2.8.5"
+VERSION="2.9.0"
 # The year in the copyright line: that of the version's release day, as at the foot of the app's sidebar.
 YEAR="$(sed -n 's/^#define QAC_RELEASE_DATE @"\([0-9]\{4\}\)-.*/\1/p' "$HERE/src/Qac.h")"
 
@@ -50,10 +51,10 @@ R="$APP/Contents/Resources"
 mkdir -p "$R/collect" "$R/app" "$R/qac/mac" "$R/qac/shared"
 cp "$CORE/collect/assess-mac.sh" "$CORE/collect/update-mac.sh" "$CORE/collect/rules.json" "$R/collect/"
 cp -R "$CORE/collect/mac-update" "$R/collect/mac-update"
-cp "$CORE/app/kb.js" "$CORE/app/engine.js" "$CORE/app/password.js" "$R/app/"
+cp "$CORE/app/kb.js" "$CORE/app/engine.js" "$CORE/app/password.js" "$CORE/app/browserfix.js" "$R/app/"
 # the Scam safety lessons' words: the page reads them from here (apps/shared/LESSONS.md)
 cp "$REPO/apps/shared/lessons.json" "$R/qac/shared/"
-cp "$HERE/qac-check.sh" "$HERE/qac-update.sh" "$HERE/reminder.sh" "$R/qac/mac/"
+cp "$HERE/qac-check.sh" "$HERE/qac-update.sh" "$HERE/qac-protect.sh" "$HERE/reminder.sh" "$R/qac/mac/"
 cp "$REPO/LICENSE" "$R/LICENSE.txt"
 chmod 755 "$R/collect/"*.sh "$R/qac/mac/"*.sh
 # text files go in with LF line ends, whatever checkout they were built from (rewritten in place,

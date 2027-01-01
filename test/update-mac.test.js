@@ -201,7 +201,10 @@ function makeMac(opts) {
     '    while [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; o="$1"; }; shift; done; cp "' + D + '/Homebrew.pkg" "$o"; exit 0 ;;\nesac\n' +
     'echo "curl $*" >> "' + D + '/net.log"; [ -f "' + D + '/curl.rc" ] && exit "$(cat "' + D + '/curl.rc")"; [ -f "' + D + '/download" ] || exit 6\n' +
     'while [ $# -gt 0 ]; do [ "$1" = -o ] && o="$2"; shift; done; cp "' + D + '/download" "$o"');
-  S('PlistBuddy', 'k="${2#Print :}"; k="${k%:0}"; f="$3"; [ -f "$f" ] || exit 1\n' +
+  S('PlistBuddy', 'k="${2#Print :}"; f="$3"; [ -f "$f" ] || exit 1\n' +
+    'a=$(tr -d "\\n" < "$f" | sed -n "s/.*<key>${k%%:*}<\\/key>[[:space:]]*<array>\\(.*\\)/\\1/p" | sed "s/<\\/array>.*//; s/<string>//g; s/<\\/string>/\\n/g")\n' +
+    '[ -z "$a" ] || case "$k" in *:*) a=$(echo "$a" | sed "/^$/d" | sed -n "$((${k#*:} + 1))p"); [ -n "$a" ] || exit 1; echo "$a" | sed "s/&#10;/\\n/g"; exit ;; *) echo "Array {"; echo "$a" | sed "/^$/d; s/^/    /; s/&#10;/\\n/g"; echo "}"; exit ;; esac\n' +
+    'k="${k%%:*}"\n' +
     'v=$(tr -d "\\n" < "$f" | sed -n "s/.*<key>$k<\\/key>[[:space:]]*<string>\\([^<]*\\)<\\/string>.*/\\1/p")\n[ -n "$v" ] || exit 1\necho "$v"');
   // Installing Homebrew: the Mac's kind (CK_ARM64), Homebrew's package (stub/Homebrew.pkg, from
   // the "download"), its signature as pkgutil and spctl tell it (stub/pkgsig.txt, stub/spctl.txt),
@@ -214,7 +217,12 @@ function makeMac(opts) {
   // The maker's own download: a fake app says in Contents/team who signed it (Contents/broken: its signature does not
   // hold; Contents/finder-marks: the Finder's marks on its files, which the strict check refuses; Contents/rejected: macOS does not accept it). A disk image or a zip holds what is in stub/image.
   S('codesign', 'for a; do last="$a"; done\ncase "$*" in\n  *--verify*) echo "codesign $*" >> "' + D + '/sign.log"; [ ! -f "$last/Contents/broken" ] && [ ! -f "$last/Contents/finder-marks" ] || exit 1; case "$*" in *"subject.OU] = \\"$(cat "$last/Contents/team")\\""*) exit 0 ;; esac; exit 3 ;;\n' +
-    '  *) echo "TeamIdentifier=$(cat "$last/Contents/team" 2>/dev/null || echo "not set")" >&2 ;;\nesac');
+    '  *) echo "TeamIdentifier=$(cat "$last/Contents/team" 2>/dev/null || cat "$last.team" 2>/dev/null || echo "not set")" >&2 ;;\nesac');
+  // The app's own program: runs the helper, and knows the list of what opens at login (stub/logins.txt: "ITEM|WHERE IT LEADS").
+  S('app-host', 'case "$1 $2" in\n  "--run-js check") echo ok ;;\n  "--run-js helper") shift 2; exec "' + posix(process.execPath) + '" "' + posix(path.join(res, 'collect', 'mac-update', 'helper.js')) + '" "$@" ;;\n' +
+    '  "--login-items find") shift 2; echo "a warning" >&2; while IFS="|" read -r n p; do for a; do case "$p" in "$a"|"$a"/*) echo "$n" ;; esac; done; done < "' + D + '/logins.txt" ;;\n' +
+    '  "--login-items remove") shift 2; [ ! -f "' + D + '/logins-stay" ] || exit 1; while IFS="|" read -r n p; do k=1; for a; do [ "$a" = "$n" ] && [ ! -e "$p" ] && k=; done; [ -z "$k" ] || echo "$n|$p"; done < "' + D + '/logins.txt" > "' + D + '/logins.new"; mv "' + D + '/logins.new" "' + D + '/logins.txt" ;;\n' +
+    '  *) exit 2 ;;\nesac');
   S('hdiutil', 'echo "hdiutil $*" >> "' + D + '/image.log"\ncase "$1" in\n  attach) while [ $# -gt 1 ]; do [ "$1" = -mountpoint ] && m="$2"; shift; done; cp -R "' + D + '/image/." "$m/" ;;\n  detach) rm -rf "$2"/* ;;\n  *) exit 1 ;;\nesac');
   S('ditto', 'if [ "$1" = -x ]; then cp -R "' + D + '/image/." "$4/"; else n=; while case "$1" in --*) true ;; *) false ;; esac; do [ "$1" = --norsrc ] && n=1; [ "$1" = --extattr ] && [ -f "' + D + '/other-ditto" ] && n=; shift; done; [ ! -f "' + D + '/disk-full" ] || { mkdir -p "$2"; echo "ditto: No space left on device" >&2; exit 1; }; cp -R "$1" "$2"; [ -z "$n" ] || rm -f "$2/Contents/finder-marks"; fi');
   S('sudo', '[ ! -f "' + D + '/no-sudo" ] || exit 1; shift 3; exec "$@"');
@@ -1926,7 +1934,7 @@ async function makerRun(t) {
   const version = (rel) => { const f = path.join(mac.root, rel, 'Contents', 'Info.plist'); return fs.existsSync(f) ? /CFBundleShortVersionString<\/key>\s*<string>([^<]*)/.exec(fs.readFileSync(f, 'utf8'))[1] : null; };
   const p = readJson(path.join(mac.data, 'update.json')).runs[0].programs[0];
   const out = { result: p.result, message: p.message, here: version('Applications/' + n + '.app'), trash: version('Users/pat/.Trash/' + n + '.app'),
-    left: fs.readdirSync(path.join(mac.root, 'Applications')).filter((x) => /^\.qac/.test(x)), net: mac.log('net'), sign: mac.log('sign'), image: mac.log('image'), admin: mac.log('admin'), installer: mac.log('installer') };
+    left: fs.readdirSync(path.join(mac.root, 'Applications')).filter((x) => /^\.qac/.test(x)), net: mac.log('net'), sign: mac.log('sign'), image: mac.log('image'), admin: mac.log('admin'), installer: mac.log('installer'), swapped: mac.log('swapped') };
   mac.cleanup();
   return out;
 }
@@ -1968,8 +1976,9 @@ test('update-mac.sh: a person who may not change Applications: macOS asks for an
   assert.deepEqual([c.result, c.message, c.here, c.left], ['failed', 'The password request was cancelled.', '120.0', []]);
   const caps = await makerRun({ env, bundleId: 'org.mozilla.Firefox' });
   assert.deepEqual([caps.result, caps.here], ['done', '133.0'], 'capitals in its name for macOS, as in com.google.Chrome');
-  for (const [why, sh] of [['an older version', 'sed -i "s/133\\.0/121.0/" "$2/Contents/Info.plist"\n'], ['another app', 'sed -i "s/mozilla/example/" "$2/Contents/Info.plist"\n']]) {
+  for (const [why, sh] of [['an older version', 's/133\\.0/121.0/'], ['another app', 's/mozilla/example/']].map(([why, s]) => [why, 'new=$(sed "' + s + '" "$2/Contents/Info.plist"); [ "$new" != "$(cat "$2/Contents/Info.plist")" ] && echo "$new" > "$2/Contents/Info.plist" && echo yes >> "$CK_STUB/swapped.log"\n'])) {
     const w = await makerRun({ env, setup: ({ stub }) => write(path.join(stub, 'while-asking.sh'), sh) });
+    assert.deepEqual(w.swapped, ['yes'], why + ': it was really put in its place');
     assert.deepEqual([w.result, w.here, w.left, w.admin.length], ['failed', '120.0', [], 1], why + ', put in its place while the password is asked, is not used');
     assert.match(w.message, /^The download is not from the company that made the app that is here, so nothing was changed\./, why);
   }
@@ -2098,7 +2107,7 @@ test('update-mac.sh: what is left of a removed program that starts with the Mac 
       if (!t.locked) write(path.join(stub, 'no-sudo'), '');
       if (t.had) write(path.join(root, 'Users', 'pat', '.Trash', t.had), 'an earlier one');
     } });
-    if (t.locked) write(path.join(mac.dir, 'bin', 'cp'), '#!/bin/bash\ncase "$1" in *"' + t.locked + '") exit 1 ;; esac\nexec /usr/bin/cp "$@"\n', 0o755);
+    if (t.locked) write(path.join(mac.dir, 'bin', 'cp'), '#!/bin/bash\ncase "$1" in *"' + t.locked + '") exit 1 ;; esac\nexec /bin/cp "$@"\n', 0o755);
     try {
       const r = mac.update(['--plan-file', mac.plan({ programs: [t.program || { name: 'TeamViewer', id: '', action: 'remove', kind: 'startup', path: '' }] })].concat(t.args || []));
       assert.ok(r.status === 0 || r.status === 1, r.stdout + r.stderr);
@@ -2136,9 +2145,108 @@ test('update-mac.sh: what is left of a removed program that starts with the Mac 
   assert.deepEqual([r.message, r.left], ['Moved to the Trash', [T1]]);
 });
 
+test('update-mac.sh: a removed app no longer starts at login: its startup files and its place in the list of what opens at login go too, never what may be another app\'s', { skip }, () => {
+  const L = 'Users/pat/Library/LaunchAgents/', D = 'Library/LaunchDaemons/', HELP = '/Library/PrivilegedHelperTools/';
+  const plist = (o) => '<plist><dict>' + Object.keys(o).map((k) => '<key>' + k + '</key>\n' + (Array.isArray(o[k]) ? '<array>' + o[k].map((x) => '<string>' + x + '</string>').join('\n') + '</array>' : '<string>' + o[k] + '</string>')).join('\n') + '</dict></plist>';
+  const APP = '/Applications/Pat\'s Tool & Co.app', rm = { name: 'Pat\'s Tool & Co', id: 'com.example.tool', action: 'remove', kind: 'app', path: APP };
+  const args = (...a) => ({ ProgramArguments: a });
+  // go(files, more): what stays of the files, the result and the list of what opens at login afterwards.
+  const go = (files, more) => {
+    const o = Object.assign({ program: rm, others: {}, logins: [] }, more);
+    const mac = makeMac({ setup: ({ stub, root }) => {
+      for (const f of Object.keys(files)) write(path.join(root, f), typeof files[f] === 'string' ? files[f] : plist(files[f]));
+      for (const a of Object.keys(o.others)) { write(path.join(root, a, 'Contents', 'Info.plist'), infoPlist(o.others[a][0], '1.0')); if (o.others[a][1]) write(path.join(root, a, 'Contents', 'team'), o.others[a][1]); }
+      write(path.join(root, APP, 'Contents', 'team'), 'TEAM567890');
+      write(path.join(root, APP, 'Contents', 'Library', 'LaunchServices', 'org.maker.patd'), 'x');
+      write(path.join(root, APP, 'Contents', 'Library', 'LaunchServices', 'org.pat.unsigned'), 'x');
+      if (o.trash) write(path.join(root, 'Users', 'pat', '.Trash', o.trash), 'an earlier one');
+      write(path.join(stub, 'logins.txt'), o.logins.map(([n, p]) => n + '|' + posix(root) + p + '\n').join(''));
+      if (o.stay) write(path.join(stub, 'logins-stay'), '');
+      if (o.cancel) write(path.join(stub, 'admin-cancel'), '');
+      if (o.setup) o.setup(stub);
+    } });
+    try {
+      const r = mac.update(['--plan-file', mac.plan({ programs: [o.program] })].concat(o.args || []), o.noHost ? {} : { QAC_JS_HOST: posix(path.join(mac.dir, 'bin', 'app-host')), CK_OS: o.os || '26.1' });
+      const p = readJson(path.join(mac.data, 'update.json')).runs[0].programs[0];
+      return [p.result, p.message, Object.keys(files).filter((f) => f.endsWith('.plist') && fs.existsSync(path.join(mac.root, f))).map((f) => path.posix.basename(f, '.plist')), lines(path.join(mac.stub, 'logins.txt')).map((l) => l.split('|')[0]), /Still there: (.*)/.exec(r.stdout) && RegExp.$1, fs.readdirSync(path.join(mac.root, 'Users', 'pat', '.Trash')).filter((f) => f.endsWith('.plist'))];
+    } finally {
+      mac.cleanup();
+    }
+  };
+  const DONE = 'Moved to the Trash, with what started it with the Mac';
+
+  // What says itself that it is the app's; and what does not, or may be another app's.
+  const five = (r) => r.slice(0, 5);
+  assert.deepEqual(five(go({
+    [L + 'inside.plist']: args(APP + '/Contents/MacOS/agent', '--login'),
+    [L + 'opens.plist']: args('/usr/bin/open', '-g', '-a', APP),
+    [L + 'opens by name.plist']: args('/usr/bin/open', '-ga', 'Pat\'s Tool & Co', '--args', '/Applications/Firefox.app'),
+    [L + 'opens by id.plist']: args('/usr/bin/open', '-b', 'com.example.tool'),
+    [L + 'com.example.tool.plist']: args('/bin/sh', '-c', 'sleep 5; "' + APP + '/Contents/MacOS/x" &'),
+    [L + 'com.example.tool.updater.plist']: args('/Users/pat/Library/Application Support/Example/updater'),
+    [D + 'its helper.plist']: Object.assign(args(HELP + 'x'), { AssociatedBundleIdentifiers: 'com.example.tool' }),
+    [D + 'its helpers.plist']: Object.assign(args(HELP + 'x'), { AssociatedBundleIdentifiers: ['com.example.tool', 'com.example.tool.menu'] }),
+    [D + 'org.maker.patd.plist']: args(HELP + 'org.maker.patd'), [HELP.slice(1) + 'org.maker.patd']: 'x', [HELP.slice(1) + 'org.maker.patd.team']: 'TEAM567890',
+    [L + 'a script.plist']: args('/bin/sh', '-c', '"' + APP + '/Contents/MacOS/x" --login'),
+    [L + 'opens another.plist']: args('/usr/bin/open', '-a', 'Firefox'),
+    [L + 'opens both.plist']: args('/usr/bin/open', APP, '/Applications/Firefox.app'),
+    [L + 'a longer script.plist']: args('/bin/sh', '-c', APP + '/Contents/MacOS/x; echo'),
+    [L + 'a script for two.plist']: args('/bin/sh', '-c', APP + '/Contents/MacOS/x /opt/y'),
+    [L + 'com.example.tools.plist']: args('/opt/x'),
+    [L + 'com.example.tool.for firefox.plist']: args('/bin/sh', '-c', 'open "/Applications/Firefox.app"'),
+    [L + 'com.example.tool.copy.plist']: args('/Users/pat' + APP + '/Contents/MacOS/x'),
+    [L + 'com.example.tool.shared.plist']: Object.assign(args('/opt/x'), { AssociatedBundleIdentifiers: ['com.example.tool', 'com.example.other'] }),
+    // Another program of the same maker that is no app: its name is like the app's, but the app does not bring it along.
+    [D + 'org.maker.pat other.plist']: args(HELP + 'org.maker.pat other'), [HELP.slice(1) + 'org.maker.pat other']: 'x', [HELP.slice(1) + 'org.maker.pat other.team']: 'TEAM567890',
+    [L + 'org.maker.patd.plist']: args('/Library/Input Methods/Pat Tool Input.app/Contents/MacOS/x'), 'Library/Input Methods/Pat Tool Input.app/Contents/MacOS/x': 'x', 'Library/Input Methods/Pat Tool Input.app/Contents/MacOS/x.team': 'TEAM567890',
+    [L + 'com.example.tool.disk.plist']: args('/Volumes/Disk' + APP + '/Contents/MacOS/x'),
+    [L + 'com.example.tool.lines.plist']: args('/bin/sh', '-c', APP + '/Contents/MacOS/x&#10;/opt/y'),
+    [L + 'com.example.tool.spaces.plist']: args('/bin/sh', '-c', APP + '/Contents/MacOS/x&#10;    killall Finder'),
+    [L + 'out of it.plist']: args(APP + '/../Other.app/x'),
+    [L + 'opens out of it.plist']: args('/usr/bin/open', APP + '/../Other.app'),
+    [D + 'org.pat.unsigned.plist']: args(HELP + 'org.pat.unsigned'), [HELP.slice(1) + 'org.pat.unsigned']: 'x',
+    [L + 'com.apple.tool.plist']: args(APP + '/x')
+  }, { logins: [['7 Pat\'s Tool', APP], ['8 Firefox', '/Applications/Firefox.app'], ['9 Pat\'s menu', APP + '/Contents/Library/LoginItems/Menu.app'], ['10 Pat\'s Tool', APP + '.old']] })),
+  ['done', DONE, ['opens another', 'opens both', 'a longer script', 'a script for two', 'com.example.tools', 'com.example.tool.for firefox', 'com.example.tool.copy', 'com.example.tool.shared', 'org.maker.pat other', 'org.maker.patd', 'com.example.tool.disk', 'com.example.tool.lines', 'com.example.tool.spaces', 'out of it', 'opens out of it', 'org.pat.unsigned', 'com.apple.tool'], ['8 Firefox', '10 Pat\'s Tool'], null]);
+
+  // Another app with the same identifier, or one that fits better, or of the same maker: then it stays.
+  const three = { [L + 'com.example.tool.pro.agent.plist']: args('/opt/x'), [L + 'com.example.tool.agent.plist']: args('/opt/x'), [D + 'org.maker.patd.plist']: args(HELP + 'org.maker.patd'), [HELP.slice(1) + 'org.maker.patd']: 'x', [HELP.slice(1) + 'org.maker.patd.team']: 'TEAM567890' };
+  assert.deepEqual(go(three, { others: { 'Applications/Tool Pro.app': ['com.example.tool.pro', 'TEAM567890'] } }).slice(1, 3), [DONE, ['com.example.tool.pro.agent', 'org.maker.patd']]);
+  assert.deepEqual(go(three, { others: { 'Applications/More/Tool copy.app': ['com.example.Tool', 'TEAM111111'] } }).slice(1, 3), [DONE, ['com.example.tool.pro.agent', 'com.example.tool.agent']]);
+  assert.deepEqual(go(three).slice(1, 3), [DONE, []]);
+  // Also when that other app is deep in a folder, or another person's.
+  assert.deepEqual(go(three, { others: { 'Applications/Utilities/Maker/Cloud/Maker Cloud.app': ['org.maker.cloud', 'TEAM567890'] } }).slice(1, 3), [DONE, ['org.maker.patd']]);
+  const loose = { [L + 'by id.plist']: args('/usr/bin/open', '-b', 'com.example.tool'), [L + 'by name.plist']: args('/usr/bin/open', '-a', 'Pat\'s Tool & Co'), [L + 'by path.plist']: args('/usr/bin/open', APP) };
+  assert.deepEqual(go(loose, { others: { ['Users/robin' + APP]: ['com.example.tool'] } }).slice(1, 3), [DONE, ['by id', 'by name']]);
+  // (A copy under another name, or another app with its name: which one macOS would open cannot be told.)
+  assert.deepEqual(go(loose, { others: { 'Users/robin/Applications/Tool copy.app': ['com.example.tool'] } }).slice(1, 3), [DONE, ['by id', 'by name']]);
+  assert.deepEqual(go(loose, { others: { ['Users/robin' + APP]: ['com.example.else'] } }).slice(1, 3), [DONE, ['by id', 'by name']]);
+  assert.deepEqual(go(loose, { others: { 'Users/robin/Applications/Else.app': ['com.example.else'] } }).slice(1, 3), [DONE, []]);
+
+  // Copies in the Trash never take each other's place; one that was changed since it was copied stays where it is.
+  const two = { [D + 'com.example.tool.plist']: args('/opt/daemon'), 'Library/LaunchAgents/com.example.tool.plist': args('/opt/agent') };
+  let r = go(two, { trash: 'com.example.tool.plist' });
+  assert.deepEqual([r[2], r[5].length], [[], 3]);
+  r = go(two, { setup: (stub) => write(path.join(stub, 'while-asking.sh'), 'echo changed >> "$QAC_ROOT/' + D + 'com.example.tool.plist"\n') });
+  assert.deepEqual([r[1], r[2], r[5].length], ['Moved to the Trash. What starts it with the Mac could not be removed.', ['com.example.tool'], 1]);
+
+  // What could not be taken out is said; without the app's own program the list is left alone; a dry run changes nothing.
+  const item = [['7 Pat\'s Tool', APP]], one = { [D + 'com.example.tool.helper.plist']: args('/opt/x') };
+  assert.deepEqual(five(go({}, { logins: item })), ['done', DONE, [], [], null]);
+  assert.deepEqual(five(go({}, { logins: item, stay: true })), ['done', 'Moved to the Trash. It is still in the list of what opens at login. Take it out there: System Settings, General, Login Items.', [], ['7 Pat\'s Tool'], null]);
+  assert.match(go({}, { logins: item, stay: true, os: '12.7' })[1], /System Preferences, Users & Groups, Login Items\.$/);
+  assert.deepEqual(five(go(one, { logins: item, cancel: true })), ['done', 'Moved to the Trash. What starts it with the Mac is still there, because the password request was cancelled.', ['com.example.tool.helper'], [], '/' + D + 'com.example.tool.helper.plist']);
+  assert.deepEqual(five(go({}, { logins: item, noHost: true })), ['done', 'Moved to the Trash', [], ['7 Pat\'s Tool'], null]);
+
+  // An app that Homebrew removes: the same, but only once it is gone.
+  const Z = '/Applications/zoom.us.app', zoom = { program: { name: 'Zoom', id: 'zoom', action: 'remove', kind: 'cask' }, logins: [['3 zoom.us', Z]] }, its = { [L + 'x.plist']: args(Z + '/Contents/MacOS/x'), [L + 'y.plist']: args(Z + '/y') };
+  assert.deepEqual(five(go(its, Object.assign({}, zoom, { setup: (stub) => fs.appendFileSync(path.join(stub, 'uninstall-zoom.sh'), '\nrm "$QAC_ROOT/' + L + 'y.plist"\n') }))), ['done', 'Removed with Homebrew, with what started it with the Mac', [], [], null]);
+  assert.deepEqual(go(its, Object.assign({}, zoom, { setup: (stub) => { write(path.join(stub, 'uninstall-zoom.sh'), ''); write(path.join(stub, 'uninstall-zoom.rc'), '1'); } })).slice(2, 4), [['x', 'y'], ['3 zoom.us']]);
+});
+
 test('update-mac.sh: startup files: the copy in the Trash stays when root may still be removing the file, and goes when the password was cancelled', { skip }, () => {
   const text = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'update-mac.sh'), 'utf8').replace(/\r\n/g, '\n');
-  const fn = /\nremove_starts\(\) \{\n[\s\S]*?\n\}\n/.exec(text)[0];
+  const fn = /\nfree_name\(\) \{\n[\s\S]*?\n\}\n/.exec(text)[0] + /\nremove_starts\(\) \{\n[\s\S]*?\n\}\n/.exec(text)[0];
   assert.match(fn, /\n  WHOLE=1\n  run_text "\$i" "macOS is asking/, 'no Skip while macOS asks and root works');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-starts-'));
   try {
@@ -2164,7 +2272,7 @@ test('update-mac.sh: the script that removes startup files as root touches only 
     fs.mkdirSync(path.join(root, 'Library', 'LaunchDaemons', 'folder.plist'));
   } });
   try {
-    const run = (...files) => spawnSync(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; sh -c "${S/PATH=*export PATH/}" qac "$@"', 'bash', '501', posix(mac.root) + '/Users/pat/.Trash', posix(mac.root)].concat(files),
+    const run = (...files) => spawnSync(bashPath, ['-c', 'export PATH="$CK_BIN:$PATH"; sh -c "${S/PATH=*export PATH/}" qac "$@"', 'bash', '501', posix(mac.root) + '/Users/pat/.Trash', posix(mac.root)].concat(...files.map((f) => [f, ''])),
       { env: Object.assign({}, process.env, { CK_BIN: posix(path.join(mac.dir, 'bin')), CK_STUB: posix(mac.stub), S: script }), encoding: 'utf8' }).status;
     for (const f of ['/etc/hosts.plist', '/Library/LaunchDaemons/../../etc/hosts.plist', '/Library/LaunchDaemons/com.apple.x.plist', '/Library/LaunchDaemons/COM.Apple.x.plist', '/Library/LaunchDaemons/sub/b.plist', '/Library/LaunchDaemons/folder.plist', '/Users/pat/Library/LaunchAgents/c.plist', '/Library/LaunchDaemons/.plist']) assert.equal(run(f), 1, f);
     assert.deepEqual([fs.readdirSync(path.join(mac.root, 'Users', 'pat', '.Trash')), mac.log('launchctl')], [[], []]);

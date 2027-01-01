@@ -10,6 +10,10 @@ Input: `checks` = `[ { at: ISO, scan: <scan JSON> } ]` (any order; sorted oldest
 `updates` = the update runs (`[run]` or `{version:1, runs:[run]}`; dry runs ignored). An entry with only
 choices of what to leave alone (`id: 'choices'`, or on the Mac a run with nothing else in it) is not a run:
 it counts for the programs left alone, from its `startedAt` on (without one: for every check).
+`opts.kept` = the `kept` list of `kept.json` in the data folder, the websites and extensions the person chose to
+keep: `{ version: 1, kept: [ { kind: 'website'|'extension', name, id (an extension's), browser, user, at, until } ] }`.
+Each counts for the checks from `at` on; `until`, when there, is when the person chose otherwise. (PowerShell:
+`-Options @{ kept = ... }`.)
 Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (score null, headline
 "No check yet", empty lists, `history` still lists update runs).
 
@@ -33,10 +37,10 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
   lastChecked: ISO,                        // `at` of the newest check
   computer: { name, model, os },           // "Dell Inspiron 5559", model id ('' on Windows), "Windows 10 Home 22H2"
   counts: { pass, warn, fail, info, unknown },
-  attention: [ { id, status: 'fail'|'warn', title, detail, explain, action, variant } ],   // most important first
+  attention: [ { id, status: 'fail'|'warn', title, detail, explain, action, variant, fix } ],   // most important first
   optional: [ { id, title, detail, explain, action } ],   // extra steps, not expected, not scored
   sections: [ { key, title, items: [ { id, status: 'pass'|'warn'|'fail'|'info'|'unknown',
-                                       title, detail, explain, action, variant } ] } ],     // report order
+                                       title, detail, explain, action, variant, fix } ] } ],     // report order
   programs: { total, flagged: [ { name, version, kind, verdict, why } ], leftAlone: [ name ] },
   changes: null | { from: ISO, afterUpdate: bool, scoreBefore, scoreAfter, gradeBefore, gradeAfter,
                     fixed: [ title ], newProblems: [ title ], worse: [ title ], better: [ title ],
@@ -51,6 +55,12 @@ Nothing to show yet? `reportModel([], ...)` returns the "no check yet" shape (sc
 
 - `title` = the check's name, `detail` = what was found ("Off", "Weak (38%)"), `explain` = what the
   check is about, `action` = what to do (only when status is warn/fail; otherwise `''`).
+- `fix`: what the app itself can do about it (a button on the newest report), else `null` (also of a check that is
+  fine because the person keeps something, to change that):
+  `{ kind, button, title, text, yes, words, items }`, with the words of KB `qacFixes`. `notifications`: items
+  `{ name (the website), where, places: [ { browser, user, profile } ] }`; `extensions`: items
+  `{ name, where, why, off, places: [ { browser, user, profile, id } ] }`; `settings`: items `{ id, name }`,
+  the protection settings that are off. A website or an extension that the person keeps now has `kept: true`.
 - `variant`: the kind of problem, when a check has more than one (the KB words `id/variant`), else
   `''`. The pages use it for their own lines: `browsers` `frozen` (every browser that is not fine
   can no longer be updated on this system: nothing is waiting) or `mixed` (some can no longer be

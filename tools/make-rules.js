@@ -15,6 +15,8 @@ function rules() {
     remoteTools: KB.remoteTools.map((d) => ({ name: d[0], re: d[1] })),
     oldSoftware: KB.oldSoftware.map((d) => Object.assign({ name: d.name, re: d.re, platform: d.platform || null, minVersion: d.minVersion || null, update: !!d.update, why: d.why }, d.fromVersion ? { fromVersion: d.fromVersion } : {})),
     appFlags: KB.appFlags.map((d) => ({ label: d[0], re: d[1], verdict: d[2], why: d[3] })),
+    // Microsoft's one-time tools for moving to another Windows: never offered an update.
+    upgradeTools: KB.upgradeTools,
     // The last browser version each system gets (the update page offers no newer one there).
     browserLimits: KB.browserLimits,
     chromiumBrowsers: KB.chromiumBrowsers

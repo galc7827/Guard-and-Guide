@@ -30,10 +30,10 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Guard & Guide")]
 [assembly: AssemblyProduct("Guard & Guide")]
 [assembly: AssemblyCompany("Craft and Logic Studio")]
-[assembly: AssemblyCopyright("Copyright (c) 2026 Craft and Logic Studio. MIT License.")]
-[assembly: AssemblyVersion("2.8.5.0")]
-[assembly: AssemblyFileVersion("2.8.5.0")]
-[assembly: AssemblyInformationalVersion("2.8.5")]
+[assembly: AssemblyCopyright("Copyright (c) 2027 Craft and Logic Studio. MIT License.")]
+[assembly: AssemblyVersion("2.9.0.0")]
+[assembly: AssemblyFileVersion("2.9.0.0")]
+[assembly: AssemblyInformationalVersion("2.9.0")]
 
 internal static class QacLauncher
 {

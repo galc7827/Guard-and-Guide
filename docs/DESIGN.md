@@ -294,7 +294,9 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   `checks\<yyyy-MM-dd HHmmss>\scan.json`, `update.json` (`{version:1, runs:[...]}`), `settings.json`
   (`{reminder: bool, reminderEvery: "day"|"week"|"month", reminderDay: 1-28, reminderWeekday: 1-7}`,
   1 is Monday; a missing `reminderEvery` is "month", so older files keep working), `contact.json`
-  (`{name, email}`, only when someone to ask was added; see "Need a hand?").
+  (`{name, email}`, only when someone to ask was added; see "Need a hand?"), `kept.json` (the websites
+  and extensions the person chose to keep, MODEL.md) and `removed\` (the registry entries of programs that
+  were removed by hand, see "Windows host details").
 - Windows also keeps a technical log of each update run, for whoever helps with the PC:
   `logs\update <yyyy-MM-dd HHmmss>.log` (the run in `update.json` names it in `log`; the newest 30
   are kept). It lists every command the run started (and as which account), how each ended (exit
@@ -384,6 +386,31 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   only what is installed for everyone (`--scope machine`). A program whose uninstaller others can change is not
   updated as administrator either: winget may run that uninstaller first.
   HP Image Assistant goes into Program Files, not HP's own `C:\SWSetup`, which anyone can change.
+- A program of the whole PC whose uninstaller is missing (`Get-OtherRemoval`): Remove uses the uninstaller that is still in
+  its folder (a Chromium browser's, Inno Setup's), else moves its folder to the Recycle Bin, never away for good. Only a
+  folder below Program Files that no other program's entry, Windows Installer or this app uses, that has a word of the
+  program's name, holds no driver, leads nowhere else and that only administrators can change. Never Microsoft's, virus
+  protection, what Windows or devices need, or anything on a PC that a work or school looks after. What led to it (services,
+  tasks, start-up entries, shortcuts) and its entry are deleted only once the folder is gone; when it cannot go, nothing is.
+  When only the entry is left, that is taken out. It is never set to Remove for the person.
+- Its registry entries go with it (`Get-ProgramTraces`), but only its own: an entry goes when it leads into the program's
+  folders and nowhere else (services, firewall rules, start-up, "open with", App Paths, its registration as a browser, and
+  its own key, `SOFTWARE\<maker>\<program>`). For that each place that it names is looked at (`Get-TextLeads`), in all
+  of a key, and the command it runs (`Get-LineLeads`). One that also names something else, or that cannot be read or told
+  for certain (an unknown variable, a link to another part of the registry), stays, and the log says so. Never what Windows
+  or another program shares, what others can change, or a person's own settings of it. There is no general "registry
+  cleaner", and there should not be one: those break things.
+- First a copy of just what goes is saved in `removed\` in the data folder (`<date> <program>.reg`, an XML file for each task,
+  each shortcut) and read back; without that copy nothing is removed. An entry that has changed since it was saved stays.
+  To put it back: open the .reg file in Registry Editor (File, Import), and take the folder out of the Recycle Bin.
+- What starts a program with Windows or at a sign-in goes with it however it is removed. It is looked up before the
+  program's own uninstaller runs (`Get-ProgramStarts`), because after that nothing tells whose it was; what is left of it a
+  few seconds after the uninstaller goes too, by the same rule and with a copy first. Only folders where programs are put
+  count (Program Files, ProgramData, for a program of one account its AppData), and only when no other program uses them.
+  For a program that does not say where it is, or is in another folder: what starts a file that the uninstaller deleted,
+  when that file is the program's by a word that no other program on the PC has in its name (`Get-OwnWords`,
+  `Test-OwnFile`); never what is Microsoft's. Other accounts of the PC can write some of these entries: what they name is only
+  looked at on this PC's own drives, and never through a link.
 - The window never waits for the report. A second runspace makes it: first the newest check ("Getting
   your report ready"), then all of them, for History ("Getting your past checks ready").
 - While updates run the PC does not go to sleep by itself, Windows asks before it shuts down or
@@ -419,6 +446,26 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   when the done screen's main button is pressed (the window then checks the computer again).
   Programs ignored in earlier runs in `$dataDir\update.json` are shown as Keep, with "Won't be
   suggested again." (the row's ... menu suggests it again).
+- A finished check throws away a list of programs to update that was made before it, unless updates run or
+  their last page waits for an answer: what the person removed meanwhile would still be in it.
+- The report's buttons (`attention[].fix`, `QacFix.ps1`): only in the newest report, one per card, after the advice.
+  Each opens the question box with a list. Beside each website is the choice **Block** or **Keep**, beside each extension
+  **Remove** or **Keep**: the same control as on the Updates page (the app has no check boxes in lists), on Block and
+  Remove at first, because the app suggests it. What the person keeps is remembered (`kept.json`): the next checks do not
+  suggest it again, and its line in the full report has **Change what you keep**. What is done is not asked for again.
+  The work is done by `collect\Fix-Windows.ps1`, a hidden child with the
+  app's rights that is told what to do on its standard input. Then the card says what was done, until the next
+  finished check. For the person at the screen only (another account's items are named, with who can change them).
+  - **Notifications** (Chrome, Edge, Brave): `Fix-Browser.ps1` runs as the person, without administrator rights. It closes
+    the browser as Windows does before a restart, changes only the `setting` numbers of the chosen websites from 1
+    (allowed) to 2 (blocked) in each profile's `Preferences`, checks that nothing else differs, reads the file back, and
+    opens the browser again with every window and tab. A browser that does not close: nothing is changed.
+  - **Extensions**: no program can remove one, only the person in the browser. For the ones to remove, one after the other,
+    the browser opens on that extension's own page (its address is typed into a new window, which is used for the next one
+    too). The app notices when the extension is gone, and goes on to the next.
+  - **Protection**: blocking of unwanted apps, real-time protection, new virus lists, SmartScreen for apps and files, and the
+    firewall, with Windows' own commands; "on" is said only after the setting was read back. A policy is left alone.
+    Tamper protection can only be turned on by the person: the button opens that page of Windows Security.
 
 ### Mac host details
 
@@ -469,7 +516,13 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
 - An app with a newer version that cannot be put in place here updates itself: it has **Show in Finder**.
 - A program that is gone but still starts with the Mac (its files in `/Library/LaunchAgents`,
   `/Library/LaunchDaemons` or the person's own `LaunchAgents`) can be removed: those files are stopped
-  and go to the Trash. Removing an app takes its own such files along. Those of the Mac need its password,
+  and go to the Trash. Removing an app, with Homebrew too, takes its own such files along (`own_start`): those that run
+  something in the app or open it, have the app's identifier for a name, or say that they belong to it; also a helper that
+  the app brings along in the folder macOS has for them, signed by the same maker, when there is no other app of that
+  maker. Never one that names something of another app, or that another app with the same or a better fitting identifier
+  needs, in anyone's Applications folder. The app
+  also leaves the list of what opens at login (System Settings, General, Login Items; `--login-items` of the app's own
+  program, QacLoginItems.m, which works from macOS 10.12 on and asks for nothing). Those of the Mac need its password,
   in macOS's own window; the person's copy goes to the Trash before that, so root only stops and removes. Nothing of Apple's, and nothing outside those three folders, is ever taken.
 - Homebrew downloads an update before it touches the app; an app opened again meanwhile is waited for
   like any open one. Skip stops a download. While Homebrew changes or removes an app the row has no
@@ -491,11 +544,22 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
   work from the check the app shows.
 - An app that was ended in the middle of the updates leaves their work folder until the script has saved
   what it did; a later start removes it.
+- The report's buttons (`attention[].fix`, `apps/mac/src/QacFix.m`): the same lists, words and choices as on Windows, in a
+  sheet on the window, for the browsers of the account that is signed in.
+  - **Notifications** (Chrome, Edge, Brave): the browser is asked to quit, never forced. `app/browserfix.js` finds the
+    `setting` numbers of the chosen websites in each profile's `Preferences` and changes only those; the app compares the
+    old and the new text byte by byte, puts the new file in place in one step, and reads it back. Then the browser opens
+    again with its tabs. One that does not quit: nothing is changed.
+  - **Extensions**: the browser opens on that extension's own page (`open -a`), in the right profile. The person presses Remove
+    there. The app sees that the extension's folder (Firefox: its line in `extensions.json`) is gone, and goes on.
+  - **Protection**: `apps/mac/qac-protect.sh` turns on the firewall, Gatekeeper and automatic updates. macOS asks for an
+    administrator's password in its own window; what then runs is fixed text, with nothing from outside in it. "On" is
+    said only after the setting was read back.
 
 ### What the installers copy
 
 - Windows: `Guard and Guide.exe`, `Uninstall Guard and Guide.exe`, `qac.ico`, `LICENSE.txt`, `collect\` (Assess-Windows.ps1,
-  WindowParts.ps1, Update-Windows.ps1, UpdateCore.ps1, UpdateWindow.ps1, rules.json, `update\`),
+  WindowParts.ps1, Update-Windows.ps1, UpdateCore.ps1, UpdateWindow.ps1, FixParts.ps1, Fix-Windows.ps1, Fix-Browser.ps1, rules.json, `update\`),
   `qac\shared\` (kb.json, password.json, lessons.json), `qac\windows\` (without `bin`), `qac\install\` (the
   four scripts of the installer and the uninstaller). The list is `tools/qac-build/windows-payload.ps1`, and
   `tools/qac-installer/build.ps1` adds the uninstaller's program; the installer exe carries all of it.
@@ -508,6 +572,8 @@ is current). The exact shape is in `apps/shared/MODEL.md`.
 
 ## Rules
 
+- Nothing in a browser's folder is read or changed except what the check and the report's buttons need, and nothing
+  is changed in a browser that is open.
 - Plain words for non-technical people everywhere. No console windows, no Terminal.
 - Windows scripts pure ASCII. Mac scripts plain ASCII, LF, no tabs. Keep each file's line endings.
 - Privacy: the check never reads history, cookies, saved passwords, autofill, bookmarks, sessions

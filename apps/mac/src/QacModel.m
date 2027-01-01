@@ -1,5 +1,8 @@
 // Guard & Guide for Mac: files, dates and the report (the shared engine, run by JavaScriptCore).
 #import "Qac.h"
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 NSString *QStr(id v) {
   if (!v || v == [NSNull null]) return @"";
@@ -302,14 +305,14 @@ static NSString *IsoOf(NSDate *d) {
   return YES;
 }
 
-// What the report is made from, in one line: each saved check and the update log, with their sizes
-// and times. The same line means the same report.
+// What the report is made from, in one line: each saved check, the update log and what the person
+// keeps, with their sizes and times. The same line means the same report.
 - (NSString *)modelSignature {
   NSFileManager *fm = [NSFileManager defaultManager];
   NSMutableString *sig = [NSMutableString string];
-  NSArray *files = [@[@"update.json"] arrayByAddingObjectsFromArray:[self checkFolders]];
+  NSArray *own = @[@"update.json", @"kept.json"], *files = [own arrayByAddingObjectsFromArray:[self checkFolders]];
   for (NSString *f in files) {
-    NSString *p = [f isEqualToString:@"update.json"] ? [self.dataDir stringByAppendingPathComponent:f] : [NSString stringWithFormat:@"%@/checks/%@/scan.json", self.dataDir, f];
+    NSString *p = [own containsObject:f] ? [self.dataDir stringByAppendingPathComponent:f] : [NSString stringWithFormat:@"%@/checks/%@/scan.json", self.dataDir, f];
     NSDictionary *a = [fm attributesOfItemAtPath:p error:nil];
     [sig appendFormat:@"%@|%llu|%.3f\n", f, a ? a.fileSize : 0ULL, a ? [a.fileModificationDate timeIntervalSince1970] : 0.0];
   }
@@ -345,9 +348,73 @@ static NSString *IsoOf(NSDate *d) {
   if (![self loadEngine]) return nil;
   self.ctx[@"qacChecksJson"] = [NSString stringWithFormat:@"[%@]", [js componentsJoinedByString:@","]];
   self.ctx[@"qacUpdatesJson"] = self.updJsonText ?: @"{\"runs\":[]}";
-  JSValue *v = [self.ctx evaluateScript:@"JSON.stringify(QacReportEngine.reportModel(JSON.parse(qacChecksJson), JSON.parse(qacUpdatesJson), {}))"];
+  self.ctx[@"qacKept"] = [self readKept];
+  JSValue *v = [self.ctx evaluateScript:@"JSON.stringify(QacReportEngine.reportModel(JSON.parse(qacChecksJson), JSON.parse(qacUpdatesJson), { kept: qacKept }))"];
   id o = QParseJSON([v isString] ? [v toString] : nil);
   return [o isKindOfClass:[NSDictionary class]] ? o : nil;
+}
+
+// ------------------------------------------------------------------ small files, and what the person keeps
+// Puts O as JSON in the file at P in the data folder: written beside its place first, for this user only, then put there
+// whole. NO when that is not possible, and what was there stays; a link or a folder in its place is left alone.
+- (BOOL)saveDataFile:(NSString *)p json:(id)o {
+  struct stat st;
+  if (lstat(p.fileSystemRepresentation, &st) == 0 && !S_ISREG(st.st_mode)) return NO;
+  NSData *d = [NSJSONSerialization dataWithJSONObject:o options:0 error:nil];
+  if (!d || ![[NSFileManager defaultManager] createDirectoryAtPath:self.dataDir withIntermediateDirectories:YES attributes:nil error:nil]) return NO;
+  NSString *tmp = [self.dataDir stringByAppendingPathComponent:[NSString stringWithFormat:@".%@.%d", p.lastPathComponent.stringByDeletingPathExtension, (int)getpid()]];
+  unlink(tmp.fileSystemRepresentation);
+  int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+  if (fd < 0) return NO;
+  BOOL ok = write(fd, d.bytes, d.length) == (ssize_t)d.length && fsync(fd) == 0;
+  if (close(fd) != 0) ok = NO;
+  if (ok) ok = rename(tmp.fileSystemRepresentation, p.fileSystemRepresentation) == 0;
+  if (!ok) unlink(tmp.fileSystemRepresentation);
+  return ok;
+}
+
+// The websites and extensions the person chose to keep, also those of before (MODEL.md). None when the file is not there
+// or not a valid one (only a regular file is read, never through a link).
+- (NSString *)keptFile { return [self.dataDir stringByAppendingPathComponent:@"kept.json"]; }
+- (NSArray *)readKept {
+  NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath:[self keptFile] error:nil];
+  if (![a.fileType isEqualToString:NSFileTypeRegular] || a.fileSize > 4 * 1024 * 1024) return @[];
+  id o = QParseJSON(QReadFile([self keptFile]));
+  return [o isKindOfClass:[NSDictionary class]] && [o[@"kept"] isKindOfClass:[NSArray class]] ? o[@"kept"] : @[];
+}
+- (NSDictionary *)keptNow:(NSArray *)lines {
+  return [self loadEngine] ? [[self.ctx[@"QacReportEngine"] invokeMethod:@"kept" withArguments:@[lines]] toDictionary] ?: @{} : @{};
+}
+- (NSString *)keptKey:(NSDictionary *)x {
+  if (![self loadEngine]) return @"";
+  return [[self.ctx[@"QacReportEngine"] invokeMethod:@"keptKey" withArguments:@[QStr(x[@"kind"]), x, QStr(x[@"id"]).length ? x[@"id"] : QStr(x[@"name"])]] toString];
+}
+// Remembers CHOICES. YES when that worked, or nothing is new.
+- (BOOL)saveKept:(NSArray *)choices {
+  NSMutableArray *list = [[self readKept] mutableCopy];
+  NSMutableDictionary *now = [[self keptNow:list] mutableCopy];
+  NSString *at = IsoOf([NSDate date]);
+  BOOL changed = NO;
+  for (NSDictionary *c in choices) {
+    NSString *key = [self keptKey:c];
+    BOOL keep = [c[@"keep"] boolValue];
+    if ((now[key] != nil) == keep) continue;
+    changed = YES;
+    if (keep) {
+      NSMutableDictionary *x = [c mutableCopy];
+      [x removeObjectForKey:@"keep"];
+      x[@"at"] = at;
+      [list addObject:x];
+      now[key] = @YES;
+    } else {
+      [now removeObjectForKey:key];
+      for (NSUInteger i = 0; i < list.count; i++) if ([self keptNow:@[list[i]]][key]) { list[i] = [list[i] mutableCopy]; list[i][@"until"] = at; }
+    }
+  }
+  if (!changed) return YES;
+  if (![self saveDataFile:[self keptFile] json:@{@"version": @1, @"kept": list}]) return NO;
+  self.modelSig = [self modelSignature];   // (the report on the screen stays: it says itself what was chosen, QacFix.m)
+  return YES;
 }
 
 @end

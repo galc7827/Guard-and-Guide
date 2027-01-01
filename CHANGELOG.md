@@ -3,6 +3,36 @@
 Every version, newest first. The number is in `VERSION`; `node tools/set-version.js X.Y.Z` writes it
 everywhere (see "Build" in README.md).
 
+## 2.9.0 - 2027-01-01
+
+The report does not only say what is wrong: it now has buttons that help to put it right.
+
+**New buttons in the report**
+- **Unwanted notifications.** The app lists the websites that may show messages on the screen. Choose
+  Block or Keep for each. A browser that is open closes for a moment and opens again with its tabs. For Chrome, Edge
+  and Brave.
+- **Unwanted browser extensions.** Choose Remove or Keep for each. The browser opens on the page of each one to remove,
+  one at a time, where you press Remove. The app notices when it is gone and goes on to the next. For Chrome, Edge, Brave and
+  Firefox.
+- **What you keep is remembered**, and not suggested again. To change it later, press "Change what you keep" in the full
+  report.
+- **Protection.** On Windows, turns on what is off in its own protection: Microsoft Defender, its blocking of unwanted
+  apps, the firewall and the warnings about unsafe downloads, and gets a new virus list. Tamper protection can only be
+  turned on by you: the button opens the right page of Windows Security. On a Mac, turns on the firewall, the app safety
+  check (Gatekeeper) and automatic updates, after macOS asks for an administrator's password.
+
+**Updates**
+- **Programs without an uninstaller** can be removed on Windows too. The app uses the program's own uninstaller when that
+  is still in its folder; else it moves the folder to the Recycle Bin. When only the name is left in Windows' list of
+  programs, Remove takes it out. The program's own entries in the Windows registry go too: only those that lead to that
+  program and to nothing else. When in doubt, an entry stays. A copy is saved and checked first (in
+  `C:\ProgramData\Guard and Guide\removed`), so they can be put back.
+- **A removed program no longer starts with the computer**, on Windows and on a Mac. However it is removed, what still
+  starts it when someone signs in goes too: start-up entries, services and scheduled tasks on Windows, startup files and its place in
+  Login Items on a Mac. A copy is kept (on a Mac the files are in the Trash). What another program needs stays.
+- After a check, the list of programs is made again, so a program you removed yourself is no longer in it.
+- Microsoft's one-time upgrade tools, such as the Windows 10 Update Assistant, are no longer offered as an update.
+
 ## 2.8.5 - 2026-12-30
 
 Better updates on a Mac.

@@ -845,7 +845,27 @@ QIcon *QMakeIcon(NSView *parent, NSString *kind, CGFloat x, CGFloat y, CGFloat s
 - (void)drawFocusRingMask { [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:self.bounds.size.height / 2 yRadius:self.bounds.size.height / 2] fill]; }
 @end
 
-// ------------------------------------------------------------------ choices and tabs
+// ------------------------------------------------------------------ choices
+// The choices OPTS (each @[word, colour of the word when it is chosen]), number CHOSEN on, up to RIGHT.
+QChoices *QMakeChoices(NSView *parent, NSArray *opts, NSInteger chosen, CGFloat right, CGFloat y) {
+  QChoices *c = [[QChoices alloc] initWithFrame:NSMakeRect(right - 160, y, 160, 32)];
+  c.segmentCount = (NSInteger)opts.count;
+  NSMutableArray *names = [NSMutableArray array], *tints = [NSMutableArray array];
+  for (NSArray *o in opts) { [c setLabel:o[0] forSegment:(NSInteger)names.count]; [names addObject:o[0]]; [tints addObject:o[1]]; }
+  c.names = names;
+  c.tints = tints;
+  c.selectedSegment = chosen;
+  [c fit];
+  [parent addSubview:c];
+  return c;
+}
+void QTestPick(QChoices *c, NSInteger k) {
+  if (![c isKindOfClass:[QChoices class]] || k < 0 || k >= c.segmentCount) return;
+  CGFloat x = c.qstyle == 0 ? 3 : 0;
+  for (NSInteger j = 0; j < k; j++) x += [c widthForSegment:j] + (c.qstyle == 1 ? 6 : 0);
+  NSPoint p = [c convertPoint:NSMakePoint(x + [c widthForSegment:k] / 2, NSMidY(c.bounds)) toView:nil];
+  [c mouseDown:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:p modifierFlags:0 timestamp:0 windowNumber:c.window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
+}
 @implementation QChoices {
   NSInteger _hover;
   NSTrackingArea *_track;

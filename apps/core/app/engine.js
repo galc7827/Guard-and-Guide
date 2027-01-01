@@ -140,6 +140,8 @@
     s.win11.indicators = arr(s.win11.indicators);
     s.errors = arr(s.errors);
     s.ignored = []; // set by reportModel from the update log only, never from a scan file
+    s.kept = {}; // (and these two from kept.json only: at the time of the check, and now)
+    s.keptNow = {};
     s.isMac = s.platform === 'macos';
 
     const st = s.storage.system;
@@ -361,6 +363,9 @@
   // (tool index when Homebrew did not answer). { tool, mac, checked, reason, list: [{ name, id,
   // version, available, kind }] } with kind formula or cask (Homebrew installed it), app (found
   // in the public list; it updates itself, from the App Store or from its maker), or null.
+  // Microsoft's one-time tools for moving to another Windows: never an update (KB.upgradeTools).
+  const UPGRADE_TOOL = new RegExp(KB.upgradeTools.re, 'i');
+  const isUpgradeTool = (x) => UPGRADE_TOOL.test(x.name) || KB.upgradeTools.ids.indexOf(x.id) >= 0;
   const APP_UPD_TOOLS = { homebrew: 'Homebrew', index: 'Homebrew\'s public app list', winget: 'winget' };
   function appUpdateReview(s) {
     const u = s.software.appUpdates;
@@ -369,7 +374,7 @@
     const list = arr(u.list).filter((x) => x && typeof x === 'object' && x.name).map((x) => ({
       name: String(x.name).replace(/\u2026$/, '...'), id: String(x.id || x.name), version: String(x.version || ''), available: String(x.available || ''),
       kind: ['formula', 'cask', 'app'].indexOf(x.kind) >= 0 ? x.kind : (mac && u.tool === 'homebrew' ? 'cask' : null)
-    })).filter((x) => !isIgnored(s, x));
+    })).filter((x) => !isIgnored(s, x) && !isUpgradeTool(x));
     const tool = APP_UPD_TOOLS[u.tool] || (mac ? APP_UPD_TOOLS.homebrew : APP_UPD_TOOLS.winget);
     // What was left out of a check that did answer (a Mac where only one of its two sources
     // answered), cleaned and cut short.
@@ -415,16 +420,23 @@
   // A row's text with the check's detail after it, as a sentence.
   const withDetail = (text, detail) => (detail ? text + '. ' + detail.charAt(0).toUpperCase() + detail.slice(1) + (/[.!?]$/.test(detail) ? '' : '.') : text);
   const extKey = (x) => lc([x.browser, x.user, x.profile, x.id || x.name].join('|'));
+  // Where a website or an extension was found, for the apps' own fixes (KB.qacFixes): the browser, the person and the profile.
+  const fixPlace = (x) => ({ browser: String(x.browser || ''), user: String(x.user || ''), profile: String(x.profile || '') });
+  // The protection settings an app can turn on, by their names in KB.qacFixes.
+  const fixSettings = (ids) => ({ kind: 'settings', items: ids.map((id) => ({ id, name: KB.qacFixes.settings.names[id] })) });
+  // A website or an extension that the person can choose to keep, by its kind, browser, person and id or name.
+  const keptKey = (kind, x, id) => { const p = fixPlace(x); return lc([kind, p.browser, p.user, id].join('|')); };
+  const byChoice = (names) => 'Nothing to do (left as they are, by choice: ' + names + ')';
   const realAddons = (s) => s.software.extensions.filter((e) => KB.builtinExtensions.indexOf(e.id) < 0);
 
   // Add-ons that change the search engine or home page, or match a junk pattern. Each item:
-  // { name, version, icon, kind: 'addon', verdict: remove|ask, why, where, off, key }.
+  // { name, version, icon, kind: 'addon', verdict: remove|ask, why, where, off, key, places, kept, keptNow }.
   function addonReview(s) {
     const trusted = new RegExp(KB.trustedAddonMakers, 'i');
     const flags = KB.appFlags.concat(KB.addonFlags).map((d) => ({ label: d[0], rx: new RegExp(d[1], 'i'), why: d[3] }));
     const hard = (f) => f.label === 'Toolbar or search changer' || f.label === 'Crypto miner';
     const items = [];
-    const seen = new Set();
+    const seen = new Map();
     realAddons(s).forEach((e) => {
       const name = String(e.name);
       const ov = arr(e.overrides);
@@ -441,18 +453,24 @@
       if (!verdict) return;
       const where = whereLabel(s, e);
       const k = lc(name + '|' + where);
-      if (seen.has(k)) return;
-      seen.add(k);
-      items.push({ name, version: e.version ? String(e.version) : '', icon: safeIcon(e.icon), kind: 'addon', verdict, why, where, off: e.enabled === false, key: extKey(e) });
+      const place = Object.assign(fixPlace(e), { id: String(e.id || '') });
+      const own = keptKey('extension', e, String(e.id || name));
+      const kept = !!s.kept[own];
+      const keptNow = !!s.keptNow[own];
+      if (seen.has(k)) { const x = seen.get(k); x.places.push(place); x.kept = x.kept && kept; x.keptNow = x.keptNow && keptNow; return; }
+      seen.set(k, { name, version: e.version ? String(e.version) : '', icon: safeIcon(e.icon), kind: 'addon', verdict, why, where, off: e.enabled === false, key: extKey(e), places: [place], kept, keptNow });
+      items.push(seen.get(k));
     });
     return items;
   }
-  // Websites allowed to show notifications: { host, where, browser, known }.
+  // Websites allowed to show notifications: { host, where, browser, known, place, kept, keptNow }.
   function notifyReview(s) {
     const known = new RegExp(KB.notifyKnown, 'i');
     const out = [];
     s.software.browserProfiles.forEach((p) => arr(p.notifications).forEach((h) => {
-      if (typeof h === 'string' && h) out.push({ host: h, where: whereLabel(s, p), browser: browserShort(p.browser), known: known.test(h) });
+      if (typeof h !== 'string' || !h) return;
+      const own = keptKey('website', p, h);
+      out.push({ host: h, where: whereLabel(s, p), browser: browserShort(p.browser), known: known.test(h), place: fixPlace(p), kept: !!s.kept[own], keptNow: !!s.keptNow[own] });
     }));
     return out;
   }
@@ -1143,6 +1161,7 @@
       else if (String(a.check) === '0') add('updates-auto', 'system', 'Automatic updates', 'fail', 'Off');
       else if (String(a.installSecurity) === '0' || String(a.installConfigData) === '0') add('updates-auto', 'system', 'Automatic updates', 'warn', 'Partly on (security updates not installed automatically)');
       else add('updates-auto', 'system', 'Automatic updates', 'pass', 'On');
+      out[out.length - 1].fix = fixSettings(['updates']);
       // The check found out whether JavaScript for Automation starts, because it uses it: on some
       // older macOS versions it cannot, when Apple's part for iPhones and iPads (MobileDevice) is
       // a copy made for a newer macOS.
@@ -1190,7 +1209,7 @@
         if (osLast) { out[out.length - 1].variant = 'last'; out[out.length - 1].nocap = true; }
       }
       else add('antivirus', 'security', 'Built-in malware protection (XProtect)', 'pass', 'Version ' + xp + (xpd ? ', updated ' + fmtDay(xpd) : '') + extra);
-      if (sec.gatekeeper != null) add('gatekeeper', 'security', 'App safety check (Gatekeeper)', sec.gatekeeper ? 'pass' : 'fail', sec.gatekeeper ? 'On' : 'Off');
+      if (sec.gatekeeper != null) { add('gatekeeper', 'security', 'App safety check (Gatekeeper)', sec.gatekeeper ? 'pass' : 'fail', sec.gatekeeper ? 'On' : 'Off'); out[out.length - 1].fix = fixSettings(['gatekeeper']); }
       // sipStatus is what macOS said (csrutil status). "Custom Configuration" means parts of it are
       // turned off, also when it starts "enabled"; anything else unexpected is not shown as it is.
       const sipText = String(sec.sipStatus || '');
@@ -1214,6 +1233,7 @@
       // Defender on with an old virus list is not the same as no protection: it only needs to update.
       const oldList = () => {
         add('antivirus', 'security', 'Antivirus', 'warn', 'Microsoft Defender is on, but ' + (age > 1 && age < 65535 ? 'its virus list is ' + age + ' days old' : 'its virus list is out of date') + offText);
+        out[out.length - 1].fix = fixSettings(['signatures']);
         out[out.length - 1].defender = true;
         out[out.length - 1].variant = 'defender';
       };
@@ -1225,23 +1245,29 @@
       else if (defOn && age != null && age > 7) oldList();
       else if (defOn) add('antivirus', 'security', 'Antivirus', 'pass', 'Microsoft Defender (on)' + offText);
       else if (!sec.antivirus.length && def.antivirusEnabled == null) add('antivirus', 'security', 'Antivirus', 'unknown', 'Could not read antivirus status');
-      else add('antivirus', 'security', 'Antivirus', 'fail', 'No active antivirus' + offText);
+      else {
+        add('antivirus', 'security', 'Antivirus', 'fail', 'No active antivirus' + offText);
+        // Microsoft Defender is there, and off.
+        if (typeof def.antivirusEnabled === 'boolean') out[out.length - 1].fix = fixSettings(['defender']);
+      }
       // Microsoft Defender's extra protection, when it is the virus protection in use (another one,
       // when on, has its own settings): tamper protection stops other programs from turning it
       // off; blocking unwanted apps stops the adware and fake "PC cleaners" bundled with downloads.
       const third = good.concat(stale).some((a) => !isDefender(a));
       if (!third && (defOn || good.length || stale.length)) {
         const offX = [];
+        const offIds = [];
         let known = false;
-        if (typeof def.tamperProtected === 'boolean') { known = true; if (!def.tamperProtected) offX.push('tamper protection'); }
+        if (typeof def.tamperProtected === 'boolean') { known = true; if (!def.tamperProtected) { offX.push('tamper protection'); offIds.push('tamper'); } }
         const pua = num(def.puaProtection);
-        if (pua != null) { known = true; if (pua !== 1) offX.push('blocking of unwanted apps'); }
+        if (pua != null) { known = true; if (pua !== 1) { offX.push('blocking of unwanted apps'); offIds.push('pua'); } }
         if (known) add('defender-extras', 'security', 'Extra protection in Microsoft Defender', offX.length ? 'warn' : 'pass', offX.length ? 'Off: ' + joinList(offX) : 'On');
+        if (offIds.length) out[out.length - 1].fix = fixSettings(offIds);
       }
       // SmartScreen warns before a downloaded program or file that is unknown or unsafe opens: the
       // usual way scam "support" tools and fake installers get in. Not set means Windows' default (on).
       const ss = lc(sec.smartScreen).trim();
-      if (ss === '0' || ss === 'off' || ss === 'false') add('smartscreen', 'security', 'Warnings about unsafe downloads (SmartScreen)', 'warn', 'Off');
+      if (ss === '0' || ss === 'off' || ss === 'false') { add('smartscreen', 'security', 'Warnings about unsafe downloads (SmartScreen)', 'warn', 'Off'); out[out.length - 1].fix = fixSettings(['smartscreen']); }
       else if (/^(1|on|true|warn|prompt|block|requireadmin)$/.test(ss)) add('smartscreen', 'security', 'Warnings about unsafe downloads (SmartScreen)', 'pass', 'On');
       else if (ss) add('smartscreen', 'security', 'Warnings about unsafe downloads (SmartScreen)', 'unknown', 'Unknown');
     }
@@ -1249,7 +1275,7 @@
     const fw = sec.firewall;
     if (mac) {
       if (fw.enabled === true) add('firewall', 'security', 'Firewall', 'pass', 'On' + (fw.stealth ? ' (stealth mode)' : ''));
-      else if (fw.enabled === false) add('firewall', 'security', 'Firewall', 'warn', 'Off');
+      else if (fw.enabled === false) { add('firewall', 'security', 'Firewall', 'warn', 'Off'); out[out.length - 1].fix = fixSettings(['firewall']); }
       else add('firewall', 'security', 'Firewall', 'unknown', 'Unknown');
     } else {
       const third = fw.products.filter((p) => p.enabled && !/windows|microsoft/i.test(p.name));
@@ -1265,9 +1291,11 @@
         add('firewall', 'security', 'Firewall', 'fail', 'Off for ' + joinList(offMain.map((k) => NETS[lc(k)] || k)) + ' networks');
         out[out.length - 1].variant = 'partial';
         out[out.length - 1].hold = 'the firewall is off for some networks';
+        out[out.length - 1].fix = fixSettings(['firewall']);
       } else if (fw.enabled === false) {
         add('firewall', 'security', 'Firewall', 'fail', 'Off');
         out[out.length - 1].hold = 'the firewall is off';
+        out[out.length - 1].fix = fixSettings(['firewall']);
       } else add('firewall', 'security', 'Firewall', 'unknown', 'Unknown');
     }
 
@@ -1426,7 +1454,7 @@
     const found = (list, without, name) => {
       if (list.length) return joinList(list.map(name || ((x) => x.name)));
       const left = without.filter((x) => isIgnored(s, x) || isIgnored(s, { name: x.app }));
-      return left.length ? 'Nothing to do (left as they are, by choice: ' + joinList(left.map((x) => x.name)) + ')' : 'None found';
+      return left.length ? byChoice(joinList(left.map((x) => x.name))) : 'None found';
     };
     const notRead = 'Not checked: the list of programs could not be read';
     const unwanted = review.filter(isUnwanted);
@@ -1495,14 +1523,26 @@
     if (s.software.extensions.length || s.software.browserProfiles.length) {
       const addons = addonReview(s);
       const n = realAddons(s).length;
-      add('browser-addons', 'software', 'Browser extensions', addons.some((x) => !x.off) ? 'warn' : addons.length ? 'info' : 'pass',
-        addons.length ? joinList(addons.map((x) => x.name + ' (' + x.where + (x.off ? ', turned off' : '') + ')')) : n ? plural(n, 'extension') + ', none look unusual' : 'None');
+      const ask = addons.filter((x) => !x.kept);
+      const named = (list) => joinList(list.map((x) => x.name + ' (' + x.where + (x.off ? ', turned off' : '') + ')'));
+      add('browser-addons', 'software', 'Browser extensions', ask.some((x) => !x.off) ? 'warn' : ask.length ? 'info' : 'pass',
+        ask.length ? named(ask) : addons.length ? byChoice(named(addons)) : n ? plural(n, 'extension') + ', none look unusual' : 'None');
+      // (kept: the person has chosen to keep it. It stays in the list, on Keep, so that the choice can be changed.)
+      out[out.length - 1].fix = { kind: 'extensions', items: addons.map((x) => Object.assign({ name: x.name, where: x.where, why: x.why, off: x.off, places: x.places }, x.keptNow ? { kept: true } : {})) };
     }
     if (s.software.browserProfiles.length) {
       const nt = notifyReview(s);
-      const odd = uniq(nt.filter((x) => !x.known).map((x) => x.host));
+      const odd = uniq(nt.filter((x) => !x.known && !x.kept).map((x) => x.host));
+      const left = uniq(nt.filter((x) => !x.known && x.kept).map((x) => x.host));
       add('browser-notifications', 'software', 'Websites allowed to show notifications', odd.length ? 'warn' : 'pass',
-        odd.length ? plural(odd.length, 'unfamiliar website') + ': ' + joinList(odd, 4) : nt.length ? 'Only familiar ones: ' + joinList(nt.map((x) => x.host), 4) : 'None');
+        odd.length ? plural(odd.length, 'unfamiliar website') + ': ' + joinList(odd, 4) : left.length ? byChoice(joinList(left, 4)) : nt.length ? 'Only familiar ones: ' + joinList(nt.map((x) => x.host), 4) : 'None');
+      // The same website in two profiles of one browser is one line, with both places.
+      const sites = [];
+      nt.filter((x) => !x.known).forEach((x) => {
+        const it = sites.find((y) => y.name === x.host && y.where === x.where);
+        if (it) it.places.push(x.place); else sites.push(Object.assign({ name: x.host, where: x.where, places: [x.place] }, x.keptNow ? { kept: true } : {}));
+      });
+      out[out.length - 1].fix = { kind: 'notifications', items: sites };
       const se = searchReview(s);
       const bad = se.filter((x) => !x.ok);
       add('browser-search', 'software', 'Search engine', bad.length ? 'warn' : 'pass',
@@ -1784,8 +1824,17 @@
     }
     return v;
   }
+  // What the app itself can do about a check that is not fine, with KB.qacFixes' words; null when nothing.
+  function qacFix(k) {
+    const f = k.fix && k.fix.items.length ? k.fix : null;
+    const ask = f ? f.items.filter((x) => !x.kept).length : 0;
+    // (A check that is fine because something is kept: its button is there to change that.)
+    if (!f || (!QAC_BAD(k.status) && ask === f.items.length)) return null;
+    const w = KB.qacFixes[f.kind];
+    return { kind: f.kind, button: !ask || !QAC_BAD(k.status) ? w.words.change : ask === 1 ? w.button.one : w.button.many, title: w.title, text: w.text, yes: w.yes, words: w.words, items: f.items };
+  }
   // variant: the kind of problem (KB "id/variant"), for the pages' own words; '' when none.
-  const qacItem = (k, where) => ({ id: k.id, status: k.status, title: qacTitle(k, where), detail: qacDetail(k), explain: KB.checkHelp[k.id] || '', action: qacAction(k, where), variant: k.variant || '' });
+  const qacItem = (k, where) => ({ id: k.id, status: k.status, title: qacTitle(k, where), detail: qacDetail(k), explain: KB.checkHelp[k.id] || '', action: qacAction(k, where), variant: k.variant || '', fix: qacFix(k) });
 
   function qacTime(v) { const d = toDate(v); return d ? d.getTime() : null; }
   function qacRunTime(r) { return qacTime(r.finishedAt) || qacTime(r.startedAt) || 0; }
@@ -1807,6 +1856,19 @@
       if (p.result === 'skipped') return;
       if (at >= 0) out.splice(at, 1);
     }));
+    return out;
+  }
+  // Websites and extensions the person chose to keep (LIST: kept.json's), until they chose otherwise: those kept at the
+  // time UPTO, or now without it. { their key: true }.
+  function qacKept(list, upTo) {
+    const out = {};
+    arr(list).forEach((k) => {
+      const x = obj(k);
+      const at = qacTime(x.at);
+      const until = qacTime(x.until);
+      if (!x.name || at == null || (upTo == null ? until != null : at > upTo || (until != null && until <= upTo))) return;
+      out[keptKey(String(x.kind || ''), x, String(x.id || x.name))] = true;
+    });
     return out;
   }
   // Only choices of what to leave alone: not a run. Made before the first run ("choices"), or (Mac) saved with
@@ -1868,11 +1930,13 @@
     const runs = all.filter((r) => !qacOnlyChoices(r));
     const list = arr(checksIn).filter((c) => c && c.scan && typeof c.scan === 'object' && qacTime(c.at) != null);
     list.sort((a, b) => qacTime(a.at) - qacTime(b.at));
-    const done = list.map((c) => {
+    const done = list.map((c, i) => {
       const s = prepare(c.scan);
       const t = qacTime(c.at);
       const ref = toDate(s.collectedAt) || toDate(c.at);
       s.ignored = qacIgnored(all, t);
+      s.kept = qacKept(opts.kept, t);
+      if (i === list.length - 1) s.keptNow = qacKept(opts.kept);
       const cks = checks(s, ref);
       return { at: c.at, t, s, ref, cks, sc: score(cks), key: String(s.device.key || '') };
     });
@@ -1938,7 +2002,7 @@
       // fixed: a problem that is now fine. Not one that is fine only because the person chose "Ignore"
       // (leftAlone: it is still there without that choice), and not a browser whose only problem was
       // an update that this check could not look for (notCounted).
-      const bare = s.ignored.length ? checks(Object.assign({}, s, { ignored: [] }), cur.ref) : cur.cks;
+      const bare = s.ignored.length || Object.keys(s.kept).length ? checks(Object.assign({}, s, { ignored: [], kept: {} }), cur.ref) : cur.cks;
       const still = {};
       bare.forEach((k) => { if (QAC_BAD(k.status)) still[k.id] = true; });
       const scored = (k) => !UNSCORED[k.id] && (k.status === 'pass' || QAC_BAD(k.status));
@@ -1982,7 +2046,7 @@
   }
 
   return {
-    reportModel, prepare, checks, score, osInfo, appReview, adminReview, addonReview, searchReview, safeIcon,
+    reportModel, kept: qacKept, keptKey, prepare, checks, score, osInfo, appReview, adminReview, addonReview, searchReview, safeIcon,
     win11Eligibility, cpuWin11, fmtDay
   };
 }));

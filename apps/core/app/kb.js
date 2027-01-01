@@ -298,6 +298,11 @@
     // Well-known websites whose notifications people usually want (mail, chat, calendar, social).
     notifyKnown: '(^|\\.)(google\\.com|whatsapp\\.com|facebook\\.com|messenger\\.com|instagram\\.com|live\\.com|outlook\\.com|office\\.com|microsoft\\.com|cloud\\.microsoft|slack\\.com|discord\\.com|zoom\\.us|linkedin\\.com|x\\.com|twitter\\.com|youtube\\.com|icloud\\.com|yahoo\\.com|proton\\.me|telegram\\.org|signal\\.org|skype\\.com)$',
 
+    // Microsoft's own one-time tools for moving a PC to another Windows. winget lists them as programs with a
+    // newer version, but "updating" one starts that move: never an update, and not needed once it is done.
+    upgradeTools: { re: '^windows 1[01] (update|upgrade|installation) assistant$', ids: ['Microsoft.UpdateAssistant', 'Microsoft.WindowsInstallationAssistant'],
+      why: 'a one-time tool from Microsoft for moving to another Windows. Windows gets its updates without it, so it can go' },
+
     // Unsupported or vulnerable software. minVersion: flag only versions below it (and from fromVersion
     // on). update: a free update fixes it (otherwise it should be removed or replaced). keep: it was paid
     // for and still works, so the advice is to replace it in time, never to remove it (worksBelow: only on
@@ -455,6 +460,36 @@
       battery: 'Battery is worn',
       'battery/service': 'Battery needs service',
       backup: { fail: 'No backup found', warn: 'Backup is incomplete or out of date' }
+    },
+    // What the QAC apps can do about a problem by themselves: a button under "What to do" on the newest
+    // report. button: { one, many } by the number of things; title, text and yes: the question asked first.
+    // words: what is said while it works and when it is done ({browser}, {name}, {names} and {n} are filled in).
+    // Both apps show these words. names: what each protection setting is called.
+    qacFixes: {
+      notifications: { button: { one: 'Block this website', many: 'Block these websites' }, title: 'Block notifications from websites',
+        text: 'Choose Block or Keep for each website. Blocked websites still work: they only cannot show messages on your screen any more. The ones you keep are not suggested again.', yes: 'Block',
+        words: { open: '{browser} is open. It closes for a moment, then opens again with its tabs, but not its private windows. First finish anything you are typing or downloading there.',
+          openMany: '{browser} are open. They close for a moment, then open again with their tabs, but not their private windows. First finish anything you are typing or downloading there.',
+          busy: 'Blocking the websites...', done: { one: '1 website can no longer show notifications.', many: '{n} websites can no longer show notifications.' },
+          keepYes: 'Keep', change: 'Change what you keep', keptDone: { one: '1 website is kept and will not be suggested again.', many: '{n} websites are kept and will not be suggested again.' },
+          keptNot: 'Your choice could not be saved, so the next check will suggest it again.',
+          stuck: '{browser} did not close, so nothing was changed there. Close it yourself, then try again.',
+          failed: 'Not every website could be blocked. Open your browser\'s settings, look for Notifications, and remove the websites there.',
+          other: 'Only {name} can change this one: sign in to this computer as {name} and open this app there.' } },
+      extensions: { button: { one: 'Remove this extension', many: 'Remove these extensions' }, title: 'Remove browser extensions',
+        text: 'Choose Remove or Keep for each extension. Your browser then opens on the page of each one to remove, one at a time, and you press Remove there. The ones you keep are not suggested again.', yes: 'Remove',
+        words: { again: 'Show it again', keep: 'Skip this one', kept: 'Kept', skipped: 'Skipped', stop: 'Stop', end: 'Done', opening: 'Opening {browser}...', shown: 'Press Remove on the page that opened in {browser} (it may be at the bottom), then Remove again to confirm.',
+          help: 'In {browser}, press the puzzle piece at the top right, then Manage extensions. Find this extension and press Remove.',
+          helpFirefox: 'In Firefox, open its menu at the top right, then Add-ons and themes, then Extensions. Press the three dots beside this extension, then Remove.',
+          removed: 'Removed', done: { one: '1 extension is removed.', many: '{n} extensions are removed.' },
+          keepYes: 'Keep', change: 'Change what you keep', keptDone: { one: '1 extension is kept and will not be suggested again.', many: '{n} extensions are kept and will not be suggested again.' },
+          keptNot: 'Your choice could not be saved, so the next check will suggest it again.',
+          other: 'Only {name} can remove this one: sign in to this computer as {name} and open this app there.' } },
+      settings: { button: { one: 'Turn it on', many: 'Turn them on' }, title: 'Turn on protection', text: '', yes: 'Turn on',
+        words: { update: 'Update it now', busy: 'Turning it on...', updating: 'Updating it now. This can take a few minutes.', done: 'On now: {names}.', updated: 'The virus list is up to date now.',
+          tamper: 'Windows lets only you turn on tamper protection. Open Windows Security, and turn on Tamper Protection there.', open: 'Open Windows Security',
+          failed: 'This could not be turned on here: {names}. Another protection program, or a work or school that looks after this computer, may be in charge of it.' },
+        names: { pua: 'Blocking of unwanted apps', tamper: 'Tamper protection', defender: 'Virus protection (Microsoft Defender)', signatures: 'New virus list', smartscreen: 'Warnings about unsafe downloads', firewall: 'Firewall', gatekeeper: 'App safety check (Gatekeeper)', updates: 'Automatic updates' } }
     },
     // What to do about a check that is not fine, in plain words (the QAC apps' "what needs attention"):
     // text, or { windows, mac, macOld } where the steps differ (macOld: macOS 10.13 and older, which

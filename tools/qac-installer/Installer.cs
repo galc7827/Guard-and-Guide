@@ -27,9 +27,9 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Guard & Guide setup")]
 [assembly: AssemblyProduct("Guard & Guide")]
 [assembly: AssemblyCompany("Craft and Logic Studio")]
-[assembly: AssemblyCopyright("Copyright (c) 2026 Craft and Logic Studio. MIT License.")]
-[assembly: AssemblyVersion("2.8.5.0")]
-[assembly: AssemblyFileVersion("2.8.5.0")]
+[assembly: AssemblyCopyright("Copyright (c) 2027 Craft and Logic Studio. MIT License.")]
+[assembly: AssemblyVersion("2.9.0.0")]
+[assembly: AssemblyFileVersion("2.9.0.0")]
 
 internal static class Installer
 {

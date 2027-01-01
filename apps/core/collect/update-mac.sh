@@ -1043,7 +1043,7 @@ do_update_mau() {
 }
 
 do_remove_cask() {
-  local i="$1" id="${T_ID[$1]}" rc out waits
+  local i="$1" id="${T_ID[$1]}" rc out waits starts
   if ! token_ok "$id"; then finish_program "$i" failed "" "Not removed: Homebrew does not know it by that name."; return; fi
   waits=$(task_waits "$i")
   if [ -z "$waits" ]; then finish_program "$i" failed "" "Not removed: $NO_APP" "" "To remove it anyway, quit it, then try again."; return; fi
@@ -1051,12 +1051,14 @@ do_remove_cask() {
   if [ -z "$BREW" ]; then finish_program "$i" failed "" "Homebrew is not on this Mac."; return; fi
   # Homebrew would quit the app itself; it is left to you instead.
   wait_all "$i" "$waits" || { still_open "$i" $?; return; }
+  starts=$(task_starts "$i" "$waits")
+  find_logins "$waits"
   WHOLE=1
   run_text "$i" "Removing it with Homebrew..."
   out="$TMPD/brew-$i.txt"
   run_limited 900 "$out" + brew_work uninstall --cask "$id"
   rc=$?
-  if [ "$rc" = "0" ]; then finish_program "$i" done 0 "Removed with Homebrew"
+  if [ "$rc" = "0" ]; then finish_removed "$i" "Removed with Homebrew" "$starts"
   elif grep -qi 'is not installed' "$out" 2>/dev/null; then finish_program "$i" not-needed "$rc" "Already removed"
   elif [ "$rc" = "124" ]; then finish_program "$i" failed "" "Stopped after 15 minutes without finishing."
   elif [ "$rc" = "125" ]; then finish_program "$i" failed "" "No one is signed in to run Homebrew as."
@@ -1106,7 +1108,7 @@ do_remove_app() {
   why=$(path_problem "$p")
   if [ -n "$why" ]; then finish_program "$i" failed "" "Not removed: $why."; return; fi
   real="$R$p"
-  starts=$(task_starts "$i")
+  starts=$(task_starts "$i" "$real")
   if [ ! -e "$real" ] && [ ! -L "$real" ]; then
     if [ -n "$starts" ]; then do_remove_startup "$i"; else finish_program "$i" not-needed "" "Already removed"; fi
     return
@@ -1119,6 +1121,7 @@ do_remove_app() {
   case "$bid" in com.apple.*) finish_program "$i" failed "" "Not removed: it is part of macOS."; return ;; esac
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would move $p to the Trash${starts:+, with what starts it with the Mac}"; return; fi
   wait_closed "$i" "$real" || { still_open "$i" $?; return; }
+  find_logins "$real"
   # The first time, macOS asks whether this app may control Finder; without an answer Finder
   # waits two minutes, then the app is moved to the Trash folder directly.
   owner=$(stat -f %Su "$real" 2>/dev/null)
@@ -1127,13 +1130,7 @@ do_remove_app() {
   trash_app "$i" "$real"
   rc=$?
   case "$rc" in
-    0) if [ -z "$starts" ]; then finish_program "$i" done 0 "Moved to the Trash"; return; fi
-       remove_starts "$i" "$starts"
-       case $? in
-         0) finish_program "$i" done 0 "Moved to the Trash, with what started it with the Mac" ;;
-         2) finish_program "$i" done 0 "Moved to the Trash. What starts it with the Mac is still there, because the password request was cancelled. Check Updates again to remove that too." attention ;;
-         *) finish_program "$i" done 0 "Moved to the Trash. What starts it with the Mac could not be removed. Check Updates again to try that once more." attention ;;
-       esac ;;
+    0) finish_removed "$i" "Moved to the Trash" "$starts" ;;
     126) finish_skip "$i" ;;
     2) finish_program "$i" failed "$rc" "Not removed: the password request was cancelled. Drag it to the Trash in Finder if it should go." ;;
     *) finish_program "$i" failed "$rc" "Could not move it to the Trash. Quit it if it is open, then drag it to the Trash in Finder." ;;
@@ -1158,36 +1155,187 @@ start_ok() {
   case "$n" in */*|.*|-*|[cC][oO][mM].[aA][pP][pP][lL][eE].*) return 1 ;; esac
   [ -f "$R$1" ] && [ ! -L "$R$1" ]
 }
-# The ones of a task that are there, one per line: those the check found by its name (T_EXTRA) and, of an app, those
-# that run a program inside it.
+# Whether a text names something in an Applications folder that is not in this app: names_other APP < TEXT.
+# (Also when more of a path comes before the app's own: /Volumes/Disk/Applications/...)
+names_other() {
+  APP="$1" awk '
+    BEGIN { app = ENVIRON["APP"]; n = length(app); before = index(app, "/Applications/") - 1 }
+    { while ((k = index($0, "/Applications/")) > 0) {
+        p = k - before; at = p > 0 ? substr($0, p) : ""
+        if (index(at, app) != 1 || (length(at) > n && index("/\"'"'"' ", substr(at, n + 1, 1)) == 0) ||
+            (p > 1 && index("\"'"'"' \t=:;,|&<>(`", substr($0, p - 1, 1)) == 0)) { f = 1; exit }
+        $0 = substr($0, k + 14) } }
+    END { exit f ? 0 : 1 }'
+}
+# Whether /usr/bin/open opens this app and nothing else: opens_app APP ID < its arguments, one per line. It says "any" when
+# that goes by the app's name or identifier: then another copy of it would do as well.
+opens_app() {
+  APP="$1" ID="$2" awk '
+    function its(x) { sub(/\/+$/, "", x); return x == ENVIRON["APP"] || index(x, ENVIRON["APP"] "/") == 1 }
+    BEGIN { name = ENVIRON["APP"]; sub(/^.*\//, "", name); name = tolower(name); sub(/\.app$/, "", name) }
+    NR == 1 { next }
+    $0 == "--args" { exit }
+    want == "b" { if ($0 != "" && tolower($0) == ENVIRON["ID"]) any = 1; else other = 1; want = ""; next }
+    want == "a" { x = tolower($0); sub(/\.app\/*$/, "", x); if (its($0)) mine = 1; else if (x == name) any = 1; else other = 1; want = ""; next }
+    /^-[a-zA-Z]*[ab]$/ { want = substr($0, length($0)); next }
+    /^-[FWRngjtef]+$/ { next }
+    { if (its($0)) mine = 1; else other = 1 }
+    END { if (other || !(mine || any)) exit 1; if (any) print "any" }'
+}
+# Whether a shell is told to start this app and nothing else: starts_app APP < its arguments, one per line.
+starts_app() {
+  APP="$1" awk '
+    { while ((k = index($0, ENVIRON["APP"])) > 0) {
+        at = substr($0, k + length(ENVIRON["APP"]))
+        if (at != "" && index("/\"'"'"' ", substr(at, 1, 1)) == 0) { other = 1; exit }
+        mine = 1; sub(/^[^"'"'"' ;&|<>$`(){}\\]*/, "", at); $0 = substr($0, 1, k - 1) at }
+      if (/[;&|<>$`(){}\\]/ || (NR > 1 && /\//)) other = 1 }
+    END { exit mine && !other ? 0 : 1 }'
+}
+# The other apps in everyone's Applications folders: other_apps teams APP gives their makers' teams, other_apps ids APP
+# their identifiers with their file names.
+other_apps() {
+  local x
+  find "$R/Applications" "$R"/Users/*/Applications -maxdepth 6 -name '*.app' -prune -print 2>/dev/null | while IFS= read -r x; do
+    [ "$x" != "$R$2" ] || continue
+    if [ "$1" = teams ]; then printf '%s\n' "$(app_team "$x" < /dev/null)"
+    else printf '%s\t%s\n' "$(app_bundle_id "$x" < /dev/null)" "$(printf '%s' "${x##*/}" | tr 'A-Z' 'a-z')"; fi
+  done
+}
+# own_start FILE APP ID TEAM: whether a startup file is this app's. It is when it runs something in the app, or opens it.
+# Else it must say so itself: it has the app's identifier for a name, or says that it belongs to it; or it is a helper that
+# the app brings along (in the folder that macOS has for them), signed by the same maker, of whom there is no other app.
+# It is never the app's when it names something of another app, or when another app has the same identifier, or one that
+# fits better.
+own_start() {
+  local f="$R$1" app="$2" id="$3" team="$4" prog args who n x its=""
+  args=$("$PLISTBUDDY" -c "Print :ProgramArguments" "$f" 2>/dev/null)
+  prog=$("$PLISTBUDDY" -c "Print :Program" "$f" 2>/dev/null)
+  [ -n "$prog" ] || prog=$("$PLISTBUDDY" -c "Print :ProgramArguments:0" "$f" 2>/dev/null)
+  # (A way back up can lead out of the app.)
+  case "$prog$NL$args$NL" in */../*|*/.."$NL"*) return 1 ;; esac
+  case "$prog" in '') return 1 ;; "$app"/*) return 0 ;; esac
+  # (One argument of several lines cannot be told from several arguments: then there are more lines than arguments.)
+  printf '%s\n' "$args" | awk 'NR > 1 && $0 != "}" && !/^    / { f = 1; exit } END { exit f ? 1 : 0 }' || return 1
+  n=$(printf '%s\n' "$args" | grep -c '^    ')
+  [ "$n" = 0 ] || "$PLISTBUDDY" -c "Print :ProgramArguments:$((n - 1))" "$f" >/dev/null 2>&1 || return 1
+  args=$(printf '%s\n' "$args" | sed -n 's/^    //p')
+  case "$prog" in
+    /usr/bin/open|open)
+      x=$(printf '%s\n' "$args" | opens_app "$app" "$id") || return 1
+      [ "$x" = any ] || return 0
+      [ -n "$OTHER_IDS" ] || OTHER_IDS="$(other_apps ids "$app")$NL"
+      ! printf '%s' "$OTHER_IDS" | ID="$id" N="$(printf '%s' "${app##*/}" | tr 'A-Z' 'a-z')" awk -F '\t' '
+        ($1 != "" && $1 == ENVIRON["ID"]) || $2 == ENVIRON["N"] { f = 1 } END { exit f ? 0 : 1 }'
+      return ;;
+    /bin/sh|/bin/bash|/bin/zsh|/usr/bin/env|/usr/bin/nohup|/usr/bin/caffeinate) printf '%s\n' "$args" | starts_app "$app" && return 0 ;;
+  esac
+  printf '%s\n%s\n' "$prog" "$args" | names_other "$app" && return 1
+  n=${1##*/}; n=$(printf '%s' "${n%.plist}" | tr 'A-Z' 'a-z')
+  who=$("$PLISTBUDDY" -c "Print :AssociatedBundleIdentifiers" "$f" 2>/dev/null | tr 'A-Z' 'a-z' | sed '/^array {$/d; /^}$/d; s/^ *//')
+  case "$id" in
+    *.*.*) case "$n." in "$id".*) its=1 ;; esac ;;
+  esac
+  if [ -n "$who" ]; then
+    [ -n "$id" ] && ! printf '%s\n' "$who" | ID="$id" awk '$0 != ENVIRON["ID"] && index($0, ENVIRON["ID"] ".") != 1 { f = 1 } END { exit f ? 0 : 1 }' || return 1
+    its=1
+  fi
+  if [ -n "$its" ]; then
+    [ -n "$OTHER_IDS" ] || OTHER_IDS="$(other_apps ids "$app")$NL"
+    ! printf '%s' "$OTHER_IDS" | ID="$id" N="$n." awk -F '\t' '
+      $1 == ENVIRON["ID"] || (length($1) > length(ENVIRON["ID"]) && index(ENVIRON["N"], $1 ".") == 1) { f = 1 } END { exit f ? 0 : 1 }'
+    return
+  fi
+  n=${1##*/}; x="$R$app/Contents/Library"
+  { [ -e "$x/LaunchServices/${prog##*/}" ] && [ "${prog##*/}.plist" = "$n" ]; } || [ -e "$x/LaunchDaemons/$n" ] || [ -e "$x/LaunchAgents/$n" ] || return 1
+  [ -n "$team" ] && [ -f "$R$prog" ] && [ "$(app_team "$R$prog")" = "$team" ] || return 1
+  [ -n "$OTHER_TEAMS" ] || OTHER_TEAMS="$(other_apps teams "$app")$NL"
+  ! printf '%s' "$OTHER_TEAMS" | T="$team" awk '$0 == ENVIRON["T"] { f = 1 } END { exit f ? 0 : 1 }'
+}
+# task_starts I APPS: the startup files of a task that are there, one per line: those the check found by its name (T_EXTRA)
+# and those of its apps (where they are, one per line).
 task_starts() {
-  local p="${T_PATH[$1]}" d f prog saved="$IFS"
+  local apps="${2:-}" p d f id team saved="$IFS"
   {
     IFS="$RS"; set -f
     # shellcheck disable=SC2086
     set -- ${T_EXTRA[$1]}
     IFS="$saved"; set +f
     for f in "$@"; do start_ok "$f" && printf '%s\n' "$f"; done
-    [ -z "$p" ] || for d in /Library/LaunchAgents /Library/LaunchDaemons "/Users/$CUSER/Library/LaunchAgents"; do
-      for f in "$R$d"/*.plist; do
-        start_ok "$d/${f##*/}" || continue
-        prog=$("$PLISTBUDDY" -c "Print :Program" "$f" 2>/dev/null)
-        [ -n "$prog" ] || prog=$("$PLISTBUDDY" -c "Print :ProgramArguments:0" "$f" 2>/dev/null)
-        case "$prog" in "$p"/*) printf '%s\n' "$d/${f##*/}" ;; esac
+    IFS="$NL"; set -f
+    # shellcheck disable=SC2086
+    set -- $apps
+    IFS="$saved"; set +f
+    for p in "$@"; do
+      id=$(app_bundle_id "$p"); team=$(app_team "$p"); OTHER_IDS=""; OTHER_TEAMS=""
+      for d in /Library/LaunchAgents /Library/LaunchDaemons "/Users/$CUSER/Library/LaunchAgents"; do
+        for f in "$R$d"/*.plist; do
+          start_ok "$d/${f##*/}" && own_start "$d/${f##*/}" "${p#"$R"}" "$id" "$team" && printf '%s\n' "$d/${f##*/}"
+        done
       done
     done
   } | awk '!seen[$0]++'
 }
-# Run as root: $1 the signed-in user's number, $2 that user's Trash ('' when a copy of each file is there already), $3 the
-# test root ('' in real use), then the files. Each is checked again, stopped, and removed. A copy in the Trash is
-# written as that user, so root never writes into a folder someone else can change.
+# What opens at login, in the list of System Settings (General, Login Items): only the app's own program can read it
+# without asking for anything (QacLoginItems.m). find_logins APPS notes the entries of these apps (where they are, one per
+# line) before they are removed: LOGINS, one per line.
+LOGINS=""
+find_logins() {
+  local saved="$IFS"
+  LOGINS=""
+  IFS="$NL"; set -f
+  # shellcheck disable=SC2086
+  set -- $1
+  IFS="$saved"; set +f
+  [ -n "$JS_HOST" ] && [ $# -gt 0 ] || return 0
+  run_limited 20 "$TMPD/logins.txt" /dev/null in_session "$JS_HOST" --login-items find "$@" && LOGINS=$(cat "$TMPD/logins.txt")
+  return 0
+}
+# Takes out the noted ones, once their app is gone. Returns 0 when none is left.
+remove_logins() {
+  local saved="$IFS"
+  IFS="$NL"; set -f
+  # shellcheck disable=SC2086
+  set -- $LOGINS
+  IFS="$saved"; set +f
+  [ $# -gt 0 ] || return 0
+  WHOLE=1
+  run_limited 20 "$TMPD/logins.txt" /dev/null in_session "$JS_HOST" --login-items remove "$@"
+}
+# finish_removed I MESSAGE STARTS: an app is gone (MESSAGE says how). What still starts it goes too: its entries in the
+# list of what opens at login, and its startup files that were noted before.
+finish_removed() {
+  local i="$1" msg="$2" starts="" had="$LOGINS$3" f saved="$IFS" rc=0 more="" detail=""
+  remove_logins || more=" It is still in the list of what opens at login. Take it out there: $(if [ "$OS_MAJOR" -ge 13 ]; then echo "System Settings, General, Login Items"; else echo "System Preferences, Users & Groups, Login Items"; fi)."
+  IFS="$NL"; set -f
+  # shellcheck disable=SC2086
+  set -- $3
+  IFS="$saved"; set +f
+  # (Homebrew removes some of them itself.)
+  for f in "$@"; do start_ok "$f" && starts="$starts${starts:+$NL}$f"; done
+  if [ -n "$starts" ]; then remove_starts "$i" "$starts"; rc=$?; fi
+  if [ "$rc" != 0 ]; then
+    if [ "$rc" = 2 ]; then more=" What starts it with the Mac is still there, because the password request was cancelled.$more"
+    else more=" What starts it with the Mac could not be removed.$more"; fi
+    if [ -n "${T_EXTRA[$i]}" ]; then more="$more Check Updates again to try that once more."
+    else for f in "$@"; do start_ok "$f" && detail="$detail${detail:+, }$f"; done; detail="Still there: $detail"; fi
+  fi
+  if [ -n "$more" ]; then finish_program "$i" done 0 "$msg.$more" attention "$detail"
+  elif [ -n "$had" ]; then finish_program "$i" done 0 "$msg, with what started it with the Mac"
+  else finish_program "$i" done 0 "$msg"; fi
+}
+# Run as root: $1 the signed-in user's number, $2 that user's Trash, $3 the test root ('' in real use), then for each file its
+# path and the checksum of its copy ('' when there is none yet). Each is checked again, stopped, and removed, only when
+# it is still what was copied. A copy in the Trash is written as that user, so root never writes into a folder
+# someone else can change.
 IFS= read -r -d '' START_ROOT_SCRIPT <<'QACROOT' || true
 set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
 uid=$1; trash=$2; root=$3; shift 3
 case "$uid" in ''|0|*[!0-9]*) exit 3 ;; esac
 bad=0
-for p do
+while [ $# -gt 1 ]; do
+  p=$1; sum=$2; shift 2
   case "$p" in
     /Library/LaunchAgents/*.plist) dom="gui/$uid"; n=${p#/Library/LaunchAgents/} ;;
     /Library/LaunchDaemons/*.plist) dom=system; n=${p#/Library/LaunchDaemons/} ;;
@@ -1197,21 +1345,31 @@ for p do
   f="$root$p"
   if [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
   if [ ! -f "$f" ] || [ -L "$f" ]; then bad=1; continue; fi
-  if [ -n "$trash" ]; then
-    to="$trash/$n"
-    [ ! -e "$to" ] || to="$trash/${n%.plist} $(date +%H.%M.%S).plist"
-    if ! sudo -n -u "#$uid" /bin/sh -c 'cat > "$1"' qac "$to" < "$f"; then bad=1; continue; fi
+  if [ -z "$sum" ]; then
+    to="$trash/$n"; t=$(date +%H.%M.%S); k=1
+    [ ! -e "$to" ] || to="$trash/${n%.plist} $t.plist"
+    while [ -e "$to" ]; do k=$((k + 1)); to="$trash/${n%.plist} $t $k.plist"; done
+    sum=$(sudo -n -u "#$uid" /bin/sh -c 'cat > "$1" && cksum < "$1"' qac "$to" < "$f") || { bad=1; continue; }
   fi
+  if [ "$(cksum < "$f")" != "$sum" ]; then bad=1; continue; fi
   launchctl bootout "$dom" "$f" 2>/dev/null
   rm -f "$f" || bad=1
 done
 exit "$bad"
 QACROOT
+# A name for a file in a folder that nothing there has yet: free_name FOLDER NAME.plist.
+free_name() {
+  local to="$1/$2" t k=1
+  t=$(date +%H.%M.%S)
+  [ ! -e "$to" ] || to="$1/${2%.plist} $t.plist"
+  while [ -e "$to" ]; do k=$((k + 1)); to="$1/${2%.plist} $t $k.plist"; done
+  printf '%s' "$to"
+}
 # remove_starts I FILES (one per line): stops them and moves them to the Trash. Returns 0 when none is left, 2 when the
 # password request was cancelled, 126 when skipped, else 1.
 remove_starts() {
-  local i="$1" out="$TMPD/starts-$1.txt" f n to trash saved="$IFS" rc k all left=""
-  local -a copy
+  local i="$1" out="$TMPD/starts-$1.txt" f to sum trash saved="$IFS" rc k left=""
+  local -a copy args
   trash=$(user_trash)
   IFS="$NL"; set -f
   # shellcheck disable=SC2086
@@ -1222,9 +1380,7 @@ remove_starts() {
     case "$f" in /Users/*) ;; *) continue ;; esac
     start_ok "$f" || continue
     in_session launchctl bootout "gui/$CUID" "$R$f" >/dev/null 2>&1 || in_session launchctl unload "$R$f" >/dev/null 2>&1
-    n=${f##*/}; to="$trash/$n"
-    [ -e "$to" ] && to="$trash/${n%.plist} $(date +%H.%M.%S).plist"
-    as_user mv "$R$f" "$to" 2>/dev/null
+    as_user mv "$R$f" "$(free_name "$trash" "${f##*/}")" 2>/dev/null
   done
   # Those for everyone: macOS asks for the Mac's password, once.
   for f in "$@"; do
@@ -1234,25 +1390,23 @@ remove_starts() {
   [ $# -gt 0 ] || return 0
   [ -n "$CUID" ] || return 1
   # A copy of each goes to the Trash first, as this person. (One this person may not read is copied after the password.)
-  k=0; all=1
+  k=0
   for f in "$@"; do
-    n=${f##*/}; to="$trash/$n"
-    [ -e "$to" ] && to="$trash/${n%.plist} $(date +%H.%M.%S).plist"
-    copy[$k]="$to"
-    as_user cp "$R$f" "$to" 2>/dev/null || all=""
+    to=$(free_name "$trash" "${f##*/}"); sum=""
+    if as_user cp "$R$f" "$to" 2>/dev/null; then sum=$(cksum < "$to"); else as_user rm -f "$to" 2>/dev/null; to=""; fi
+    copy[$k]="$to"; args[$((k * 2))]="$f"; args[$((k * 2 + 1))]="$sum"
     k=$((k + 1))
   done
-  [ -n "$all" ] || for to in "${copy[@]}"; do as_user rm -f "$to" 2>/dev/null; done
   WHOLE=1
   run_text "$i" "macOS is asking for the Mac's password to remove what starts it with the Mac. Type it in macOS's own window."
-  as_root 600 "$out" "$HOST_APP wants to remove what starts ${T_NAME[$i]} with this Mac." "$START_ROOT_SCRIPT" qac "$CUID" "$([ -n "$all" ] || printf '%s' "$trash")" "$R" "$@"
+  as_root 600 "$out" "$HOST_APP wants to remove what starts ${T_NAME[$i]} with this Mac." "$START_ROOT_SCRIPT" qac "$CUID" "$trash" "$R" "${args[@]}"
   rc=$?
   k=0
   for f in "$@"; do
     if [ -e "$R$f" ] || [ -L "$R$f" ]; then
       left=1
       # (given up on, not cancelled: root may still remove it, so its copy stays)
-      [ -z "$all" ] || [ "$rc" = "124" ] || [ "$rc" = "126" ] || as_user rm -f "${copy[$k]}" 2>/dev/null
+      [ -z "${copy[$k]}" ] || [ "$rc" = "124" ] || [ "$rc" = "126" ] || as_user rm -f "${copy[$k]}" 2>/dev/null
     fi
     k=$((k + 1))
   done
@@ -1263,8 +1417,8 @@ remove_starts() {
 }
 # Only what starts it with the Mac is left of it.
 do_remove_startup() {
-  local i="$1" starts
-  starts=$(task_starts "$i")
+  local i="$1" starts p="${T_PATH[$1]}"
+  starts=$(task_starts "$i" "${p:+$R$p}")
   if [ -z "$starts" ]; then finish_program "$i" not-needed "" "Already removed"; return; fi
   if [ "$DRY_RUN" = "1" ]; then dry_pause; finish_program "$i" dry-run "" "Dry run: would remove what starts it with the Mac: $(printf '%s' "$starts" | tr '\n' ' ')"; return; fi
   run_text "$i" "Removing what starts it with the Mac..."

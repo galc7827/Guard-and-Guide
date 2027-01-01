@@ -603,6 +603,14 @@
    "why": "a trial or extra that came with the computer and is not needed"
   }
  ],
+ "upgradeTools": {
+  "re": "^windows 1[01] (update|upgrade|installation) assistant$",
+  "ids": [
+   "Microsoft.UpdateAssistant",
+   "Microsoft.WindowsInstallationAssistant"
+  ],
+  "why": "a one-time tool from Microsoft for moving to another Windows. Windows gets its updates without it, so it can go"
+ },
  "browserLimits": {
   "macos": {
    "Google Chrome": [

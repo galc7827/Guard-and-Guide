@@ -382,6 +382,7 @@ function QacPrepare($raw) {
   $s['win11']['indicators'] = Q-Arr $s['win11']['indicators']
   $s['errors'] = Q-Arr $s['errors']
   $s['ignored'] = [object[]]@()
+  $s['kept'] = @{}; $s['keptNow'] = @{}
   $s['isMac'] = ($s['platform'] -ceq 'macos')
 
   $st = $s['storage']['system']
@@ -1231,6 +1232,8 @@ function QacAppUpdateReviewCore($s) {
     elseif ($mac -and $uTool -ceq 'homebrew') { $kind = 'cask' }
     if ($xn -isnot [string]) { $xn = Q-Str $xn }
     if ($xn.IndexOf([char]0x2026) -ge 0) { $xn = Q-Replace $xn '\u2026\z' '...' }
+    # Microsoft's one-time tools for moving to another Windows: never an update (KB upgradeTools).
+    if ((Q-Test $script:KB['upgradeTools']['re'] $xn 'i') -or (Q-IndexOf $script:KB['upgradeTools']['ids'] $id) -ge 0) { continue }
     $item = [ordered]@{ name = $xn; id = $id; version = $ver; available = $av; kind = $kind }
     if (-not ($hasIgn -and (QacIsIgnored $s $item))) { [void]$list.Add($item) }
   }
@@ -1529,6 +1532,22 @@ function QacExtKey($x) {
   $id = $x['id']; if (-not (Q-True $id)) { $id = $x['name'] }
   return QacBrLc ((Q-Str $x['browser']) + '|' + (Q-Str $x['user']) + '|' + (Q-Str $x['profile']) + '|' + (Q-Str $id))
 }
+# Where a website or an extension was found, for the app's own fixes (KB qacFixes): the browser, the person and the profile.
+function QacFixPlace($x) {
+  $p = [ordered]@{}
+  foreach ($k in 'browser', 'user', 'profile') { $v = ''; if (Q-True $x[$k]) { $v = Q-Str $x[$k] }; $p[$k] = $v }
+  return $p
+}
+# The protection settings an app can turn on, by their names in KB qacFixes.
+function QacFixSettings($Ids) {
+  $names = $script:KB['qacFixes']['settings']['names']
+  $list = New-Object System.Collections.ArrayList
+  foreach ($id in $Ids) { [void]$list.Add([ordered]@{ id = $id; name = $names[$id] }) }
+  return [ordered]@{ kind = 'settings'; items = $list.ToArray() }
+}
+# JS keptKey: a website or an extension that the person can choose to keep, by its kind, browser, person and id or name.
+function QacKeptKey([string]$kind, $x, [string]$id) { $p = QacFixPlace $x; return QacBrLc ($kind + '|' + $p['browser'] + '|' + $p['user'] + '|' + $id) }
+function QacByChoice([string]$names) { return 'Nothing to do (left as they are, by choice: ' + $names + ')' }
 function QacRealAddons($s) {
   $out = New-Object System.Collections.ArrayList
   foreach ($e in (Q-Arr $s['software']['extensions'])) {
@@ -1566,10 +1585,14 @@ function QacAddonReview($s) {
     if ($null -eq $verdict) { continue }
     $where = QacWhereLabel $s $e
     $k = QacBrLc ($name + '|' + $where)
-    if ($seen.ContainsKey($k)) { continue }
-    $seen[$k] = $true
+    $place = QacFixPlace $e; $place['id'] = ''; if (Q-True $e['id']) { $place['id'] = Q-Str $e['id'] }
+    $oid = $name; if (Q-True $e['id']) { $oid = Q-Str $e['id'] }
+    $own = QacKeptKey 'extension' $e $oid
+    $kept = $s['kept'].ContainsKey($own); $keptNow = $s['keptNow'].ContainsKey($own)
+    if ($seen.ContainsKey($k)) { $x = $seen[$k]; $x['places'] += $place; $x['kept'] = $x['kept'] -and $kept; $x['keptNow'] = $x['keptNow'] -and $keptNow; continue }
     $ver = ''; if (Q-True $e['version']) { $ver = Q-Str $e['version'] }
-    [void]$items.Add([ordered]@{ name = $name; version = $ver; kind = 'addon'; verdict = $verdict; why = $why; where = $where; off = ($e['enabled'] -is [bool] -and $e['enabled'] -eq $false); key = (QacExtKey $e) })
+    $seen[$k] = [ordered]@{ name = $name; version = $ver; kind = 'addon'; verdict = $verdict; why = $why; where = $where; off = ($e['enabled'] -is [bool] -and $e['enabled'] -eq $false); key = (QacExtKey $e); places = @($place); kept = $kept; keptNow = $keptNow }
+    [void]$items.Add($seen[$k])
   }
   return ,($items.ToArray())
 }
@@ -1579,7 +1602,8 @@ function QacNotifyReview($s) {
   foreach ($p in (Q-Arr $s['software']['browserProfiles'])) {
     foreach ($h in (Q-Arr $p['notifications'])) {
       if (($h -is [string]) -and $h.Length -gt 0) {
-        [void]$out.Add([ordered]@{ host = $h; where = (QacWhereLabel $s $p); browser = (QacBrowserShort $p['browser']); known = (Q-Test $knownPat $h 'i') })
+        $own = QacKeptKey 'website' $p $h
+        [void]$out.Add([ordered]@{ host = $h; where = (QacWhereLabel $s $p); browser = (QacBrowserShort $p['browser']); known = (Q-Test $knownPat $h 'i'); place = (QacFixPlace $p); kept = $s['kept'].ContainsKey($own); keptNow = $s['keptNow'].ContainsKey($own) })
       }
     }
   }
@@ -2077,7 +2101,7 @@ function QacFoundText($s, $list, $without) {
   if ($left.Count -gt 0) {
     $names = New-Object System.Collections.ArrayList
     foreach ($x in $left) { [void]$names.Add($x['name']) }
-    return ('Nothing to do (left as they are, by choice: ' + (Q-JoinList ($names.ToArray())) + ')')
+    return (QacByChoice (Q-JoinList ($names.ToArray())))
   }
   return 'None found'
 }
@@ -2257,6 +2281,7 @@ function QacChecks($s, $ref) {
     elseif ((Q-Str $a['check']) -ceq '0') { QacAdd $out 'updates-auto' 'system' 'Automatic updates' 'fail' 'Off' }
     elseif ((Q-Str $a['installSecurity']) -ceq '0' -or (Q-Str $a['installConfigData']) -ceq '0') { QacAdd $out 'updates-auto' 'system' 'Automatic updates' 'warn' 'Partly on (security updates not installed automatically)' }
     else { QacAdd $out 'updates-auto' 'system' 'Automatic updates' 'pass' 'On' }
+    $out[$out.Count - 1]['fix'] = QacFixSettings @('updates')
     $sc = ''; if (Q-True $sosv['scripting']) { $sc = Q-Str $sosv['scripting'] }
     if ($sc -ceq 'ok') { QacAdd $out 'mac-parts' 'system' 'Damaged parts of macOS' 'pass' 'None found' }
     elseif ($sc -ceq 'mobiledevice') { QacAdd $out 'mac-parts' 'system' 'Damaged parts of macOS' 'warn' 'The part for iPhones and iPads (MobileDevice) does not match this macOS' }
@@ -2324,6 +2349,7 @@ function QacChecks($s, $ref) {
     }
     if ($null -ne $sec['gatekeeper']) {
       if (Q-True $sec['gatekeeper']) { QacAdd $out 'gatekeeper' 'security' 'App safety check (Gatekeeper)' 'pass' 'On' } else { QacAdd $out 'gatekeeper' 'security' 'App safety check (Gatekeeper)' 'fail' 'Off' }
+      $out[$out.Count - 1]['fix'] = QacFixSettings @('gatekeeper')
     }
     # sipStatus is what macOS said (csrutil status). "Custom Configuration" means parts of it are
     # turned off, also when it starts "enabled"; anything else unexpected is not shown as it is.
@@ -2389,25 +2415,32 @@ function QacChecks($s, $ref) {
       QacAdd $out 'antivirus' 'security' 'Antivirus' 'warn' ('Microsoft Defender is on, but ' + $ageText + $offText)
       $out[$out.Count - 1]['defender'] = $true
       $out[$out.Count - 1]['variant'] = 'defender'
-    } else { QacAdd $out 'antivirus' 'security' 'Antivirus' $stt $val }
+      $out[$out.Count - 1]['fix'] = QacFixSettings @('signatures')
+    } else {
+      QacAdd $out 'antivirus' 'security' 'Antivirus' $stt $val
+      # Microsoft Defender is there, and off.
+      if ($stt -ceq 'fail' -and $def['antivirusEnabled'] -is [bool]) { $out[$out.Count - 1]['fix'] = QacFixSettings @('defender') }
+    }
     # Microsoft Defender's extra protection, when it is the virus protection in use (another one,
     # when on, has its own settings): tamper protection, and blocking unwanted apps (as engine.js).
     $third = $false
     foreach ($a in (@($good) + @($stale))) { if (-not (Q-Test 'defender' $a['name'] 'i')) { $third = $true } }
     if (-not $third -and ($defOn -or $good.Count -gt 0 -or $stale.Count -gt 0)) {
       $offX = New-Object System.Collections.ArrayList
+      $offIds = New-Object System.Collections.ArrayList
       $known = $false
-      if ($def['tamperProtected'] -is [bool]) { $known = $true; if (-not $def['tamperProtected']) { [void]$offX.Add('tamper protection') } }
+      if ($def['tamperProtected'] -is [bool]) { $known = $true; if (-not $def['tamperProtected']) { [void]$offX.Add('tamper protection'); [void]$offIds.Add('tamper') } }
       $pua = Q-Num $def['puaProtection']
-      if ($null -ne $pua) { $known = $true; if ($pua -ne 1) { [void]$offX.Add('blocking of unwanted apps') } }
+      if ($null -ne $pua) { $known = $true; if ($pua -ne 1) { [void]$offX.Add('blocking of unwanted apps'); [void]$offIds.Add('pua') } }
       if ($known) {
         if ($offX.Count -gt 0) { QacAdd $out 'defender-extras' 'security' 'Extra protection in Microsoft Defender' 'warn' ('Off: ' + (Q-JoinList ($offX.ToArray()))) }
         else { QacAdd $out 'defender-extras' 'security' 'Extra protection in Microsoft Defender' 'pass' 'On' }
+        if ($offIds.Count -gt 0) { $out[$out.Count - 1]['fix'] = QacFixSettings ($offIds.ToArray()) }
       }
     }
     # SmartScreen: warns before an unknown or unsafe download opens. Not set: Windows' default (on).
     $ss = Q-JsTrim (Q-Lc $sec['smartScreen'])
-    if ($ss -ceq '0' -or $ss -ceq 'off' -or $ss -ceq 'false') { QacAdd $out 'smartscreen' 'security' 'Warnings about unsafe downloads (SmartScreen)' 'warn' 'Off' }
+    if ($ss -ceq '0' -or $ss -ceq 'off' -or $ss -ceq 'false') { QacAdd $out 'smartscreen' 'security' 'Warnings about unsafe downloads (SmartScreen)' 'warn' 'Off'; $out[$out.Count - 1]['fix'] = QacFixSettings @('smartscreen') }
     elseif (Q-Test '^(1|on|true|warn|prompt|block|requireadmin)\z' $ss '') { QacAdd $out 'smartscreen' 'security' 'Warnings about unsafe downloads (SmartScreen)' 'pass' 'On' }
     elseif ($ss -ne '') { QacAdd $out 'smartscreen' 'security' 'Warnings about unsafe downloads (SmartScreen)' 'unknown' 'Unknown' }
   }
@@ -2418,7 +2451,7 @@ function QacChecks($s, $ref) {
       $stl = ''; if (Q-True $fw['stealth']) { $stl = ' (stealth mode)' }
       QacAdd $out 'firewall' 'security' 'Firewall' 'pass' ('On' + $stl)
     }
-    elseif (QacIsFalse $fw['enabled']) { QacAdd $out 'firewall' 'security' 'Firewall' 'warn' 'Off' }
+    elseif (QacIsFalse $fw['enabled']) { QacAdd $out 'firewall' 'security' 'Firewall' 'warn' 'Off'; $out[$out.Count - 1]['fix'] = QacFixSettings @('firewall') }
     else { QacAdd $out 'firewall' 'security' 'Firewall' 'unknown' 'Unknown' }
   } else {
     $third = New-Object System.Collections.ArrayList
@@ -2442,10 +2475,12 @@ function QacChecks($s, $ref) {
       QacAdd $out 'firewall' 'security' 'Firewall' 'fail' ('Off for ' + (Q-JoinList ($nets.ToArray())) + ' networks')
       $out[$out.Count - 1]['variant'] = 'partial'
       $out[$out.Count - 1]['hold'] = 'the firewall is off for some networks'
+      $out[$out.Count - 1]['fix'] = QacFixSettings @('firewall')
     }
     elseif (QacIsFalse $fw['enabled']) {
       QacAdd $out 'firewall' 'security' 'Firewall' 'fail' 'Off'
       $out[$out.Count - 1]['hold'] = 'the firewall is off'
+      $out[$out.Count - 1]['fix'] = QacFixSettings @('firewall')
     }
     else { QacAdd $out 'firewall' 'security' 'Firewall' 'unknown' 'Unknown' }
   }
@@ -2774,28 +2809,44 @@ function QacChecks($s, $ref) {
   if ((Q-Arr $sw['extensions']).Count -gt 0 -or (Q-Arr $sw['browserProfiles']).Count -gt 0) {
     $addons = QacAddonReview $s
     $n = (QacRealAddons $s).Count
-    $anyOn = $false; foreach ($x in $addons) { if (-not (Q-True $x['off'])) { $anyOn = $true } }
-    $stt = 'pass'; if ($anyOn) { $stt = 'warn' } elseif ($addons.Count -gt 0) { $stt = 'info' }
+    $asked = @($addons | Where-Object { -not $_['kept'] })
+    $anyOn = $false; foreach ($x in $asked) { if (-not (Q-True $x['off'])) { $anyOn = $true } }
+    $stt = 'pass'; if ($anyOn) { $stt = 'warn' } elseif ($asked.Count -gt 0) { $stt = 'info' }
     $v = ''
     if ($addons.Count -gt 0) {
       $nm = New-Object System.Collections.ArrayList
-      foreach ($x in $addons) { $o = ''; if (Q-True $x['off']) { $o = ', turned off' }; [void]$nm.Add((Q-Str $x['name']) + ' (' + (Q-Str $x['where']) + $o + ')') }
+      foreach ($x in $(if ($asked.Count) { $asked } else { $addons })) { $o = ''; if (Q-True $x['off']) { $o = ', turned off' }; [void]$nm.Add((Q-Str $x['name']) + ' (' + (Q-Str $x['where']) + $o + ')') }
       $v = Q-JoinList ($nm.ToArray())
+      if (-not $asked.Count) { $v = QacByChoice $v }
     } elseif ($n -gt 0) { $v = (Q-Plural ([double]$n) 'extension') + ', none look unusual' }
     else { $v = 'None' }
     QacAdd $out 'browser-addons' 'software' 'Browser extensions' $stt $v
+    $fl = New-Object System.Collections.ArrayList
+    # (kept: the person has chosen to keep it. It stays in the list, on Keep, so that the choice can be changed.)
+    foreach ($x in $addons) { $it = [ordered]@{ name = $x['name']; where = $x['where']; why = $x['why']; off = $x['off']; places = @($x['places']) }; if ($x['keptNow']) { $it['kept'] = $true }; [void]$fl.Add($it) }
+    $out[$out.Count - 1]['fix'] = [ordered]@{ kind = 'extensions'; items = $fl.ToArray() }
   }
   if ((Q-Arr $sw['browserProfiles']).Count -gt 0) {
     $nt = QacNotifyReview $s
     $oddL = New-Object System.Collections.ArrayList
-    foreach ($x in $nt) { if (-not (Q-True $x['known'])) { [void]$oddL.Add($x['host']) } }
+    $leftL = New-Object System.Collections.ArrayList
+    foreach ($x in $nt) { if (-not (Q-True $x['known'])) { if ($x['kept']) { [void]$leftL.Add($x['host']) } else { [void]$oddL.Add($x['host']) } } }
     $odd = Q-Uniq ($oddL.ToArray())
     $v = ''
     if ($odd.Count -gt 0) { $v = (Q-Plural ([double]$odd.Count) 'unfamiliar website') + ': ' + (Q-JoinList $odd 4) }
+    elseif ($leftL.Count -gt 0) { $v = QacByChoice (Q-JoinList (Q-Uniq ($leftL.ToArray())) 4) }
     elseif ($nt.Count -gt 0) { $hl = New-Object System.Collections.ArrayList; foreach ($x in $nt) { [void]$hl.Add($x['host']) }; $v = 'Only familiar ones: ' + (Q-JoinList ($hl.ToArray()) 4) }
     else { $v = 'None' }
     $stt = 'pass'; if ($odd.Count -gt 0) { $stt = 'warn' }
     QacAdd $out 'browser-notifications' 'software' 'Websites allowed to show notifications' $stt $v
+    # The same website in two profiles of one browser is one line, with both places.
+    $sites = New-Object System.Collections.ArrayList
+    foreach ($x in $nt) {
+      if (Q-True $x['known']) { continue }
+      $it = $null; foreach ($y in $sites) { if ($y['name'] -ceq $x['host'] -and $y['where'] -ceq $x['where']) { $it = $y; break } }
+      if ($it) { $it['places'] += $x['place'] } else { $it = [ordered]@{ name = $x['host']; where = $x['where']; places = @($x['place']) }; if ($x['keptNow']) { $it['kept'] = $true }; [void]$sites.Add($it) }
+    }
+    $out[$out.Count - 1]['fix'] = [ordered]@{ kind = 'notifications'; items = $sites.ToArray() }
     $se = QacSearchReview $s
     $bad = New-Object System.Collections.ArrayList
     foreach ($x in $se) { if (-not (Q-True $x['ok'])) { [void]$bad.Add($x) } }
@@ -3134,6 +3185,21 @@ function QacIgnoredPrograms($runs, [double]$upTo) {
   }
   return ,($out.ToArray())
 }
+# JS qacKept: websites and extensions the person chose to keep (list: kept.json's), until they chose otherwise: those
+# kept at the time upTo, or now without it. A hashtable by their keys.
+function QacKept($list, $upTo) {
+  $out = @{}
+  foreach ($x in (Q-Arr $list)) {
+    if (-not ($x -is [System.Collections.IDictionary]) -or -not (Q-True $x['name'])) { continue }
+    $at = QacTime $x['at']; $until = QacTime $x['until']
+    if ($null -eq $at) { continue }
+    if ($null -eq $upTo) { if ($null -ne $until) { continue } } elseif ($at -gt $upTo -or ($null -ne $until -and $until -le $upTo)) { continue }
+    $kind = ''; if (Q-True $x['kind']) { $kind = Q-Str $x['kind'] }
+    $id = Q-Str $x['name']; if (Q-True $x['id']) { $id = Q-Str $x['id'] }
+    $out[(QacKeptKey $kind $x $id)] = $true
+  }
+  return $out
+}
 # Only choices of what to leave alone: not a run. Made before the first run ("choices"), or (Mac) saved with
 # nothing else to do.
 function QacOnlyChoices($r) {
@@ -3237,13 +3303,25 @@ function QacDetail($k) {
   }
   return $v
 }
+# JS qacFix: what the app itself can do about a check that is not fine, with KB qacFixes' words; $null when nothing.
+function QacFix($k) {
+  $f = $k['fix']
+  if ($null -eq $f -or @($f['items']).Count -eq 0) { return $null }
+  $bad = QacIsBad $k['status']
+  $ask = @($f['items'] | Where-Object { -not $_['kept'] }).Count
+  # (A check that is fine because something is kept: its button is there to change that.)
+  if (-not $bad -and $ask -eq @($f['items']).Count) { return $null }
+  $w = $script:KB['qacFixes'][$f['kind']]
+  $button = $w['button']['many']; if (-not $ask -or -not $bad) { $button = $w['words']['change'] } elseif ($ask -eq 1) { $button = $w['button']['one'] }
+  return [ordered]@{ kind = $f['kind']; button = $button; title = $w['title']; text = $w['text']; yes = $w['yes']; words = $w['words']; items = @($f['items']) }
+}
 function QacCheckItem($k, $Where) {
   $help = ''; $kh = $script:KB['checkHelp']; if ($kh -is [System.Collections.IDictionary] -and (Q-True $kh[$k['id']])) { $help = $kh[$k['id']] }
   $action = ''
   if (QacIsBad $k['status']) { $action = QacText $script:KB['qacActions'] $k $Where }
   # variant: the kind of problem (KB "id/variant"), for the pages' own words; '' when none.
   $variant = ''; if (Q-True $k['variant']) { $variant = $k['variant'] }
-  return [ordered]@{ id = $k['id']; status = $k['status']; title = (QacTitle $k $Where); detail = (QacDetail $k); explain = $help; action = $action; variant = $variant }
+  return [ordered]@{ id = $k['id']; status = $k['status']; title = (QacTitle $k $Where); detail = (QacDetail $k); explain = $help; action = $action; variant = $variant; fix = (QacFix $k) }
 }
 
 function Get-QacReportModel {
@@ -3263,6 +3341,8 @@ function QacReportModelCore($Checks, $Updates, $Options) {
   }
   $sorted = Q-Sort ($list.ToArray()) { param($a, $b) (QacTime $a['at']) - (QacTime $b['at']) }
   # Options.Cache: a hashtable the caller keeps between calls; older checks are then computed once.
+  # Options.kept: what the person chose to keep (kept.json's list).
+  $keptList = $null; if ($Options -is [System.Collections.IDictionary]) { $keptList = $Options['kept'] }
   $cache = $null; if ($Options -is [System.Collections.IDictionary] -and $Options['Cache'] -is [hashtable]) { $cache = $Options['Cache'] }
   $done = New-Object System.Collections.ArrayList
   $lastIndex = $sorted.Count - 1
@@ -3270,8 +3350,9 @@ function QacReportModelCore($Checks, $Updates, $Options) {
     $c = $sorted[$ci]
     $t = QacTime $c['at']
     $ign = QacIgnoredPrograms $all $t
+    $kept = QacKept $keptList $t
     $pc = Q-Str (QacOr (Q-Obj $c['scan']['device'])['key'] '')
-    $key = [string]$c['at'] + '|' + [string]$c['scan']['collectedAt'] + '|' + (($ign | ForEach-Object { $_['name'] + '/' + $_['id'] }) -join ';')
+    $key = [string]$c['at'] + '|' + [string]$c['scan']['collectedAt'] + '|' + (($ign | ForEach-Object { $_['name'] + '/' + $_['id'] }) -join ';') + '|' + ((@($kept.Keys) | Sort-Object) -join ';')
     if ($null -ne $cache -and $ci -lt $lastIndex -and $cache.ContainsKey($key)) {
       $hit = $cache[$key]
       [void]$done.Add([ordered]@{ at = $c['at']; t = $t; s = $null; ref = $null; cks = $hit['cks']; sc = $hit['sc']; key = $pc })
@@ -3279,7 +3360,8 @@ function QacReportModelCore($Checks, $Updates, $Options) {
     }
     $s = QacPrepare $c['scan']
     $ref = Q-Date $s['collectedAt']; if ($null -eq $ref) { $ref = Q-Date $c['at'] }
-    $s['ignored'] = $ign
+    $s['ignored'] = $ign; $s['kept'] = $kept
+    if ($ci -eq $lastIndex) { $s['keptNow'] = QacKept $keptList $null }
     $cks = QacChecks $s $ref
     $sc = QacScore $cks
     if ($null -ne $cache) { $cache[$key] = @{ cks = $cks; sc = $sc } }
@@ -3383,7 +3465,7 @@ function QacReportModelCore($Checks, $Updates, $Options) {
     # (leftAlone: it is still there without that choice), and not a browser whose only problem was
     # an update that this check could not look for (notCounted).
     $bare = $cur['cks']
-    if ((Q-Arr $s['ignored']).Count -gt 0) { $sb = QacClone $s; $sb['ignored'] = [object[]]@(); $bare = QacChecks $sb $cur['ref'] }
+    if ((Q-Arr $s['ignored']).Count -gt 0 -or $s['kept'].Count) { $sb = QacClone $s; $sb['ignored'] = [object[]]@(); $sb['kept'] = @{}; $bare = QacChecks $sb $cur['ref'] }
     $still = @{}; foreach ($k in $bare) { if (QacIsBad $k['status']) { $still[$k['id']] = $true } }
     $scored = { param($k) return ((-not $script:QacUNSCORED.ContainsKey([string]$k['id'])) -and ($k['status'] -ceq 'pass' -or (QacIsBad $k['status']))) }
     # The same browsers at the same versions, but their update could not be looked for this time.
@@ -3461,8 +3543,8 @@ function Initialize-QacEngine([string]$KbPath = '') {
 }
 
 # The report model from the app's data folder: checks\<yyyy-MM-dd HHmmss>\scan.json (each scan's
-# collectedAt is its time; the folder name, read as local time, when that is missing) and update.json
-# ({version:1, runs:[...]}). A scan or file that cannot be read is skipped.
+# collectedAt is its time; the folder name, read as local time, when that is missing), update.json
+# ({version:1, runs:[...]}) and kept.json ({version:1, kept:[...]}). A scan or file that cannot be read is skipped.
 function Get-QacReportModelFromDataDir([string]$DataDir) {
   $checks = New-Object System.Collections.ArrayList
   $dir = Join-Path $DataDir 'checks'
@@ -3484,6 +3566,9 @@ function Get-QacReportModelFromDataDir([string]$DataDir) {
   $updates = $null
   $uf = Join-Path $DataDir 'update.json'
   if (Test-Path -LiteralPath $uf) { try { $updates = Q-FromJson ([System.IO.File]::ReadAllText($uf, [System.Text.Encoding]::UTF8)) } catch { } }
-  return Get-QacReportModel -Checks $checks.ToArray() -Updates $updates
+  $kept = $null
+  $kf = Join-Path $DataDir 'kept.json'
+  if (Test-Path -LiteralPath $kf) { try { $kept = (Q-FromJson ([System.IO.File]::ReadAllText($kf, [System.Text.Encoding]::UTF8)))['kept'] } catch { } }
+  return Get-QacReportModel -Checks $checks.ToArray() -Updates $updates -Options @{ kept = $kept }
 }
 

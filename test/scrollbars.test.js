@@ -72,10 +72,14 @@ test('Guard & Guide for Mac: the page keeps the classic scroll bar (never the ki
   const h = read('apps/mac/src/Qac.h'), num = (k) => Number((h.match(new RegExp('#define ' + k + ' ([0-9.]+)')) || [])[1]);
   assert.ok(720 - num('kQRailNarrow') - 16 - 2 * 20 >= num('kQColMin'), 'the narrowest window has room for the narrowest column');
   assert.match(m, /- \(void\)endColumn:\(CGFloat\)y \{\s*self\.col\.frame = [^\n]*\n\s*\[self placeColumn\];\s*\}/, 'one place sizes the page');
+  // The list in a sheet (QacFix.m) keeps the same kind, set back with the page's, and it has room beside the lines.
+  assert.match(m, /if \(self\.fixScroll && self\.fixScroll\.scrollerStyle != NSScrollerStyleLegacy\) self\.fixScroll\.scrollerStyle = NSScrollerStyleLegacy;/);
+  const fix = read('apps/mac/src/QacFix.m');
+  assert.match(fix, /initWithFrame:NSMakeRect\([^\n]*\[NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy\][\s\S]{0,120}autohidesScrollers = YES;[\s\S]{0,200}self\.fixScroll = sc;\s*\[self keepScrollBars\];/);
   // No other scroll view in the app that could fade its scroll bar.
   for (const f of fs.readdirSync(path.join(ROOT, 'apps/mac/src')).filter((x) => x.endsWith('.m'))) {
     const s = read('apps/mac/src/' + f);
     const n = (s.match(/\[NSScrollView alloc\]/g) || []).length;
-    assert.equal(n, f === 'QacMain.m' ? 1 : 0, f + ' makes ' + n + ' scroll views');
+    assert.equal(n, ['QacMain.m', 'QacFix.m'].includes(f) ? 1 : 0, f + ' makes ' + n + ' scroll views');
   }
 });

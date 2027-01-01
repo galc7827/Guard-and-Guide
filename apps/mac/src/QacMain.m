@@ -11,8 +11,9 @@
 // its own that only shows a small notice, and only when the last check is old (remind); its Check now opens the
 // app with --check, which starts a check. Test settings, from the environment or from
 // Contents/Resources/qac-env.txt (NAME=value lines): QAC_DATA_DIR, QAC_AGENTS_DIR, QAC_QUICK,
-// QAC_UPDATE_DRY_RUN, QAC_TEST_SAVE_TO (a file the report is saved to, no panel) and
-// QAC_TEST_CONTROL (a folder whose cmd.txt drives the window; see runControl).
+// QAC_UPDATE_DRY_RUN, QAC_TEST_SAVE_TO (a file the report is saved to, no panel), QAC_BROWSERS_DIR and
+// QAC_BROWSER_APP (a throwaway browser; see QacFix.m) and QAC_TEST_CONTROL (a folder whose cmd.txt
+// drives the window; see runControl).
 #import "Qac.h"
 #include <signal.h>
 #include <fcntl.h>
@@ -76,15 +77,15 @@ static CGFloat ColumnFor(CGFloat width, CGFloat rail) {
 
 // The keyboard's place on a page that is drawn again: the control's kind, what it does and its number (nil for a
 // box being typed in, which looks after itself).
-static NSString *KeyName(NSView *v) {
+NSString *QKeyName(NSView *v) {
   if (![v respondsToSelector:@selector(action)]) return nil;
   return [NSString stringWithFormat:@"%@ %@ %ld", v.className, NSStringFromSelector([(NSControl *)v action]), (long)([v respondsToSelector:@selector(rowTag)] ? [(QRow *)v rowTag] : v.tag)];
 }
 // The first control in V that takes the keyboard (the one of that NAME, when it is given).
-static NSView *KeyView(NSView *v, NSString *name) {
+NSView *QKeyView(NSView *v, NSString *name) {
   for (NSView *x in v.subviews) {
     if (x.hidden) continue;
-    NSView *in = x.acceptsFirstResponder && KeyName(x) && (!name || [name isEqualToString:KeyName(x)]) ? x : KeyView(x, name);
+    NSView *in = x.acceptsFirstResponder && QKeyName(x) && (!name || [name isEqualToString:QKeyName(x)]) ? x : QKeyView(x, name);
     if (in) return in;
   }
   return nil;
@@ -518,6 +519,8 @@ static void Redraw(NSView *v) {
 - (void)keepScrollBars {
   if (self.scroll.scrollerStyle != NSScrollerStyleLegacy) self.scroll.scrollerStyle = NSScrollerStyleLegacy;
   self.scroll.verticalScroller.refusesFirstResponder = self.scroll.horizontalScroller.refusesFirstResponder = YES;   // (Tab goes from control to control)
+  if (self.fixScroll && self.fixScroll.scrollerStyle != NSScrollerStyleLegacy) self.fixScroll.scrollerStyle = NSScrollerStyleLegacy;   // (the list in a sheet, QacFix.m)
+  self.fixScroll.verticalScroller.refusesFirstResponder = YES;
 }
 
 - (void)scrollerStyleChanged:(NSNotification *)n {
@@ -585,7 +588,7 @@ static void Redraw(NSView *v) {
   self.entering = ![_lastKey isEqualToString:key];
   // (a control on the page has the keyboard: the same one gets it back, or the first one of a page it opened)
   NSView *held = (NSView *)self.win.firstResponder;
-  NSString *place = [held isKindOfClass:[NSView class]] && [held isDescendantOf:self.col] ? KeyName(held) : nil;
+  NSString *place = [held isKindOfClass:[NSView class]] && [held isDescendantOf:self.col] ? QKeyName(held) : nil;
   // (what the page follows is said again by its builder: followRow:key:; a new page or screen
   // starts with nothing waiting on the person)
   self.followView = nil;
@@ -609,7 +612,7 @@ static void Redraw(NSView *v) {
   _lastBuilt = p;
   [self layoutContent];
   [self updateRail];
-  if (place) [self.win makeFirstResponder:KeyView(self.col, same ? place : nil)];
+  if (place) [self.win makeFirstResponder:QKeyView(self.col, same ? place : nil)];
   if (same) {
     CGFloat maxY = MAX(0, self.doc.frame.size.height - self.scroll.contentView.bounds.size.height);
     [self.scroll.contentView scrollToPoint:NSMakePoint(0, MIN(keep, maxY))];
@@ -1327,6 +1330,8 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 //   savecontact NAME|EMAIL    removecontact   (Settings > Who to ask for help; state: its contact= lines)
 //   scroll Y  (as the person scrolling: work in progress stops following until its row is back in view, or 15 s)
 //   detail N (a History entry)    open N (a Full report row, again to close)
+//   fix ID   press the button on that problem of the report    fixpick N act|keep   fixgo   fixcancel   fixagain   fixkeep
+//     in its sheet: the choice of line N (from 0), the main button, Escape, Show it again, Skip this one (state: its fix= lines)
 //   lesson ID STEP (STEP from 0, or done: finish the lesson)  lessonpick N (from 0)  lessonnext  lessonback  lessontab
 //   state   write state.txt (with the window number a picture is taken of from outside)    quit
 //     (its follow= line: what the page follows, paused, seconds since the person scrolled, the
@@ -1342,6 +1347,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
     if ([s hasPrefix:@"pw"]) { [self pwTest:s]; continue; }
     if ([s hasPrefix:@"lesson"]) { [self lessonTest:s]; continue; }
     if ([self contactTest:s]) continue;
+    if ([self fixTest:s]) continue;
     if ([s hasPrefix:@"goto "]) {
       NSString *n = [s substringFromIndex:5];
       if ([n isEqualToString:@"updates"]) [self show:@"updates"];   // as the sidebar's Updates
@@ -1416,6 +1422,8 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
       if ([self.curPage isEqualToString:@"passwords"]) [o appendString:[self pwState]];
       if ([self.curPage isEqualToString:@"lessons"]) [o appendString:[self lessonState]];
       [o appendString:[self contactState]];
+      [o appendString:[self fixState]];
+      if (self.fixSheet) [self appendTexts:self.fixSheet.contentView to:o];
       if (self.aboutSheet) {   // its words and button; whether the credit line is centred in the sheet
         NSRect cf = self.aboutCredit.frame;
         CGFloat sw = self.aboutSheet.contentView.bounds.size.width;
@@ -1559,6 +1567,7 @@ static NSTextField *AboutLine(NSView *v, NSString *s, NSFont *f, NSColor *c, CGF
 int main(int argc, const char *argv[]) {
   // The scripts' JavaScript runner (no window): see QacJsHost.m.
   if (argc >= 2 && strcmp(argv[1], "--run-js") == 0) return QRunJsHost(argc, argv);
+  if (argc >= 2 && strcmp(argv[1], "--login-items") == 0) return QLoginItems(argc, argv);
   @autoreleasepool {
     QApp *d = [[QApp alloc] init];
     if (argc >= 2 && strcmp(argv[1], "--reminder") == 0) return [d remind];

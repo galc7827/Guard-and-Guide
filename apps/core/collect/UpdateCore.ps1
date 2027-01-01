@@ -633,6 +633,11 @@ function Test-UninstallKey([string]$Key) {
         $Key -match '^HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\[^\\]+$')
 }
 
+# An account's own folder (C:\Users\Pat), or '' when it is not known.
+function Get-ProfileFolder([string]$Sid) {
+    try { return [Environment]::ExpandEnvironmentVariables("$((Get-ItemProperty -LiteralPath ('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $Sid) -ErrorAction Stop).ProfileImagePath)") } catch { return '' }
+}
+
 function Get-AccountName([string]$Sid) {
     if (-not $Sid) { return '' }
     try {
@@ -671,11 +676,12 @@ function Get-InstalledPrograms {
         $parsed = (Get-Content -LiteralPath $U.AppsFile -Raw -Encoding UTF8) | ConvertFrom-Json
         foreach ($a in $parsed) {
             $test = @{ UninstallString = "$($a.uninstall)"; QuietUninstallString = "$($a.quiet)"; WindowsInstaller = $(if ($a.msi) { 1 } else { 0 }); Inno = $false
-                KeyName = $(if ($a.msi) { "$($a.msi)" } elseif ($a.keyName) { "$($a.keyName)" } else { 'test' }); InstallLocation = ''; DisplayIcon = ''; DisplayVersion = "$($a.version)" }
+                KeyName = $(if ($a.msi) { "$($a.msi)" } elseif ($a.keyName) { "$($a.keyName)" } else { 'test' }); InstallLocation = "$($a.location)"; DisplayIcon = "$($a.icon)"; DisplayVersion = "$($a.version)"
+                Publisher = "$($a.publisher)"; NoRemove = [int][bool]$a.noRemove; Real = [bool]$a.real }
             $sid = $null
             if ($a.account) { $sid = 'S-1-5-21-0-0-0-1001' }
             $list += @{ name = "$($a.name)"; version = "$($a.version)"; publisher = "$($a.publisher)"; scope = $(if ($a.scope) { "$($a.scope)" } else { 'machine' })
-                sid = $sid; owner = "$($a.account)"; key = $null; test = $test; system = (Test-SystemPart $test.UninstallString $test.KeyName); canRemove = ("$($a.uninstall)$($a.quiet)$($a.msi)" -ne '') }
+                sid = $sid; owner = "$($a.account)"; key = $null; test = $test; system = (Test-SystemPart $test.UninstallString $test.KeyName); canRemove = ("$($a.uninstall)$($a.quiet)$($a.msi)" -ne '' -and -not $a.noRemove) }
         }
         return $list
     }
@@ -771,18 +777,35 @@ function Compare-Version([string]$A, [string]$B) {
     return 0
 }
 
-# The programs the app's check would question, by the same rules (collect/rules.json comes from
-# the knowledge base, kb.js): lower-case name -> @{ kind = pup|remote|old|flag|unknown; verdict = remove|ask|update; why }.
+# The app's rules about programs (collect/rules.json, made from the knowledge base, kb.js), or $null
+# without that file. Read once.
+function Get-ProgramRules {
+    $U = $global:QacCoreUpd
+    if (-not $U.Rules) {
+        $file = [IO.Path]::Combine($U.ScriptDir, 'rules.json')
+        if ([IO.File]::Exists($file)) { $U.Rules = [IO.File]::ReadAllText($file, $U.Utf8) | ConvertFrom-Json }
+    }
+    return $U.Rules
+}
+
+# Microsoft's one-time tools for moving to another Windows, by name or by winget's id: never an update.
+function Test-UpgradeTool([string]$Name, [string]$Id = '') {
+    $t = (Get-ProgramRules).upgradeTools
+    return [bool]($t -and ($Name -match $t.re -or @($t.ids) -contains $Id))
+}
+
+# The programs the app's check would question, by the same rules:
+# lower-case name -> @{ kind = pup|remote|old|flag|unknown; verdict = remove|ask|update; why }.
 function Get-ProgramReview($Apps) {
     $out = @{}
-    $file = [IO.Path]::Combine($global:QacCoreUpd.ScriptDir, 'rules.json')
-    if (-not [IO.File]::Exists($file)) { return $out }
-    $rules = [IO.File]::ReadAllText($file, $global:QacCoreUpd.Utf8) | ConvertFrom-Json
+    $rules = Get-ProgramRules
+    if (-not $rules) { return $out }
     $push = {
         param($app, $kind, $verdict, $why)
         $k = $app.name.ToLower()
         if (-not $out.ContainsKey($k)) { $out[$k] = @{ kind = $kind; verdict = $verdict; why = $why } }
     }
+    foreach ($a in $Apps) { if (Test-UpgradeTool $a.name) { & $push $a 'flag' 'remove' (ConvertTo-Sentence $rules.upgradeTools.why) } }
     foreach ($d in $rules.pups) {
         foreach ($a in $Apps) { if ($a.name -match $d.re) { & $push $a 'pup' 'remove' 'Many people do not want this kind of program: it may show ads, change browser settings or push paid upgrades. Keep it if you use it.' } }
     }
@@ -862,10 +885,13 @@ function Get-Windows11Source {
 # What is asked of Windows directly, compiled once. QacCore.Front: while the updates run, it brings the
 # windows that installers and uninstallers open to the front. (Windows lets only the program the person
 # is using do that by itself; these are started from here, so their windows opened behind this app.)
-# UpdateWindow.ps1 uses it. If it does not compile, the updates run without it.
+# UpdateWindow.ps1 uses it. If it does not compile, the updates run without it. QacCore.Bin: a folder to the
+# Recycle Bin (Remove-ProgramByHand). QacCore.Exact: what a key or a shortcut really is.
 if (-not ('QacCore.Native' -as [type])) {
     $nativeMembers = '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);' +
         '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);' +
+        '[DllImport("mdmregistration.dll")] static extern int IsDeviceRegisteredWithManagement(out bool registered, int size, IntPtr upn);' +
+        'public static bool Enrolled { get { bool registered; IsDeviceRegisteredWithManagement(out registered, 0, IntPtr.Zero); return registered; } }' +
         # (Windows forgets the request when the thread that made it ends.)
         'public static void StayAwakeFor(int minutes) { new System.Threading.Thread(delegate() { SetThreadExecutionState(0x80000001); System.Threading.Thread.Sleep(minutes * 60000); }) { IsBackground = true }.Start(); }'
     try {
@@ -1187,6 +1213,150 @@ public static class Front {
     [DllImport("advapi32.dll")] static extern bool QueryServiceStatusEx(IntPtr service, int level, [Out] int[] state, int size, out int need);
     [DllImport("advapi32.dll")] static extern bool CloseServiceHandle(IntPtr h);
 }
+
+// A folder to the Recycle Bin, as a whole and never deleted for good: Windows says when it would do that instead (the
+// Recycle Bin is off, or the folder is too large for it), and then it is left as it is.
+public static class Bin {
+    // "kept": it is in the Recycle Bin. "full": that cannot take it. "gone": it went, but is not in there. Else Windows' error
+    // (most often something in it is in use), and it is still there.
+    public static string Send(string folder) {
+        string said = "";
+        System.Threading.Thread t = new System.Threading.Thread(delegate() {
+            try {
+                Sink sink = new Sink();
+                IItem item;
+                Guid id = typeof(IItem).GUID;
+                SHCreateItemFromParsingName(folder, IntPtr.Zero, ref id, out item);
+                IOperation op = (IOperation)new Operation();
+                op.SetFlags(0x180614);     // to the Recycle Bin, without a window or a question; stop at the first error
+                op.Delete(item, sink);
+                int result = op.Perform();
+                if (sink.Full) said = "full";
+                else if (sink.Kept) said = "kept";
+                else said = Directory.Exists(folder) ? "0x" + result.ToString("X8") : "gone";
+            } catch (Exception e) { said = e.Message; }
+        });
+        t.SetApartmentState(System.Threading.ApartmentState.STA);
+        t.Start();
+        t.Join();
+        return said;
+    }
+
+    class Sink : ISink {
+        public bool Full, Kept;
+        // Asked before each deletion (again when the folder turns out to be too large). 0x80: to the Recycle Bin.
+        public int PreDelete(int how, IntPtr item) { Full = (how & 0x80) == 0; return Full ? unchecked((int)0x80004004) : 0; }
+        public int PostDelete(int how, IntPtr item, int result, IntPtr there) { Kept = result >= 0 && there != IntPtr.Zero; return 0; }
+        public int Start() { return 0; }
+        public int Finish(int result) { return 0; }
+        public int PreRename(int how, IntPtr item, IntPtr name) { return 0; }
+        public int PostRename(int how, IntPtr item, IntPtr name, int result, IntPtr there) { return 0; }
+        public int PreMove(int how, IntPtr item, IntPtr to, IntPtr name) { return 0; }
+        public int PostMove(int how, IntPtr item, IntPtr to, IntPtr name, int result, IntPtr there) { return 0; }
+        public int PreCopy(int how, IntPtr item, IntPtr to, IntPtr name) { return 0; }
+        public int PostCopy(int how, IntPtr item, IntPtr to, IntPtr name, int result, IntPtr there) { return 0; }
+        public int PreNew(int how, IntPtr to, IntPtr name) { return 0; }
+        public int PostNew(int how, IntPtr to, IntPtr name, IntPtr template, int kind, int result, IntPtr there) { return 0; }
+        public int Progress(int all, int done) { return 0; }
+        public int ResetTimer() { return 0; }
+        public int PauseTimer() { return 0; }
+        public int ResumeTimer() { return 0; }
+    }
+
+    // IShellItem, IFileOperation and IFileOperationProgressSink: every method, in Windows' order.
+    [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IItem { }
+    [ComImport, Guid("3ad05575-8857-4850-9277-11b85bdb8e09")]
+    class Operation { }
+    [ComImport, Guid("947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IOperation {
+        void Advise(ISink sink, out int cookie);
+        void Unadvise(int cookie);
+        void SetFlags(int flags);
+        void SetMessage(IntPtr text);
+        void SetDialog(IntPtr dialog);
+        void SetProperties(IntPtr list);
+        void SetWindow(IntPtr window);
+        void Apply(IntPtr item);
+        void ApplyAll(IntPtr items);
+        void Rename(IntPtr item, IntPtr name, IntPtr sink);
+        void RenameAll(IntPtr items, IntPtr name);
+        void Move(IntPtr item, IntPtr to, IntPtr name, IntPtr sink);
+        void MoveAll(IntPtr items, IntPtr to);
+        void Copy(IntPtr item, IntPtr to, IntPtr name, IntPtr sink);
+        void CopyAll(IntPtr items, IntPtr to);
+        void Delete(IItem item, ISink sink);
+        void DeleteAll(IntPtr items);
+        void New(IntPtr to, int kind, IntPtr name, IntPtr template, IntPtr sink);
+        [PreserveSig] int Perform();
+    }
+    [ComImport, Guid("04b0f1a7-9490-44bc-96e1-4296a31252e2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISink {
+        [PreserveSig] int Start();
+        [PreserveSig] int Finish(int result);
+        [PreserveSig] int PreRename(int how, IntPtr item, IntPtr name);
+        [PreserveSig] int PostRename(int how, IntPtr item, IntPtr name, int result, IntPtr there);
+        [PreserveSig] int PreMove(int how, IntPtr item, IntPtr to, IntPtr name);
+        [PreserveSig] int PostMove(int how, IntPtr item, IntPtr to, IntPtr name, int result, IntPtr there);
+        [PreserveSig] int PreCopy(int how, IntPtr item, IntPtr to, IntPtr name);
+        [PreserveSig] int PostCopy(int how, IntPtr item, IntPtr to, IntPtr name, int result, IntPtr there);
+        [PreserveSig] int PreDelete(int how, IntPtr item);
+        [PreserveSig] int PostDelete(int how, IntPtr item, int result, IntPtr there);
+        [PreserveSig] int PreNew(int how, IntPtr to, IntPtr name);
+        [PreserveSig] int PostNew(int how, IntPtr to, IntPtr name, IntPtr template, int kind, int result, IntPtr there);
+        [PreserveSig] int Progress(int all, int done);
+        [PreserveSig] int ResetTimer();
+        [PreserveSig] int PauseTimer();
+        [PreserveSig] int ResumeTimer();
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid id, out IItem item);
+}
+
+// For what is taken away: only the very thing that was meant, never what a link leads to.
+public static class Exact {
+    // What Windows itself calls an open key (\REGISTRY\MACHINE\SOFTWARE\...): another name than was asked for when a link led there.
+    public static string KeyName(Microsoft.Win32.SafeHandles.SafeRegistryHandle key) {
+        byte[] b = new byte[8192];
+        int size, said = NtQueryKey(key, 3, b, b.Length, out size);
+        if (said != 0) throw new IOException("Windows did not say where this key is: 0x" + said.ToString("X8"));
+        return Encoding.Unicode.GetString(b, 4, BitConverter.ToInt32(b, 0));
+    }
+
+    // A shortcut's bytes; and the shortcut deleted, when it still has these. The folder can be a person's own, who could make it
+    // lead elsewhere meanwhile: so the file is held open, looked at and deleted as the same file.
+    public static byte[] Read(string file) { using (FileStream f = Hold(file, 0x80000000)) return All(f); }
+    public static void Delete(string file, byte[] was) {
+        using (FileStream f = Hold(file, 0x80010000)) {
+            if (Convert.ToBase64String(All(f)) != Convert.ToBase64String(was)) throw new IOException("It has changed.");
+            int yes = 1;
+            if (!SetFileInformationByHandle(f.SafeFileHandle, 4, ref yes, 4)) throw new System.ComponentModel.Win32Exception();
+        }
+    }
+    static FileStream Hold(string file, uint rights) {
+        // (0x00200000: a link itself, not what it leads to.)
+        Microsoft.Win32.SafeHandles.SafeFileHandle h = CreateFile(file, rights, 7, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        if (h.IsInvalid) throw new System.ComponentModel.Win32Exception();
+        StringBuilder real = new StringBuilder(32800);
+        int n = GetFinalPathNameByHandle(h, real, real.Capacity, 0);
+        if (n == 0 || !string.Equals(real.ToString(), "\\\\?\\" + file, StringComparison.OrdinalIgnoreCase)) { h.Dispose(); throw new IOException("It leads elsewhere."); }
+        return new FileStream(h, FileAccess.Read);
+    }
+    static byte[] All(FileStream f) {
+        if (f.Length > 1048576) throw new IOException("It is too large for a shortcut.");
+        byte[] b = new byte[(int)f.Length];
+        for (int at = 0, n; at < b.Length; at += n) { n = f.Read(b, at, b.Length - at); if (n == 0) throw new EndOfStreamException(); }
+        return b;
+    }
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryKey(Microsoft.Win32.SafeHandles.SafeRegistryHandle key, int what, byte[] to, int size, out int needed);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint rights, int share, IntPtr security, int how, int flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern int GetFinalPathNameByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, StringBuilder path, int size, int flags);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, int what, ref int info, int size);
+}
 }
 '@.Replace('@NATIVE@', $nativeMembers))
     } catch { try { Add-Type -Namespace QacCore -Name Native -MemberDefinition $nativeMembers } catch {} }
@@ -1451,7 +1621,7 @@ function Get-Choices($Apps, $Updates, $Review) {
         $rv = $null
         if ($Review.ContainsKey($k)) { $rv = $Review[$k] }
         $r = @{ name = $a.name; id = $null; version = $a.version; available = ''; scope = $a.scope; sid = $a.sid; owner = $a.owner; key = $a.key; test = $a.test
-            canUpdate = $false; canRemove = [bool]$a.canRemove; canAct = $true; lock = ''
+            canUpdate = $false; canRemove = [bool]$a.canRemove; canAct = $true; lock = ''; note = ''; gone = $false
             kind = $(if ($rv) { $rv.kind } else { $null }); verdict = $(if ($rv) { $rv.verdict } else { $null }); why = $(if ($rv) { $rv.why } else { '' })
             action = 'keep'; suggested = [bool]$rv }
         # lock: why it cannot be changed here.
@@ -1462,6 +1632,14 @@ function Get-Choices($Apps, $Updates, $Review) {
             $r.canRemove = $false; $r.system = $true; $r.lock = 'Windows and other programs need it.'; $r.kind = $null; $r.verdict = $null; $r.why = ''; $r.suggested = $false
         }
         elseif (-not $rv -and $a.name -match $NeededNames) { $r.kind = 'needed'; $r.why = 'Windows, devices or other programs may need it. Remove it only if you are sure.' }
+        # Its uninstaller is missing: whether it can go all the same, and what Remove then does (note).
+        $other = $null
+        if (-not $r.system) { try { $other = Get-OtherRemoval $a (Read-UninstallEntry $a) } catch {} }
+        if ($other) {
+            $r.canRemove = [bool]$other.how; $r.lock = $other.lock; $r.note = $other.note; $r.gone = ($other.how -eq 'entry')
+            # (Its files are gone: nothing to update.)
+            if ($r.gone -and $r.verdict -eq 'update') { $r.kind = $null; $r.verdict = $null; $r.why = '' }
+        }
         # A program installed for one account is changed as that account, without administrator
         # rights, so that account must be signed in. That includes the account running this step,
         # which may be an administrator who only approved the prompt.
@@ -1513,6 +1691,12 @@ function Get-Choices($Apps, $Updates, $Review) {
             $same = @(& $nearest @($cands | Where-Object { $_.version -and $_.version -eq $w.version }) $w.version)
             if ($same.Count -eq 1) { $r = $same[0] }
         }
+        # Microsoft's one-time upgrade tools: suggested for removal (also under another language's name), never
+        # an update, and not listed when only winget knows of one: there is nothing to do about it here.
+        if (Test-UpgradeTool $w.name $w.id) {
+            if ($r -and $r.canAct) { $r.kind = 'flag'; $r.verdict = 'remove'; $r.why = ConvertTo-Sentence (Get-ProgramRules).upgradeTools.why; $r.suggested = $true }
+            continue
+        }
         if (-not $r) {
             $r = @{ name = $w.name; id = $null; version = $w.version; available = ''; scope = 'machine'; sid = $null; owner = ''; key = $null; test = $null
                 canUpdate = $false; canRemove = $false; canAct = $true; lock = ''; kind = $null; verdict = $null; why = ''; action = 'keep'; suggested = $false }
@@ -1529,7 +1713,8 @@ function Get-Choices($Apps, $Updates, $Review) {
         if ($w.version -and -not $r.version) { $r.version = $w.version }
         # A retired program (outdated, and no update fixes it) is not updated, even when winget's
         # catalog still lists a version: its maker took the download away (the old Teams).
-        $r.canUpdate = [bool](Get-SafeWingetId $w.id) -and -not ($r.kind -eq 'old' -and $r.verdict -eq 'remove')
+        # Nor is one whose files are gone.
+        $r.canUpdate = [bool](Get-SafeWingetId $w.id) -and -not ($r.kind -eq 'old' -and $r.verdict -eq 'remove') -and -not $r.gone
         $r.suggested = $true
         # Update is ticked only for what the report says to update. One the rules suggest removing
         # is left as it is (Keep) until the person chooses, and so is one the report says to ask
@@ -1944,9 +2129,16 @@ function Read-UninstallEntry($P) {
         if (-not $v) { return $null }
         return @{ UninstallString = "$($v.UninstallString)"; QuietUninstallString = "$($v.QuietUninstallString)"; WindowsInstaller = $v.WindowsInstaller
             Inno = ($null -ne $v.'Inno Setup: App Path'); KeyName = (Split-Path -Leaf $P.key); InstallLocation = "$($v.InstallLocation)"
-            DisplayIcon = "$($v.DisplayIcon)"; DisplayVersion = "$($v.DisplayVersion)"; DisplayName = "$($v.DisplayName)"; Sid = $P.sid }
+            DisplayIcon = "$($v.DisplayIcon)"; DisplayVersion = "$($v.DisplayVersion)"; DisplayName = "$($v.DisplayName)"; Sid = $P.sid
+            Publisher = "$($v.Publisher)"; NoRemove = $v.NoRemove }
     }
     return $P.test
+}
+
+# Whether a program's entry is gone. (Not when all of an account's part of the registry is: then it signed out.)
+function Test-EntryGone($P) {
+    if (Test-Path -LiteralPath $P.key -ErrorAction SilentlyContinue) { return $false }
+    return ("$($P.key)" -notmatch '(?i)^(.*HKEY_USERS\\S-1-[\d-]+)\\' -or (Test-Path -LiteralPath ($Matches[1] + '\Software') -ErrorAction SilentlyContinue))
 }
 
 # Waits up to $Seconds for a removed program's entry to go (uninstallers often hand over to a
@@ -1955,25 +2147,28 @@ function Wait-EntryGone($P, [int]$Seconds, $Task = $null) {
     if (-not $P.key) { return $false }
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ($true) {
-        if ($Task -and $Task.skip) { return (-not (Test-Path -LiteralPath $P.key -ErrorAction SilentlyContinue)) }
-        if (-not (Test-Path -LiteralPath $P.key -ErrorAction SilentlyContinue)) { return $true }
+        if ($Task -and $Task.skip) { return (Test-EntryGone $P) }
+        if (Test-EntryGone $P) { return $true }
         if ((Get-Date) -ge $deadline) { return $false }
         Start-Sleep -Seconds 2
     }
 }
 
 # Where the program's Start menu shortcut leads, for an entry that names no folder (Zoom, Google Chrome).
-# The shortcut's name begins the program's: "Zoom Workplace" for "Zoom Workplace (64-bit)".
-function Get-ShortcutFolders($E) {
+# The shortcut's name begins the program's: "Zoom Workplace" for "Zoom Workplace (64-bit)" ($Same: is the same).
+function Get-ShortcutFolders($E, [bool]$Same = $false) {
     if (-not $E.DisplayName) { return }
     try {
         $data = $env:ProgramData
         if ($E.Sid) {
-            $pf = (Get-ItemProperty -LiteralPath ('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $E.Sid) -ErrorAction Stop).ProfileImagePath
-            $data = [IO.Path]::Combine([Environment]::ExpandEnvironmentVariables("$pf"), 'AppData\Roaming')
+            $data = Get-ProfileFolder $E.Sid
+            if (-not $data) { return }
+            $data = [IO.Path]::Combine($data, 'AppData\Roaming')
         }
-        $links = @(Get-ChildItem -LiteralPath ($data + '\Microsoft\Windows\Start Menu\Programs') -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue |
-            Where-Object { $E.DisplayName -match ('^' + [regex]::Escape($_.BaseName) + '(?!\w)') } | Sort-Object { $_.BaseName.Length } -Descending)
+        $data += '\Microsoft\Windows\Start Menu\Programs'
+        if (-not (Test-LocalFolder $data)) { return }
+        $links = @(Get-ChildItem -LiteralPath $data -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $E.DisplayName -match ('^' + [regex]::Escape($_.BaseName) + $(if ($Same) { '$' } else { '(?!\w)' })) } | Sort-Object { $_.BaseName.Length } -Descending)
         $shell = New-Object -ComObject WScript.Shell
         foreach ($l in $links) {
             $target = $shell.CreateShortcut($l.FullName).TargetPath
@@ -1982,27 +2177,34 @@ function Get-ShortcutFolders($E) {
     } catch {}
 }
 
-# The program's own folder, from its entry or else its shortcut: never a shared folder such as Program
-# Files, a profile folder or Windows.
-function Get-ProgramFolder($E) {
+# The folders an uninstall entry names (its own, its icon's, its uninstaller's), then $More: never a shared folder
+# such as Program Files, a profile folder or Windows.
+function Get-NamedFolders($E, $More = @()) {
     $cands = @("$($E.InstallLocation)".Trim().Trim('"'))
     $icon = ("$($E.DisplayIcon)" -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
-    if ($icon -match '(?i)\.exe$') { $cands += [IO.Path]::GetDirectoryName($icon) }
+    if ($icon -match '(?i)\.exe$') { $cands += $icon + '\..' }
     $c = Split-CommandLine "$($E.UninstallString)" $true
-    if ($c -and $c.exe -match '\\') { $cands += [IO.Path]::GetDirectoryName($c.exe) }
-    $cands += @(Get-ShortcutFolders $E)
+    if ($c -and $c.exe -match '\\') { $cands += $c.exe + '\..' }
+    $cands += @($More)
     $win = "$env:SystemRoot".TrimEnd('\')
     $shared = @("$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:ProgramData", "$env:CommonProgramFiles", "${env:CommonProgramFiles(x86)}") | ForEach-Object { "$_".TrimEnd('\') }
     foreach ($f in $cands) {
-        if (-not $f) { continue }
+        $f = [Environment]::ExpandEnvironmentVariables("$f")
+        if ($f -notmatch '^[A-Za-z]:[\\/]') { continue }
         try { $f = [IO.Path]::GetFullPath($f).TrimEnd('\') } catch { continue }
         if ($f -notmatch '^[A-Za-z]:\\[^\\]') { continue }
-        if ($win -and $f.StartsWith($win, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        # (C:\Windows10Upgrade is not in C:\Windows.)
+        if ($win -and ($f + '\').StartsWith($win + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
         if ($shared -contains $f) { continue }
         if ($f -match '(?i)^[A-Z]:\\(Program Files( \(x86\))?|Users(\\[^\\]+(\\AppData(\\(Local|Roaming|LocalLow)(\\Programs|\\Temp|\\Microsoft)?)?)?)?)$') { continue }
         if ($f -match '(?i)\\(Common Files|Installer|Package Cache|Temp)(\\|$)') { continue }
-        if ([IO.Directory]::Exists($f)) { return $f }
+        $f
     }
+}
+
+# The program's own folder, from its entry or else its shortcut: the first of these that is there.
+function Get-ProgramFolder($E, [bool]$Same = $false) {
+    foreach ($f in @(Get-NamedFolders $E @(Get-ShortcutFolders $E $Same))) { if ([IO.Directory]::Exists($f)) { return $f } }
     return $null
 }
 
@@ -2320,12 +2522,13 @@ function Get-UnchangedAdvice([string]$Name) {
     return 'Its installer ran, but the version did not change. Try it again and answer anything it asks, or get the new version from its maker''s website.'
 }
 
+# SYSTEM, Administrators and Windows' own installer.
+$TrustedSids = '^S-1-5-(18|32-544|80-956008885-3418522649-1831038044-1853292631-2271478464)$'
+
 # Whether anyone but an administrator could change a file or put another in its place: by their
 # rights on it, on its folder, and to rename or delete what is in the folders above. For one that is
 # not there: whether they could add it.
 function Test-OpenToOthers([string]$File) {
-    # SYSTEM, Administrators and Windows' own installer.
-    $trusted = '^S-1-5-(18|32-544|80-956008885-3418522649-1831038044-1853292631-2271478464)$'
     $can = [Security.AccessControl.FileSystemRights]
     $sid = [Security.Principal.SecurityIdentifier]
     # (The first number is Windows' general "all" and "write" rights.)
@@ -2341,16 +2544,45 @@ function Test-OpenToOthers([string]$File) {
         }
         for (; $path; $level++) {
             if ($level -eq 0) { $acl = [IO.File]::GetAccessControl($path) } else { $acl = [IO.Directory]::GetAccessControl($path) }
-            if ($acl.GetOwner($sid).Value -notmatch $trusted) { return $true }
+            if ($acl.GetOwner($sid).Value -notmatch $TrustedSids) { return $true }
             $need = $swap
             if ($level -lt 2) { $need = $swap -bor $add }
             foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
                 if ($rule.AccessControlType -ne 'Allow' -or ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }
-                if ($rule.IdentityReference.Value -notmatch $trusted -and ([int]$rule.FileSystemRights -band $need)) { return $true }
+                if ($rule.IdentityReference.Value -notmatch $TrustedSids -and ([int]$rule.FileSystemRights -band $need)) { return $true }
             }
             $path = [IO.Path]::GetDirectoryName($path)
         }
         return $false
+    } catch { return $true }
+}
+
+# The same for a key of the registry (-Deep: and all keys in it). Two names in the rights are nobody: S-1-3-0, whoever makes a
+# key, and S-1-5-13, people on an old terminal server, whom Windows lets change the list of programs.
+function Test-KeyOpen($Key, [switch]$Deep) {
+    $can = [Security.AccessControl.RegistryRights]
+    $sid = [Security.Principal.SecurityIdentifier]
+    $need = 0x50000000 -bor [int]($can::SetValue -bor $can::CreateSubKey -bor $can::Delete -bor $can::ChangePermissions -bor $can::TakeOwnership)
+    $acl = $Key.GetAccessControl()
+    if ($acl.GetOwner($sid).Value -notmatch $TrustedSids) { return $true }
+    foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
+        if ($rule.AccessControlType -ne 'Allow' -or ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }
+        $who = $rule.IdentityReference.Value
+        if ($who -notmatch $TrustedSids -and 'S-1-3-0', 'S-1-5-13' -notcontains $who -and ([int]$rule.RegistryRights -band $need)) { return $true }
+    }
+    foreach ($n in $(if ($Deep) { $Key.GetSubKeyNames() })) {
+        $k = $Key.OpenSubKey($n)
+        try { if (Test-KeyOpen $k -Deep) { return $true } } finally { if ($k) { $k.Dispose() } }
+    }
+    return $false
+}
+
+# Whether others could make a key lead to another one, which would then be deleted: they can change it, a key in it or one above
+# it. (Or it cannot be looked at.)
+function Test-KeyOpenToOthers($Key) {
+    try {
+        for ($at = $Key.Name; ($at = $at.Substring(0, $at.LastIndexOf('\'))).Contains('\'); ) { if (Test-KeyOpen (Get-Item -LiteralPath ('Registry::' + $at) -ErrorAction Stop)) { return $true } }
+        return (Test-KeyOpen $Key -Deep)
     } catch { return $true }
 }
 
@@ -2366,11 +2598,862 @@ function Test-OpenUninstaller($E) {
     return $false
 }
 
+# ------------------------------------ programs without a working uninstaller --
+# Some name no uninstaller, or its file is gone. Such a program of the whole PC can still go when the person chooses it:
+# with its own uninstaller when that is found in its folder, else by hand. Its folder then goes to the Recycle Bin, never
+# away for good: a person's own files can be in it.
+
+# Whether a work or school looks after this PC (the same rule as in update\windows_update.ps1): it is joined to a domain or
+# to Entra, or enrolled in device management. When it cannot be told, it counts as looked after. Its programs may be meant
+# to stay, so they are not taken away by hand. Read once; tests set Managed.
+function Test-ManagedPc {
+    $U = $global:QacCoreUpd
+    if ($null -eq $U.Managed) {
+        $U.Managed = $true
+        try {
+            $U.Managed = [bool]((Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop).PartOfDomain -or
+                @(Get-ChildItem -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo' -ErrorAction SilentlyContinue).Count -gt 0)
+            # Not there on an old Windows.
+            if (-not $U.Managed) { try { $U.Managed = [QacCore.Native]::Enrolled } catch {} }
+        } catch {}
+    }
+    return $U.Managed
+}
+
+# Where programs live, and where they leave something behind (tests: throwaway places). users: each signed-in account's part
+# of the registry. starts: the Startup folders. $Sid: only what is that account's.
+function Get-RemovalPlaces([string]$Sid) {
+    $users = @(Get-UninstallRoots | Where-Object { $_.scope -eq 'user' -and (-not $Sid -or $_.sid -eq $Sid) })
+    $r = @{ sid = $Sid; registry = 'HKLM:\SOFTWARE'; services = 'HKLM:\SYSTEM\CurrentControlSet\Services'; installer = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders'
+        users = @($users | ForEach-Object { $_.path -replace '(?i)\\Microsoft\\Windows\\CurrentVersion\\Uninstall$', '' })
+        programs = @([Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86') | Where-Object { $_ } | Select-Object -Unique)
+        links = @([Environment]::GetFolderPath('CommonPrograms'), [Environment]::GetFolderPath('CommonDesktopDirectory'))
+        starts = @([Environment]::GetFolderPath('CommonStartup')) + @($users | ForEach-Object { Get-ProfileFolder $_.sid } | Where-Object { $_ } | ForEach-Object { $_ + '\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup' }) }
+    if ($Sid) { $r.registry = ''; $r.services = ''; $r.links = @(); $r.starts = @($r.starts | Select-Object -Skip 1) }
+    return $r
+}
+
+# Whether a path is one of these folders, or in one.
+function Test-Inside([string]$Path, $Folders) {
+    foreach ($f in $Folders) { if (($Path.TrimEnd('\') + '\').StartsWith($f.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    return $false
+}
+
+# Whether a folder is on a fixed drive of this PC, and neither it nor one above it is a link. A place that someone else may
+# have written is only looked at there: the network would be told who the administrator is.
+function Test-LocalFolder([string]$Folder) {
+    try {
+        if ($Folder -notmatch '^[A-Za-z]:\\' -or ([IO.DriveInfo]$Folder.Substring(0, 1)).DriveType -ne 'Fixed') { return $false }
+        $at = $Folder.Substring(0, 3)
+        foreach ($part in $Folder.Substring(3).Split('\')) {
+            $at = [IO.Path]::Combine($at, $part)
+            if (([int][IO.File]::GetAttributes($at) -band 0x410) -ne 0x10) { return $false }
+        }
+        return $true
+    } catch { return $false }
+}
+
+# Whether a file that Find-StartedFile gave was deleted since. (Not when it only cannot be seen any more: its drive is away,
+# there is a link in its place, or this app may not look.)
+function Test-FileGone([string]$File) {
+    $at = $File.Substring(0, 3)
+    if (-not (Test-LocalFolder $at)) { return $false }
+    foreach ($part in $File.Substring(3).Split('\')) {
+        $at = [IO.Path]::Combine($at, $part)
+        try { if ([int][IO.File]::GetAttributes($at) -band 0x400) { return $false } }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $true }
+        catch { return $false }
+    }
+    return $false
+}
+
+# Folders in Program Files that are Windows' own or shared by programs: nothing in them is taken away by hand.
+$SharedFolders = '(?i)^(Common Files|WindowsApps|ModifiableWindowsApps|dotnet|Microsoft.*|Windows.*|Internet Explorer|Reference Assemblies|Uninstall Information|InstallShield Installation Information|MSBuild|PackageManagement|PowerShell|IIS.*|Hyper-V|RUXIM|UNP|rempl|Online Services)$'
+
+# Folders that hold only a part of a program: its own folder is the one above.
+$PartFolders = '(?i)^(application|app|bin|program|x64|x86|win32|win64|(un)?inst.*|setup.*)$'
+
+function Test-HasDriver([string]$Folder) {
+    return (@(Get-ChildItem -LiteralPath $Folder -Filter '*.sys' -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 1).Count -gt 0)
+}
+
+# A path without the part that every program has there: C:\Program Files, an account's folder.
+function Get-PathBelow([string]$Path, $Places) {
+    foreach ($p in $Places.programs) { if (Test-Inside $Path @($p)) { return $Path.Substring([Math]::Min($Path.Length, $p.TrimEnd('\').Length + 1)) } }
+    return ($Path -replace '(?i)^[A-Z]:\\(Program Files( \(x86\))?\\|ProgramData\\|Users\\[^\\]+\\(AppData\\(Local|Roaming|LocalLow)\\(Programs\\)?)?)?', '')
+}
+
+# Whether a text has a word of a program's name.
+function Test-NameIn([string]$Name, [string]$Text) {
+    foreach ($m in [regex]::Matches($Name, '[\p{L}\p{Nd}]{3,}')) { if ($Text -match ('(?<!\p{L})' + $m.Value)) { return $true } }
+    return $false
+}
+
+# Words that say nothing about which program it is.
+$CommonWords = '(?i)^(the|and|for|with|bit|x86|x64|win32|win64|version|edition|release|english|free|pro|plus|professional|standard|home|personal|business|enterprise|windows|microsoft|computer|desktop|mobile|web|net|online|internet|network|cloud|' +
+    'software|systems?|programs?|apps?|applications?|common|shared|public|user|users|data|local|files?|folders?|services?|servers?|clients?|agents?|hosts?|helpers?|assistant|managers?|management|manage|tools?|toolkit|utility|utilities|support|runtime|drivers?|device|devices|' +
+    'plugins?|addin|extensions?|components?|modules?|packages?|library|libraries|framework|platform|engine|core|suite|tests?|database|config|configuration|control|center|centre|security|updates?|updater|upgrade|maintenance|setup|install|installer|launcher|bin|lib|main|new|start|startup|tray|video|audio|sound|graphics)$'
+
+# The words of a program's name that no other program on this PC has in its own ($Others: their uninstall entries). None for
+# one of Microsoft's.
+function Get-OwnWords([string]$Name, $Others) {
+    if ($Name -match '(?i)^\s*(Microsoft|Windows)\b') { return }
+    foreach ($m in [regex]::Matches($Name, '[\p{L}\p{Nd}]{3,}')) {
+        if ($m.Value -match '\p{L}' -and $m.Value -notmatch $CommonWords -and -not @($Others | Where-Object { Test-NameIn $m.Value $_.DisplayName }).Count) { $m.Value }
+    }
+}
+
+# Whether a file is this program's, by one of those words in its path, in what it says about itself ($Its: its version
+# details) or in the name of what starts it ($Also). Never what is Microsoft's.
+function Test-OwnFile([string]$File, $Its, $Words, [string]$Also, $Places) {
+    $below = Get-PathBelow $File $Places
+    if ($Its.CompanyName -match '(?i)^\s*Microsoft\b' -or $below -match '(?i)^(Common Files\\)?(Microsoft|Windows)') { return $false }
+    $says = $below, $Also, $Its.ProductName, $Its.FileDescription, $Its.CompanyName -join ' | '
+    # (Zoom: also ZoomUpdater, but not zooming.)
+    foreach ($w in $Words) { if ([regex]::IsMatch($says, '(?<!\p{L})(?i:' + $w + ')(?!\p{Ll})')) { return $true } }
+    return $false
+}
+
+# Whether a folder is not only this program's: it is a shared one or this app's, has no word of the program's name in its path
+# (an entry can show another program's icon), or another program ($Others: their uninstall entries) names it or something in
+# it, or has its own folder above it.
+function Test-SharedFolder([string]$Folder, [string]$Name, $Others, $Places) {
+    $below = Get-PathBelow $Folder $Places
+    $leaf = [IO.Path]::GetFileName($Folder)
+    # (An "uninstall" folder holds an uninstaller, not the program.)
+    if ($below.Split('\')[0] -match $SharedFolders -or $leaf -match '(?i)^(un)?inst|^setup' -or (Test-Inside "$($global:QacCoreUpd.ScriptDir)" @($Folder))) { return $true }
+    if (-not (Test-NameIn $Name $below)) { return $true }
+    $in = $Folder + '\'
+    foreach ($o in $Others) {
+        foreach ($text in $o.InstallLocation, $o.DisplayIcon, $o.UninstallString, $o.QuietUninstallString) {
+            if ([Environment]::ExpandEnvironmentVariables("$text").Replace('/', '\').Replace('\\', '\').IndexOf($in, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+        }
+        $named = @(Get-NamedFolders $o)
+        foreach ($n in $named) {
+            $up = [IO.Path]::GetDirectoryName($n)
+            if ([IO.Path]::GetFileName($n) -match $PartFolders -and $Places.programs -notcontains $up) { $n = $up }
+            if ((Test-Inside $Folder @($n)) -or (Test-Inside $n @($Folder))) { return $true }
+        }
+        # One that names no folder may be in this one, when it is a folder of their maker's: "Example" for "Example Reader".
+        if (-not $named.Count -and $leaf -ne $Name -and $o.DisplayName -match ('^' + [regex]::Escape($leaf) + '(?!\w)')) { return $true }
+    }
+    return $false
+}
+
+# Folders in this one that Windows Installer put files in, for any program: those often name no folder in their entries.
+function Get-InstallerFolders([string]$Folder, $Places) {
+    $k = Get-Item -LiteralPath $Places.installer -ErrorAction SilentlyContinue
+    if ($k) { foreach ($n in $k.GetValueNames()) { if ($n.StartsWith($Folder + '\', [StringComparison]::OrdinalIgnoreCase)) { $n } } }
+}
+
+# Why a program's folder cannot go to the Recycle Bin: '' when it can, 'driver' when a driver is in it, else 'no'. It must be
+# below Program Files, only this program's, not lead elsewhere, and only administrators can change it.
+function Get-FolderRefusal([string]$Folder, [string]$Name, $Others, $Places) {
+    if (-not @($Places.programs | Where-Object { (Test-Inside $Folder @($_)) -and $Folder.Length -gt $_.Length + 1 }).Count) { return 'no' }
+    for ($d = $Folder; $d; $d = [IO.Path]::GetDirectoryName($d)) {
+        if ([IO.Directory]::Exists($d) -and ([IO.File]::GetAttributes($d) -band [IO.FileAttributes]::ReparsePoint)) { return 'no' }
+    }
+    if ((Test-OpenToOthers $Folder) -or (Test-SharedFolder $Folder $Name $Others $Places) -or @(Get-InstallerFolders $Folder $Places).Count) { return 'no' }
+    if (Test-HasDriver $Folder) { return 'driver' }
+    return ''
+}
+
+# What the uninstall entries of all programs but this one name, hidden ones too.
+function Get-OtherEntries([string]$Key) {
+    foreach ($root in @(Get-UninstallRoots)) {
+        foreach ($k in @(Get-ChildItem -LiteralPath $root.path -ErrorAction SilentlyContinue)) {
+            if (($root.path + '\' + $k.PSChildName) -eq $Key) { continue }
+            $e = @{}
+            foreach ($n in 'DisplayName', 'InstallLocation', 'DisplayIcon', 'UninstallString', 'QuietUninstallString') { $e[$n] = "$($k.GetValue($n))" }
+            $e
+        }
+    }
+}
+
+# A program's own uninstaller, still in its folder though its entry does not name it: a Chromium browser keeps one with each
+# version, Inno Setup one beside the program. $null when there is none, or others could change it.
+function Find-OwnUninstaller([string]$Folder) {
+    $r = $null
+    $versions = @(Get-ChildItem -LiteralPath ($Folder + '\Application') -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer -and $_.Name -match '^\d+(\.\d+){1,3}$' } | Sort-Object { [version]$_.Name } -Descending)
+    foreach ($v in $versions) {
+        $exe = $v.FullName + '\Installer\setup.exe'
+        if (-not $r -and [IO.File]::Exists($exe)) { $r = @{ exe = $exe; args = '--uninstall --force-uninstall --system-level' } }
+    }
+    $exe = $Folder + '\unins000.exe'
+    if (-not $r -and [IO.File]::Exists($exe) -and [IO.File]::Exists($Folder + '\unins000.dat')) { $r = @{ exe = $exe; args = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' } }
+    if ($r -and (Test-OpenToOthers $r.exe)) { return $null }
+    return $r
+}
+
+# Whether a folder is really gone, and not only closed to this app: the first one above it that is there can be looked into,
+# and is on a built-in drive (another one may only be unplugged).
+function Test-FolderGone([string]$Folder) {
+    try {
+        if ((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Folder))).DriveType -ne 'Fixed') { return $false }
+        for ($d = $Folder; $d; $d = [IO.Path]::GetDirectoryName($d)) {
+            if ([IO.Directory]::Exists($d)) { [void][IO.Directory]::GetFileSystemEntries($d); return ($d -ne $Folder) }
+        }
+    } catch {}
+    return $false
+}
+
+# How a program of the whole PC can go whose uninstaller is missing, or that Windows offers no Remove for. $null: like any
+# other program. Else how: 'named' with its uninstaller, which is there; 'own' with one found in its folder (exe, args);
+# 'folder' by hand; 'entry' only its entry is left; '' not at all, and lock says why. folders: what goes by hand. note: what
+# the list says about it.
+function Get-OtherRemoval($P, $E) {
+    # (The made-up programs of a test list are looked for only when it says they are real.)
+    if (-not $E -or $P.scope -ne 'machine' -or ($P.test -and -not $P.test.Real)) { return $null }
+    # Windows Installer and winget know their programs themselves.
+    if ((Get-Remover $E $true).kind -match '^(msi|winget)$' -or $E.WindowsInstaller -eq 1 -or "$($E.QuietUninstallString)" -match '(?i)msiexec') { return $null }
+    # The files its commands name, and the one they start when that is not there. A helper of Windows, such as rundll32,
+    # only runs what else is named.
+    $files = @(foreach ($line in $E.UninstallString, $E.QuietUninstallString) {
+        Get-NamedFiles "$line"
+        $c = Split-CommandLine "$line" $true
+        if ($c -and $c.exe -match '^([A-Z]:|\\)[\\/]' -and -not [IO.File]::Exists($c.exe)) { $c.exe }
+    })
+    $mine = @($files | Where-Object { -not (Test-Inside $_ @([Environment]::GetFolderPath('Windows'))) })
+    if ($mine.Count) { $files = $mine }
+    $there = @($files | Where-Object { [IO.File]::Exists($_) }).Count -gt 0
+    $missing = -not $there -and ($files.Count -gt 0 -or "$($E.UninstallString)$($E.QuietUninstallString)".Trim() -eq '')
+    if (-not $missing -and $E.NoRemove -ne 1) { return $null }
+    $r = @{ how = ''; exe = ''; args = ''; folders = @(); note = ''; lock = 'It has no uninstaller.' }
+    # Never what Windows, devices or other programs need, or what a work or school may want to stay.
+    if ((Test-ManagedPc) -or $P.name -match $KeepNames -or $P.name -match $NeededNames -or (Test-SystemPart "$($E.UninstallString)" "$($E.KeyName)")) { return $r }
+    if (("$($E.Publisher)" -match '(?i)^Microsoft\b' -or $P.name -match '(?i)^(Microsoft|Windows)\b') -and -not (Test-UpgradeTool $P.name)) { return $r }
+    $makers = 'Remove it with its maker''s own removal tool.'
+    if (Test-AntivirusProgram $P.name @(Get-AntivirusNames)) { $r.lock = $makers; return $r }
+    $own = Get-ProgramFolder $E $true
+    if (-not $missing) {
+        if ($own -and (Test-HasDriver $own)) { $r.lock = $makers }
+        elseif ($there) { $r.how = 'named'; $r.lock = ''; $r.note = 'Windows does not offer to remove it, but its uninstaller is there.' }
+        return $r
+    }
+    # Its folder, or where it was: gone when nothing it names is there any more. A browser's program is in its folder's
+    # Application.
+    $places = Get-RemovalPlaces
+    $was = @(Get-NamedFolders $E)
+    $gone = -not $own
+    if ($gone) {
+        $icon = [Environment]::ExpandEnvironmentVariables(("$($E.DisplayIcon)" -replace ',\s*-?\d+\s*$', '').Trim().Trim('"'))
+        if (-not $was.Count -or [IO.File]::Exists($icon) -or @($was | Where-Object { -not (Test-FolderGone $_) }).Count) { return $r }
+        $own = $was[0]
+    }
+    # (Its icon's folder can be a part of its uninstaller's.)
+    if (-not "$($E.InstallLocation)".Trim()) { foreach ($f in $was) { if (Test-Inside $own @($f)) { $own = $f } } }
+    $up = [IO.Path]::GetDirectoryName($own)
+    if ([IO.Path]::GetFileName($own) -eq 'Application' -and $places.programs -notcontains $up) { $own = $up }
+    $others = @(Get-OtherEntries $P.key)
+    $why = Get-FolderRefusal $own $P.name $others $places
+    if (-not $why) {
+        $r.folders = @($own)
+        # The same folder under the other Program Files: its updater often lives there.
+        foreach ($a in $places.programs) {
+            foreach ($b in $places.programs) {
+                if ($a -eq $b -or -not (Test-Inside $own @($a))) { continue }
+                $twin = $b + $own.Substring($a.Length)
+                $no = Get-FolderRefusal $twin $P.name $others $places
+                if ($no -eq 'driver') { $why = $no } elseif (-not $no) { $r.folders += $twin }
+            }
+        }
+    }
+    if ($why -eq 'driver') { $r.folders = @(); $r.lock = $makers; return $r }
+    if ($why -and -not $gone) { return $r }
+    $r.lock = ''
+    if (@($r.folders | Where-Object { [IO.Directory]::Exists($_) }).Count -eq 0) {
+        $r.how = 'entry'; $r.note = 'Only its name is left in the list of programs.'
+        return $r
+    }
+    $r.how = 'folder'; $r.note = 'It has no uninstaller, so Remove moves its folder to the Recycle Bin.'
+    $self = @($r.folders | ForEach-Object { Find-OwnUninstaller $_ } | Where-Object { $_ })[0]
+    if ($self) { $r.how = 'own'; $r.exe = $self.exe; $r.args = $self.args; $r.note = 'Its own uninstaller is still in its folder, so Remove uses that.' }
+    return $r
+}
+
+# ---- which entries are a program's: only what leads into its folders, and nowhere else. In doubt an entry stays.
+
+# Variables that mean the same place for everyone on this PC.
+$PcVariables = 'SystemRoot', 'windir', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC'
+
+# A text of the registry with its variables filled in, as far as they are known. $At is the key it is from: an account's own
+# variables count only in its own part, and Program Files not in the 32-bit part, where it can be either.
+function Expand-PlaceText([string]$Text, [string]$At) {
+    if ($Text.IndexOf('%') -lt 0) { return $Text }
+    $of = $(if ($At -match '(?i)^HKEY_USERS\\(S-1-[\d-]+)\\') { Get-ProfileFolder $Matches[1] } elseif ($At -match '(?i)^HKEY_CURRENT_USER\\') { [Environment]::GetFolderPath('UserProfile') })
+    return [regex]::Replace($Text, '%([A-Za-z_][\w()]*)%', {
+        param($m)
+        $n = $m.Groups[1].Value
+        $v = ''
+        if ($PcVariables -contains $n) { if ($At -notmatch '(?i)\\WOW6432Node\\' -or $n -notmatch '(?i)^(Common)?ProgramFiles$') { $v = [Environment]::GetEnvironmentVariable($n) } }
+        elseif ($of) { $v = switch ($n) { 'USERPROFILE' { $of } 'APPDATA' { $of + '\AppData\Roaming' } 'LOCALAPPDATA' { $of + '\AppData\Local' } } }
+        if ($v) { $v } else { $m.Value }
+    })
+}
+
+# The places on a drive or the network that such a text names, each up to its closing quote, the next sign no file name can
+# have or the next place. '?' for one that cannot be told: an unknown variable, a way back up (..), a short name (PROGRA~1) of something that is
+# gone, a path as Linux writes it.
+$PlaceStarts = '(?i)(?<![a-z0-9])[a-z]:[\\/]|(?<![^\s"''=,;(@])\\\\(?![\\.?])|(?<odd>%[a-z_][\w()]+%|\\Device\\|(?<!\w)~[\\/]|(?<![\w:/.~\\-])/([\w.~-]+/)+)'
+function Get-NamedPlaces([string]$Text, [string]$At) {
+    $t = Expand-PlaceText $Text $At
+    for ($m = [regex]::Match($t, $PlaceStarts); $m.Success; $m = $next) {
+        $next = $m.NextMatch()
+        if ($m.Groups['odd'].Success) { '?'; continue }
+        $p = [regex]::Split($t.Substring($m.Index, $(if ($next.Success) { $next.Index } else { $t.Length }) - $m.Index), '["<>|?*\x00-\x1f]')[0]
+        if ($m.Index -gt 0 -and $t[$m.Index - 1] -eq "'") { $p = $p.Split("'")[0] }
+        # (A list: C:\One;C:\Two.)
+        $p = [regex]::Split($p, ';(?=\s*(?:$|[A-Za-z]:[\\/]|%|\\\\))')[0]
+        $p = $(if ($p.StartsWith('\\')) { '\' }) + [regex]::Replace($p.Replace('/', '\'), '\\{2,}', '\').TrimEnd(' ')
+        if ($p -match '\\\.{1,2}(\\|$)') { '?'; continue }
+        if ($p -match '^[A-Za-z]:\\.*~\d') {
+            $at = $p.Substring(0, 3)
+            foreach ($part in $p.Substring(3).Split('\')) {
+                if ($part -notmatch '~\d') { $at = $at.TrimEnd('\') + '\' + $part; continue }
+                try { $is = @(if (Test-LocalFolder $at) { [IO.Directory]::GetFileSystemEntries($at, $part) }) } catch { $is = @() }
+                if ($is.Count -ne 1) { $at = '?'; break }
+                $at = $is[0]
+            }
+            $p = $at
+        }
+        $p
+    }
+}
+
+# Where a text leads: 1 into these folders, 2 elsewhere, 3 both, 0 nowhere (or only to what is Windows' own).
+function Get-TextLeads([string]$Text, $Folders, [string]$At) {
+    $r = 0
+    foreach ($p in @(Get-NamedPlaces $Text $At)) {
+        if (Test-Inside $p $Folders) { $r = $r -bor 1 } elseif (-not (Test-Inside $p @("$env:SystemRoot"))) { $r = $r -bor 2 }
+    }
+    return $r
+}
+
+# The same for a command, when what it starts is in these folders, else 0. Some of Windows' own programs only start what they
+# are given.
+$Starters = '(?i)^(rundll32|regsvr32|wscript|cscript|mshta|cmd|powershell|explorer)\.exe$'
+function Get-LineLeads([string]$Line, $Folders, [string]$At) {
+    $leads = Get-TextLeads $Line $Folders $At
+    if (-not ($leads -band 1)) { return 0 }
+    try {
+        $c = Split-CommandLine (Expand-PlaceText $Line $At) $false
+        if (-not $c) { return 0 }
+        if ((Get-TextLeads $c.exe $Folders $At) -eq 1) { return $leads }
+        # (Not more than one thing.)
+        if ((Test-Inside $c.exe @("$env:SystemRoot")) -and [IO.Path]::GetFileName($c.exe) -match $Starters -and $c.args -notmatch '[&|;<>^\r\n]') { return $leads }
+    } catch {}
+    return 0
+}
+
+# The file that a command starts, when that is certain: written with its ending, and there, on a drive of this PC. Never another
+# one with a similar name. For those programs of Windows it is the first file they are given.
+function Find-StartedFile([string]$Line, [string]$At) {
+    $t = Expand-PlaceText $Line $At
+    $c = Split-CommandLine $t $false
+    if (-not $c) { return }
+    $file = $c.exe
+    if ((Test-Inside $file @("$env:SystemRoot")) -and [IO.Path]::GetFileName($file) -match $Starters) {
+        $m = [regex]::Match($c.args, '(?i)"([a-z]:[\\/][^"]+)"|(?<!\S)([a-z]:[\\/][^\s",]+)')
+        $file = $m.Groups[1].Value + $m.Groups[2].Value
+    # (Without quotes, and more of a path behind it: it cannot be told where its name ends.)
+    } elseif (-not $t.TrimStart().StartsWith('"') -and $c.args -match '\\') { return }
+    $file = @(Get-NamedPlaces ('"' + $file + '"') $At)
+    if ($file.Count -ne 1 -or $file[0] -notmatch '^[A-Za-z]:\\.*[^\\]\.[A-Za-z0-9]{2,4}$') { return }
+    try { if ((Test-LocalFolder ([IO.Path]::GetDirectoryName($file[0]))) -and -not ([int][IO.File]::GetAttributes($file[0]) -band 0x410)) { return $file[0] } } catch {}
+}
+
+# Whether a key is really where its name says, and not where a link leads.
+function Test-TrueKey($Key) {
+    $name = $Key.Name.TrimEnd('\') -replace '^HKEY_LOCAL_MACHINE\\', '\REGISTRY\MACHINE\' -replace '^HKEY_USERS\\', '\REGISTRY\USER\' -replace '^HKEY_CURRENT_USER\\', ('\REGISTRY\USER\' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + '\')
+    return (([QacCore.Exact]::KeyName($Key.Handle) -replace '(?i)^(\\REGISTRY\\MACHINE\\SYSTEM\\)ControlSet\d+\\', '$1CurrentControlSet\') -eq $name)
+}
+
+# Where a key leads with all in it, the names of its values too. Something in it that cannot be read or saved, or a link to
+# another part of the registry, counts as elsewhere.
+function Get-KeyLeads($Key, $Folders) {
+    try {
+        if (-not (Test-TrueKey $Key)) { return 3 }
+        $r = 0
+        foreach ($n in $Key.GetValueNames()) {
+            $kind = "$($Key.GetValueKind($n))"
+            if ('String', 'ExpandString', 'MultiString', 'DWord', 'QWord', 'Binary', 'None' -notcontains $kind -or $n -match '[\r\n\0]') { return 3 }
+            $r = $r -bor (Get-TextLeads $n $Folders $Key.Name)
+            $v = $Key.GetValue($n, $null, 'DoNotExpandEnvironmentNames')
+            if ($kind -like '*String') { foreach ($x in $v) { $r = $r -bor (Get-TextLeads "$x" $Folders $Key.Name) } }
+            # (A path in other data counts only when it leads elsewhere.)
+            if ($kind -eq 'Binary') {
+                foreach ($x in [Text.Encoding]::Unicode.GetString($v), [Text.Encoding]::GetEncoding(28591).GetString($v)) {
+                    foreach ($m in [regex]::Matches($x, '(?<![A-Za-z0-9])[A-Za-z]:\\[\w ][^"<>|?*\x00-\x1f]+')) { $r = $r -bor ((Get-TextLeads $m.Value $Folders '') -band 2) }
+                }
+            }
+        }
+        foreach ($n in $Key.GetSubKeyNames()) {
+            $k = $Key.OpenSubKey($n)
+            if (-not $k) { return 3 }
+            try { $r = $r -bor (Get-KeyLeads $k $Folders) } finally { $k.Dispose() }
+        }
+        return $r
+    } catch { return 3 }
+}
+
+# Windows' own names for kinds of files and addresses, the parts of the registry that are not one maker's, and the parts of a
+# program's own key where other programs register themselves.
+$WindowsClasses = '(?i)^(\W.*|\w+file|https?|ftp|mailto|folder|directory|drive|unknown)$'
+$SharedKeys = '(?i)^(Classes|Clients|Microsoft.*|ODBC|Policies|RegisteredApplications|Windows.*|WOW6432Node)$'
+$SharedParts = '(?i)^\[.*\\([\w ]*Extensions?|NativeMessagingHosts|Plug-?ins?|Add-?(ins?|ons?)|Components?|Modules?|Providers?|Hosts?)(\\.*)?\]$'
+
+# All that starts with Windows or at a sign-in: services, tasks, the Run lists, what runs when an account first signs in, the
+# Startup folders. lines: the commands it runs. also: what else must not lead elsewhere. at: the key it is from. path: its
+# key or file; value: which value of that key; whole: all of the key counts.
+function Get-StartEntries($Places) {
+    foreach ($s in @(if ($Places.services) { Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue })) {
+        # (One that only keeps another program running names that in its key.)
+        @{ kind = 'service'; name = "$($s.DisplayName)"; item = $s; lines = @("$($s.PathName)"); path = $Places.services + '\' + $s.Name; whole = $true }
+    }
+    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+        if ($Places.sid) {
+            $who = "$($t.Principal.UserId)"
+            try { if ($who -notmatch '^S-1-') { $who = (New-Object Security.Principal.NTAccount($who)).Translate([Security.Principal.SecurityIdentifier]).Value } } catch { continue }
+            if ($who -ne $Places.sid) { continue }
+        }
+        # (All it does, not only a part: one that starts no program has an empty line.)
+        $does = @($t.Actions)
+        @{ kind = 'task'; name = "$($t.TaskName)"; item = $t; lines = @($does | ForEach-Object { if ($_.Execute) { '"' + "$($_.Execute)".Trim().Trim('"') + '" ' + $_.Arguments } else { '' } }); also = @($does | ForEach-Object { "$($_.WorkingDirectory)" }) }
+    }
+    $win = '\Microsoft\Windows\CurrentVersion\'
+    $both = @(if ($Places.registry) { $Places.registry; $Places.registry + '\WOW6432Node' })
+    foreach ($part in $both + @($Places.users)) {
+        foreach ($sub in 'Run', 'RunOnce') {
+            $k = Get-Item -LiteralPath ($part + $win + $sub) -ErrorAction SilentlyContinue
+            if (-not $k -or -not (Test-TrueKey $k)) { continue }
+            foreach ($n in $k.GetValueNames()) { @{ kind = 'value'; name = $n; path = $k.PSPath; value = $n; at = $k.Name; lines = @("$($k.GetValue($n, $null, 'DoNotExpandEnvironmentNames'))") } }
+        }
+    }
+    foreach ($part in $both) {
+        foreach ($k in @(Get-ChildItem -LiteralPath ($part + '\Microsoft\Active Setup\Installed Components') -ErrorAction SilentlyContinue)) {
+            @{ kind = 'key'; name = $k.PSChildName; path = $k.PSPath; at = $k.Name; lines = @("$($k.GetValue('StubPath', $null, 'DoNotExpandEnvironmentNames'))"); whole = $true }
+        }
+    }
+    Get-ShortcutEntries $Places.starts
+}
+
+# ($Deep: in the folders below as well. Windows starts only what is in a Startup folder itself.)
+function Get-ShortcutEntries($Places, [switch]$Deep) {
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($f in @(foreach ($p in $Places) { if ($p -and (Test-LocalFolder $p)) { Get-ChildItem -LiteralPath $p -Filter '*.lnk' -Recurse:$Deep -ErrorAction SilentlyContinue | Where-Object { -not ([int]$_.Attributes -band 0x400) } | ForEach-Object { $_.FullName } } }) | Select-Object -Unique) {
+        try { $s = $shell.CreateShortcut($f); @{ kind = 'shortcut'; name = [IO.Path]::GetFileNameWithoutExtension($f); path = $f; lines = @('"' + $s.TargetPath + '" ' + $s.Arguments); also = @("$($s.IconLocation)") } } catch {}
+    }
+}
+
+# Where such an entry leads: 0 when what it starts is not in these folders, else as Get-TextLeads.
+function Get-EntryLeads($Entry, $Folders) {
+    $r = 0
+    foreach ($line in $Entry.lines) { $one = Get-LineLeads $line $Folders $Entry.at; $r = $r -bor $(if ($one) { $one } else { 2 }) }
+    if (-not ($r -band 1)) { return 0 }
+    foreach ($x in $Entry.also) { $r = $r -bor ((Get-TextLeads $x $Folders '') -band 2) }
+    if ($Entry.whole) { $k = Get-Item -LiteralPath $Entry.path -ErrorAction SilentlyContinue; $r = $r -bor $(if ($k) { Get-KeyLeads $k $Folders } else { 2 }) }
+    return $r
+}
+
+# What outside its folders is only this program's: what starts it, its shortcuts for all accounts, its firewall rules, what
+# registers it as a browser, for kinds of files or by its file's name, and its own key (named as its folder is below Program
+# Files, Maker\Program). Each leads into its folders by itself. When it also leads elsewhere it is not only this program's:
+# then it is marked leave.
+function Get-ProgramTraces($Folders, $Places, [string]$Name) {
+    $found = {
+        param([string]$Kind, [string]$Shown, [int]$Leads, $Where)
+        if (-not ($Leads -band 1)) { return }
+        # (PowerShell would read a / in the name of a key as the start of another one.)
+        $t = @{ kind = $Kind; name = $Shown; leave = ($Leads -ne 1 -or "$($Where.path)" -match '^(.*::)?HKEY_.*/') }
+        foreach ($n in $Where.Keys) { $t[$n] = $Where[$n] }
+        $t
+    }
+    # A whole key, when what it starts ($Line) is in these folders.
+    $whole = {
+        param([string]$Shown, $Key, $Line)
+        $leads = Get-LineLeads "$Line" $Folders $Key.Name
+        if ($leads -band 1) { & $found 'key' $Shown ($leads -bor (Get-KeyLeads $Key $Folders)) @{ path = 'Registry::' + $Key.Name } }
+    }
+    $opens = { param($Key) $k = $Key.OpenSubKey('shell\open\command'); if ($k) { try { $k.GetValue('', $null, 'DoNotExpandEnvironmentNames') } finally { $k.Dispose() } } }
+    $links = @(Get-StartEntries $Places)
+    $seen = @($links | Where-Object { $_.kind -eq 'shortcut' } | ForEach-Object { $_.path })
+    foreach ($s in $links + @(Get-ShortcutEntries $Places.links -Deep | Where-Object { $seen -notcontains $_.path })) {
+        $leads = Get-EntryLeads $s $Folders
+        if ($leads -band 1) { $s.leave = ($leads -ne 1 -or ($s.kind -eq 'key' -and $s.name.Contains('/'))); $s }
+    }
+    $both = $Places.registry, ($Places.registry + '\WOW6432Node')
+    $rules = Get-Item -LiteralPath ($Places.services + '\SharedAccess\Parameters\FirewallPolicy\FirewallRules') -ErrorAction SilentlyContinue
+    foreach ($n in $(if ($rules) { $rules.GetValueNames() })) {
+        $x = "$($rules.GetValue($n))"
+        if ($x -notmatch '(?i)\|App=([^|]+)\|') { continue }
+        $exe = @(Get-NamedPlaces $Matches[1] '')[0]
+        $leads = Get-TextLeads $Matches[1] $Folders ''
+        if (-not ($leads -band 1)) { continue }
+        # A person can make a rule for it that is meant for something else: its own has its name, or the one Windows gives it.
+        $shown = $(if ($x -match '(?i)\|Name=([^|]+)\|') { $Matches[1] } else { $n })
+        $says = $shown + ' ' + $(if ($x -match '(?i)\|EmbedCtxt=([^|]+)\|') { $Matches[1] })
+        $names = @([IO.Path]::GetFileName($exe), [IO.Path]::GetFileNameWithoutExtension($exe)) + @(try { [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileDescription } catch {})
+        if (-not ($names -contains $shown -or (Test-NameIn $Name $says) -or ($shown -like '@*' -and (Get-TextLeads $shown $Folders '') -eq 1))) { $leads = 3 }
+        & $found 'firewall rule' $shown $leads @{ path = $rules.PSPath; value = $n }
+    }
+    # Its own keys, and which keys go.
+    $goes = @()
+    foreach ($o in @(foreach ($f in $Folders) { foreach ($p in $Places.programs) { if (Test-Inside $f @($p)) { $f.Substring($p.TrimEnd('\').Length + 1) } } }) | Select-Object -Unique) {
+        # (Never one with a single name: that can be a maker's, for all its programs.)
+        if ($o -notmatch '\\' -or $o.Split('\')[0] -match $SharedKeys) { continue }
+        foreach ($part in $both) {
+            $k = Get-Item -LiteralPath ($part + '\' + $o) -ErrorAction SilentlyContinue
+            if (-not $k) { continue }
+            $leads = Get-KeyLeads $k $Folders
+            if ($leads -eq 1 -and @(Get-RegLines $k | Where-Object { $_ -match $SharedParts }).Count) { $leads = 3 }
+            $t = & $found 'key' $o $leads @{ path = 'Registry::' + $k.Name }
+            if ($t) { $t; if (-not $t.leave) { $goes += $k.Name + '\' } }
+        }
+    }
+    foreach ($k in @(Get-ChildItem -LiteralPath ($Places.registry + '\Clients\StartMenuInternet') -ErrorAction SilentlyContinue)) {
+        $t = & $whole $k.PSChildName $k (& $opens $k)
+        if ($t) { $t; if (-not $t.leave) { $goes += $k.Name + '\' } }
+    }
+    # What it said it can open: it is registered under its name, with a class of its own for each kind of file and address.
+    # its: 1 a class that goes, 2 one that stays, 0 there is none. (Not with Get-Item: that takes long among the thousands.)
+    $classes = Get-Item -LiteralPath ($Places.registry + '\Classes') -ErrorAction SilentlyContinue
+    $known = Get-Item -LiteralPath ($Places.registry + '\RegisteredApplications') -ErrorAction SilentlyContinue
+    $its = @{}
+    $done = @{}
+    foreach ($n in $(if ($known -and $classes) { $known.GetValueNames() })) {
+        $to = "$($known.GetValue($n))".Trim('\')
+        if ($to -notmatch '(?i)^SOFTWARE\\(.+)$') { continue }
+        $can = $Places.registry + '\' + $Matches[1]
+        $mine = @(); $stays = 0
+        foreach ($part in 'FileAssociations', 'URLAssociations') {
+            $k = Get-Item -LiteralPath ($can + '\' + $part) -ErrorAction SilentlyContinue
+            foreach ($what in $(if ($k) { $k.GetValueNames() })) {
+                $class = "$($k.GetValue($what))"
+                if ($class -match $WindowsClasses -or ($class + $what) -match '[\\/]') { continue }
+                if (-not $its.ContainsKey($class)) {
+                    $its[$class] = 2
+                    try {
+                        $c = $classes.OpenSubKey($class)
+                        if (-not $c) { $its[$class] = 0 }
+                        else { try { $t = & $whole $class $c (& $opens $c); if ($t) { $t; if (-not $t.leave) { $its[$class] = 1 } } } finally { $c.Dispose() } }
+                    } catch {}
+                }
+                if ($its[$class] -eq 1) { $mine += , @($class, $what) } elseif ($its[$class] -eq 2) { $stays++ }
+            }
+        }
+        $k = Get-Item -LiteralPath $can -ErrorAction SilentlyContinue
+        $leads = 0
+        if ($k -and @($goes | Where-Object { ($k.Name + '\').StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count) { $leads = 1 }
+        elseif ($mine.Count) { $leads = $(if ($stays -or -not $k -or ((Get-KeyLeads $k $Folders) -band 2)) { 3 } else { 1 }) }
+        & $found 'value' $n $leads @{ path = $known.PSPath; value = $n }
+        foreach ($m in $mine) {
+            $with = $m[1] + '\OpenWithProgids'
+            if ($done[$with + '\' + $m[0]]) { continue }
+            $done[$with + '\' + $m[0]] = $true
+            $k = $classes.OpenSubKey($with)
+            if ($k) { try { if ($k.GetValueNames() -contains $m[0] -and (Test-TrueKey $k)) { & $found 'value' ($m[1] + ' ' + $m[0]) 1 @{ path = 'Registry::' + $k.Name; value = $m[0] } } } finally { $k.Dispose() } }
+        }
+    }
+    $apps = $(if ($classes) { $classes.OpenSubKey('Applications') })
+    foreach ($n in $(if ($apps) { $apps.GetSubKeyNames() })) { try { $k = $apps.OpenSubKey($n); if ($k) { & $whole $n $k (& $opens $k) } } catch {} finally { if ($k) { $k.Dispose() } } }
+    foreach ($k in @(Get-ChildItem -LiteralPath ($Places.registry + '\Microsoft\Windows\CurrentVersion\App Paths') -ErrorAction SilentlyContinue)) { & $whole $k.PSChildName $k $k.GetValue('', $null, 'DoNotExpandEnvironmentNames') }
+}
+
+# ---- a copy first: what is taken out of the registry can be put back
+
+function Format-RegHex([int]$Type, $Bytes) {
+    $s = [BitConverter]::ToString([byte[]]@($Bytes)).ToLowerInvariant().Replace('-', ',')
+    return $(if ($Type -eq 3) { 'hex:' } else { 'hex({0:x}):' -f $Type }) + ($s -replace '((?:..,){25})(?=.)', "`$1\`r`n  ")
+}
+
+# A key of the registry with all in it, or only one of its values, as lines of a .reg file. Throws when a value cannot be
+# written down.
+function Get-RegLines($Key, $Only = $null) {
+    ''
+    '[' + $Key.Name + ']'
+    $utf = [Text.Encoding]::Unicode
+    foreach ($n in $(if ($null -ne $Only) { @($Only) } else { $Key.GetValueNames() })) {
+        $v = $Key.GetValue($n, $null, 'DoNotExpandEnvironmentNames')
+        $kind = $Key.GetValueKind($n)
+        if ($null -eq $v -or $n -match '[\r\n\0]') { throw ('The value "' + $n + '" of ' + $Key.Name + ' cannot be saved.') }
+        $text = switch ("$kind") {
+            'String' { if ("$v" -match '[\x00-\x1f]') { Format-RegHex 1 $utf.GetBytes("$v" + [char]0) } else { '"' + "$v".Replace('\', '\\').Replace('"', '\"') + '"' } }
+            'ExpandString' { Format-RegHex 2 $utf.GetBytes("$v" + [char]0) }
+            'MultiString' { Format-RegHex 7 $utf.GetBytes((@($v | ForEach-Object { $_ + [char]0 }) -join '') + [char]0) }
+            # (Some programs save a number in the wrong size.)
+            'DWord' { if ($v -is [int]) { 'dword:{0:x8}' -f $v } else { Format-RegHex 4 $(if ($v -is [long]) { [BitConverter]::GetBytes($v) } else { $v }) } }
+            'QWord' { Format-RegHex 11 $(if ($v -is [long]) { [BitConverter]::GetBytes($v) } else { $v }) }
+            'Binary' { Format-RegHex 3 $v }
+            'None' { Format-RegHex 0 $v }
+            default { throw ('The value "' + $n + '" of ' + $Key.Name + ' cannot be saved.') }
+        }
+        $(if ($n) { '"' + $n.Replace('\', '\\').Replace('"', '\"') + '"' } else { '@' }) + '=' + $text
+    }
+    if ($null -ne $Only) { return }
+    foreach ($n in $Key.GetSubKeyNames()) {
+        $k = $null
+        try { $k = $Key.OpenSubKey($n) } catch {}
+        if (-not $k) { '; (' + $Key.Name + '\' + $n + ' could not be read)'; continue }
+        try { Get-RegLines $k } finally { $k.Dispose() }
+    }
+}
+
+# What a trace holds now, in the way it is saved: lines of a .reg file, a task as Windows writes it down, a shortcut's bytes.
+function Get-TraceText($Trace) {
+    switch ($Trace.kind) {
+        'task' { return "$(Export-ScheduledTask -TaskName $Trace.item.TaskName -TaskPath $Trace.item.TaskPath -ErrorAction Stop)" }
+        'shortcut' { return [Convert]::ToBase64String([QacCore.Exact]::Read($Trace.path)) }
+        default { return (@(Get-RegLines (Get-Item -LiteralPath $Trace.path -ErrorAction Stop) $Trace.value) -join "`r`n") }
+    }
+}
+
+# Whether it is still there, as it was read (was). A service writes into its own key: what it runs must be the same.
+function Test-SameTrace($Trace) {
+    try {
+        if ($Trace.kind -ne 'service') { return ((Get-TraceText $Trace) -ceq $Trace.was) }
+        $k = Get-Item -LiteralPath $Trace.path -ErrorAction Stop
+        # (DeleteFlag: it is deleted already, and goes at the next restart.)
+        return ($null -eq $k.GetValue('DeleteFlag') -and $Trace.was.Contains(@(Get-RegLines $k 'ImagePath')[-1]))
+    } catch { return $false }
+}
+
+# Saves what is taken out for a program (its traces, its uninstall entry among them) in the folder "removed" of the app's data: a
+# .reg file, which Registry Editor puts back (File, Import), its tasks as Task Scheduler saves them, and its shortcuts. Each
+# file is read again to see that it is all there. Returns that folder, or '' when nothing of the registry or a task was saved.
+# Throws when it cannot be saved.
+function Save-RemovedCopy($Traces, [string]$Name) {
+    foreach ($t in $Traces) { if ($null -eq $t.was) { $t.was = Get-TraceText $t } }
+    if (@($Traces).Count -eq 0) { return '' }
+    $data = $global:QacCoreUpd.DataDir
+    if (-not $data) { throw 'There is no folder to save it in.' }
+    $dir = [IO.Path]::Combine($data, 'removed')
+    [void][IO.Directory]::CreateDirectory($dir)
+    $safe = { param($Text) $s = ("$Text" -replace '[^\p{L}\p{Nd} ._()-]', '_').Trim(); $s.Substring(0, [Math]::Min($s.Length, 80)) }
+    $text = { param([string]$Text) , [byte[]]([Text.Encoding]::Unicode.GetPreamble() + [Text.Encoding]::Unicode.GetBytes($Text)) }
+    # (Never over another copy: two tasks can have the same name, and two programs can go in the same second.)
+    $write = {
+        param([string]$To, [string]$End, [byte[]]$Bytes)
+        $free = $To + $End
+        for ($i = 2; [IO.File]::Exists($free); $i++) { $free = $To + ' (' + $i + ')' + $End }
+        $f = [IO.File]::Open($free, 'CreateNew', 'Write', 'None')
+        try { $f.Write($Bytes, 0, $Bytes.Length); $f.Flush($true) } finally { $f.Dispose() }
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($free)) -cne [Convert]::ToBase64String($Bytes)) { throw ('It cannot be read back: ' + $free) }
+    }
+    $file = $dir + '\' + (Format-Stamp (Get-Date) 'yyyy-MM-dd HHmmss') + ' ' + (& $safe $Name)
+    foreach ($t in $Traces) {
+        if ($t.kind -eq 'task') { & $write ($file + ', task ' + (& $safe $t.name)) '.xml' (& $text $t.was) }
+        if ($t.kind -eq 'shortcut') { & $write ($file + ', shortcut ' + (& $safe $t.name)) '.lnk' ([Convert]::FromBase64String($t.was)) }
+    }
+    $lines = @($Traces | Where-Object { 'task', 'shortcut' -notcontains $_.kind } | ForEach-Object { $_.was })
+    if ($lines.Count) { & $write $file '.reg' (& $text (((@('Windows Registry Editor Version 5.00') + $lines) -join "`r`n") + "`r`n")) }
+    Write-UpdLog ('Saved a copy of what is taken out: ' + $file)
+    return $(if ($lines.Count -or @($Traces | Where-Object { $_.kind -eq 'task' }).Count) { $dir } else { '' })
+}
+
+# Deletes a trace, when it is still just what was saved.
+function Remove-ProgramTrace($Trace) {
+    if (-not (Test-SameTrace $Trace)) { throw 'It has changed.' }
+    switch ($Trace.kind) {
+        # (16: it goes at the next restart.)
+        'service' { $code = (Invoke-CimMethod -InputObject $Trace.item -MethodName Delete -ErrorAction Stop).ReturnValue; if ($code -ne 0 -and $code -ne 16) { throw ('Windows answered ' + $code) } }
+        'task' { Unregister-ScheduledTask -InputObject $Trace.item -Confirm:$false -ErrorAction Stop }
+        # (By their exact names: these commands read [ ] * ? in one as a pattern.)
+        'firewall rule' { Remove-NetFirewallRule -Name ([WildcardPattern]::Escape($Trace.value)) -ErrorAction Stop }
+        'value' { $k = (Get-Item -LiteralPath $Trace.path -ErrorAction Stop).OpenSubKey('', $true); try { $k.DeleteValue($Trace.value) } finally { $k.Dispose() } }
+        'key' {
+            if (Test-KeyOpenToOthers (Get-Item -LiteralPath $Trace.path -ErrorAction Stop)) { throw 'Others can change it.' }
+            Remove-Item -LiteralPath $Trace.path -Recurse -Force -ErrorAction Stop
+        }
+        'shortcut' { [QacCore.Exact]::Delete($Trace.path, [Convert]::FromBase64String($Trace.was)) }
+    }
+}
+
+# Whether it went by itself meanwhile.
+function Test-TraceGone($Trace) {
+    try {
+        if ($Trace.kind -eq 'shortcut') { return (-not [IO.File]::Exists($Trace.path)) }
+        if ($Trace.kind -eq 'task') { return (@(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskName -eq $Trace.item.TaskName -and $_.TaskPath -eq $Trace.item.TaskPath }).Count -eq 0) }
+        $k = Get-Item -LiteralPath $Trace.path -ErrorAction SilentlyContinue
+        return (-not $k -or ($null -ne $Trace.value -and $k.GetValueNames() -notcontains $Trace.value) -or ($Trace.kind -eq 'service' -and $null -ne $k.GetValue('DeleteFlag')))
+    } catch { return $false }
+}
+
+# Deletes these traces, each by itself. Returns the names of those that stayed.
+function Remove-ProgramTraces($Traces) {
+    foreach ($t in $Traces) {
+        if (Test-TraceGone $t) { continue }
+        try { [void](Remove-ProgramTrace $t); Write-UpdLog ('Deleted its ' + $t.kind + ' "' + $t.name + '"') }
+        catch { $t.name; Write-UpdLog ('Its ' + $t.kind + ' "' + $t.name + '" could not be deleted: ' + $_.Exception.Message) }
+    }
+}
+
+function Stop-ProgramServices($Traces) {
+    foreach ($t in $Traces) {
+        if ($t.kind -ne 'service' -or $t.item.State -eq 'Stopped') { continue }
+        Write-UpdLog ('Stopping its service "' + $t.name + '"')
+        try { [void](Invoke-CimMethod -InputObject $t.item -MethodName StopService -ErrorAction Stop) } catch {}
+    }
+}
+
+# Ends what still runs from these folders: helpers in the background, and services, which get a moment to stop by themselves.
+function Stop-FolderPrograms($Folders) {
+    for ($i = 0; $i -lt 15; $i++) {
+        $on = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, Name, ExecutablePath -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ProcessId -ne $PID -and (Test-Inside $_.ExecutablePath $Folders) })
+        if ($on.Count -eq 0) { return }
+        if ($i -ge 3) { foreach ($x in $on) { Write-UpdLog ('Ending ' + $x.Name); try { Stop-Process -Id $x.ProcessId -Force -ErrorAction Stop } catch {} } }
+        Start-Sleep -Milliseconds 700
+    }
+}
+
+# Takes a program away by hand ($Folders from Get-OtherRemoval, $Key its uninstall entry). First a copy is saved of what goes
+# from the registry. Its services are stopped and its folders go to the Recycle Bin; only when they are gone is what led to
+# them deleted, and its entry last. So if that cannot be done, the program is as it was after a restart. Returns
+# @{ ok; moved; text; copy }: how many folders went to the Recycle Bin, what stopped it or stayed behind, and where the copy is.
+function Remove-ProgramByHand($Folders, [string]$Key, $Places, [string]$Name) {
+    $r = @{ ok = $false; moved = 0; text = ''; copy = '' }
+    $entry = $null
+    try {
+        $all = @(if (@($Folders).Count) { Get-ProgramTraces $Folders $Places $Name })
+        $traces = @($all | Where-Object { -not $_.leave })
+        if (Test-Path -LiteralPath $Key) { $entry = @{ kind = 'key'; name = $Name; path = $Key } }
+        $r.copy = Save-RemovedCopy (@($traces) + @($entry | Where-Object { $_ })) $Name
+    } catch {
+        Write-UpdLog ('A copy could not be saved: ' + $_.Exception.Message)
+        $r.text = 'A copy of its registry entries could not be saved first, so it was left as it is.'
+        return $r
+    }
+    foreach ($t in $all) { if ($t.leave) { Write-UpdLog ('Left alone, because it also leads elsewhere: the ' + $t.kind + ' "' + $t.name + '"') } }
+    if (@($Folders).Count) {
+        Stop-ProgramServices $all
+        Stop-FolderPrograms $Folders
+    }
+    foreach ($f in $Folders) {
+        for ($i = 0; [IO.Directory]::Exists($f); $i++) {
+            if ($i -ge 4) { $r.text = 'Something in its folder is still in use. Restart this PC, then remove it again.'; return $r }
+            if ($i) { Start-Sleep -Seconds 2 }
+            $said = [QacCore.Bin]::Send($f)
+            Write-UpdLog ('To the Recycle Bin: "' + $f + '": ' + $said)
+            if ($said -eq 'full') { $r.text = 'The Recycle Bin on this PC cannot take its folder, so it was left as it is.'; return $r }
+            if ($said -eq 'kept') { $r.moved++ }
+        }
+    }
+    $stayed = @(Remove-ProgramTraces $traces)
+    if ($entry) {
+        try { Remove-ProgramTrace $entry; Write-UpdLog ('Deleted its uninstall entry ' + $Key) }
+        catch { Write-UpdLog ('Its uninstall entry could not be deleted: ' + $_.Exception.Message); $r.text = 'Its files are gone, but its name could not be taken out of the list of programs.'; return $r }
+    }
+    $r.ok = $true
+    if ($stayed.Count) { $r.text = 'What could not be removed: ' + (($stayed | Select-Object -Unique) -join ', ') + '.' }
+    return $r
+}
+
+# ---- after any uninstaller: what still starts the program with Windows
+
+# Before a program's own uninstaller runs ($E: its uninstall entry): what starts it with Windows or at a sign-in. That is what
+# starts something in its folders (folders: where programs are put, and no other program uses them). Many programs do not say
+# where they are, or are in a folder that a person uses for other things as well: so also what starts a file elsewhere that
+# is this program's by its name (file). It counts only when the uninstaller deletes that file. For a program of one account,
+# only that account's own.
+function Get-ProgramStarts($P, $E) {
+    $r = @{ folders = @(); places = $null; found = @() }
+    try {
+        $r.places = Get-RemovalPlaces $(if ($P.scope -eq 'user') { $(if ($P.sid) { $P.sid } else { $global:QacCoreUpd.MySid }) } else { '' })
+        $others = @(Get-OtherEntries $P.key)
+        $words = @(Get-OwnWords $P.name $others)
+        $homes = @(if ($r.places.sid) { "$(Get-ProfileFolder $r.places.sid)\AppData" } else { @($r.places.programs) + "$env:ProgramData" })
+        foreach ($f in @(Get-NamedFolders $E @(Get-ShortcutFolders $E $true))) {
+            # (A part of it, such as Application or bin: its own folder is the one above.)
+            if ([IO.Path]::GetFileName($f) -match $PartFolders) { foreach ($up in @(Get-NamedFolders @{ InstallLocation = [IO.Path]::GetDirectoryName($f) })) { $f = $up } }
+            if ($r.folders -contains $f -or -not (Test-Inside $f $homes)) { continue }
+            if (-not (Test-SharedFolder $f $P.name $others $r.places)) { $r.folders += $f }
+        }
+        foreach ($s in @(Get-StartEntries $r.places)) {
+            if (-not ((Get-TextLeads ($s.lines -join ' ') @() $s.at) -band 2)) { continue }
+            try {
+                $leads = Get-EntryLeads $s $r.folders
+                if (-not $leads) {
+                    # (Not when it does more than one thing.)
+                    $s.file = $(if (@($s.lines).Count -eq 1) { Find-StartedFile $s.lines[0] $s.at })
+                    if (-not $s.file -or (Test-Inside $s.file @("$env:SystemRoot")) -or -not (Test-OwnFile $s.file ([Diagnostics.FileVersionInfo]::GetVersionInfo($s.file)) $words $s.name $r.places)) { continue }
+                    $leads = Get-EntryLeads $s @([IO.Path]::GetDirectoryName($s.file))
+                }
+                if ($leads -eq 1) { $s.was = Get-TraceText $s; $r.found += $s }
+                elseif (-not $s.file) { Write-UpdLog ('Left alone, because it also leads elsewhere: the ' + $s.kind + ' "' + $s.name + '"') }
+            } catch { Write-UpdLog ('The ' + $s.kind + ' "' + $s.name + '" could not be read: ' + $_.Exception.Message) }
+        }
+    } catch { Write-UpdLog ('What starts it with Windows could not be read: ' + $_.Exception.Message); $r.found = @() }
+    return $r
+}
+
+# After its uninstaller is done: what it left of that goes too, with a copy saved first. Returns what there is to say about it.
+function Remove-LeftStarts($Task, $P, $Starts) {
+    $left = @($Starts.found)
+    # (It may still be taking it out itself, or deleting its files.)
+    for ($i = 0; ; $i++) {
+        $left = @($left | Where-Object { Test-SameTrace $_ })
+        if (-not $left.Count) { return '' }
+        if ($i -ge 5 -or ($i -ge 2 -and -not @($left | Where-Object { -not $_.file -or (Test-FileGone $_.file) }).Count)) { break }
+        Start-Sleep -Seconds 1
+    }
+    $others = @(Get-OtherEntries $P.key)
+    foreach ($f in $Starts.folders) {
+        if (-not (Test-SharedFolder $f $P.name $others $Starts.places) -and -not @(Get-InstallerFolders $f $Starts.places | Where-Object { [IO.Directory]::Exists($_) }).Count) { continue }
+        Write-UpdLog ('What starts something in "' + $f + '" was left alone, because another program uses that folder')
+        $left = @($left | Where-Object { $_.file -or -not (Get-EntryLeads $_ @($f)) })
+    }
+    $left = @($left | Where-Object { -not $_.file -or (Test-FileGone $_.file) })
+    if (-not $left.Count) { return '' }
+    Set-TaskProgress $Task 'Taking out what still starts it with Windows...' $null
+    try { $copy = Save-RemovedCopy $left $P.name } catch {
+        Write-UpdLog ('A copy could not be saved: ' + $_.Exception.Message)
+        return 'What still starts it with Windows was left as it is, because a copy of it could not be saved first.'
+    }
+    Stop-ProgramServices $left
+    $stayed = @(Remove-ProgramTraces $left)
+    if ($stayed.Count) { return 'What still starts it with Windows could not be removed: ' + (($stayed | Select-Object -Unique) -join ', ') + '.' }
+    return 'What still started it with Windows was removed too.' + $(if ($copy) { ' A copy of it is in ' + $copy + '.' })
+}
+
+function Complete-Removal($Task, $P, $Rec, [string]$Message, $Starts) {
+    $more = ''
+    try { $more = Remove-LeftStarts $Task $P $Starts } catch { Write-UpdLog ('What starts it with Windows could not be looked at: ' + $_.Exception.Message) }
+    Complete-Program $Task $Rec 'done' $(if ($more) { $Message + '. ' + $more } else { $Message })
+}
+
+# Removes a program whose uninstaller is missing ($Other: from Get-OtherRemoval).
+function Invoke-OtherRemoval($Task, $P, $Rec, $Other) {
+    $U = $global:QacCoreUpd
+    if (-not $Other.how) { Complete-Program $Task $Rec 'failed' $Other.lock; return }
+    Write-UpdLog ('It has no working uninstaller. How it goes: ' + $Other.how + $(if ($Other.folders.Count) { ', ' + ($Other.folders -join ', ') }))
+    # The Recycle Bin of the account this runs as: another one's when an administrator only approved the prompt.
+    $who = $(if ($U.MySid -and $U.SignedIn -and -not $U.SignedIn.ContainsKey($U.MySid)) { Get-AccountName $U.MySid })
+    $bin = 'the Recycle Bin' + $(if ($who) { ' of ' + $who }) + '.'
+    $end = 'It had no uninstaller, so its folder is in ' + $bin
+    if ($Other.how -eq 'own') {
+        Set-TaskProgress $Task 'Running its uninstaller...' $null
+        $q = Invoke-Watched $Task $Other.exe $Other.args 1800 $true
+        if ($q.skipped) { Set-Skipped $Task; return }
+        $Rec.code = ConvertTo-Signed $q.code
+        $gone = $null -ne $q.code -and (Wait-EntryGone $P 60)
+        if ($Task.skip -and -not $gone) { Set-Skipped $Task; return }
+        # (It may still be deleting its last files.)
+        for ($i = 0; $gone -and $i -lt 10 -and @($Other.folders | Where-Object { [IO.Directory]::Exists($_) }).Count; $i++) { Start-Sleep -Seconds 1 }
+        $end = $(if ($gone) { 'What its uninstaller left is in ' } else { 'Its uninstaller did not finish, so its folder is in ' }) + $bin
+    }
+    Set-TaskProgress $Task $(if ($Other.how -eq 'entry') { 'Taking its name out of the list of programs...' } else { 'Moving its folder to the Recycle Bin...' }) $null
+    $done = Remove-ProgramByHand $Other.folders $P.key (Get-RemovalPlaces) $P.name
+    if (-not $done.ok) { Complete-Program $Task $Rec 'failed' $done.text; return }
+    $msg = 'Removed. ' + $end
+    if ($Other.how -eq 'entry') { $msg = 'Removed from the list of programs.' } elseif ($done.moved -eq 0) { $msg = 'Removed' }
+    foreach ($x in $done.text, $(if ($done.copy) { 'A copy of its registry entries is in ' + $done.copy + '.' })) { if ($x) { $msg = $msg.TrimEnd('.') + '. ' + $x } }
+    Complete-Program $Task $Rec 'done' $msg
+}
+
 function Invoke-ProgramRemoval($Task, $P, $Rec) {
     $U = $global:QacCoreUpd
     $entry = Read-UninstallEntry $P
     if ($null -eq $entry) {
-        if ($P.key -and (Test-UninstallKey $P.key)) { Complete-Program $Task $Rec 'not-needed' 'It was already removed.' }
+        if ($P.key -and (Test-UninstallKey $P.key) -and (Test-EntryGone $P)) { Complete-Program $Task $Rec 'not-needed' 'It was already removed.' }
         else { Complete-Program $Task $Rec 'failed' 'Its uninstall entry could not be read. Remove it in Settings > Apps.' }
         return
     }
@@ -2380,9 +3463,20 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
     $wa = 'uninstall --id "' + $id + '" --exact --silent --disable-interactivity'
     # As administrator, winget must not run what the entry of one account says: that account can change it.
     if (-not $runAs.asUser) { $wa += ' --scope machine' }
+    # Its uninstaller is missing: how it can go all the same.
+    $other = Get-OtherRemoval $P $entry
+    if ($other.how -eq 'named') { $other = $null }
     if ($U.DryRun) {
         Start-Sleep -Milliseconds 300
-        if ($id -and $U.Winget) { $how = 'run winget ' + $wa }
+        if ($other) {
+            $how = switch ($other.how) {
+                'own' { 'run ' + [IO.Path]::GetFileName($other.exe) + ' ' + $other.args + ', then move what is left to the Recycle Bin (' + ($other.folders -join ', ') + ')' }
+                'folder' { 'move its folder to the Recycle Bin (' + ($other.folders -join ', ') + ')' }
+                'entry' { 'take its name out of the list of programs' }
+                default { 'find no uninstaller' }
+            }
+        }
+        elseif ($id -and $U.Winget) { $how = 'run winget ' + $wa }
         elseif ($rm.kind -eq 'open') { $how = 'open its uninstaller on screen (' + $rm.text + ')' }
         elseif ($rm.kind -eq 'none') { $how = 'find no uninstaller' }
         else { $how = 'run ' + $rm.text }
@@ -2391,17 +3485,19 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
     }
     if (-not $P.key) { Complete-Program $Task $Rec 'failed' 'It is not in the list of installed programs.'; return }
     # Its own uninstaller would run as administrator (winget runs it too).
-    if (-not $runAs.asUser -and (Test-OpenUninstaller $entry)) {
+    if (-not $other.how -and -not $runAs.asUser -and (Test-OpenUninstaller $entry)) {
         Complete-Program $Task $Rec 'failed' 'Anyone on this PC could change its uninstaller, so this app does not run it. Remove it in Settings > Apps.'
         return
     }
+    if ($other -and -not $other.how) { Invoke-OtherRemoval $Task $P $Rec $other; return }
     $open = Wait-ProgramClosed $Task $entry $P.name
     if ($open) { Set-LeftOpen $Task $Rec $open 'removed'; return }
     Wait-InstallerIdle $Task 300
     if ($Task.skip) { Set-Skipped $Task; return }
+    $starts = $(if (-not $other) { Get-ProgramStarts $P $entry })
     $restart = $false
     # winget first when it knows the program; its own uninstaller when winget cannot do it.
-    if ($id -and $U.Winget) {
+    if ($id -and $U.Winget -and -not $other) {
         Set-TaskProgress $Task 'Running its uninstaller (winget)...' $null
         $r = Invoke-Winget $Task $wa $runAs 1800
         if ($r.skipped) { Set-Skipped $Task; return }
@@ -2415,7 +3511,7 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
             if ($gone) {
                 $msg = 'Removed'
                 if ($m.kind -eq 'restart') { $U.Run.restartNeeded = $true; $msg += ' (needs a restart)' }
-                Complete-Program $Task $Rec 'done' $msg
+                Complete-Removal $Task $P $Rec $msg $starts
             } else {
                 Complete-Program $Task $Rec 'failed' 'winget ran its uninstaller, but it is still installed. Remove it in Settings > Apps.'
             }
@@ -2429,9 +3525,17 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
             return
         }
         $entry = Read-UninstallEntry $P
-        if ($null -eq $entry) { Complete-Program $Task $Rec 'done' 'Removed'; return }
+        if ($null -eq $entry) {
+            if (Test-EntryGone $P) { Complete-Removal $Task $P $Rec 'Removed' $starts }
+            else { Complete-Program $Task $Rec 'failed' 'Its uninstall entry could not be read. Remove it in Settings > Apps.' }
+            return
+        }
         $rm = Get-Remover $entry (-not $runAs.asUser)
+        # (The attempt may have deleted its uninstaller.)
+        $other = Get-OtherRemoval $P $entry
+        if ($other.how -eq 'named') { $other = $null }
     }
+    if ($other) { Invoke-OtherRemoval $Task $P $Rec $other; return }
     if ($rm.kind -eq 'none') { Complete-Program $Task $Rec 'failed' 'It has no uninstaller. Remove it in Settings > Apps.'; return }
     if ($rm.kind -eq 'open') { Set-TaskProgress $Task 'Its uninstaller is open on screen. Finish it there.' $null }
     else { Set-TaskProgress $Task 'Running its uninstaller...' $null }
@@ -2476,7 +3580,7 @@ function Invoke-ProgramRemoval($Task, $P, $Rec) {
     if ($gone) {
         $msg = 'Removed'
         if ($restart) { $U.Run.restartNeeded = $true; $msg += ' (needs a restart)' }
-        Complete-Program $Task $Rec 'done' $msg
+        Complete-Removal $Task $P $Rec $msg $starts
         return
     }
     $hex = ''

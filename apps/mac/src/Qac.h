@@ -9,11 +9,13 @@
 
 // QacJsHost.m: "Guard and Guide --run-js NAME ARGS" runs one of the shared JavaScript programs.
 int QRunJsHost(int argc, const char *argv[]);
+// QacLoginItems.m: "Guard and Guide --login-items find|remove ..." for what opens at login.
+int QLoginItems(int argc, const char *argv[]);
 
 // The version of the whole product (VERSION; written here by tools/set-version.js).
-#define QAC_VERSION @"2.8.5"
+#define QAC_VERSION @"2.9.0"
 // The day it was released (written here by tools/set-version.js from CHANGELOG.md).
-#define QAC_RELEASE_DATE @"2026-12-30"
+#define QAC_RELEASE_DATE @"2027-01-01"
 
 // Small screens (docs/DESIGN.md "Small screens"): the page column is kQColMax wide when there is
 // room, narrower in a smaller window (down to kQColMin), and the sidebar becomes a rail of icons
@@ -48,6 +50,7 @@ extern CGFloat kQRailW;     // the width of the sidebar: 248, or kQRailNarrow
 //                globe user archive box chevron chevrondown back arrow bell restart info ruler
 //                words safe phone eyeoff nouser bulb shieldCheck sparkle phoneCall video mail chat bank
 //                warning keyLoop help)
+//   choices      QMakeChoices(parent, @[@[word, colour], ...], chosen, right, y): Update, Remove, Keep...
 //   buttons      QBtn(parent, title, 0 primary teal | 1 secondary white | 2 danger, target,
 //                action, x, y): kQBtnH (44) high; QBtnWidth(title)
 //   What to do   QWhatToDo(parent, @"What to do:", text, x, y, w): the paper box; returns its bottom
@@ -233,6 +236,12 @@ CGFloat QBtnWidth(NSString *title);
 NSTextField *QAttrText(NSView *parent, NSAttributedString *s, CGFloat x, CGFloat y, CGFloat w);
 void QFinishListCard(QCard *c, CGFloat h);
 QRow *QMakeRow(NSView *parent, CGFloat y, CGFloat h, BOOL rule, id target, SEL action, NSInteger tag);
+QChoices *QMakeChoices(NSView *parent, NSArray *opts, NSInteger chosen, CGFloat right, CGFloat y);
+void QTestPick(QChoices *c, NSInteger k);   // test control: a click on choice K
+// The keyboard's place in a view that is drawn again (QacMain.m): the name of a control, and the control in V of that
+// name (nil: the first one that takes the keyboard).
+NSString *QKeyName(NSView *v);
+NSView *QKeyView(NSView *v, NSString *name);
 CGFloat QWhatToDo(NSView *parent, NSString *lead, NSString *text, CGFloat x, CGFloat y, CGFloat w);
 NSColor *QStatusColor(NSString *s);
 
@@ -341,6 +350,13 @@ NSColor *QStatusColor(NSString *s);
 @property NSInteger lsStep, lsPicked, lsFlagsShown;      // the step (0 is the first), the answer picked (-1 none), flags on show
 @property CGFloat lsRevealY;                             // how far down the page the result of an answer reaches
 @property (strong) NSTimer *lsTimer;                     // the flags appearing one by one
+// the report's buttons that put something right (QacFix.m): the sheet that is open, what it shows, the look at the
+// browsers while it is open, and what was done since the newest check
+@property (strong) NSWindow *fixSheet;
+@property (strong) NSMutableDictionary *fixNow, *fixDid;
+@property (strong) NSScrollView *fixScroll;
+@property (strong) NSTimer *fixTimer;
+@property (strong) id fixAwake;                          // held while the sheet is open, so that looking does not slow down
 // settings page
 @property (strong) QSwitch *remSwitch;
 @property (strong) NSPopUpButton *dayPop, *everyPop;  // the day (of the month or the week); how often
@@ -352,6 +368,7 @@ NSColor *QStatusColor(NSString *s);
 - (void)show:(NSString *)page;
 - (void)rebuild;
 - (void)layoutContent;
+- (void)keepScrollBars;
 - (void)fitWindow;
 - (void)endColumn:(CGFloat)y;
 - (void)setBarText:(NSString *)text main:(NSString *)b1 mainOn:(BOOL)on2 second:(NSString *)b2 secondOn:(BOOL)on3 visible:(BOOL)vis;
@@ -391,6 +408,11 @@ NSColor *QStatusColor(NSString *s);
 - (NSString *)modelSignature;
 - (NSDictionary *)settingsDict;
 - (NSDictionary *)modelWithChecksUpTo:(NSString *)at;
+- (BOOL)saveDataFile:(NSString *)p json:(id)o;           // a small file of the data folder, put there whole
+- (NSArray *)readKept;                                   // what the person chose to keep: the lines of kept.json (MODEL.md)
+- (NSDictionary *)keptNow:(NSArray *)lines;              // ...those that count now, by the engine's names for them
+- (NSString *)keptKey:(NSDictionary *)line;              // ...its name for one line
+- (BOOL)saveKept:(NSArray *)choices;                     // lines with keep: YES or NO
 @end
 
 @interface QApp (Pages)
@@ -418,6 +440,12 @@ NSColor *QStatusColor(NSString *s);
 - (void)contactRemove:(id)s;
 - (BOOL)contactTest:(NSString *)cmd;
 - (NSString *)contactState;
+@end
+
+@interface QApp (Fix)
+- (CGFloat)fixPart:(NSDictionary *)item on:(NSView *)card x:(CGFloat)x y:(CGFloat)y w:(CGFloat)w fine:(BOOL)fine;   // under a problem's advice, or a check that is fine; returns its bottom
+- (BOOL)fixTest:(NSString *)cmd;
+- (NSString *)fixState;
 @end
 
 @interface QApp (Password)

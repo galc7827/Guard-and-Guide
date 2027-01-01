@@ -58,33 +58,6 @@ $script:WindowXaml = @'
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="SegBase" TargetType="RadioButton">
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="B" CornerRadius="6" Background="Transparent" Padding="5,5" MinWidth="58"
-                    TextElement.Foreground="#667085" TextElement.FontWeight="SemiBold" TextElement.FontSize="12.5">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="TextElement.Foreground" Value="#344054"/></Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="B" Property="Background" Value="White"/>
-                <Setter TargetName="B" Property="TextElement.Foreground" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
-                <Setter TargetName="B" Property="Effect">
-                  <Setter.Value><DropShadowEffect BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.16"/></Setter.Value>
-                </Setter>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="SegUpdate" TargetType="RadioButton" BasedOn="{StaticResource SegBase}"><Setter Property="BorderBrush" Value="#1D4ED8"/></Style>
-    <Style x:Key="SegRemove" TargetType="RadioButton" BasedOn="{StaticResource SegBase}"><Setter Property="BorderBrush" Value="#B54708"/></Style>
-    <Style x:Key="SegKeep" TargetType="RadioButton" BasedOn="{StaticResource SegBase}"><Setter Property="BorderBrush" Value="#101828"/></Style>
     <Style x:Key="IconButton" TargetType="Button">
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
@@ -596,14 +569,13 @@ function Show-UpdateWindow($Rows, $Facts, $Icons, [string]$Label, [bool]$HasWing
     $S.hasWinget = $HasWinget
     if (-not $HasWinget) { $S.WingetNote.Visibility = 'Visible' }
     $S.icons = $Icons
-    $S.generation = 0
     $S.unknown = [int]$global:QacCoreUpd.Unknown
     Set-ProgramCheck $(if ($global:QacCoreUpd.CheckOk -eq $false) { 'failed' } else { 'ok' })
     $i = 0
     foreach ($r in $Rows) {
         $icon = $null
         if ($Icons.ContainsKey($r.name.ToLower())) { $icon = $Icons[$r.name.ToLower()] }
-        $S.rows += (New-ProgramRow $r $icon $HasWinget $i)
+        $S.rows += (New-ProgramRow $r $icon $HasWinget)
         $i++
     }
     $nUpd = @($Rows | Where-Object { $_.canUpdate }).Count
@@ -831,7 +803,7 @@ function Set-ProgramRows($Rows) {
         $was = $chosen[(Get-RowKey $r)]
         if ($was -eq 'update' -and -not $r.canUpdate) { $was = $null }
         if ($was) { $r.action = $was }
-        $entry = New-ProgramRow $r $icon $S.hasWinget ($i + 10000 * ++$S.generation)
+        $entry = New-ProgramRow $r $icon $S.hasWinget
         $entry.touched = [bool]$was
         $S.rows += $entry
         $i++
@@ -992,7 +964,7 @@ function Get-ShortLine([string]$Text) {
 
 # One program: icon, name, a badge and one short line, and Update / Remove / Keep. The versions and
 # the whole reason are in its tooltip; "Don't suggest it again" is in its "..." menu.
-function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
+function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget) {
     $S = $script:UW
     $row = New-Object Windows.Controls.Border
     $row.Padding = '0,10,18,10'
@@ -1033,8 +1005,8 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     }
     if (-not $badge -and $R.canUpdate) { $badge = New-Badge 'Update available' '#EFF4FF' '#175CD3' }
     if ($badge) { $badge.VerticalAlignment = 'Top'; $badge.Margin = '0,1,8,2'; [void]$line.Children.Add($badge) }
-    # Why it cannot be changed here, or why it is suggested, in a few words.
-    $short = $(if ($R.lock) { Get-ShortLine $R.lock } elseif ($R.kind -ne 'unknown') { Get-ShortLine $R.why } else { '' })
+    # Why it cannot be changed here, what Remove does when its uninstaller is missing, or why it is suggested, in a few words.
+    $short = $(if ($R.lock) { Get-ShortLine $R.lock } elseif ($R.note) { $R.note } elseif ($R.kind -ne 'unknown') { Get-ShortLine $R.why } else { '' })
     $notLooked = ''
     if ($R.unchecked -and -not $R.lock) { $notLooked = 'Installed for ' + $(if ($R.owner) { $R.owner } else { 'another account' }) + ' only, and not checked for updates.' }
     if (-not $short) { $short = $notLooked }
@@ -1049,6 +1021,7 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
     if ($R.canUpdate -and $R.available) { $tip += ('Version ' + ("$($R.version)".Trim() + $script:Arrow + $R.available).Trim()) }
     elseif ($R.version) { $tip += ('Version ' + $R.version) }
     if ($R.lock) { $tip += $R.lock }
+    if ($R.note) { $tip += $R.note }
     if ($R.why) { $tip += $R.why }
     if ($notLooked) { $tip += $notLooked }
     if ($tip.Count) { $sp.ToolTip = ($tip -join [Environment]::NewLine) }
@@ -1056,42 +1029,23 @@ function New-ProgramRow($R, [string]$Icon, [bool]$HasWinget, [int]$Index) {
 
     $entry = @{ el = $row; data = $R; bar = $bar; search = ($R.name.ToLower()); info = $it; short = $short; line = $line; hasBadge = [bool]$badge }
     $opts = @()
-    if ($R.canUpdate -and $HasWinget) { $opts += , @('update', 'Update', 'SegUpdate') }
-    if ($R.canRemove) { $opts += , @('remove', 'Remove', 'SegRemove') }
+    if ($R.canUpdate -and $HasWinget) { $opts += , @('update', 'Update', '#1D4ED8') }
+    if ($R.canRemove) { $opts += , @('remove', 'Remove', '#B54708') }
     if ($opts.Count -eq 0) { $R.action = $(if ($R.action -eq 'ignore') { 'ignore' } else { 'keep' }) }
     $fixed = $R.system -and $opts.Count -eq 0
-    $opts += , @('keep', 'Keep', 'SegKeep')
-    $seg = New-Object Windows.Controls.Border
-    $seg.CornerRadius = 8
-    $seg.Background = Get-Brush '#F2F4F7'
-    $seg.Padding = '3'
-    $seg.VerticalAlignment = 'Center'
+    $opts += , @('keep', 'Keep', '#101828')
+    # A program no longer suggested is kept as it is: Keep is the choice shown for it.
+    $seg = New-QacChoice $opts $(if ($R.action -eq 'ignore') { 'keep' } else { $R.action }) $name.Text {
+        param($Entry, $Key)
+        $Entry.data.action = $Key
+        $Entry.touched = $true
+        Set-RowLook $Entry
+        Update-SuggestedCount
+        Update-Summary
+    } $entry
+    $entry.keepBtn = $seg.Tag['keep']
+    if ($opts.Count -eq 1) { $entry.keepBtn.ToolTip = $(if ($R.lock) { $R.lock } else { 'This program cannot be changed here.' }) }
     [Windows.Controls.Grid]::SetColumn($seg, 4)
-    $segs = New-Object Windows.Controls.StackPanel
-    $segs.Orientation = 'Horizontal'
-    foreach ($o in $opts) {
-        $rb = New-Object Windows.Controls.RadioButton
-        $rb.GroupName = 'p' + $Index
-        $rb.Style = $S.win.FindResource($o[2])
-        $rb.Content = $o[1]
-        [Windows.Automation.AutomationProperties]::SetName($rb, $o[1] + ' ' + $name.Text)
-        $rb.Tag = @{ entry = $entry; action = $o[0] }
-        if ($o[0] -eq 'keep') { $entry.keepBtn = $rb }
-        if ($o[0] -eq 'keep' -and $opts.Count -eq 1) { $rb.ToolTip = $(if ($R.lock) { $R.lock } else { 'This program cannot be changed here.' }) }
-        # A program no longer suggested is kept as it is: Keep is the choice shown for it.
-        if ($R.action -eq $o[0] -or ($o[0] -eq 'keep' -and $R.action -eq 'ignore')) { $rb.IsChecked = $true }
-        $rb.Add_Checked({
-            param($sender, $e)
-            $entry = $sender.Tag.entry
-            $entry.data.action = $sender.Tag.action
-            $entry.touched = $true
-            Set-RowLook $entry
-            Update-SuggestedCount
-            Update-Summary
-        })
-        [void]$segs.Children.Add($rb)
-    }
-    $seg.Child = $segs
     if ($fixed) {
         $R.action = 'keep'
         $seg = New-Text 'No change' 12.5 '#98A2B3'
@@ -1363,7 +1317,7 @@ function Show-StartDialog {
     $S.plan = Get-Plan
     $lines = @()
     $lines += (New-ConfirmLine '#667085' 'Make a restore point first.' 'If System Restore is off, it is turned on. If the restore point cannot be made, nothing is changed.')
-    if ($sel.removals.Count) { $lines += (New-ConfirmLine '#F79009' ('Remove ' + (Get-Plural $sel.removals.Count 'program:' 'programs:')) (Get-ChosenNames $sel.removals)) }
+    if ($sel.removals.Count) { $lines += (New-ConfirmLine '#F79009' ('Remove ' + (Get-Plural $sel.removals.Count 'program:' 'programs:')) ((Get-ChosenNames $sel.removals) + '. What starts ' + $(if ($sel.removals.Count -eq 1) { 'it' } else { 'them' }) + ' with Windows goes too; a copy of that is saved first.')) }
     if ($sel.updates.Count) { $lines += (New-ConfirmLine '#2563EB' ('Update ' + (Get-Plural $sel.updates.Count 'program:' 'programs:')) (Get-ChosenNames $sel.updates)) }
     if ($S.sys.office -and $S.sys.office.switch.IsChecked) { $lines += (New-ConfirmLine '#C4320A' 'Update Microsoft Office.' '') }
     if ($S.sys.windows.switch.IsChecked) { $lines += (New-ConfirmLine '#1D4ED8' 'Install Windows updates' $(if ($S.sys.drivers.IsChecked) { 'and driver updates.' } else { '(no drivers).' })) }

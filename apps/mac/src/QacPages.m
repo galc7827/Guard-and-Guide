@@ -583,7 +583,8 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
     c.frame = NSMakeRect(0, y, QW, 162);
     y = NSMaxY(c.frame) + 28;
   } else {
-    for (NSDictionary *it in att) {
+    for (NSUInteger i = 0; i < att.count; i++) {
+      NSDictionary *it = att[i];
       NSString *st = QStr(it[@"status"]);
       QCard *c = QMakeCard(col, y, QW, 0xFFFFFF, kQLine);
       NSArray *tx = QItemTexts(it);
@@ -598,6 +599,7 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
       }
       if ([tx[1] length]) { NSTextField *e = QText(c, tx[1], QF(15, NO), QC(kQText2), x0, cy, w); cy = NSMaxY(e.frame) + 6; }
       if (QStr(it[@"action"]).length) cy = QWhatToDo(c, @"What to do:", QStr(it[@"action"]), x0, cy + 8, w) + 2;
+      if (!detail) cy = [self fixPart:it on:c x:x0 y:cy w:w fine:NO];   // (what the app itself can do: QacFix.m)
       c.frame = NSMakeRect(0, y, QW, cy + 22);
       y = NSMaxY(c.frame) + 14;
     }
@@ -714,6 +716,8 @@ static NSButton *WordButton(NSView *parent, NSString *title, id target, SEL acti
           NSString *dt = QItemTexts(it)[0];
           CGFloat b = NSMaxY(t.frame);
           if (dt.length) b = MAX(b, NSMaxY(QText(box, dt, QF(14, NO), QC(kQText4), under ? 110 : 424, under ? b + 2 : by + 10, under ? QW - 110 - 22 : QW - 424 - 22).frame));
+          // (what is kept by choice can be changed here; a problem has its button above)
+          if (!detail && ![@[@"warn", @"fail"] containsObject:st]) b = [self fixPart:it on:box x:110 y:b w:QW - 110 - 22 fine:YES];
           by = b + 10;
         }
         box.frame = NSMakeRect(0, cy, QW, by + 8);

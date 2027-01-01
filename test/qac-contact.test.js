@@ -245,7 +245,7 @@ test('Need a hand? on Windows: Save writes one small file whole, or nothing; Rem
 function macRun(dir, body) {
   const src = read('apps/mac/src/QacContact.m'), model = read('apps/mac/src/QacModel.m');
   const words = between(src, 'static BOOL IsSpace(', "// ------------------------------------------------------------------ Settings' boxes");
-  const file = between(src, '- (NSString *)contactFile {', '// ------------------------------------------------------------------ the sidebar\n- (QCard *)contactCardView');
+  const file = between(model, '- (BOOL)saveDataFile:', '// The websites and extensions the person chose to keep') + between(src, '- (NSString *)contactFile {', '// ------------------------------------------------------------------ the sidebar\n- (QCard *)contactCardView');
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   fs.writeFileSync(path.join(dir, 't.m'), ['#import <Foundation/Foundation.h>', '#include <errno.h>', '#include <fcntl.h>', '#include <stdio.h>', '#include <sys/stat.h>', '#include <unistd.h>',
     between(model, 'NSString *QReadFile(', 'BOOL QWriteFile('), between(model, 'id QParseJSON(', 'NSString *QJSON('), words,

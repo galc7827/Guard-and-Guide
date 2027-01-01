@@ -188,27 +188,12 @@ static QCard *Plate(NSRect r, CGFloat radius) {
 }
 
 // Keeps who to ask: "saved"; "missing" (the name or the address is empty) or "email" (not an email
-// address), and nothing is written; "failed" (it could not be written, and what was there stays). The
-// file is written beside its place first, for this user only, then put there whole; a link or a
-// folder in its place is left alone.
+// address), and nothing is written; "failed" (it could not be written, and what was there stays).
 - (NSString *)saveContact:(NSString *)nm email:(NSString *)em {
   NSString *name = QContactName(nm), *email = QPlainLine(em ?: @"");
   if (!name || !email.length) return @"missing";
   if (!QIsEmail(email)) return @"email";
-  NSString *p = [self contactFile];
-  struct stat st;
-  if (lstat(p.fileSystemRepresentation, &st) == 0 && !S_ISREG(st.st_mode)) return @"failed";
-  NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"name": name, @"email": email} options:0 error:nil];
-  if (!d || ![[NSFileManager defaultManager] createDirectoryAtPath:self.dataDir withIntermediateDirectories:YES attributes:nil error:nil]) return @"failed";
-  NSString *tmp = [self.dataDir stringByAppendingPathComponent:[NSString stringWithFormat:@".contact.%d", (int)getpid()]];
-  unlink(tmp.fileSystemRepresentation);
-  int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-  if (fd < 0) return @"failed";
-  BOOL ok = write(fd, d.bytes, d.length) == (ssize_t)d.length && fsync(fd) == 0;
-  if (close(fd) != 0) ok = NO;
-  if (ok) ok = rename(tmp.fileSystemRepresentation, p.fileSystemRepresentation) == 0;
-  if (!ok) { unlink(tmp.fileSystemRepresentation); return @"failed"; }
-  return @"saved";
+  return [self saveDataFile:[self contactFile] json:@{@"name": name, @"email": email}] ? @"saved" : @"failed";
 }
 
 // Removes who to ask; YES also when no one was set. A link in its place is removed itself, never

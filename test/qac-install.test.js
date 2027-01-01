@@ -147,7 +147,7 @@ test('the build puts the two installers in its Guard and Guide folder, each one 
   assert.ok(!fs.existsSync(path.join(macApp, 'Contents', 'Resources', 'qac', 'mac', 'src')), 'the prebuilt app holds what it needs: nothing is built on the Mac');
   // What the Windows installer exe carries and unpacks (windows-payload.ps1).
   has(s.win, ['Guard and Guide.exe', 'qac.ico', 'LICENSE.txt', 'collect/Assess-Windows.ps1', 'collect/WindowParts.ps1',
-    'collect/Update-Windows.ps1', 'collect/UpdateCore.ps1', 'collect/UpdateWindow.ps1', 'collect/rules.json', 'collect/update/windows_update.ps1',
+    'collect/Update-Windows.ps1', 'collect/UpdateCore.ps1', 'collect/UpdateWindow.ps1', 'collect/FixParts.ps1', 'collect/Fix-Windows.ps1', 'collect/Fix-Browser.ps1', 'collect/rules.json', 'collect/update/windows_update.ps1',
     'qac/shared/kb.json', 'qac/shared/password.json', 'qac/shared/lessons.json', 'qac/windows/QacApp.ps1', 'qac/windows/QacAiPage.ps1', 'qac/install/Install-QacWindows.ps1', 'qac/install/Uninstall-QacWindows.ps1', 'qac/install/QacInstallCommon.ps1', 'qac/install/QacInstallWindow.ps1']);
   for (const gone of ['app', 'lib', 'WebView2', 'qac/windows/bin', 'collect/StartWindow.ps1', 'qac/install/install-qac-mac.sh']) assert.ok(!fs.existsSync(path.join(s.win, gone)), gone + ' is not installed on Windows');
   assert.equal(sha(read(path.join(s.win, 'qac.ico'))), sha(read(path.join(BRAND, 'qac.ico'))));
@@ -1710,7 +1710,7 @@ test('Windows: the install copies every file the app needs, identical to the rep
     const want = [];
     for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'windows'))) if (fs.statSync(path.join(ROOT, 'apps', 'windows', f)).isFile()) want.push(['apps/windows/' + f, 'qac/windows/' + f]);
     want.push(['apps/shared/kb.json', 'qac/shared/kb.json'], ['apps/shared/password.json', 'qac/shared/password.json'], ['apps/shared/lessons.json', 'qac/shared/lessons.json'], ['apps/brand/qac.ico', 'qac.ico'], ['LICENSE', 'LICENSE.txt']);
-    for (const f of ['Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'rules.json']) want.push(['apps/core/collect/' + f, 'collect/' + f]);
+    for (const f of ['Assess-Windows.ps1', 'WindowParts.ps1', 'Update-Windows.ps1', 'UpdateCore.ps1', 'UpdateWindow.ps1', 'FixParts.ps1', 'Fix-Windows.ps1', 'Fix-Browser.ps1', 'rules.json']) want.push(['apps/core/collect/' + f, 'collect/' + f]);
     for (const f of fs.readdirSync(path.join(ROOT, 'apps', 'core', 'collect', 'update'))) want.push(['apps/core/collect/update/' + f, 'collect/update/' + f]);
     if (fs.existsSync(path.join(ROOT, 'apps', 'windows', 'bin', 'Guard and Guide.exe'))) want.push(['apps/windows/bin/Guard and Guide.exe', 'Guard and Guide.exe']);
     assert.ok(want.some((w) => /QacEngine\.ps1$/.test(w[0])) || !fs.existsSync(path.join(ROOT, 'apps', 'windows', 'QacEngine.ps1')));

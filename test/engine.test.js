@@ -456,6 +456,79 @@ test('browsers: which add-ons are questioned', () => {
   for (const id of ['browser-addons', 'browser-notifications', 'browser-search', 'web-redirect']) assert.ok(!ids.includes(id), id);
 });
 
+test('what the app can fix itself: websites, extensions and protection settings, with their places', () => {
+  const s = clone(sample('windows10-pre.json'));
+  const ext = (name, profile, extra) => Object.assign({ browser: 'Google Chrome', user: 'Pat', profile, id: 'a'.repeat(32), name, version: '1', enabled: true, overrides: ['newtab'], icon: null }, extra);
+  s.software.extensions = [ext('Page Changer', 'Default'), ext('Page Changer', 'Profile 1'), ext('Off One', 'Default', { id: 'b'.repeat(32), enabled: false }), ext('uBlock Origin', 'Default', { id: 'c'.repeat(32), overrides: [] })];
+  const prof = (profile, notifications) => ({ browser: 'Google Chrome', user: 'Pat', profile, notifications, search: 'Google', searchHost: 'www.google.com' });
+  s.software.browserProfiles = [prof('Default', ['news.example', 'www.facebook.com']), prof('Profile 1', ['news.example', 'win.example'])];
+  s.security.antivirus = [{ name: 'Windows Defender', enabled: true, upToDate: true }];
+  Object.assign(s.security.defender, { antivirusEnabled: true, realtime: true, signatureAgeDays: 0, tamperProtected: false, puaProtection: 0 });
+  Object.assign(s.security.firewall, { enabled: false, profiles: { Private: false, Public: false }, products: [] });
+  s.security.smartScreen = 'Off';
+  const fixes = (scan) => Object.fromEntries(Engine.reportModel([{ at: scan.collectedAt, scan }], []).attention.map((a) => [a.id, a.fix]));
+  let f = fixes(s);
+  const at = (profile, id) => Object.assign({ browser: 'Google Chrome', user: 'Pat', profile }, id ? { id } : {});
+  // The same website or extension in two profiles is one line, with both places; a familiar website is not listed.
+  assert.deepEqual(f['browser-notifications'].items, [{ name: 'news.example', where: 'Chrome', places: [at('Default'), at('Profile 1')] }, { name: 'win.example', where: 'Chrome', places: [at('Profile 1')] }]);
+  assert.deepEqual([f['browser-notifications'].kind, f['browser-notifications'].button], ['notifications', 'Block these websites']);
+  assert.deepEqual(f['browser-addons'].items.map((x) => [x.name, x.off, x.places]), [['Page Changer', false, [at('Default', 'a'.repeat(32)), at('Profile 1', 'a'.repeat(32))]], ['Off One', true, [at('Default', 'b'.repeat(32))]]]);
+  assert.deepEqual(f['defender-extras'].items.map((x) => x.id), ['tamper', 'pua']);
+  assert.deepEqual([f.firewall.items.map((x) => x.id), f.smartscreen.items.map((x) => x.id), f.firewall.button], [['firewall'], ['smartscreen'], 'Turn it on']);
+  // Every name and word is there.
+  for (const x of Object.values(f)) if (x) { assert.ok(x.button && x.title && x.yes && x.words, x.kind); x.items.forEach((i) => assert.ok(i.name, x.kind + ' item')); }
+  // What the person keeps (kept.json) is not asked for again: by the check's own time, so an older report stays as it was.
+  const later = (n) => new Date(Date.parse(s.collectedAt) + n * 60000).toISOString();
+  const keep = (kind, name, more) => Object.assign({ kind, name, browser: 'Google Chrome', user: 'Pat', at: later(-60) }, more);
+  const report = (kept) => Engine.reportModel([{ at: s.collectedAt, scan: s }], [], { kept });
+  const row = (m, id) => m.sections.flatMap((x) => x.items).find((x) => x.id === id);
+  let m = report([keep('website', 'news.example'), keep('extension', 'Another name', { id: 'a'.repeat(32) })]);
+  let web = m.attention.find((x) => x.id === 'browser-notifications');
+  assert.deepEqual([web.detail, web.fix.button], ['1 unfamiliar website: win.example', 'Block this website'], 'only the other one is asked for');
+  assert.deepEqual(web.fix.items.map((x) => [x.name, x.kept]), [['news.example', true], ['win.example', undefined]], 'it stays in the list, so that the choice can be changed');
+  assert.deepEqual([row(m, 'browser-addons').status, row(m, 'browser-addons').detail], ['info', 'Off One (Chrome, turned off)']);
+  const all = [keep('website', 'news.example'), keep('website', 'win.example'), keep('extension', 'x', { id: 'a'.repeat(32) }), keep('extension', 'x', { id: 'b'.repeat(32) })];
+  m = report(all);
+  assert.ok(!m.attention.some((x) => /^browser-(addons|notifications)$/.test(x.id)), 'nothing is left to ask for');
+  // Fine, with a button to change what is kept.
+  assert.deepEqual(['browser-notifications', 'browser-addons'].map((id) => [row(m, id).status, row(m, id).detail, row(m, id).fix.button, row(m, id).fix.items.map((x) => x.kept)]),
+    [['pass', 'Nothing to do (left as they are, by choice: news.example and win.example)', 'Change what you keep', [true, true]], ['pass', 'Nothing to do (left as they are, by choice: Page Changer (Chrome) and Off One (Chrome, turned off))', 'Change what you keep', [true, true]]]);
+  // Chosen after the check, or taken back: that report still asks. Chosen now: on Keep when its list opens.
+  web = report([keep('website', 'news.example', { at: later(5) }), keep('website', 'win.example', { until: later(-5) })]).attention.find((x) => x.id === 'browser-notifications');
+  assert.deepEqual([web.detail, web.fix.items.map((x) => x.kept)], ['2 unfamiliar websites: news.example and win.example', [true, undefined]]);
+  // Another person's, or in another browser, is another choice.
+  for (const other of [{ user: 'Robin' }, { browser: 'Microsoft Edge' }, { kind: 'extension' }]) assert.equal(report([keep('website', 'win.example', other)]).attention.find((x) => x.id === 'browser-notifications').fix.items.some((x) => x.kept), false);
+  // Fine only by choice is not "fixed since the last check".
+  const before = clone(s); before.collectedAt = later(-1440);
+  const both = Engine.reportModel([{ at: before.collectedAt, scan: before }, { at: s.collectedAt, scan: s }], [], { kept: all }).changes;
+  assert.ok(both.leftAlone.includes('Websites allowed to show notifications') && both.leftAlone.includes('Browser extensions') && !both.fixed.length, JSON.stringify(both));
+  // One website: "this". Nothing the app can do about it: null.
+  s.software.browserProfiles = [prof('Default', ['news.example'])];
+  f = fixes(s);
+  assert.equal(f['browser-notifications'].button, 'Block this website');
+  assert.ok(Object.values(f).some((x) => x === null));
+  // No virus protection at all, with Microsoft Defender there; an old virus list.
+  s.security.antivirus = []; Object.assign(s.security.defender, { antivirusEnabled: false, realtime: false });
+  assert.deepEqual(fixes(s).antivirus.items.map((x) => x.id), ['defender']);
+  Object.assign(s.security.defender, { antivirusEnabled: null, realtime: null });
+  s.security.antivirus = [{ name: 'Old Antivirus', enabled: false, upToDate: false }];
+  assert.equal(fixes(s).antivirus, null);
+  Object.assign(s.security.defender, { antivirusEnabled: true, realtime: true, signatureAgeDays: 40 });
+  assert.deepEqual(fixes(s).antivirus.items.map((x) => x.id), ['signatures']);
+});
+
+test('Microsoft\'s one-time tools for moving to another Windows are never an update', () => {
+  const s = clone(sample('windows10-pre.json'));
+  s.software.appUpdates = { tool: 'winget', checked: true, list: [
+    { name: 'Windows 10 Update Assistant', id: 'Microsoft.UpdateAssistant', version: '1.4.19041.1', available: '1.4.9200.23367' },
+    { name: 'Windows 11 Installation Assistant', id: 'Microsoft.WindowsInstallationAssistant', version: '1.4.1', available: '1.4.2' },
+    { name: 'Windows 10 Update Assistant', id: 'x', version: '1', available: '2' }] };
+  const c = view(s).checksPre.find((x) => x.id === 'app-updates');
+  assert.deepEqual([c.status, c.value], ['pass', 'All up to date']);
+  s.software.appUpdates.list.push({ name: 'Example Reader', id: 'Example.Reader', version: '1.0', available: '2.0' });
+  assert.equal(view(s).checksPre.find((x) => x.id === 'app-updates').value, '1 program can be updated: Example Reader');
+});
+
 test('browsers: hosts file entries that redirect, and ones that only block', () => {
   const s = clone(sample('mac-2011-post.json'));
   s.network = { proxy: { enabled: false }, hosts: { total: 3, entries: [{ ip: '0.0.0.0', host: 'ads.example' }, { ip: '127.0.0.1', host: 'tracker.example' }, { ip: '203.0.113.5', host: 'www.bank.example' }] } };

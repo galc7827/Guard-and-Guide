@@ -490,25 +490,16 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     [pill setFrameOrigin:NSMakePoint(NSMaxX(nm.frame) + 10, 15)];
     NSPoint at = under ? NSMakePoint(76, 40 + mh + 10) : NSMakePoint(QW - 20 - showW, floor((h - 32) / 2));
     if (opts.count) {
-      QChoices *seg = [[QChoices alloc] initWithFrame:under ? NSMakeRect(76, 40 + mh + 10, segW, 32) : NSMakeRect(QW - segW - moreW - 20, floor((h - 32) / 2), segW, 32)];
-      seg.segmentCount = opts.count;
-      NSMutableArray *names = [NSMutableArray array], *tints = [NSMutableArray array];
+      NSMutableArray *words = [NSMutableArray array];
       NSDictionary *tint = @{@"update": QC(kQDeep), @"remove": QC(0x9F1F14), @"keep": QC(kQInk)};
       NSString *chosen = Kind(r, @"action", @"ignore") ? @"keep" : Str(r[@"action"]);
-      for (NSInteger k = 0; k < (NSInteger)opts.count; k++) {
-        [names addObject:opts[k][1]];
-        [tints addObject:tint[opts[k][0]] ?: QC(kQInk)];
-        [seg setLabel:opts[k][1] forSegment:k];
-        if ([opts[k][0] isEqualToString:chosen]) seg.selectedSegment = k;
-      }
-      seg.names = names;
-      seg.tints = tints;
-      [seg fit];
-      [seg setFrameOrigin:NSMakePoint(under ? 76 : QW - 20 - moreW - seg.frame.size.width, seg.frame.origin.y)];
+      NSInteger on = -1;
+      for (NSArray *o in opts) { if ([o[0] isEqualToString:chosen]) on = (NSInteger)words.count; [words addObject:@[o[1], tint[o[0]] ?: QC(kQInk)]]; }
+      QChoices *seg = QMakeChoices(c, words, on, QW - 20 - moreW, under ? 40 + mh + 10 : floor((h - 32) / 2));
+      if (under) [seg setFrameOrigin:NSMakePoint(76, seg.frame.origin.y)];
       seg.tag = i;
       seg.target = self;
       seg.action = @selector(rowAction:);
-      [c addSubview:seg];
       QButton *more = QBtn(c, @"\u2022\u2022\u2022", 1, self, @selector(rowMore:), 0, 0);
       more.frame = NSMakeRect(NSMaxX(seg.frame) + 8, seg.frame.origin.y, 36, 32);
       more.tag = i;
@@ -700,6 +691,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
   [also removeObjectsInArray:n];
   NSString *with = also.count ? [NSString stringWithFormat:@"This also removes %@, which came with %@. ", QJoin(also), n.count > 1 ? @"them" : @"it"] : @"";
   if (n.count) [lines addObject:[NSString stringWithFormat:@"Remove %@: %@. %@%@", QPlural(n.count, @"program", @"programs"), QJoin(n), with, gone ? @"Removed apps go to the Trash, except apps that Homebrew installed: those are deleted." : @"Removed apps go to the Trash."]];
+  if (n.count) [lines addObject:[NSString stringWithFormat:@"What starts %@ at login goes too. If that is there for everyone who uses this Mac, macOS asks for the Mac's password in its own window; type it there.", n.count > 1 ? @"them" : @"it"]];
   n = [NSMutableArray array];
   for (NSDictionary *r in sel[@"updates"]) [n addObject:Str(r[@"name"])];
   if (n.count) [lines addObject:[NSString stringWithFormat:@"Update %@: %@.", QPlural(n.count, @"program", @"programs"), QJoin(n)]];
@@ -744,12 +736,7 @@ static NSArray *SysKeys(void) { return @[@"macos", @"store", @"brew"]; }
     NSInteger n = [which integerValue];
     if (n >= 0 && n < (NSInteger)keys.count) for (NSView *v in [self.rowSegs[keys[n]] subviews]) if ([v isKindOfClass:[QChoices class]]) c = (QChoices *)v;
   }
-  if (![c isKindOfClass:[QChoices class]] || k < 0 || k >= c.segmentCount) return;
-  CGFloat x = 0;
-  for (NSInteger j = 0; j < k; j++) x += [c widthForSegment:j] + (c.qstyle == 1 ? 6 : 0);
-  NSPoint p = [c convertPoint:NSMakePoint((c.qstyle == 0 ? 3 : 0) + x + [c widthForSegment:k] / 2, NSMidY(c.bounds)) toView:nil];
-  NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:p modifierFlags:0 timestamp:0 windowNumber:self.win.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
-  [c mouseDown:e];
+  QTestPick(c, k);
 }
 
 - (BOOL)testSetAction:(NSString *)name action:(NSString *)act {

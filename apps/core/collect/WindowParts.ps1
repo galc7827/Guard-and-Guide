@@ -31,6 +31,7 @@ function Set-QacTheme([string]$Name) {
     if ($Name -and -not $script:QacThemes.ContainsKey($Name)) { $Name = '' }
     $script:QacTheme = $Name
     $script:BrushCache = @{}
+    $script:QacChoiceStyle = $null
 }
 
 # A colour as the theme has it (the same colour with no theme, or one the theme leaves alone).
@@ -65,6 +66,57 @@ function New-Text([string]$Text, [double]$Size = 13, [string]$Color = '#101828',
     $t.Foreground = Get-Brush $Color
     $t.FontWeight = $Weight
     return $t
+}
+
+# What to do with a program, a website or an extension: a few words on a grey track (Update, Remove, Keep), one of them
+# chosen. Options: lists of @(key, word, the chosen word's colour). About: what it is for, after the word, for a screen
+# reader. Then gets Data and the key each time the person chooses. The words' own buttons are in its Tag, by key.
+$script:QacChoiceStyle = $null
+function New-QacChoice($Options, [string]$Chosen, [string]$About, [scriptblock]$Then, $Data) {
+    if (-not $script:QacChoiceStyle) {
+        $script:QacChoiceStyle = [Windows.Markup.XamlReader]::Parse(@'
+<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="RadioButton">
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="FocusVisualStyle" Value="{DynamicResource Ring}"/>
+  <Setter Property="Template">
+    <Setter.Value>
+      <ControlTemplate TargetType="RadioButton">
+        <Border x:Name="B" CornerRadius="6" Background="Transparent" Padding="5,5" MinWidth="58"
+                TextElement.Foreground="#667085" TextElement.FontWeight="SemiBold" TextElement.FontSize="12.5">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="TextElement.Foreground" Value="#344054"/></Trigger>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="B" Property="Background" Value="White"/>
+            <Setter TargetName="B" Property="TextElement.Foreground" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
+            <Setter TargetName="B" Property="Effect">
+              <Setter.Value><DropShadowEffect BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.16"/></Setter.Value>
+            </Setter>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>
+'@)
+    }
+    $track = New-Object Windows.Controls.Border
+    $track.CornerRadius = 8; $track.Background = Get-Brush '#F2F4F7'; $track.Padding = '3'; $track.VerticalAlignment = 'Center'
+    $words = New-Object Windows.Controls.StackPanel
+    $words.Orientation = 'Horizontal'
+    $track.Child = $words; $track.Tag = @{}
+    foreach ($o in $Options) {
+        $b = New-Object Windows.Controls.RadioButton
+        $b.Style = $script:QacChoiceStyle; $b.BorderBrush = Get-Brush $o[2]; $b.Content = $o[1]
+        [Windows.Automation.AutomationProperties]::SetName($b, "$($o[1]) $About")
+        $b.IsChecked = ($o[0] -eq $Chosen)
+        $b.Tag = @{ key = $o[0]; then = $Then; data = $Data }
+        $b.Add_Checked({ param($s, $e) & $s.Tag.then $s.Tag.data $s.Tag.key })
+        [void]$words.Children.Add($b)
+        $track.Tag[$o[0]] = $b
+    }
+    return $track
 }
 
 function New-Glyph([string]$Code, [double]$Size, [string]$Color) {

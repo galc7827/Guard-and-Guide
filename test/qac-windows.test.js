@@ -139,7 +139,7 @@ test('drive encryption that is off shows as an optional extra step, apart from w
   assert.deepEqual(out.opt, ['encryption']);
   // The Overview and a past check's page both show it, after what needs attention.
   const src = fs.readFileSync(path.join(WIN, 'QacPages.ps1'), 'utf8');
-  assert.equal((src.match(/Add-QacAttention \$Panel \$Model\r?\n\s+Add-QacOptional \$Panel \$Model/g) || []).length, 2);
+  assert.equal((src.match(/Add-QacAttention \$Panel \$Model( \$true)?\r?\n\s+Add-QacOptional \$Panel \$Model/g) || []).length, 2);
   assert.ok(!out.att.some((t) => /encryption/i.test(t)), 'not in what needs attention');
   const i = out.texts.indexOf('Optional extra steps');
   assert.ok(i > out.texts.indexOf('What needs your attention'), 'its own heading, after what needs attention: ' + out.texts.join(' | '));
@@ -514,12 +514,12 @@ test('the program never runs a script from a folder it only guessed: a planted c
     const exe2 = path.join(dev, 'apps', 'windows', 'bin', path.basename(EXE));
     fs.copyFileSync(EXE, exe2);
     for (const e of [exe, exe2]) {
-      const script = "$p = Start-Process -FilePath '" + e + "' -PassThru\n$t = ''; for ($i = 0; $i -lt 40 -and -not $t; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $t = $p.MainWindowTitle }\nWrite-Output $t\nStart-Sleep 2\nStop-Process -Id $p.Id -Force";
+      const script = "$p = Start-Process -FilePath '" + e + "' -PassThru\n$t = ''; for ($i = 0; $i -lt 40 -and -not $t; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $t = $p.MainWindowTitle }\nWrite-Output $t\nStart-Sleep 2\nStop-Process -Id $p.Id -Force; [void]$p.WaitForExit(10000)";
       const r = ps(['-Command', script], { timeout: 40000, env: Object.assign({}, process.env, { QAC_NO_ELEVATE: '1' }) });
       assert.equal(r.stdout.trim(), 'Guard & Guide', 'the files-missing message shows: ' + e + ' ' + r.stderr);
       assert.ok(!fs.existsSync(marker), 'the planted script did not run: ' + e);
     }
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('the program with its files missing says so in a window of its own, with no console', { skip, timeout: 60000 }, () => {
@@ -530,10 +530,10 @@ test('the program with its files missing says so in a window of its own, with no
     const script = `$p = Start-Process -FilePath '${exe}' -PassThru
 $t = ''; for ($i = 0; $i -lt 60 -and -not $t; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $t = $p.MainWindowTitle }
 Write-Output $t
-Stop-Process -Id $p.Id -Force`;
+Stop-Process -Id $p.Id -Force; [void]$p.WaitForExit(10000)`;
     const r = ps(['-Command', script], { timeout: 50000, env: Object.assign({}, process.env, { QAC_NO_ELEVATE: '1' }) });
     assert.equal(r.stdout.trim(), 'Guard & Guide', r.stderr);
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }   // (Windows can hold a program for a moment after it ended)
 });
 
 // ---------------------------------------------------------------- the web page is locked down
@@ -1289,7 +1289,7 @@ const appFns = (names) => `
       if (@(${names.map((n) => "'" + n + "'").join(', ')}) -contains $f.Name) { . ([scriptblock]::Create($f.Extent.Text)) }
     }`;
 test('the window: a finished check moves on to the report only from the check page; a stale "Stop the check?" goes; the sidebar item already shown still works; updates wait for a check', { skip, timeout: 120000 }, () => {
-  const out = helpers('Add-Type -AssemblyName PresentationCore, PresentationFramework' + appFns(['Show-QacDialog', 'Close-QacDialog', 'Invoke-QacNav', 'Invoke-QacNavChecked', 'Invoke-QacNavClick', 'Complete-QacCheck', 'Show-ErrorScreen', 'Set-QacUpdatesLock', 'Show-QacCheckNote', 'Add-QacDetails']) + `
+  const out = helpers('Add-Type -AssemblyName PresentationCore, PresentationFramework' + appFns(['Show-QacDialog', 'Close-QacDialog', 'Invoke-QacNav', 'Invoke-QacNavChecked', 'Invoke-QacNavClick', 'Complete-QacCheck', 'Clear-QacOldUpdates', 'Show-ErrorScreen', 'Set-QacUpdatesLock', 'Show-QacCheckNote', 'Add-QacDetails']) + `
     function Invoke-QacSay { }
     function Set-QacFocus { }
     $script:shown = New-Object System.Collections.ArrayList
@@ -1304,7 +1304,7 @@ test('the window: a finished check moves on to the report only from the check pa
       $S = @{ page = $Page; checking = $true; model = $null; reportFailed = $false; updatesStarted = $false; autoClose = $false; dialogMode = ''; navQuiet = $false
         child = @{ file = $file; done = @{ t = 'done' }; fatal = $null; stopped = $false; proc = $null; errTask = $null; step = '' } }
       foreach ($n in 'DlgTitle', 'DlgText', 'GradeScale', 'DlgNo', 'Overlay', 'BigIcon', 'ChkTitle', 'ChkSub', 'BarPanel', 'ListCard', 'BtnStop', 'BtnRetry', 'BtnBackReport', 'UpdatesHost', 'UpdatesLock', 'CheckNote', 'CheckNoteText', 'BtnCheckNote') { $S[$n] = New-Part }
-      $S.DlgYes = New-Object Windows.Controls.Button
+      $S.DlgYes = New-Object Windows.Controls.Button; $S.DlgItems = New-Object Windows.Controls.StackPanel
       $S.CheckScreen = New-Object psobject; $S.CheckScreen | Add-Member -MemberType ScriptMethod -Name ScrollToTop -Value { }
       $script:QS = $S; $script:shown.Clear(); return $S
     }
@@ -1358,7 +1358,7 @@ test('the window: a finished check moves on to the report only from the check pa
 });
 
 test('the window: checking always comes before updating (Start, Update now and Updates check first, unless checked in the last hour); after Start the report comes first, with "Your check is done" and Continue to updates; after Update now or Updates, straight on to the updates; stopped, it goes back to Home', { skip, timeout: 120000 }, () => {
-  const out = helpers(appFns(['Start-QacCheckThenUpdate', 'Clear-QacUpdates', 'Test-QacUpdatesFresh', 'Test-QacCheckedLately', 'Invoke-QacNav', 'Invoke-QacAction', 'Complete-QacCheck', 'Show-QacDialog', 'Close-QacDialog', 'Set-QacUpdatesLock']) + `
+  const out = helpers(appFns(['Start-QacCheckThenUpdate', 'Clear-QacUpdates', 'Clear-QacOldUpdates', 'Test-QacUpdatesFresh', 'Test-QacCheckedLately', 'Invoke-QacNav', 'Invoke-QacAction', 'Complete-QacCheck', 'Show-QacDialog', 'Close-QacDialog', 'Set-QacUpdatesLock']) + `
     $script:shown = New-Object System.Collections.ArrayList
     function Show-QacCheckNote([string]$Text) { [void]$script:shown.Add('note:' + $Text) }
     function Show-Page([string]$Name) { $script:QS.page = $Name; [void]$script:shown.Add($Name) }
@@ -1474,7 +1474,7 @@ test('the window: checking always comes before updating (Start, Update now and U
 test('the window: each past check is worked out once (the model cache), the window shows before the report is made, a reminder day is saved once the choosing stops, and a saved report says so', () => {
   const app = fs.readFileSync(path.join(WIN, 'QacApp.ps1'), 'utf8');
   const fn = app.match(/function Get-QacModelFor[\s\S]*?\n\}/)[0];
-  assert.match(fn, /Get-QacReportModel -Checks @\(\$Checks\) -Updates @\(\$Updates\) -Options @\{ Cache = \$script:QacModelCache \}/);
+  assert.match(fn, /Get-QacReportModel -Checks @\(\$Checks\) -Updates @\(\$Updates\) -Options @\{ Cache = \$script:QacModelCache; kept = @\(Get-QacKept \$script:QS\.paths\) \}/);
   assert.match(app, /\$script:QacModelCache = \[hashtable\]::Synchronized\(@\{\}\)/, 'shared with the second runspace');
   const run = app.slice(app.indexOf('Initialize-QacWindow\r\nif') >= 0 ? app.indexOf('Initialize-QacWindow\r\nif') : app.indexOf('Initialize-QacWindow\nif'));
   assert.ok(run.indexOf('Show-QacLoadingPage') > 0 && run.indexOf('Show-QacLoadingPage') < run.indexOf('.win.Show()'), 'the window shows "Getting your report ready" first');
@@ -1874,7 +1874,7 @@ test('About and the questions: the arrow and page keys scroll words that do not 
   const out = sidebarLab(appFns(['Show-QacDialog', 'Show-QacAbout']) + `
     $h = (New-Object Windows.Interop.WindowInteropHelper $w).EnsureHandle()   # never shown
     function Press($el, [string]$k) { $e = New-Object Windows.Input.KeyEventArgs ([Windows.Input.Keyboard]::PrimaryDevice, [Windows.Interop.HwndSource]::FromHwnd($h), 0, [Windows.Input.Key]$k); $e.RoutedEvent = [Windows.Input.Keyboard]::KeyDownEvent; $el.RaiseEvent($e); Lay 1100 420 }
-    foreach ($n in 'AboutOverlay', 'AboutVersion', 'BtnAboutClose', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgText', 'GradeScale', 'DlgNo', 'DlgYes') { $S[$n] = $w.FindName($n) }
+    foreach ($n in 'AboutOverlay', 'AboutVersion', 'BtnAboutClose', 'Overlay', 'DlgTitle', 'DlgScroll', 'DlgText', 'DlgItems', 'GradeScale', 'DlgNo', 'DlgYes') { $S[$n] = $w.FindName($n) }
     $r = [ordered]@{}
     foreach ($box in @('AboutOverlay', 'AboutScroll', 'BtnAboutClose', { Show-QacAbout }), @('Overlay', 'DlgScroll', 'DlgYes', { Show-QacDialog 'Stop?' ('Words that do not fit. ' * 60) 'Stop' '' })) {
       $o = $w.FindName($box[0]); $sv = $w.FindName($box[1]); & $box[3]; Lay 1100 420

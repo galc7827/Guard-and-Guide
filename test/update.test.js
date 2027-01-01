@@ -702,6 +702,21 @@ test('the old Teams and old Office: never set to Remove for the person, Office s
 // about (a remote-control app, one with no maker, an unusual one) or suggests removing stays Keep
 // until the person chooses; old software an update fixes stays ticked (the report says to update
 // it); retired old software is never offered an update. Whatever the rules, nothing is set to Remove.
+test('Microsoft\'s one-time upgrade tools: suggested for removal, never an update, and not listed when only winget knows of one', win, () => {
+  const got = core([
+    '$U.AntivirusNames = @()',
+    "$apps = @(@{ name = 'Windows 10 Update Assistant'; publisher = 'Microsoft Corporation'; version = '1.4.9200.22206'; canRemove = $true; scope = 'machine' },",
+    // The same one under another language's name: known by winget's id.
+    "  @{ name = 'Windows 10-Updateassistent'; publisher = 'Microsoft Corporation'; version = '1.4.9200.23367'; canRemove = $true; scope = 'machine' },",
+    "  @{ name = 'Git'; publisher = 'The Git Development Community'; version = '2.40.0'; canRemove = $true; scope = 'machine' })",
+    "function W($n, $id, $v) { @{ name = $n; id = $id; version = $v; available = '99.0' } }",
+    "$w = @((W 'Windows 10 Update Assistant' 'Microsoft.UpdateAssistant' '1.4.9200.22206'), (W 'Windows 10-Updateassistent' 'Microsoft.UpdateAssistant' '1.4.9200.23367'), (W 'Windows 11 Installation Assistant' 'Microsoft.WindowsInstallationAssistant' '1.4.19041.5003'),",
+    "  (W ('Windows 11 Installa' + [char]0x2026) 'Microsoft.WindowsInstallationAssistant' '1.4.19041.5003'), (W 'Git' 'Git.Git' '2.40.0'))",
+    "foreach ($r in (Get-Choices $apps $w (Get-ProgramReview $apps))) { '{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}' -f $r.name, $r.kind, $r.verdict, $r.canUpdate, $r.canRemove, $r.suggested, $r.action, $r.why }"]);
+  const why = 'A one-time tool from Microsoft for moving to another Windows. Windows gets its updates without it, so it can go.';
+  assert.deepEqual(got, ['Windows 10 Update Assistant|flag|remove|False|True|True|keep|' + why, 'Windows 10-Updateassistent|flag|remove|False|True|True|keep|' + why, 'Git|||True|True|True|update|']);
+});
+
 test('the Updates page\'s ticks follow the report: Update only for what it says to update; asked-about and unwanted programs stay Keep; retired programs get no update', win, () => {
   const got = core([
     "$apps = @(@{ name = 'AnyDesk'; publisher = 'AnyDesk Software GmbH'; version = '8.0.0'; canRemove = $true; scope = 'machine' },",
@@ -1006,6 +1021,602 @@ test('"Restart now" says why Windows did not restart, and who else is signed in'
     '$code = 1191; $sessions = @(@(1, $here), @(2, 99), @(3, 98)); Restart-QacCorePC; $sessions = @(); Restart-QacCorePC']);
   const ask = ' also signed in to this PC. Ask them to save their work and sign out, then press Restart now again. Or restart from the Start menu.';
   assert.deepEqual(got, ['[]', '[Sam is' + ask + ']', '[Windows did not restart. Restart it from the Start menu.]', 'Sam and Alex are' + ask, 'Someone else is' + ask]);
+});
+
+// Programs without a working uninstaller are tried out in throwaway places only: two "Program Files" and a Start menu in the
+// test's folder, a key of its own in this account's part of the registry (deleted again), and stand-ins for services and tasks.
+function hands(lines) {
+  const key = 'QacTest' + require('crypto').randomBytes(12).toString('hex');
+  try {
+    return core([String.raw`
+$U.Managed = $false; $U.AntivirusNames = @('Example Antivirus'); $U.MySid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $U.SignedIn = @{ $U.MySid = $true }
+$pf = $dir + '\PF'; $pf86 = $dir + '\PF86'; $menu = $dir + '\Menu'; $reg = 'HKCU:\Software\' + '${key}'; $cv = '\Microsoft\Windows\CurrentVersion'; $un = $reg + $cv + '\Uninstall'
+foreach ($x in $pf, $pf86, $menu) { [void][IO.Directory]::CreateDirectory($x) }
+function Get-RemovalPlaces([string]$Sid) {
+    $r = @{ sid = $Sid; programs = @($pf, $pf86); links = @($menu); starts = @(($menu + '\Startup'), ($dir + '\Pat')); installer = $reg + $cv + '\Installer\Folders'; registry = $reg; services = $reg + '\Services'; users = @(($reg + '\Pat'), ($reg + '\Robin')) }
+    if ($Sid) { $r.registry = ''; $r.services = ''; $r.links = @(); $r.starts = @($dir + '\Pat'); $r.users = @($reg + '\Pat') }
+    $r
+}
+function Get-UninstallRoots { foreach ($x in '', '\WOW6432Node') { @{ path = $reg + $x + $cv + '\Uninstall'; scope = 'machine'; sid = $null } } }
+function Test-UninstallKey([string]$Key) { $Key.StartsWith($reg + '\') }
+function Test-OpenToOthers($File) { $false }
+$openKey = 'function Test-KeyOpenToOthers {' + (Get-Item function:Test-KeyOpenToOthers).Definition + '}'
+function Test-KeyOpenToOthers($Key) { $false }
+# (The Temp folder is never a program's, but the test's folder is in it.)
+Set-Item function:Get-NamedFolders ([scriptblock]::Create((Get-Item function:Get-NamedFolders).Definition.Replace('|Temp)', ')')))
+function File([string]$Path) { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path)); [IO.File]::WriteAllText($Path, 'x') }
+# (A key that is there starts again without values, unless they are added.)
+function Entry([string]$Key, $Values, [switch]$Add) {
+    if (-not $Add -or -not (Test-Path -LiteralPath $Key)) { [void](New-Item -Path $Key -Force) }
+    foreach ($n in $Values.Keys) { Set-ItemProperty -LiteralPath $Key -Name $n -Value $Values[$n] }
+}
+function Short($Text) { ("$Text").Replace($dir + '\', '') }
+$services = @(); $tasks = @(); $calls = @()
+function Get-CimInstance { param($ClassName, $Property, $Filter, $ErrorAction) if ($ClassName -eq 'Win32_Service') { $services } else { CimCmdlets\Get-CimInstance @PSBoundParameters } }
+function Invoke-CimMethod { param($InputObject, $MethodName, $ErrorAction) $script:calls += $MethodName + ' ' + $InputObject.DisplayName; [pscustomobject]@{ ReturnValue = 0 } }
+function Get-ScheduledTask { param($TaskName, $ErrorAction) $tasks }
+function Unregister-ScheduledTask { [CmdletBinding(SupportsShouldProcess = $true)] param($InputObject) $script:calls += 'Unregister ' + $InputObject.TaskName; $script:tasks = @($script:tasks | Where-Object { $_ -ne $InputObject }) }
+function Export-ScheduledTask { param($TaskName, $TaskPath, $ErrorAction) if (-not @($tasks | Where-Object { $_.TaskName -eq $TaskName -and $_.TaskPath -eq $TaskPath }).Count) { throw 'There is no such task.' }; '<Task>' + $TaskPath + $TaskName + '</Task>' }
+function Remove-NetFirewallRule { param($Name, $ErrorAction) $script:calls += 'Remove rule ' + $Name }
+function Service([string]$Name, [string]$Shown, [string]$State, [string]$Exe) { Entry ($reg + '\Services\' + $Name) @{ ImagePath = $Exe; DisplayName = $Shown }; [pscustomobject]@{ Name = $Name; DisplayName = $Shown; State = $State; PathName = $Exe } }
+# All of the test's part of the registry, as Windows' own tool writes it down.
+function Get-Registry { $f = $dir + '\all.reg'; [void](& reg.exe export $reg.Replace('HKCU:', 'HKCU') $f /y); [IO.File]::ReadAllText($f) }
+# What is in the Recycle Bin from here: beside each item an $I file says where it was.
+function Get-FromBin([switch]$Clear) {
+    $bin = [IO.Path]::GetPathRoot($dir) + '$Recycle.Bin\' + $U.MySid
+    if (-not [IO.Directory]::Exists($bin)) { return }
+    foreach ($i in [IO.Directory]::GetFiles($bin, '$I*')) {
+        $b = [IO.File]::ReadAllBytes($i)
+        if ($b.Length -lt 30) { continue }
+        $was = [Text.Encoding]::Unicode.GetString($b, 28, $b.Length - 28).TrimEnd([char]0)
+        if (-not $was.StartsWith($dir + '\')) { continue }
+        if ($Clear) { Remove-Item -LiteralPath ($bin + '\$R' + [IO.Path]::GetFileName($i).Substring(2)) -Recurse -Force; [IO.File]::Delete($i) } else { Short $was }
+    }
+}
+function Remove-One([string]$Name, [string]$Key) {
+    $U.Run = @{ id = 'r'; steps = @(); programs = @(); restartNeeded = $false; finishedAt = '' }
+    $task = @((Get-PlanTasks @{ programs = @(@{ name = $Name; action = 'remove'; scope = 'machine'; key = $Key }) } @{}) | Where-Object { $_.kind -ne 'restore' })[0]
+    Invoke-ProgramAction $task
+    $task.state + '|' + $task.detail.Replace($dir + '\removed', '(copy)')
+}
+try {`].concat(lines, ['} finally { Get-FromBin -Clear; if (Test-Path $reg) { Remove-Item -LiteralPath $reg -Recurse -Force } }']));
+  } finally { spawnSync('reg.exe', ['delete', 'HKCU\\Software\\' + key, '/f'], { windowsHide: true }); }
+}
+
+test('a program without a working uninstaller: with its own when that is found, else by hand, but never what others need, a driver, virus protection or a shared folder', win, () => {
+  const got = hands([String.raw`
+function Way([string]$Case, [string]$Name, $Values = @{}, [string]$Scope = 'machine') {
+    $key = $un + '\Case'
+    $v = @{ DisplayName = $Name; Publisher = 'Example Co' }; foreach ($n in $Values.Keys) { $v[$n] = $Values[$n] }
+    Entry $key $v
+    $p = @{ name = $Name; scope = $Scope; sid = $null; key = $key; test = $null }
+    $o = Get-OtherRemoval $p (Read-UninstallEntry $p)
+    Remove-Item -LiteralPath $key -Recurse
+    $said = 'as usual'
+    if ($o -and -not $o.how) { $said = 'no: ' + $o.lock }
+    elseif ($o) { $said = (@($o.how) + @($o.folders | ForEach-Object { Short $_ }) + $(if ($o.exe) { (Short $o.exe) + ' ' + $o.args })) -join ' > ' }
+    $Case + ': ' + $said
+}
+function Other($Values) { Entry ($reg + '\WOW6432Node' + $cv + '\Uninstall\Other') $Values }
+$app = $pf + '\Example\Browser\Application'; $browser = @{ InstallLocation = $app; DisplayIcon = $app + '\browser.exe,0' }
+File ($app + '\browser.exe'); File ($pf86 + '\Example\Browser\Update\update.exe'); File ($pf + '\Example\Antivirus\av.exe')
+Other @{ DisplayName = 'Example Antivirus'; InstallLocation = $pf + '\Example\Antivirus'; UninstallString = '"' + $pf + '\Example\Antivirus\setup\un.exe"' }
+Way 'names none' 'Example Browser' $browser
+Way 'its file is gone' 'Example Browser' ($browser + @{ UninstallString = '"' + $app + '\1.0\Installer\setup.exe" --uninstall' })
+$U.AntivirusNames = @(); Way 'no virus protection but Windows'' own' 'Example Browser' $browser; $U.AntivirusNames = @('Example Antivirus')
+Way 'of one account' 'Example Browser' $browser 'user'
+$U.Managed = $true; Way 'looked after by a work or school' 'Example Browser' $browser; $U.Managed = $false
+& { function Test-OpenToOthers($File) { $true }; Way 'others can change it' 'Example Browser' $browser }
+File ($app + '\9.0\Installer\setup.exe'); File ($app + '\10.0.1.2\Installer\setup.exe'); File ($app + '\Installer\setup.exe')
+Way 'a browser''s own uninstaller' 'Example Browser' $browser
+& { function Test-OpenToOthers($File) { $File -like '*setup.exe' }; Way 'which others can change' 'Example Browser' $browser }
+File ($pf + '\Example Notes\unins000.exe'); $notes = @{ InstallLocation = $pf + '\Example Notes\'; UninstallString = $pf + '\Example Notes\remove.exe /x' }
+Way 'an uninstaller without its list' 'Example Notes' $notes
+File ($pf + '\Example Notes\unins000.dat')
+Way 'Inno Setup''s own uninstaller' 'Example Notes' $notes
+$env:QacTestPrograms = $pf; Way 'its folder written with a variable' 'Example Notes' @{ InstallLocation = '%QacTestPrograms%\Example Notes' }
+Way 'half a path' 'Example Notes' @{ InstallLocation = 'Example Notes'; DisplayIcon = 'notes.exe' }
+Other @{ DisplayName = 'Broken "one"'; InstallLocation = 'C:\a"b'; DisplayIcon = 'C:\a"b\c.exe,0'; UninstallString = '"C:\a|b\c.exe" /x' }
+Way 'beside a broken entry' 'Example Notes' $notes
+# Used by another program, or not only its own.
+foreach ($x in @('folder', @{ InstallLocation = $pf + '\Example Notes\Reader' }), @('folder, with double backslashes', @{ InstallLocation = $pf + '\\Example Notes\\Reader' }), @('icon, with double backslashes', @{ DisplayIcon = $pf + '\\Example Notes\\reader.ico' }),
+        @('icon', @{ DisplayIcon = $pf + '\Example Notes\reader.ico' }), @('uninstaller', @{ UninstallString = 'rundll32.exe "' + $pf + '\Example Notes\r.dll",Remove' }),
+        @('same folder', @{ InstallLocation = '"' + $pf + '\Example Notes"' }), @('folder above', @{ InstallLocation = $pf + '\Example Notes\' }), @('uninstaller above', @{ UninstallString = $pf + '\Example Notes\uninstall\un.exe' })) {
+    Other (@{ DisplayName = 'Example Reader'; SystemComponent = 1 } + $x[1])
+    $where = $notes; if ($x[0] -match 'above') { File ($pf + '\Example Notes\Part\p.exe'); $where = @{ InstallLocation = $pf + '\Example Notes\Part' } }
+    Way ('another program''s ' + $x[0]) 'Example Notes' $where
+    Remove-Item -LiteralPath ($reg + '\WOW6432Node' + $cv + '\Uninstall\Other') -Recurse
+}
+Entry ($reg + $cv + '\Installer\Folders') @{ ($pf + '\Example Notes\Reader\') = '' }
+Way 'Windows Installer put another in it' 'Example Notes' $notes
+Remove-Item -LiteralPath ($reg + $cv + '\Installer') -Recurse
+File ($pf86 + '\Example Notes\n.exe'); Other @{ DisplayName = 'Example Notes 32'; InstallLocation = $pf86 + '\Example Notes' }
+Way 'the other Program Files'' is another program''s' 'Example Notes' ($notes + @{ NoRemove = 1 })
+Remove-Item -LiteralPath ($reg + '\WOW6432Node' + $cv + '\Uninstall\Other') -Recurse
+# A folder of their maker's: another program that names no folder may be in it.
+File ($pf + '\Sample\tool.exe'); $tool = @{ DisplayIcon = $pf + '\Sample\tool.exe' }
+Way 'alone in a folder of its maker''s name' 'Sample Tool' $tool
+Other @{ DisplayName = 'Sample Reader' }; Way 'maybe not alone there' 'Sample Tool' $tool
+Remove-Item -LiteralPath ($reg + '\WOW6432Node' + $cv + '\Uninstall\Other') -Recurse
+File ($pf + '\Sample\bin\tool.exe'); Way 'its icon in a part of its folder' 'Sample Tool' @{ DisplayIcon = $pf + '\Sample\bin\tool.exe'; UninstallString = $pf + '\Sample\remove.exe' }
+$was = $U.ScriptDir; $U.ScriptDir = $pf + '\Sample\core'; Way 'this app''s own folder' 'Sample Tool' $tool; $U.ScriptDir = $was
+Way 'a word only inside another' 'Pool Ample' $tool
+# Where it is.
+foreach ($x in 'PF\Common Files\Example App', 'PF\Microsoft Example\App', 'PF\dotnet\Example App', 'PF86\InstallShield Installation Information\Example App', 'PF', 'PF\Example App\Uninstall', 'Elsewhere\Example App', 'PF\Other Viewer') {
+    File ($dir + '\' + $x + '\app.exe'); Way $x 'Example App' @{ DisplayIcon = $dir + '\' + $x + '\app.exe' }
+}
+File ($dir + '\Real\Tool\app.exe'); [void](New-Item -ItemType Junction -Path ($pf + '\Example Link') -Value ($dir + '\Real'))
+Way 'a link' 'Example Link' @{ InstallLocation = $pf + '\Example Link' }
+Way 'below a link' 'Example Link' @{ InstallLocation = $pf + '\Example Link\Tool' }
+[IO.Directory]::Delete($pf + '\Example Link')
+# What it is.
+File ($pf + '\Example VPN\vpn.exe'); $vpn = @{ InstallLocation = $pf + '\Example VPN' }
+Way 'nothing special' 'Example VPN' $vpn
+File ($pf86 + '\Example VPN\Net\net.sys'); Way 'a driver in the other Program Files' 'Example VPN' $vpn
+File ($pf + '\Example VPN\Net\net.sys'); Way 'a driver' 'Example VPN' $vpn
+Way 'virus protection' 'Example Antivirus Free' $vpn
+Way 'a device''s' 'Example VPN Bluetooth Driver' $vpn
+Way 'from Microsoft' 'Example VPN' ($vpn + @{ Publisher = 'Microsoft Corporation' })
+Way 'Windows Installer''s' 'Example VPN' ($vpn + @{ WindowsInstaller = 1 })
+Way 'Windows Installer''s, by its command' 'Example VPN' ($vpn + @{ UninstallString = $pf + '\gone.exe'; QuietUninstallString = 'MsiExec.exe /X{12345678-1234-1234-1234-123456789ABC} /qn' })
+Way 'its uninstaller works' 'Example VPN' @{ UninstallString = '"' + $pf + '\Example VPN\vpn.exe" /u' }
+Way 'started without its folder' 'Example Notes' @{ InstallLocation = $pf + '\Example Notes'; UninstallString = 'example-remove.exe /x' }
+$help = Join-Path $env:SystemRoot 'System32\rundll32.exe'
+Way 'through a helper of Windows' 'Example Notes' @{ UninstallString = $help + ' "' + $pf + '\Example Notes\unins000.dat",Remove' }
+Way 'through a helper, its file gone' 'Example Notes' @{ InstallLocation = $pf + '\Example Notes'; UninstallString = $help + ' "' + $dir + '\Gone\r.dll",Remove' }
+# Windows offers no Remove for it.
+Way 'not offered, a driver' 'Example VPN' ($vpn + @{ NoRemove = 1; UninstallString = '"' + $pf + '\Example VPN\vpn.exe" /u' })
+$tool = @{ NoRemove = 1; InstallLocation = $pf + '\Example Notes'; UninstallString = $pf + '\Example Notes\n.exe /u' }; File ($pf + '\Example Notes\n.exe')
+Way 'not offered' 'Example Notes' $tool
+Way 'not offered, from Microsoft' 'Example Notes' ($tool + @{ Publisher = 'Microsoft Corporation' })
+Way 'not offered, virus protection' 'Example Antivirus' $tool
+# Its files are gone.
+$was = $pf + '\Example Gone'; $gone = @{ InstallLocation = $was; DisplayIcon = $was + '\g.exe,0'; UninstallString = '"' + $was + '\un.exe" /S' }
+Way 'all gone' 'Example Gone' $gone
+# (Closed to this app is not gone.)
+$shut = $pf + '\Shut'; [void][IO.Directory]::CreateDirectory($shut); $acl = [IO.Directory]::GetAccessControl($shut)
+$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule([Security.Principal.WindowsIdentity]::GetCurrent().User, 'ListDirectory', 'Deny'))); [IO.Directory]::SetAccessControl($shut, $acl)
+Way 'closed to this app' 'Example Gone' @{ InstallLocation = $shut + '\Example Gone' }
+$acl = [IO.Directory]::GetAccessControl($shut); foreach ($x in @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))) { if ($x.AccessControlType -eq 'Deny') { [void]$acl.RemoveAccessRule($x) } }; [IO.Directory]::SetAccessControl($shut, $acl); [IO.Directory]::Delete($shut)
+Way 'gone from elsewhere' 'Example Gone' @{ UninstallString = '"' + $dir + '\Elsewhere\Gone\un.exe"' }
+# (It lived in C:\Windows10Upgrade: beside Windows, not in it.)
+$tool = $env:SystemRoot + '10UpgradeExample\up.exe'; Way 'the upgrade tool, gone' 'Windows 10 Update Assistant' @{ Publisher = 'Microsoft Corporation'; DisplayIcon = $tool; UninstallString = '"' + $tool + '" /Uninstall' }
+Way 'Microsoft''s, gone' 'Example Gone' ($gone + @{ Publisher = 'Microsoft Corporation' })
+File ($dir + '\Icons\g.ico'); $gone.DisplayIcon = $dir + '\Icons\g.ico'; Way 'its icon is there' 'Example Gone' $gone
+$letter = @('Q', 'W', 'Y', 'X', 'V' | Where-Object { -not [IO.Directory]::Exists($_ + ':\') })[0]
+Way 'on a drive that is not there' 'Example Gone' @{ InstallLocation = $letter + ':\Example Gone'; UninstallString = $letter + ':\Example Gone\un.exe' }
+Way 'names nothing' 'Example Gone'`]);
+  const no = 'no: It has no uninstaller.';
+  const maker = "no: Remove it with its maker's own removal tool.";
+  assert.deepEqual(got, [
+    'names none: folder > PF\\Example\\Browser > PF86\\Example\\Browser',
+    'its file is gone: folder > PF\\Example\\Browser > PF86\\Example\\Browser',
+    "no virus protection but Windows' own: folder > PF\\Example\\Browser > PF86\\Example\\Browser",
+    'of one account: as usual',
+    'looked after by a work or school: ' + no,
+    'others can change it: ' + no,
+    "a browser's own uninstaller: own > PF\\Example\\Browser > PF86\\Example\\Browser > PF\\Example\\Browser\\Application\\10.0.1.2\\Installer\\setup.exe --uninstall --force-uninstall --system-level",
+    'which others can change: folder > PF\\Example\\Browser > PF86\\Example\\Browser',
+    'an uninstaller without its list: folder > PF\\Example Notes > PF86\\Example Notes',
+    "Inno Setup's own uninstaller: own > PF\\Example Notes > PF86\\Example Notes > PF\\Example Notes\\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+    "its folder written with a variable: own > PF\\Example Notes > PF86\\Example Notes > PF\\Example Notes\\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+    'half a path: ' + no,
+    "beside a broken entry: own > PF\\Example Notes > PF86\\Example Notes > PF\\Example Notes\\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+    "another program's folder: " + no, "another program's folder, with double backslashes: " + no, "another program's icon, with double backslashes: " + no, "another program's icon: " + no, "another program's uninstaller: " + no,
+    "another program's same folder: " + no, "another program's folder above: " + no, "another program's uninstaller above: " + no,
+    'Windows Installer put another in it: ' + no,
+    "the other Program Files' is another program's: own > PF\\Example Notes > PF\\Example Notes\\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+    "alone in a folder of its maker's name: folder > PF\\Sample > PF86\\Sample", 'maybe not alone there: ' + no, 'its icon in a part of its folder: folder > PF\\Sample > PF86\\Sample',
+    "this app's own folder: " + no, 'a word only inside another: ' + no,
+    'PF\\Common Files\\Example App: ' + no, 'PF\\Microsoft Example\\App: ' + no, 'PF\\dotnet\\Example App: ' + no, 'PF86\\InstallShield Installation Information\\Example App: ' + no,
+    'PF: ' + no, 'PF\\Example App\\Uninstall: ' + no, 'Elsewhere\\Example App: ' + no, 'PF\\Other Viewer: ' + no,
+    'a link: ' + no, 'below a link: ' + no,
+    'nothing special: folder > PF\\Example VPN > PF86\\Example VPN',
+    'a driver in the other Program Files: ' + maker, 'a driver: ' + maker, 'virus protection: ' + maker,
+    "a device's: " + no, 'from Microsoft: ' + no,
+    "Windows Installer's: as usual", "Windows Installer's, by its command: as usual", 'its uninstaller works: as usual',
+    'started without its folder: as usual', 'through a helper of Windows: as usual',
+    "through a helper, its file gone: own > PF\\Example Notes > PF86\\Example Notes > PF\\Example Notes\\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+    'not offered, a driver: ' + maker, 'not offered: named', 'not offered, from Microsoft: ' + no, 'not offered, virus protection: ' + maker,
+    'all gone: entry > PF\\Example Gone > PF86\\Example Gone', 'closed to this app: ' + no, 'gone from elsewhere: entry', 'the upgrade tool, gone: entry', "Microsoft's, gone: " + no,
+    'its icon is there: ' + no, 'on a drive that is not there: ' + no, 'names nothing: ' + no]);
+});
+
+test('removed by hand: what runs from its folders ends, they go to the Recycle Bin, then what led to them and its entry; nothing of another program', win, () => {
+  const got = hands([String.raw`
+$app = $pf + '\Example\Browser\Application'; $up = $pf86 + '\Example\Browser\Update'; $other = $pf + '\Other\Browser\other.exe'
+File ($app + '\browser.exe'); File ($app + '\My notes.txt'); File ($pf + '\Example\Antivirus\av.exe'); File $other; [void][IO.Directory]::CreateDirectory($up)
+# Its updater runs in the background, as a service would.
+Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') ($up + '\ExampleUpdate.exe')
+$run = Start-Process ($up + '\ExampleUpdate.exe') '-n 90 127.0.0.1' -WindowStyle Hidden -PassThru
+$services = @((Service 'exampleupdate' 'Example Update Service' 'Running' ('"' + $up + '\ExampleUpdate.exe" /svc')), (Service 'ExampleElevation' 'Example Elevation Service' 'Stopped' ($app + '\1.0\elevation_service.exe')),
+    (Service 'ExampleAv' 'Example Antivirus Service' 'Running' ('"' + $pf + '\Example\Antivirus\av.exe"')), (Service 'Other' 'Other Service' 'Running' ($env:SystemRoot + '\System32\svchost.exe -k Example')))
+function Act([string]$Exe) { [pscustomobject]@{ Execute = $Exe } }
+$tasks = @([pscustomobject]@{ TaskName = 'ExampleUpdateTask'; TaskPath = '\Example\'; Actions = @((Act ('"' + $up + '\ExampleUpdate.exe"'))) }, [pscustomobject]@{ TaskName = 'ExampleUpdateTask'; TaskPath = '\Example\Two\'; Actions = @((Act ($app + '\browser.exe'))) }, [pscustomobject]@{ TaskName = 'Other Task'; Actions = @((Act $other)) },
+    [pscustomobject]@{ TaskName = 'Two things'; Actions = @((Act ($app + '\browser.exe')), (Act $other)) }, [pscustomobject]@{ TaskName = 'No program'; Actions = @([pscustomobject]@{ ClassId = 'x' }) },
+    [pscustomobject]@{ TaskName = 'Also something else'; Actions = @((Act ($app + '\browser.exe')), [pscustomobject]@{ ClassId = 'x' }) }, [pscustomobject]@{ TaskName = 'Nothing'; Actions = $null })
+Entry ($reg + $cv + '\Run') @{ 'Example [Browser]*' = '"' + $app + '\browser.exe" --hidden'; 'Example Antivirus' = $pf + '\Example\Antivirus\av.exe'; 'Example Browser Two' = $other }
+Entry ($reg + '\WOW6432Node' + $cv + '\Run') @{ 'ExampleUpdate' = $up + '\ExampleUpdate.exe /c' }
+Entry ($reg + $cv + '\App Paths\browser.exe') @{ '(default)' = $app + '\browser.exe' }
+Entry ($reg + $cv + '\App Paths\other.exe') @{ '(default)' = $other }
+foreach ($x in @('Example Browser', ($app + '\browser.exe')), @('Example Browser Two', $other)) {
+    Entry ($reg + '\Clients\StartMenuInternet\' + $x[0] + '\shell\open\command') @{ '(default)' = '"' + $x[1] + '"' }
+    Entry ($reg + '\RegisteredApplications') @{ $x[0] = 'Software\Clients\StartMenuInternet\' + $x[0] + '\Capabilities' } -Add
+}
+# What starts it for one account, and the first time each account signs in; firewall rules; its own key, and its neighbour's.
+Entry ($reg + '\Pat' + $cv + '\Run') @{ 'ExampleAutoLaunch_1' = '"' + $app + '\browser.exe" --no-startup-window'; 'Other' = $other }
+Entry ($reg + '\Pat\Example\Browser') @{ Home = 'https://example.com' }
+foreach ($x in @('{1}', $app), @('{2}', ($pf + '\Other'))) { Entry ($reg + '\WOW6432Node\Microsoft\Active Setup\Installed Components\' + $x[0]) @{ StubPath = '"' + $x[1] + '\1.0\Installer\setup.exe" --configure' } }
+Entry ($reg + '\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules') @{ '{A}' = 'v2.30|Action=Allow|Active=TRUE|Dir=In|Protocol=17|App=' + $app + '\browser.exe|Name=Example Browser (mDNS-In)|'; '{B}' = 'v2.30|Action=Allow|App=' + $other + '|Name=Example Browser Two|'; '{C}' = 'v2.30|Action=Allow|Name=Example|' }
+Entry ($reg + '\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules') @{ 'Example [1]*' = 'v2.30|Action=Allow|App=' + $app + '\browser.exe|Name=Example Browser (Out)|' } -Add
+Entry ($reg + '\WOW6432Node\Example\Browser\Update\Clients') @{ pv = '1.0' }; Entry ($reg + '\Example\Antivirus') @{ x = '1' }
+$mine = $reg + '\Example\Browser\Kinds'; Entry $mine @{ '(default)' = 'its "own" ' + $app + '\' ; 'two\"lines"' = 'one' + [char]13 + [char]10 + 'two'; none = '' }
+foreach ($x in @('DWord', -2), @('QWord', 1234567890123), @('Binary', [byte[]](1..120)), @('MultiString', [string[]]('a', 'b c')), @('ExpandString', '%SystemRoot%\x')) { [void](New-ItemProperty -LiteralPath $mine -Name $x[0] -PropertyType $x[0] -Value $x[1]) }
+[void](New-ItemProperty -LiteralPath $mine -Name 'NoBytes' -PropertyType Binary -Value ([byte[]]@()))
+# The kinds of files and addresses it said it can open: with classes of its own, one that is another program's, and Windows' own.
+$can = $reg + '\Clients\StartMenuInternet\Example Browser\Capabilities'
+Entry ($can + '\FileAssociations') @{ '.htm' = 'ExampleHTML'; '.html' = 'ExampleHTML'; '.txt' = 'txtfile'; '.pdf' = 'OtherPDF' }; Entry ($can + '\URLAssociations') @{ 'http' = 'ExampleHTML'; 'mailto' = 'mailto' }
+foreach ($x in @('ExampleHTML', ($app + '\browser.exe')), @('txtfile', ($app + '\browser.exe')), @('mailto', ($app + '\browser.exe')), @('OtherPDF', $other), @('Applications\browser.exe', ($app + '\browser.exe')), @('Applications\other.exe', $other)) {
+    Entry ($reg + '\Classes\' + $x[0] + '\shell\open\command') @{ '(default)' = '"' + $x[1] + '" "%1"' }
+}
+foreach ($x in '.htm', '.html') { Entry ($reg + '\Classes\' + $x + '\OpenWithProgids') @{ 'ExampleHTML' = ''; 'OtherHTML' = '' } }
+# A program that is registered with a key of its own; another one's registration names a class that opens in it.
+Entry ($reg + '\Other\Reader\Capabilities\FileAssociations') @{ '.pdf' = 'OtherPDF'; '.htm' = 'ExampleHTML' }; Entry ($reg + '\RegisteredApplications') @{ 'Other Reader' = 'SOFTWARE\Other\Reader\Capabilities' } -Add
+[void][IO.Directory]::CreateDirectory($menu + '\Example'); $shell = New-Object -ComObject WScript.Shell
+foreach ($x in @('Example\Example Browser', ($app + '\browser.exe')), @('Other Browser', $other)) { $s = $shell.CreateShortcut($menu + '\' + $x[0] + '.lnk'); $s.TargetPath = $x[1]; $s.Save() }
+Entry ($un + '\Example Browser') @{ DisplayName = 'Example Browser'; Publisher = 'Example Co'; InstallLocation = $app; DisplayIcon = $app + '\browser.exe,0' }
+Entry ($un + '\Example Antivirus') @{ DisplayName = 'Example Antivirus'; InstallLocation = $pf + '\Example\Antivirus' }
+$U.LogFile = $dir + '\log.txt'
+$before = Get-Registry
+Remove-One 'Example Browser' ($un + '\Example Browser')
+'updater ended: ' + $run.HasExited
+'services and tasks: ' + ($calls -join ', ')
+'in the Recycle Bin: ' + ((Get-FromBin | Sort-Object) -join ', ')
+'folders left: ' + ((Get-ChildItem $pf, $pf86 -Recurse -Directory | ForEach-Object { Short $_.FullName } | Sort-Object) -join ', ')
+'shortcuts left: ' + ((Get-ChildItem $menu -Recurse -File | ForEach-Object { $_.BaseName }) -join ', ')
+'start-up left: ' + (((Get-Item ($reg + $cv + '\Run')).GetValueNames() + (Get-Item ($reg + '\WOW6432Node' + $cv + '\Run')).GetValueNames() + (Get-Item ($reg + '\Pat' + $cv + '\Run')).GetValueNames() | Sort-Object) -join ', ') + ', ' + (@(Get-ChildItem ($reg + '\WOW6432Node\Microsoft\Active Setup\Installed Components') | ForEach-Object { $_.PSChildName }) -join ', ')
+'browsers left: ' + ((@(Get-ChildItem ($reg + '\Clients\StartMenuInternet') | ForEach-Object { $_.PSChildName }) + (Get-Item ($reg + '\RegisteredApplications')).GetValueNames()) -join ', ')
+'by file name left: ' + (@(Get-ChildItem ($reg + $cv + '\App Paths') | ForEach-Object { $_.PSChildName }) -join ', ')
+'entries left: ' + (@(Get-ChildItem $un | ForEach-Object { $_.PSChildName }) -join ', ')
+'classes left: ' + ((@(Get-ChildItem ($reg + '\Classes'), ($reg + '\Classes\Applications') | ForEach-Object { $_.PSChildName } | Sort-Object) + (Get-Item ($reg + '\Classes\.html\OpenWithProgids')).GetValueNames()) -join ', ')
+'own keys left: ' + ((@(Get-ChildItem ($reg + '\Example'), ($reg + '\WOW6432Node\Example'), ($reg + '\Pat\Example')) | ForEach-Object { $_.Name.Replace('HKEY_CURRENT_USER', 'HKCU:').Replace($reg + '\', '') }) -join ', ')
+# The copy puts all of it back.
+$copy = @([IO.Directory]::GetFiles($dir + '\removed') | Sort-Object); $after = Get-Registry
+'the copy: ' + ((@($copy | ForEach-Object { [IO.Path]::GetFileName($_) -replace '^\d{4}-\d\d-\d\d \d{6} ', '' }) + @($copy -like '*.xml' | ForEach-Object { [IO.File]::ReadAllText($_) } | Sort-Object)) -join ', ')
+[void](& reg.exe import @($copy -like '*.reg')[0] 2>&1)
+$sorted = { param($Text) (@([regex]::Split(($Text -replace '\\\r\n  ', ''), '\r\n(?=\[)') | ForEach-Object { @($_.Split([char]10) | Sort-Object) -join '|' }) | Sort-Object) -join '|' }
+'as it was: ' + ((& $sorted (Get-Registry)) -ceq (& $sorted $before)) + ', ' + ($after.Length -lt $before.Length)
+$log = [IO.File]::ReadAllText($U.LogFile)
+'in the log: ' + (@('How it goes: folder', 'Stopping its service "Example Update Service"', 'Ending ExampleUpdate.exe', 'To the Recycle Bin: "', '": kept', 'Deleted its service "Example Elevation Service"', 'Deleted its task "ExampleUpdateTask"', 'Deleted its shortcut "Example Browser"', 'Deleted its firewall rule "Example Browser (mDNS-In)"', 'Deleted its uninstall entry', 'Saved a copy of what is taken out', 'Left alone, because it also leads elsewhere: the value "Other Reader"', 'Left alone, because it also leads elsewhere: the task "Two things"' | Where-Object { -not $log.Contains($_) }).Count) + ' missing'
+# A second look: nothing is left to do.
+Remove-Item -LiteralPath ($un + '\Example Browser') -Recurse
+Remove-One 'Example Browser' ($un + '\Example Browser')`]);
+  assert.deepEqual(got, [
+    'done|Removed. It had no uninstaller, so its folder is in the Recycle Bin. A copy of its registry entries is in (copy).',
+    'updater ended: True',
+    'services and tasks: StopService Example Update Service, Delete Example Update Service, Delete Example Elevation Service, Unregister ExampleUpdateTask, Unregister ExampleUpdateTask, Remove rule {A}, Remove rule Example `[1`]`*',
+    'in the Recycle Bin: PF\\Example\\Browser, PF86\\Example\\Browser',
+    'folders left: PF\\Example, PF\\Example\\Antivirus, PF\\Other, PF\\Other\\Browser, PF86\\Example',
+    'shortcuts left: Other Browser',
+    'start-up left: Example Antivirus, Example Browser Two, Other, {2}',
+    'browsers left: Example Browser Two, Example Browser Two, Other Reader',
+    'by file name left: other.exe',
+    'entries left: Example Antivirus',
+    'classes left: .htm, .html, Applications, mailto, other.exe, OtherPDF, txtfile, OtherHTML',
+    'own keys left: Example\\Antivirus, WOW6432Node\\Example\\Browser, Pat\\Example\\Browser',
+    'the copy: Example Browser, shortcut Example Browser.lnk, Example Browser, task ExampleUpdateTask (2).xml, Example Browser, task ExampleUpdateTask.xml, Example Browser.reg, <Task>\\Example\\ExampleUpdateTask</Task>, <Task>\\Example\\Two\\ExampleUpdateTask</Task>',
+    'as it was: True, True',
+    'in the log: 0 missing',
+    'done|It was already removed.']);
+});
+
+test('removed by hand: a folder in use or too large for the Recycle Bin stays, with all that belongs to it; its own uninstaller first; only a name left', win, () => {
+  const got = hands([String.raw`
+function Start-Sleep {}
+function Wait-EntryGone($P, [int]$Seconds) { -not (Test-Path -LiteralPath $P.key) }
+function Left([string]$Name) { [string][IO.Directory]::Exists($pf + '\' + $Name) + ' ' + (Test-Path -LiteralPath ($un + '\' + $Name)) + ' ' + [IO.File]::Exists($menu + '\' + $Name + '.lnk') + ' [' + ($calls -join ', ') + '] ' + (@(Get-FromBin) -join ', ') }
+function App([string]$Name, $More = @{}) {
+    $f = $pf + '\' + $Name; File ($f + '\app.exe')
+    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($menu + '\' + $Name + '.lnk'); $s.TargetPath = $f + '\app.exe'; $s.Save()
+    Entry ($un + '\' + $Name) (@{ DisplayName = $Name; InstallLocation = $f } + $More)
+    $script:services = @(Service $Name ($Name + ' Service') 'Running' ($f + '\app.exe')); $script:calls = @()
+}
+# The copy cannot be saved: a file is in its folder's place.
+App 'Example Held'; File ($dir + '\removed'); Remove-One 'Example Held' ($un + '\Example Held'); Left 'Example Held'; [IO.File]::Delete($dir + '\removed')
+$h = [IO.File]::Open($pf + '\Example Held\app.exe', 'Open', 'Read', 'Read')
+Remove-One 'Example Held' ($un + '\Example Held'); Left 'Example Held'
+$h.Dispose(); Remove-One 'Example Held' ($un + '\Example Held'); Left 'Example Held'; Get-FromBin -Clear
+# Eight terabytes on paper, nothing on the disk.
+App 'Example Large'; $big = $pf + '\Example Large\big.bin'; File $big; [void](& fsutil.exe sparse setflag $big); $h = [IO.File]::OpenWrite($big); $h.SetLength(8TB); $h.Dispose()
+Remove-One 'Example Large' ($un + '\Example Large'); Left 'Example Large'
+# Its own uninstaller: this one writes down how it was started, and deletes the key named beside it.
+$exe = $dir + '\setup.exe'
+Add-Type -OutputType WindowsApplication -OutputAssembly $exe -TypeDefinition 'static class P { static void Main(string[] a) { string me = System.Reflection.Assembly.GetExecutingAssembly().Location; if (System.IO.File.Exists(me + ".key")) { string[] k = System.IO.File.ReadAllLines(me + ".key"); System.IO.File.WriteAllText(k[0], string.Join(" ", a)); Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(k[1]); } } }'
+foreach ($x in 'Example Own', 'Example Lazy') {
+    App $x; $script:services = @(); $to = $pf + '\' + $x + '\Application\1.0\Installer'; [void][IO.Directory]::CreateDirectory($to); Copy-Item $exe ($to + '\setup.exe')
+    if ($x -eq 'Example Own') { [IO.File]::WriteAllLines($to + '\setup.exe.key', @(($dir + '\said.txt'), ($un + '\' + $x).Replace('HKCU:\', ''))) }
+    Remove-One $x ($un + '\' + $x); Left $x; Get-FromBin -Clear
+}
+[IO.File]::ReadAllText($dir + '\said.txt')
+# Someone deleted its folder: only its name is left (and a service that cannot start any more).
+App 'Example Gone'; [IO.Directory]::Delete($pf + '\Example Gone', $true)
+Remove-One 'Example Gone' ($un + '\Example Gone'); Left 'Example Gone'
+# Not removed at all when it is not to be, and when an administrator who is not signed in here only approved the prompt, the Recycle Bin is theirs.
+App 'Example VPN'; File ($pf + '\Example VPN\vpn.sys'); Remove-One 'Example VPN' ($un + '\Example VPN'); Left 'Example VPN'
+$U.SignedIn = @{ 'S-1-5-21-0-0-0-1001' = $true }; function Get-AccountName($Sid) { 'Pat' }; App 'Example Notes'; Remove-One 'Example Notes' ($un + '\Example Notes')
+# A key that others can change stays, and it says so. (A key with a single name is never its own.)
+function Test-KeyOpenToOthers($Key) { $Key.Name -like '*\Sample\Example Pad' }
+[void][IO.Directory]::CreateDirectory($menu + '\Sample'); App 'Sample\Example Pad'; Entry ($un + '\Example Pad') @{ DisplayName = 'Example Pad'; InstallLocation = $pf + '\Sample\Example Pad' }; foreach ($x in 'Sample\Example Pad', 'Example Pad') { Entry ($reg + '\' + $x) @{ x = $pf + '\Sample\Example Pad\' } }
+Remove-Item -LiteralPath ($un + '\Sample') -Recurse; Remove-One 'Example Pad' ($un + '\Example Pad'); [string](Test-Path ($reg + '\Sample\Example Pad')) + ' ' + (Test-Path ($reg + '\Example Pad'))
+# Whose keys are whose: Windows' own, and this account's.
+Remove-Item function:Test-KeyOpenToOthers; . ([scriptblock]::Create($openKey))
+'open: ' + (Test-KeyOpenToOthers (Get-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run')) + ' ' + (Test-KeyOpenToOthers (Get-Item $un))
+# Two copies in the same second.
+function Format-Stamp { 'now' }
+foreach ($x in 1, 2) { [void](Save-RemovedCopy @(@{ kind = 'key'; name = 'x'; path = $un }) 'Twice') }
+'two at once: ' + (([IO.Directory]::GetFiles($dir + '\removed', 'now*') | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object) -join ', ')
+# Made-up keys: one below a key that others can change, one that is not (whoever makes a key, and a right that does nothing by itself, do not count),
+# and one with such a key in it.
+$rights = @{ SOFTWARE = '(A;;KA;;;CO)(A;;KR;;;BU)'; Open = '(A;;0x4;;;BU)'; Own = '(A;;0x20;;;WD)(A;;KA;;;S-1-5-13)'; Inside = '(A;;KW;;;BU)' }
+function Key([string]$Name) {
+    $x = [pscustomobject]@{ Name = $Name }
+    $x | Add-Member ScriptMethod GetAccessControl { $s = New-Object Security.AccessControl.RegistrySecurity; $s.SetSecurityDescriptorSddlForm('O:SYD:(A;;KA;;;BA)' + $rights[$this.Name.Split('\')[-1]]); $s }
+    $x | Add-Member ScriptMethod GetSubKeyNames { if ($this.Name -like '*\Deep') { 'Inside' } }
+    $x | Add-Member ScriptMethod OpenSubKey { param($Sub) Key ($this.Name + '\' + $Sub) }
+    $x | Add-Member ScriptMethod Dispose {} -PassThru
+}
+function Get-Item([string]$LiteralPath, $ErrorAction) { Key $LiteralPath.Replace('Registry::', '') }
+'made up: ' + (@('Open\App', 'Own\App', 'Own\Deep' | ForEach-Object { Test-KeyOpenToOthers (Key ('HKEY_LOCAL_MACHINE\SOFTWARE\' + $_)) }) -join ' ')`]);
+  const copy = ' A copy of its registry entries is in (copy).';
+  assert.deepEqual(got, [
+    'failed|A copy of its registry entries could not be saved first, so it was left as it is.',
+    'True True True [] ',
+    'failed|Something in its folder is still in use. Restart this PC, then remove it again.',
+    'True True True [StopService Example Held Service] ',
+    'done|Removed. It had no uninstaller, so its folder is in the Recycle Bin.' + copy,
+    'False False False [StopService Example Held Service, StopService Example Held Service, Delete Example Held Service] PF\\Example Held',
+    'failed|The Recycle Bin on this PC cannot take its folder, so it was left as it is.',
+    'True True True [StopService Example Large Service] ',
+    'done|Removed. What its uninstaller left is in the Recycle Bin.',
+    'False False False [] PF\\Example Own',
+    'done|Removed. Its uninstaller did not finish, so its folder is in the Recycle Bin.' + copy,
+    'False False False [] PF\\Example Lazy',
+    '--uninstall --force-uninstall --system-level',
+    'done|Removed from the list of programs.' + copy,
+    'False False False [StopService Example Gone Service, Delete Example Gone Service] ',
+    "failed|Remove it with its maker's own removal tool.",
+    'True True True [] ',
+    'done|Removed. It had no uninstaller, so its folder is in the Recycle Bin of Pat.' + copy,
+    'done|Removed. It had no uninstaller, so its folder is in the Recycle Bin of Pat. What could not be removed: Sample\\Example Pad.' + copy,
+    'True True',
+    'open: False True',
+    'two at once: now Twice (2).reg, now Twice.reg',
+    'made up: True False True']);
+});
+
+test('removed by hand: an entry that also leads elsewhere stays, and so does one that is only named like the program', win, () => {
+  const got = hands([String.raw`
+$f = $pf + '\Example\Tool'; $exe = $f + '\tool.exe'; File $exe; File ($f + '\tool.dll'); $else = 'C:\Scripts\start.js'
+Entry ($un + '\Example Tool') @{ DisplayName = 'Example Tool'; InstallLocation = $f }
+Entry ($reg + $cv + '\Run') @{ 'goes' = '"' + $exe + '" --tray'; 'goes, by a helper of Windows' = 'rundll32.exe "' + $f + '\tool.dll",Start'; 'stays, a script' = '"' + $exe + '" ' + $else; 'stays, on the network' = '"' + $exe + '" \\server\share\x.js'; 'stays, as Linux writes it' = '"' + $exe + '" /c/scripts/x.sh'
+    'stays, only names it' = 'D:\Other\other.exe "' + $f + '"'; 'stays, two things' = 'cmd.exe /c "' + $exe + '" & notepad.exe'; 'stays, a folder like it' = $f + ' Two\tool.exe'; 'stays, a way back up' = $f + '\..\Other\other.exe'; 'stays, an unknown place' = '"' + $exe + '" "%EXAMPLE_FILES%\x.js"' }
+Entry ($reg + '\Pat' + $cv + '\RunOnce') @{ 'goes too' = $exe; 'stays too' = $exe + ' D:\x' }
+function Act([string]$Exe, [string]$Arguments, [string]$In) { [pscustomobject]@{ Execute = $Exe; Arguments = $Arguments; WorkingDirectory = $In } }
+$tasks = @(foreach ($x in @('goes', '--check', $f), @('stays, a script', $else, ''), @('stays, in another folder', 'start.js', 'C:\Scripts')) { [pscustomobject]@{ TaskName = $x[0]; TaskPath = '\'; Actions = @(Act $exe $x[1] $x[2]) } })
+# A service that only keeps another program running: it is stopped, as its file goes, but it stays.
+$services = @((Service 'ToolOwn' 'Own Service' 'Running' ('"' + $exe + '" /svc')), (Service 'ToolKeeps' 'Service that runs another' 'Running' ('"' + $exe + '" /svc')))
+Entry ($reg + '\Services\ToolKeeps\Parameters') @{ Application = 'C:\Other\server.exe' }
+$rules = $reg + '\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'; $rule = 'v2.30|Action=Allow|App=' + $exe + '|Name='
+Entry $rules @{ '{own}' = $rule + 'Example Tool|'; '{file}' = $rule + 'tool.exe|'; '{person}' = $rule + 'Classroom transfer|' }
+foreach ($x in @('Example Tool', ''), @('Example Tool with my file', ('"C:\Users\Public\my file.txt"'))) { $s = (New-Object -ComObject WScript.Shell).CreateShortcut($menu + '\' + $x[0] + '.lnk'); $s.TargetPath = $exe; $s.Arguments = $x[1]; $s.Save() }
+# Kinds of files: one of its own, and one to which another program added something.
+foreach ($x in 'ExampleOne', 'ExampleTwo') { Entry ($reg + '\Classes\' + $x + '\shell\open\command') @{ '(default)' = '"' + $exe + '" "%1"' } }
+Entry ($reg + '\Classes\ExampleTwo\shell\edit\command') @{ '(default)' = '"C:\Other\editor.exe" "%1"' }
+Entry ($reg + '\Example\Tool Suite\Capabilities\FileAssociations') @{ '.one' = 'ExampleOne'; '.two' = 'ExampleTwo' }
+Entry ($reg + '\RegisteredApplications') @{ 'Example Tool' = 'SOFTWARE\Example\Tool Suite\Capabilities' }
+foreach ($x in 'One', 'Two') { Entry ($reg + '\Classes\.' + $x.ToLower() + '\OpenWithProgids') @{ ('Example' + $x) = '' } }
+# Its own key: other programs are registered in it. The 32-bit one is another version's, and the one above is its maker's.
+Entry ($reg + '\Example\Tool') @{ Path = $f }; Entry ($reg + '\Example\Tool\NativeMessagingHosts\other') @{ x = '1' }
+Entry ($reg + '\WOW6432Node\Example\Tool') @{ Path = 'D:\Old\Example\Tool' }; Entry ($reg + '\Example') @{ Path = $f } -Add
+Entry ($reg + $cv + '\App Paths\tool.exe') @{ '(default)' = $exe; Path = $f + ';C:\Other' }
+$U.LogFile = $dir + '\log.txt'
+Remove-One 'Example Tool' ($un + '\Example Tool')
+'start-up left: ' + (@((Get-Item ($reg + $cv + '\Run')).GetValueNames() + (Get-Item ($reg + '\Pat' + $cv + '\RunOnce')).GetValueNames() | Sort-Object) -join '; ')
+'services, tasks and rules: ' + ($calls -join ', ')
+'shortcuts left: ' + (@(Get-ChildItem $menu -Filter *.lnk | ForEach-Object { $_.BaseName }) -join ', ')
+'kinds left: ' + (@('Classes\ExampleOne', 'Classes\ExampleTwo' | Where-Object { Test-Path ($reg + '\' + $_) }) + @((Get-Item ($reg + '\RegisteredApplications')).GetValueNames()) + @('one', 'two' | Where-Object { (Get-Item ($reg + '\Classes\.' + $_ + '\OpenWithProgids')).ValueCount }) -join ', ')
+'keys left: ' + (@('Example\Tool', 'WOW6432Node\Example\Tool', ('Microsoft\Windows\CurrentVersion\App Paths\tool.exe') | Where-Object { Test-Path ($reg + '\' + $_) }) -join ', ')
+$log = [IO.File]::ReadAllText($U.LogFile)
+'left alone, says the log: ' + ([regex]::Matches($log, 'Left alone, because it also leads elsewhere').Count)
+# Its own key with other data: a path in it that leads elsewhere counts too.
+foreach ($x in @('its own', $exe), @('elsewhere', 'C:\Other\x.exe')) { $k = $reg + '\Data'; Entry $k @{ '(default)' = $f }; [void](New-ItemProperty -LiteralPath $k -Name 'd' -PropertyType Binary -Value ([byte[]]([Text.Encoding]::Unicode.GetBytes('ab' + [char]0 + $x[1] + [char]0) + 7, 0, 255))); 'data, ' + $x[0] + ': ' + (Get-KeyLeads (Get-Item $k) @($f)) }
+# A link in the registry is not the key it leads to: Windows keeps one here in every account.
+'a link: ' + (Test-TrueKey (Get-Item 'HKCU:\Software\Classes')) + ' ' + (Get-KeyLeads (Get-Item 'HKCU:\Software\Classes') @($f)) + ', a key: ' + (Test-TrueKey (Get-Item 'HKCU:\Software\Microsoft'))
+# Only what was saved is deleted: this one changes meanwhile.
+File $exe; Entry ($un + '\Example Tool') @{ DisplayName = 'Example Tool'; InstallLocation = $f }; Entry ($reg + $cv + '\Run') @{ 'changed' = $exe; 'as it was' = $exe }; $services = @(); $tasks = @()
+function Stop-FolderPrograms { Entry ($reg + $cv + '\Run') @{ 'changed' = $exe + ' C:\Now\this.js' } -Add }
+Remove-One 'Example Tool' ($un + '\Example Tool')
+'left: ' + ((Get-Item ($reg + $cv + '\Run')).GetValueNames() -join ', ')`]);
+  assert.deepEqual(got, [
+    'done|Removed. It had no uninstaller, so its folder is in the Recycle Bin. A copy of its registry entries is in (copy).',
+    'start-up left: stays too; stays, a folder like it; stays, a script; stays, a way back up; stays, an unknown place; stays, as Linux writes it; stays, on the network; stays, only names it; stays, two things',
+    'services, tasks and rules: StopService Own Service, StopService Service that runs another, Delete Own Service, Unregister goes, Remove rule {file}, Remove rule {own}',
+    'shortcuts left: Example Tool with my file',
+    'kinds left: Classes\\ExampleTwo, Example Tool, two',
+    'keys left: Example\\Tool, WOW6432Node\\Example\\Tool, Microsoft\\Windows\\CurrentVersion\\App Paths\\tool.exe',
+    'left alone, says the log: 14',
+    'data, its own: 1', 'data, elsewhere: 3',
+    'a link: False 3, a key: True',
+    'done|Removed. It had no uninstaller, so its folder is in the Recycle Bin. What could not be removed: changed. A copy of its registry entries is in (copy).',
+    'left: changed']);
+});
+
+test('after a program\'s own uninstaller: what still starts it with Windows or at a sign-in goes too, never what another program needs', win, () => {
+  const got = hands([String.raw`
+function Start-Sleep {}
+# An uninstaller: it deletes the first key named beside it, a Run value of its own, and leaves something to be done after a restart.
+$un1 = $dir + '\unins000.exe'
+Add-Type -OutputType WindowsApplication -OutputAssembly $un1 -TypeDefinition 'using Microsoft.Win32; static class P { static void Main() { string me = System.Reflection.Assembly.GetExecutingAssembly().Location; string[] k = System.IO.File.ReadAllLines(me + ".key"); RegistryKey run = Registry.CurrentUser.OpenSubKey(k[1], true); run.DeleteValue("takes out itself", false); run.SetValue("after a restart", k[2]); Registry.CurrentUser.DeleteSubKeyTree(k[0]); } }'
+function Act([string]$Exe) { [pscustomobject]@{ Execute = $Exe } }
+function App([string]$Folder, [string]$Name, $More = @{}) {
+    $script:exe = $Folder + '\app.exe'; File $exe; Copy-Item $un1 ($Folder + '\unins000.exe')
+    [IO.File]::WriteAllLines($Folder + '\unins000.exe.key', @(($un + '\App').Replace('HKCU:\', ''), ($reg + $cv + '\Run').Replace('HKCU:\', ''), $exe))
+    foreach ($x in $reg + $cv + '\Run', ($reg + '\Pat' + $cv + '\Run')) { if (Test-Path $x) { Remove-Item $x -Recurse } }
+    Entry ($un + '\App') (@{ DisplayName = $Name; InstallLocation = $Folder + '\'; UninstallString = '"' + $Folder + '\unins000.exe"' } + $More)
+    Entry ($reg + $cv + '\Run') @{ 'takes out itself' = $exe; 'machine' = '"' + $exe + '" -tray'; 'with a script' = '"' + $exe + '" C:\Scripts\x.js'; 'another' = $pf + '\Other\other.exe' }
+    Entry ($reg + '\Pat' + $cv + '\Run') @{ 'pat' = '"' + $exe + '"' }
+    Entry ($reg + '\Microsoft\Active Setup\Installed Components\{1}') @{ StubPath = '"' + $exe + '" --first' }
+    foreach ($x in @(($menu + '\Startup'), 'all'), @(($dir + '\Pat'), 'pat'), @($menu, 'menu')) { [void][IO.Directory]::CreateDirectory($x[0]); $s = (New-Object -ComObject WScript.Shell).CreateShortcut($x[0] + '\' + $x[1] + '.lnk'); $s.TargetPath = $exe; $s.Save() }
+    $script:services = @(Service 'App' 'App Service' 'Stopped' $exe); $script:tasks = @([pscustomobject]@{ TaskName = 'App Task'; TaskPath = '\'; Actions = @(Act $exe); Principal = [pscustomobject]@{ UserId = $env:USERDOMAIN + '\' + $env:USERNAME } }, [pscustomobject]@{ TaskName = 'System Task'; TaskPath = '\'; Actions = @(Act $exe); Principal = [pscustomobject]@{ UserId = 'SYSTEM' } })
+    $script:calls = @()
+}
+function Left {
+    'left: ' + (@((Get-Item ($reg + $cv + '\Run')).GetValueNames() + (Get-Item ($reg + '\Pat' + $cv + '\Run')).GetValueNames() | Sort-Object) -join ', ') + ' | ' + (@(Get-ChildItem $menu, ($dir + '\Pat') -Recurse -Filter *.lnk | ForEach-Object { $_.BaseName } | Sort-Object) -join ', ') +
+        ' | ' + (Test-Path ($reg + '\Microsoft\Active Setup\Installed Components\{1}')) + ' | ' + ($calls -join ', ')
+}
+$f = $pf + '\Example\Player'
+App $f 'Example Player'; Remove-One 'Example Player' ($un + '\App'); Left
+'folder left as its uninstaller left it: ' + [IO.File]::Exists($exe)
+$copy = @([IO.Directory]::GetFiles($dir + '\removed') | ForEach-Object { [IO.Path]::GetFileName($_) -replace '^\d{4}-\d\d-\d\d \d{6} ', '' } | Sort-Object); 'the copy: ' + ($copy -join ', ')
+# What is left needs its folder's name: another program's is in it, or Windows Installer still has something there.
+App $f 'Example Player'; Entry ($un + '\Other') @{ DisplayName = 'Example Codec'; DisplayIcon = $f + '\codec\c.ico' }; Remove-One 'Example Player' ($un + '\App'); Left; Remove-Item ($un + '\Other')
+App $f 'Example Player'; [void][IO.Directory]::CreateDirectory($f + '\kept'); Entry ($reg + $cv + '\Installer\Folders') @{ ($f + '\kept\') = ''; ($f + '\gone\') = '' }; Remove-One 'Example Player' ($un + '\App'); Left
+[IO.Directory]::Delete($f + '\kept')
+# A folder that is not only its own: a shared one, or one without a word of its name.
+App ($pf + '\Common Files\Example Player') 'Example Player'; Remove-One 'Example Player' ($un + '\App'); Left
+App ($pf + '\Viewer') 'Example Player'; Remove-One 'Example Player' ($un + '\App'); Left
+# No copy, no change.
+App $f 'Example Player'; Remove-Item ($dir + '\removed') -Recurse; File ($dir + '\removed'); Remove-One 'Example Player' ($un + '\App'); Left; [IO.File]::Delete($dir + '\removed')
+# A program of one account, in its own folder: only what is that account's.
+$mine = $dir + '\Users\Pat\AppData\Local\Programs\Example Player\app'; App $mine 'Example Player'
+$p = @{ name = 'Example Player'; scope = 'user'; sid = $U.MySid; key = $un + '\App' }; $was = Get-ProgramStarts $p (Read-UninstallEntry $p)
+'folders: ' + (Short $was.folders); 'found: ' + (@($was.found | ForEach-Object { $_.kind + ' ' + $_.name }) -join ', ')
+Remove-Item ($un + '\App'); (Remove-LeftStarts @{ state = '' } $p $was).Replace($dir + '\removed', '(copy)'); Left
+# Nothing of it, once it is all gone.
+[string](Remove-LeftStarts @{ state = '' } $p $was).Length
+# One that does not say where it is: what starts a file that its uninstaller deletes, when it has a word of its name.
+$at = $pf + '\Maker\Meetings'; foreach ($x in 'meet.exe', 'kept.exe', 'other.exe') { File ($at + '\' + $x) }
+Entry ($un + '\App') @{ DisplayName = 'Example Meetings'; UninstallString = 'MsiExec.exe /X{1}' }; $services = @(); $tasks = @()
+Entry ($reg + $cv + '\Run') @{ 'its file goes' = '"' + $at + '\meet.exe" -silent'; 'its file stays' = $at + '\kept.exe'; 'with a script' = '"' + $at + '\meet.exe" C:\Scripts\x.js' }
+# (Another program's, beside a file with the name of its folder that goes; and a task that does two things.)
+foreach ($x in 'Example Meetings Backup.exe', 'Example Meetings Backup\back.exe') { File ($pf + '\Maker\' + $x) }; Entry ($reg + $cv + '\Run') @{ 'the folder beside it' = '"' + $pf + '\Maker\Example Meetings Backup\back.exe"' } -Add
+$tasks = @([pscustomobject]@{ TaskName = 'Two things'; TaskPath = '\'; Actions = @((Act ($at + '\meet.exe')), (Act ($at + '\kept.exe'))); Principal = [pscustomobject]@{ UserId = 'SYSTEM' } })
+$at = $pf + '\Maker\Pictures'; File ($at + '\show.exe'); Entry ($reg + $cv + '\Run') @{ 'another that goes too' = $at + '\show.exe' } -Add
+# Nor one in a folder that a person may use for other things as well: only for its own file that is gone.
+$at = $dir + '\Example Meetings'; foreach ($x in 'gone.exe', 'mine.exe') { File ($at + '\' + $x) }; Entry ($un + '\App') @{ InstallLocation = $at } -Add; Entry ($reg + $cv + '\Run') @{ 'elsewhere, gone' = $at + '\gone.exe'; 'elsewhere, mine' = $at + '\mine.exe' } -Add; [IO.File]::Delete($at + '\none')
+$p = @{ name = 'Example Meetings'; scope = 'machine'; sid = $null; key = $un + '\App' }; $was = Get-ProgramStarts $p (Read-UninstallEntry $p)
+'folders: ' + $was.folders.Count + ', found: ' + (@($was.found | ForEach-Object { $_.name } | Sort-Object) -join ', ')
+# With another program of that maker in the list, only the word that is this one's alone counts.
+Entry ($un + '\Other') @{ DisplayName = 'Example Player' }; 'beside another: ' + (@((Get-ProgramStarts $p (Read-UninstallEntry $p)).found | ForEach-Object { $_.name } | Sort-Object) -join ', '); Remove-Item ($un + '\Other')
+Remove-Item ($un + '\App'); foreach ($x in ($pf + '\Maker\Example Meetings Backup.exe'), ($pf + '\Maker\Meetings\meet.exe'), ($pf + '\Maker\Pictures\show.exe'), ($at + '\gone.exe')) { [IO.File]::Delete($x) }
+(Remove-LeftStarts @{ state = '' } $p $was).Replace($dir + '\removed', '(copy)'); 'left: ' + (((Get-Item ($reg + $cv + '\Run')).GetValueNames() | Sort-Object) -join ', ')`]);
+  const all = 'left: after a restart, another, machine, pat, with a script | all, menu, pat | True | ';
+  assert.deepEqual(got, [
+    'done|Removed. What still started it with Windows was removed too. A copy of it is in (copy).',
+    'left: after a restart, another, with a script | menu | False | Delete App Service, Unregister App Task, Unregister System Task',
+    'folder left as its uninstaller left it: True',
+    'the copy: Example Player, shortcut all.lnk, Example Player, shortcut pat.lnk, Example Player, task App Task.xml, Example Player, task System Task.xml, Example Player.reg',
+    'done|Removed', all, 'done|Removed', all, 'done|Removed', all, 'done|Removed', all,
+    'done|Removed. What still starts it with Windows was left as it is, because a copy of it could not be saved first.', all,
+    'folders: Users\\Pat\\AppData\\Local\\Programs\\Example Player', 'found: task App Task, value pat, shortcut pat',
+    'What still started it with Windows was removed too. A copy of it is in (copy).',
+    'left: another, machine, takes out itself, with a script | all, menu | True | Unregister App Task',
+    '0',
+    'folders: 0, found: {1}, all, elsewhere, gone, elsewhere, mine, its file goes, its file stays, the folder beside it',
+    'beside another: elsewhere, gone, elsewhere, mine, its file goes, its file stays, the folder beside it',
+    'What still started it with Windows was removed too. A copy of it is in (copy).', 'left: another that goes too, elsewhere, mine, its file stays, the folder beside it, with a script']);
+});
+
+test('a file is a program\'s by a word that only its name has, and never when it is Microsoft\'s', win, () => {
+  assert.deepEqual(core([String.raw`
+$others = @(@{ DisplayName = 'Dell SupportAssist' }, @{ DisplayName = 'Zooming Client' }, @{ DisplayName = '' })
+foreach ($n in 'Zoom Workplace (64-bit)', 'Dell SupportAssist OS Recovery Plugin for Dell Update', 'Microsoft Windows Application Service', 'Microsoft Teams', 'Python 3.14 Test Suite', '7-Zip 26.01 (x64)', 'TeamViewer', '2020 (3D)') { $n + ': ' + (@(Get-OwnWords $n $others) -join ', ') }
+$places = @{ programs = @('C:\Program Files') }
+foreach ($x in @('C:\Program Files\Example\ExampleUpdater.exe', 'Example'), @('C:\Program Files\Examples\x.exe', 'Example'), @('C:\Program Files\Maker\x.exe', 'Example'), @('C:\Users\Pat\AppData\Local\Example\x.exe', 'Example'), @('C:\Users\Example\x.exe', 'Example'),
+    @('C:\Program Files\Microsoft Example\x.exe', 'Example'), @('C:\ProgramData\Microsoft\Windows Defender\Platform\x.exe', 'Platform'), @('C:\Program Files\Common Files\Microsoft Shared\Example\x.exe', 'Example'), @('C:\Program Files\Common Files\Example\x.exe', 'Example'), @('C:\Windows\explorer.exe', 'explorer')) { $x[0] + ': ' + (Test-OwnFile $x[0] $null @($x[1]) '' $places) }
+$x = 'C:\Program Files\Maker\x.exe'
+'by the name of what starts it: ' + (Test-OwnFile $x $null @('Example') 'Example start' $places) + '; by itself: ' + (Test-OwnFile $x @{ ProductName = 'The Example' } @('Example') '' $places) + '; no words: ' + (Test-OwnFile $x $null @() 'x' $places) + '; Microsoft: ' + (Test-OwnFile $x @{ CompanyName = 'Microsoft Corporation'; ProductName = 'Example' } @('Example') 'Example' $places)`]),
+  ['Zoom Workplace (64-bit): Workplace', 'Dell SupportAssist OS Recovery Plugin for Dell Update: Recovery', 'Microsoft Windows Application Service: ', 'Microsoft Teams: ', 'Python 3.14 Test Suite: Python', '7-Zip 26.01 (x64): Zip', 'TeamViewer: TeamViewer', '2020 (3D): ',
+    'C:\\Program Files\\Example\\ExampleUpdater.exe: True', 'C:\\Program Files\\Examples\\x.exe: False', 'C:\\Program Files\\Maker\\x.exe: False', 'C:\\Users\\Pat\\AppData\\Local\\Example\\x.exe: True', 'C:\\Users\\Example\\x.exe: False',
+    'C:\\Program Files\\Microsoft Example\\x.exe: False', 'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\x.exe: False', 'C:\\Program Files\\Common Files\\Microsoft Shared\\Example\\x.exe: False', 'C:\\Program Files\\Common Files\\Example\\x.exe: True', 'C:\\Windows\\explorer.exe: False',
+    'by the name of what starts it: True; by itself: True; no words: False; Microsoft: False']);
+});
+
+test('what someone else wrote is only looked at on this PC\'s own drives, and never through a link; an account that signed out is not an uninstall', win, () => {
+  assert.deepEqual(core([String.raw`
+foreach ($x in 'My App', 'Real') { [void][IO.Directory]::CreateDirectory($dir + '\' + $x) }; foreach ($x in 'My App\my tool.exe', 'Real\x.exe') { [IO.File]::WriteAllText($dir + '\' + $x, 'x') }
+[void](New-Item -ItemType Junction -Path ($dir + '\Link') -Value ($dir + '\Real'))
+function Short($Text) { ("$Text").Replace($dir + '\', '') }
+'folder: ' + (@($dir, ($dir + '\My App'), ($dir + '\Link'), ($dir + '\None'), ($dir + '\Real\x.exe'), '\\127.0.0.1\none\x', '\\?\C:\Windows', 'x') | ForEach-Object { Test-LocalFolder $_ }) + ' ' + (Test-LocalFolder 'C:\')
+foreach ($x in 'My App.exe', 'My.exe', 'My App\my.exe', 'My App\my tool.exe.cmd', 'My App\run it.cmd') { [IO.File]::WriteAllText($dir + '\' + $x, 'x') }
+$q = '"' + $dir + '\My App\my tool.exe"'; $r = $env:SystemRoot + '\System32\rundll32.exe'; $w = $env:SystemRoot + '\System32\wscript.exe'
+foreach ($x in $q, ($q + ' -silent /log:C:\x'), ($dir + '\My App\my tool.exe -silent'), ($dir + '\My App\my tool.exe -in a\b'), ($dir + '\My App\my tool -silent'), ('"' + $dir + '\My App\my"'), ('"' + $dir + '\My App"'), ('"' + $dir + '\My App\none.exe"'),
+    ('"' + $dir + '\My None\x.exe"'), ($dir + '\My None\x.cmd'), ($dir + '\My App\run it.cmd'), ('"' + $dir + '\My App\run it.cmd"'), ('"' + $dir + '\Real\..\Real\x.exe"'), ('"' + $dir + '\Link\x.exe"'), '"\\127.0.0.1\none\x.exe"', '"%NONE%\x.exe"', 'x.exe', '',
+    ($r + ' ' + $q + ',Start'), ($r + ' ' + $dir + '\Real\x.exe,Start 1'), ($w + ' //B ' + $q + ' C:\x.exe'), ($r + ' shell32.dll,Start')) { 'file: ' + (Short (Find-StartedFile $x '')) }
+'short name through a link: ' + (Get-NamedPlaces ($dir + '\Link\ANY~1\x.exe') '')
+[void](New-Item -ItemType SymbolicLink -Path ($dir + '\Real\none.lnk') -Value ($dir + '\Real\x.exe') -ErrorAction SilentlyContinue)
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut($dir + '\Real\a.lnk'); $s.TargetPath = $dir + '\Real\x.exe'; $s.Save()
+'shortcuts: ' + (@(Get-ShortcutEntries @(($dir + '\Real'), ($dir + '\Link'), $dir, $null) | ForEach-Object { $_.name }) -join ', ') + '; deep: ' + (@(Get-ShortcutEntries @($dir) -Deep | ForEach-Object { $_.name } | Select-Object -Unique) -join ', ')
+$k = 'Registry::HKEY_USERS\' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + '\Software\QacTestNone'
+'gone: ' + (Test-EntryGone @{ key = $k }) + ' ' + (Test-EntryGone @{ key = 'Registry::HKEY_USERS\S-1-5-21-1-2-3-4\Software\QacTestNone' }) + ' ' + (Test-EntryGone @{ key = 'HKLM:\SOFTWARE\Microsoft' }) + ' ' + (Test-EntryGone @{ key = 'HKLM:\SOFTWARE\QacTestNone' })
+'deleted: ' + (@(($dir + '\Real\x.exe'), ($dir + '\Real\none.exe'), ($dir + '\None\x.exe'), ($dir + '\Link\none.exe'), 'Q:\none.exe') | ForEach-Object { Test-FileGone $_ })
+$no = New-Object Security.AccessControl.DirectorySecurity; $no.SetAccessRuleProtection($true, $false); [IO.Directory]::SetAccessControl($dir + '\My App', $no)
+'may not look: ' + (Test-FileGone ($dir + '\My App\my tool.exe')); $no.SetAccessRuleProtection($false, $false); [IO.Directory]::SetAccessControl($dir + '\My App', $no)
+[IO.Directory]::Delete($dir + '\Link')`]),
+  ['folder: True True False False False False False False True',
+    // Only the very file that is written there; never My App.exe, my.exe or another one with a similar name.
+    ...['My App\\my tool.exe', 'My App\\my tool.exe', 'My App\\my tool.exe', '', '', '', '', '', '', '', '', 'My App\\run it.cmd', '', '', '', '', '', '', 'My App\\my tool.exe', 'Real\\x.exe', 'My App\\my tool.exe', ''].map((f) => 'file: ' + f),
+    'short name through a link: ?', 'shortcuts: a; deep: a', 'gone: True False False True', 'deleted: False True True False False', 'may not look: False']);
+  const code = fs.readFileSync(path.join(ROOT, 'apps', 'core', 'collect', 'UpdateCore.ps1'), 'utf8');
+  assert.doesNotMatch(/\nfunction Get-ProgramStarts[\s\S]*?\n\}\r?\n/.exec(code)[0], /Get-NamedFiles|\[IO\.File\]::Exists/, 'nothing that follows a path to the network');
+});
+
+test('removed by hand: with the Recycle Bin switched off a folder is left as it is, never deleted for good', win, () => {
+  // This process sees the test's key as its account's part of the registry, and there the Recycle Bin is off.
+  const key = 'QacTest' + require('crypto').randomBytes(12).toString('hex');
+  try {
+    assert.deepEqual(core([
+      "[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\\Software\\" + key + "\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer', 'NoRecycleFiles', 1, 'DWord')",
+      "Add-Type -Namespace QacTest -Name Reg -MemberDefinition '[DllImport(\"advapi32.dll\")] public static extern int RegOverridePredefKey(IntPtr key, Microsoft.Win32.SafeHandles.SafeRegistryHandle other);'",
+      "$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\\" + key + "', $true)",
+      "[QacTest.Reg]::RegOverridePredefKey([IntPtr](-2147483647), $k.Handle)",
+      "foreach ($f in 'Example\\a.txt', 'Example\\Sub\\b.txt') { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dir + '\\' + $f)); [IO.File]::WriteAllText($dir + '\\' + $f, 'x') }",
+      "$r = Remove-ProgramByHand @($dir + '\\Example') 'HKCU:\\Software\\None' @{ programs = @($dir); links = @($dir); starts = @(); installer = 'HKCU:\\Software\\None'; services = 'HKCU:\\Software\\None'; registry = 'HKCU:\\Software\\None' }",
+      "[string]$r.ok + ' ' + $r.moved + ' ' + $r.text",
+      "[IO.File]::Exists($dir + '\\Example\\a.txt') -and [IO.File]::Exists($dir + '\\Example\\Sub\\b.txt')"]),
+    ['0', 'False 0 The Recycle Bin on this PC cannot take its folder, so it was left as it is.', 'True']);
+  } finally { spawnSync('reg.exe', ['delete', 'HKCU\\Software\\' + key, '/f'], { windowsHide: true }); }
+});
+
+test('update step: programs whose uninstaller is missing, in the list and in a dry run', win, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-gone-'));
+  try {
+    const winget = path.join(tmp, 'winget.txt');
+    fs.writeFileSync(winget, 'Name                                   Id                    Version  Available\r\n' + '-'.repeat(80) + '\r\n' +
+      'Example Gone                           Example.Gone          1.0      2.0\r\nMozilla Firefox                        Mozilla.Firefox       50.0     146.0\r\n2 upgrades available.\r\n', 'utf8');
+    const apps = path.join(tmp, 'apps.json');
+    const none = 'C:\\Program Files\\No Such Example Program';
+    fs.writeFileSync(apps, JSON.stringify([
+      { name: 'Example Gone', version: '1.0', publisher: 'Example Co', real: true, location: none, icon: none + '\\gone.exe,0', uninstall: '"' + none + '\\un.exe" /S' },
+      // Outdated by the rules, but there is nothing left to update.
+      { name: 'Mozilla Firefox', version: '50.0', publisher: 'Mozilla', real: true, location: none, icon: none + '\\firefox.exe', uninstall: none + '\\helper.exe' },
+      { name: 'Example Hidden', version: '1.0', publisher: 'Example Co', real: true, noRemove: true, uninstall: path.join(process.env.SystemRoot, 'System32', 'where.exe') + ' /x' },
+      { name: 'Example Elsewhere', version: '1.0', publisher: 'Example Co', real: true, location: tmp, icon: path.join(tmp, 'x.exe') }]), 'utf8');
+    const common = ['-AppUpdatesFile', winget, '-AppsFile', apps, '-AppRoot', tmp, '-PretendWindows10'];
+    const r = ps(['-ListOnly'].concat(common));
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const by = Object.fromEntries(JSON.parse(r.stdout).programs.map((p) => [p.name, [p.canRemove, p.canUpdate, p.action, p.lock, p.note]]));
+    const only = 'Only its name is left in the list of programs.';
+    assert.deepEqual(by, { 'Example Gone': [true, false, 'keep', '', only], 'Mozilla Firefox': [true, false, 'keep', '', only],
+      'Example Hidden': [true, false, 'keep', '', 'Windows does not offer to remove it, but its uninstaller is there.'], 'Example Elsewhere': [false, false, 'keep', 'It has no uninstaller.', ''] });
+    const plan = path.join(tmp, 'plan.json');
+    fs.writeFileSync(plan, JSON.stringify({ programs: Object.keys(by).map((name) => ({ name, action: 'remove' })) }), 'utf8');
+    const d = ps(['-DryRun', '-PlanFile', plan].concat(common));
+    assert.equal(d.status, 0, d.stderr + d.stdout);
+    assert.match(d.stdout, /Make a restore point[\s\S]*Remove Example Gone\s+Dry run: would take its name out of the list of programs\r?\n/, 'never before the restore point');
+    assert.match(d.stdout, /Remove Example Hidden\s+Dry run: would open its uninstaller on screen \(where\.exe \/x\)/);
+    assert.match(d.stdout, /Remove Example Elsewhere\s+It cannot be changed here\. It has no uninstaller\./);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('an uninstaller other people could change is never run as administrator, also not through winget or another program', win, () => {
@@ -1452,6 +2063,13 @@ const EMBED_RULES = String.raw`
     Check 'suggested: the same' ($S.EmptyText.Text -like 'No updates were found and nothing looks out of place. 2 programs*') $S.EmptyText.Text
     Check 'another account''s row says so' ((Pick 'Discord' 'Sam').info.Text -eq 'Installed for Sam only, and not checked for updates.' -and (Pick 'Discord' 'Pat').info.Text -eq '') (Pick 'Discord' 'Sam').info.Text
     $S.unknown = 0
+
+    # A program whose uninstaller is missing: its row says what Remove does, whatever else is said about it.
+    $r = Rows @((App 'CCleaner' '')) @(); $r[0].note = 'It has no uninstaller, so Remove moves its folder to the Recycle Bin.'
+    Set-ProgramRows $r
+    $row = Pick 'CCleaner' ''; $tip = "$($row.info.Parent.Parent.ToolTip)"
+    Check 'what Remove does without an uninstaller' ($row.info.Text -eq $r[0].note -and $tip.Contains($r[0].note) -and $r[0].why -and $tip.Contains($r[0].why) -and $row.data.action -eq 'keep') ($row.info.Text + ' / ' + $tip)
+    Set-ProgramRows (Rows $two @())
 
     # A choice is kept for that one program when the list is looked up again.
     $sam = Pick 'Discord' 'Sam'; $sam.data.action = 'remove'; $sam.touched = $true

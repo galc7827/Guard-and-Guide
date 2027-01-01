@@ -746,6 +746,8 @@ $script:QacXaml = @'
           <ScrollViewer x:Name="DlgScroll" Grid.Row="1" Margin="0,10,-14,0" Padding="0,0,14,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel>
               <TextBlock x:Name="DlgText" Style="{StaticResource Body}" Foreground="#344054"/>
+              <!-- What a button of the report is about to do, or is doing (QacFix.ps1). -->
+              <StackPanel x:Name="DlgItems" Visibility="Collapsed"/>
               <UniformGrid x:Name="GradeScale" Columns="5" Rows="1" Margin="-3,18,-3,0" Visibility="Collapsed"/>
             </StackPanel>
           </ScrollViewer>

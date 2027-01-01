@@ -1033,7 +1033,46 @@ function Add-QacChanges($Panel, $Model) {
     [void]$Panel.Children.Add($card)
 }
 
-function Add-QacAttention($Panel, $Model) {
+# Under a problem's advice: the button that puts it right (QacFix.ps1), and what it has done since the check. The same
+# in the full report, for a check that is fine because the person keeps something: to change that. Each check has one.
+$script:QacFixSlots = @{}
+function New-QacFixSlot([string]$Id, $Fix, [bool]$Fine = $false) {
+    $sp = New-Object Windows.Controls.StackPanel
+    $sp.Tag = @{ id = $Id; fix = $Fix; fine = $Fine }
+    $script:QacFixSlots[$Id] = $sp
+    Update-QacFixSlot $sp
+    return $sp
+}
+function Update-QacFixSlot($Slot) {
+    $Slot.Children.Clear()
+    $id = $Slot.Tag.id; $done = $null
+    if ($script:QS -and $script:QS.fixDone) { $done = $script:QS.fixDone[$id] }
+    if ($done) {
+        $g = New-Object Windows.Controls.Grid
+        $g.Margin = '0,14,0,0'
+        Add-QacColumns $g @('Auto', '*')
+        $d = New-QacDot 'good' 20
+        $d.Margin = '0,1,10,0'; $d.VerticalAlignment = 'Top'
+        [void]$g.Children.Add($d)
+        $t = New-QacWrapText ($done.text + $(if ($Slot.Tag.fine) { '' } else { ' Check again to update your score.' })) 15 '#067647' 'SemiBold'
+        [Windows.Controls.Grid]::SetColumn($t, 1)
+        [void]$g.Children.Add($t)
+        [void]$Slot.Children.Add($g)
+        if ($done.all) {
+            # (Then it takes the focus the button had.)
+            $g.Focusable = $true; $g.FocusVisualStyle = $null
+            [Windows.Automation.AutomationProperties]::SetName($g, $t.Text)
+            return
+        }
+    }
+    $b = New-QacButton $(if ($done -and $done.change) { "$($Slot.Tag.fix.words.change)" } else { "$($Slot.Tag.fix.button)" }) $false 'fix' $id
+    $b.Margin = '0,14,0,0'; $b.HorizontalAlignment = 'Left'
+    [Windows.Automation.AutomationProperties]::SetAutomationId($b, ('Fix-' + $id))
+    [void]$Slot.Children.Add($b)
+}
+
+# Fix: with the buttons that put things right (the newest check only; an older one is just looked at).
+function Add-QacAttention($Panel, $Model, [bool]$Fix = $false) {
     $list = @($Model.attention | Where-Object { $_ })
     $n = $list.Count
     $note = $(if ($n -eq 1) { '1 thing' } elseif ($n -gt 1) { "$n things" } else { '' })
@@ -1077,6 +1116,7 @@ function Add-QacAttention($Panel, $Model) {
         if ($tx.detail) { $dd = New-QacWrapText $tx.detail 15 '#101828' 'SemiBold'; $dd.Margin = '0,6,0,0'; [void]$sp.Children.Add($dd) }
         if ($tx.explain) { $e = New-QacWrapText $tx.explain 15 '#344054'; $e.Margin = '0,4,0,0'; [void]$sp.Children.Add($e) }
         if ($a.action) { $box = New-QacWhatToDo "$($a.action)"; $box.Margin = '0,12,0,0'; [void]$sp.Children.Add($box) }
+        if ($Fix -and $a.fix) { [void]$sp.Children.Add((New-QacFixSlot "$($a.id)" $a.fix)) }
         [void]$g.Children.Add($sp)
         $card.Child = $g
         [void]$Panel.Children.Add($card)
@@ -1130,7 +1170,7 @@ $script:QacSectionLook = @{
 
 # One part of the full report: a row (icon, name, what it covers, counts) that opens its items.
 # Returns the row and the items under it.
-function New-QacReportRow($Sec, [bool]$First) {
+function New-QacReportRow($Sec, [bool]$First, [bool]$Fix = $false) {
     $items = @($Sec.items | Where-Object { $_ })
     $c = @{ pass = 0; warn = 0; fail = 0; info = 0; unknown = 0 }
     foreach ($i in $items) { $s = "$($i.status)"; if ($c.ContainsKey($s)) { $c[$s]++ } else { $c.unknown++ } }
@@ -1202,7 +1242,7 @@ function New-QacReportRow($Sec, [bool]$First) {
             $r2 = New-Object Windows.Documents.Run("$($it.action)"); $r2.Foreground = Get-Brush '#101828'
             $ac.Inlines.Add($r1); $ac.Inlines.Add($r2)
             [void]$is.Children.Add($ac)
-        }
+        } elseif ($Fix -and $it.fix -and "$($it.status)" -ne 'warn' -and "$($it.status)" -ne 'fail') { [void]$is.Children.Add((New-QacFixSlot "$($it.id)" $it.fix $true)) }
         [void]$rg.Children.Add($is)
         $row.Child = $rg
         [void]$body.Children.Add($row)
@@ -1222,7 +1262,7 @@ function Set-QacRowOpen($Btn, [bool]$Open) {
     [Windows.Automation.AutomationProperties]::SetName($Btn, $t.name + $(if ($Open) { ', open' } else { ', closed' }))
 }
 
-function Add-QacSections($Panel, $Model, [string]$SaveArg = '') {
+function Add-QacSections($Panel, $Model, [string]$SaveArg = '', [bool]$Fix = $false) {
     $row = New-Object Windows.Controls.Grid
     $row.Margin = '0,28,0,14'
     Add-QacColumns $row @('*', 'Auto')
@@ -1241,7 +1281,7 @@ function Add-QacSections($Panel, $Model, [string]$SaveArg = '') {
     $first = $true
     foreach ($s in @($Model.sections)) {
         if (-not $s) { continue }
-        $r = New-QacReportRow $s $first
+        $r = New-QacReportRow $s $first $Fix
         [void]$sp.Children.Add($r[0])
         [void]$sp.Children.Add($r[1])
         $first = $false
@@ -1384,9 +1424,9 @@ function Show-QacOverviewPage($Panel, $Model, [bool]$Next = $false) {
     Add-QacHero $Panel $Model $true $Next
     Add-QacGlance $Panel $Model
     Add-QacChanges $Panel $Model
-    Add-QacAttention $Panel $Model
+    Add-QacAttention $Panel $Model $true
     Add-QacOptional $Panel $Model
-    Add-QacSections $Panel $Model 'latest'
+    Add-QacSections $Panel $Model 'latest' $true
     Add-QacFooter $Panel
 }
 

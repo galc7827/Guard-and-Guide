@@ -46,7 +46,7 @@ async function waitFor(fn, ms, what) {
   }
 }
 
-const SCRIPTS = ['build-app.sh', 'qac-check.sh', 'qac-update.sh', 'reminder.sh', 'sign-release.sh'];
+const SCRIPTS = ['build-app.sh', 'qac-check.sh', 'qac-protect.sh', 'qac-update.sh', 'reminder.sh', 'sign-release.sh'];
 const SRC = path.join(MAC, 'src');
 const SOURCES = fs.readdirSync(SRC).filter((f) => /\.(m|h)$/.test(f)).sort();
 const sha = (buf) => require('crypto').createHash('sha256').update(buf).digest('hex');
@@ -69,9 +69,9 @@ test('apps/mac: the app is native (no web view), draws the shared report model a
   assert.ok(!/WebKit|WKWebView|WebView|loadHTMLString|UIWebView/.test(all), 'no web view anywhere');
   assert.match(all, /JavaScriptCore/);
   assert.match(all, /QacReportEngine\.reportModel\(/, 'the report is the engine reportModel');
-  for (const f of ['app/kb.js', 'app/engine.js']) assert.ok(all.includes('"' + f + '"') || all.includes('@"' + f + '"'), f);
+  for (const f of ['app/kb.js', 'app/engine.js', 'app/browserfix.js']) assert.ok(all.includes('"' + f + '"') || all.includes('@"' + f + '"'), f);
   // Scripts, and only those, are what it runs.
-  for (const sc of ['qac-check.sh', 'qac-update.sh', 'reminder.sh']) assert.ok(all.includes('qac/mac/' + sc), sc);
+  for (const sc of ['qac-check.sh', 'qac-update.sh', 'reminder.sh', 'qac-protect.sh']) assert.ok(all.includes('qac/mac/' + sc), sc);
   assert.ok(!/system\(|popen\(|NSAppleScript|\/usr\/bin\/osascript/.test(all), 'no shell commands built from text');
   assert.ok(!/NSTask[\s\S]{0,40}Terminal/.test(all) && !/com\.apple\.Terminal/.test(all), 'never Terminal');
   // The data folder and its files, and the test settings, are the design's.
@@ -146,7 +146,8 @@ test('apps/mac/bin: the prebuilt app is the one these sources and the shared fil
   const pairs = [['collect/assess-mac.sh', 'apps/core/collect/assess-mac.sh'], ['collect/update-mac.sh', 'apps/core/collect/update-mac.sh'], ['collect/rules.json', 'apps/core/collect/rules.json'],
     ['collect/mac-update/helper.js', 'apps/core/collect/mac-update/helper.js'], ['collect/mac-update/jxa-check.js', 'apps/core/collect/mac-update/jxa-check.js'],
     ['collect/mac-update/extensions.js', 'apps/core/collect/mac-update/extensions.js'],
-    ['qac/shared/lessons.json', 'apps/shared/lessons.json'], ['app/kb.js', 'apps/core/app/kb.js'], ['app/engine.js', 'apps/core/app/engine.js'], ['app/password.js', 'apps/core/app/password.js'], ['qac/mac/qac-check.sh', 'apps/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'apps/mac/qac-update.sh'], ['qac/mac/reminder.sh', 'apps/mac/reminder.sh'], ['LICENSE.txt', 'LICENSE']];
+    ['qac/shared/lessons.json', 'apps/shared/lessons.json'], ['app/kb.js', 'apps/core/app/kb.js'], ['app/engine.js', 'apps/core/app/engine.js'], ['app/password.js', 'apps/core/app/password.js'], ['app/browserfix.js', 'apps/core/app/browserfix.js'],
+    ['qac/mac/qac-check.sh', 'apps/mac/qac-check.sh'], ['qac/mac/qac-update.sh', 'apps/mac/qac-update.sh'], ['qac/mac/qac-protect.sh', 'apps/mac/qac-protect.sh'], ['qac/mac/reminder.sh', 'apps/mac/reminder.sh'], ['LICENSE.txt', 'LICENSE']];
   for (const [inside, src] of pairs) assert.equal(sha(lf(path.join(res, inside))), sha(lf(path.join(ROOT, src))), inside + ' in the app is not the current file (rebuild the app)');
   // ...always with LF line ends, whatever checkout it was built from.
   for (const [inside] of pairs) assert.ok(!fs.readFileSync(path.join(res, inside)).includes(13), inside + ' in the app has CR line ends');
@@ -169,7 +170,8 @@ test('apps/mac: the Updates page draws its own choices and tabs, in the QAC look
   const upd = read(path.join(SRC, 'QacUpdates.m')), ui = read(path.join(SRC, 'QacUI.m'));
   assert.ok(!/\[NSSegmentedControl alloc\]/.test(upd), 'no system segmented control on the Updates page');
   assert.ok(!/selectedSegmentBezelColor/.test(upd), 'no colour that only macOS 10.14 and newer use');
-  assert.equal((upd.match(/\[\[QChoices alloc\]/g) || []).length, 2, 'the tabs and each app\'s choices');
+  assert.equal((upd.match(/\[\[QChoices alloc\]|QMakeChoices\(/g) || []).length, 2, 'the tabs and each app\'s choices');
+  assert.match(read(path.join(SRC, 'QacFix.m')), /QMakeChoices\(/, 'the same choices for the websites and extensions of the report');
   const impl = ui.slice(ui.indexOf('@implementation QChoices'), ui.indexOf('@end', ui.indexOf('@implementation QChoices')));
   assert.match(impl, /- \(BOOL\)wantsUpdateLayer \{ return NO; \}/, 'drawRect is always used');
   assert.match(impl, /- \(void\)drawRect:/);
@@ -781,7 +783,7 @@ test('build-app.sh: on a Mac it makes a universal native app for macOS 10.12 or 
     assert.equal(machoMinMacOS(fs.readFileSync(exe), 0x01000007), '10.12', 'the test\'s own reader agrees with otool');
     const res = path.join(app, 'Contents', 'Resources');
     for (const f of ['collect/assess-mac.sh', 'collect/update-mac.sh', 'collect/rules.json', 'collect/mac-update/helper.js', 'collect/mac-update/jxa-check.js', 'collect/mac-update/extensions.js',
-      'app/engine.js', 'app/kb.js', 'app/password.js', 'qac/mac/qac-check.sh', 'qac/mac/qac-update.sh', 'qac/mac/reminder.sh', 'AppIcon.icns', 'LICENSE.txt']) {
+      'app/engine.js', 'app/kb.js', 'app/password.js', 'app/browserfix.js', 'qac/mac/qac-check.sh', 'qac/mac/qac-update.sh', 'qac/mac/qac-protect.sh', 'qac/mac/reminder.sh', 'AppIcon.icns', 'LICENSE.txt']) {
       assert.ok(fs.existsSync(path.join(res, f)), f);
     }
     const year = read(path.join(SRC, 'Qac.h')).match(/^#define QAC_RELEASE_DATE @"(\d{4})-/m)[1];
@@ -878,7 +880,7 @@ test('apps/mac: nothing the app says, and none of the Mac scripts, use only the 
   //    schema name (checkup/1) and an empty "visit" record, so checks saved earlier load the same way.
   const OLD = /check-?up|\bkit\b|kit's|\bstick\b|\busb\b|technician|\bvisit|nickname|pc care|mac care/i;
   const files = ['apps/core/collect/assess-mac.sh', 'apps/core/collect/update-mac.sh', 'apps/core/collect/mac-update/helper.js', 'apps/core/collect/mac-update/extensions.js',
-    'apps/core/collect/mac-update/jxa-check.js', 'apps/mac/qac-check.sh', 'apps/mac/qac-update.sh', 'apps/mac/build-app.sh', 'apps/mac/reminder.sh'];
+    'apps/core/collect/mac-update/jxa-check.js', 'apps/mac/qac-check.sh', 'apps/mac/qac-update.sh', 'apps/mac/qac-protect.sh', 'apps/mac/build-app.sh', 'apps/mac/reminder.sh'];
   for (const file of files) {
     fs.readFileSync(path.join(ROOT, file), 'utf8').split('\n').forEach((line, i) => {
       if (/^js schema "checkup\/1"$|^jo visit$|^js nickname ""$/.test(line)) return;
@@ -1377,6 +1379,25 @@ test('Mac scripts: no awk program uses [[:cntrl:]] (it is broken in the awk of m
     read(f).split('\n').forEach((l, i) => {
       if (/\[\[:cntrl:\]\]/.test(l) && !/^\s*#/.test(l)) assert.ok(/^\s*\*?\[\[:cntrl:\]\]\*?\)|case |tr /.test(l) || !/gsub|sub\(|match\(|~ \/|split\(/.test(l), path.relative(ROOT, f) + ':' + (i + 1) + ' uses [[:cntrl:]] in awk');
     });
+  }
+});
+
+test('apps/mac: --login-items finds and takes out only what was asked for (compiled and run on a Mac; only a made-up app)', { skip: process.platform !== 'darwin' && 'needs a Mac' }, () => {
+  const src = read(path.join(SRC, 'QacLoginItems.m'));
+  assert.match(src, /kLSSharedFileListNoUserInteraction \| kLSSharedFileListDoNotMountVolumes/, 'asks for nothing and connects no disk');
+  assert.match(src, /\[args containsObject:ItemMark\(it\)\] && IsGone\(path\)/, 'only one that was found before, and only when its app is gone');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qac-login-'));
+  try {
+    write(path.join(dir, 'main.m'), '#import "Qac.h"\nint main(int argc, const char *argv[]) { return QLoginItems(argc, argv); }\n');
+    const exe = path.join(dir, 'host');
+    const c = spawnSync('clang', ['-fobjc-arc', '-mmacosx-version-min=10.12', '-Werror=unguarded-availability', '-Wno-deprecated-declarations', '-framework', 'Cocoa', '-I', SRC, path.join(SRC, 'QacLoginItems.m'), path.join(dir, 'main.m'), '-o', exe], { encoding: 'utf8' });
+    assert.equal(c.status, 0, c.stderr);
+    const go = (...args) => { const r = spawnSync(exe, ['--login-items', ...args], { encoding: 'utf8' }); return [r.status, r.stdout]; };
+    write(path.join(dir, 'Nobody.app', 'Contents', 'Info.plist'), '');
+    assert.deepEqual(go('find', path.join(dir, 'Nobody.app'), '/', '/Applications', ''), [0, ''], 'never a folder that is not an app');
+    assert.deepEqual([go('remove', '1 Nobody at all'), go('remove'), go('find'), go('add', '/Applications/Safari.app')], [[0, ''], [2, ''], [2, ''], [2, '']]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
